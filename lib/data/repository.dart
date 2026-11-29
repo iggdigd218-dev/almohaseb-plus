@@ -2970,7 +2970,7 @@ class Repo {
     // تعبئة السلسلة الزمنية الكثيفة (بالساعات لليوم الواحد، وبالأيام للنطاقات الأكبر)
     final denseBucketKeys = <String>[];
     if (timelineMap.isNotEmpty || filteredInvoices.isNotEmpty) {
-      if (singleDay && from != null) {
+      if (singleDay) {
         final now = DateTime.now();
         final isToday = from.year == now.year &&
             from.month == now.month &&
@@ -4274,7 +4274,7 @@ class Repo {
   }
 
   Future<void> logActivityTx(
-    Transaction txn,
+    DatabaseExecutor txn,
     String text,
     String refType,
     String refId,

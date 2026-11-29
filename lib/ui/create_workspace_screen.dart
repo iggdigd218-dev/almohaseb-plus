@@ -273,7 +273,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           if (!mounted) return;
           setState(() {
             _busy = false;
-            _errorMsg = AppLocalizations.of(context).errNoInternet;
+            _errorMsg =
+                'تعذر الاتصال بالسحابة أو انتهت مهلة الفحص؛ يرجى التحقق من اتصال الإنترنت والمحاولة مجدداً.';
           });
           Sfx.error();
           return;
