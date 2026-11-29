@@ -677,10 +677,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final repo = ref.read(repoProvider);
     FirebaseAuthRest.primeAccountInMemory(account);
     final cleanAuthEmail = account.email.trim().toLowerCase();
-    if (cleanAuthEmail.isNotEmpty) {
-      await repo.setSetting('account.email', cleanAuthEmail);
-      await repo.setSetting('email', cleanAuthEmail);
-    }
     final st = await repo.settings();
     final url = effectiveBackendUrl(st['cloudBackendUrl']);
 
@@ -784,18 +780,21 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
     if (hasExistingWorkspace && existingWsId.isNotEmpty) {
       bool restored = false;
-      var didStopSyncEngine = false;
+
+      // إيقاف محرك المزامنة دائماً قبل تبديل ملف SQLite (سواء كان محلياً أو على جهاز جديد).
+      try {
+        ref.read(syncEngineProvider).stop();
+      } catch (_) {}
 
       if (trustedLocal != null) {
         try {
-          try {
-            ref.read(syncEngineProvider).stop();
-            didStopSyncEngine = true;
-          } catch (_) {}
           restored = await AccountWorkspace.switchToExistingWorkspace(
             repo,
             backendUrl: url,
             targetWorkspaceId: trustedLocal.workspaceId,
+            overrideAccount: account,
+            resolutionMeta: cloudRes.meta,
+            knownExistingInCloud: cloudRes.found,
           );
         } catch (e) {
           debugPrint('switchToExistingWorkspace trustedLocal warning: $e');
@@ -824,24 +823,20 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           repo,
           backendUrl: url,
           targetWorkspaceId: existingWsId,
+          overrideAccount: account,
+          resolutionMeta: cloudRes.meta,
+          knownExistingInCloud: cloudRes.found,
         );
       }
 
       if (restored) {
-        if (didStopSyncEngine) {
-          try {
-            final engine = ref.read(syncEngineProvider);
-            await engine.start();
-            unawaited(engine.forceSyncNow());
-          } catch (_) {}
-        }
         await repo.setSetting('account.type', 'enterprise');
         await repo.setSetting(kOnboardingDoneKey, '1');
         await repo.setSetting('onboardingCompleted', '1');
         await FirebaseAuthRest.saveSession(repo, account);
-        if (account.email.trim().isNotEmpty) {
-          await repo.setSetting('account.email', account.email.trim());
-          await repo.setSetting('email', account.email.trim());
+        if (cleanAuthEmail.isNotEmpty) {
+          await repo.setSetting('account.email', cleanAuthEmail);
+          await repo.setSetting('email', cleanAuthEmail);
           try {
             final targetDb = await repo.database;
             await GoogleAuthService(targetDb).persistAccount(
@@ -852,9 +847,29 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             );
           } catch (_) {}
         }
+
+        // إعادة تشغيل محرك المزامنة على قاعدة البيانات الرسمية للمنشأة وجلب آخر التعديلات قبل فتح الشاشة الرئيسية
+        try {
+          final engine = ref.read(syncEngineProvider);
+          engine.stop();
+          await engine.start();
+          await engine
+              .forceSyncNow()
+              .timeout(const Duration(seconds: 12), onTimeout: () {});
+        } catch (_) {}
+
         if (url.isNotEmpty) {
           await repo.setSetting('cloudWorkspaceProvisioned', '1');
-          unawaited(provisionCloudAfterSignIn(repo, ref, url));
+          if (mounted) {
+            unawaited(
+              provisionCloudAfterSignIn(
+                repo,
+                ref,
+                url,
+                isExistingWorkspaceRestore: true,
+              ),
+            );
+          }
         }
 
         _invalidateAllSessionProviders();

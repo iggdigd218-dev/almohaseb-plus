@@ -169,6 +169,12 @@ class Account {
   /// قناة إشعار السند: 'whatsapp' / 'sms' / 'none'.
   final String notifyChannel;
 
+  /// إيقاف/تعليق البيع الآجل للعميل.
+  final bool isSuspended;
+  final String suspendedAt;
+  final String suspendedReason;
+  final int? suspendedBy;
+
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -189,6 +195,10 @@ class Account {
     this.archived = false,
     this.image = '',
     this.notifyChannel = 'whatsapp',
+    this.isSuspended = false,
+    this.suspendedAt = '',
+    this.suspendedReason = '',
+    this.suspendedBy,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -230,6 +240,11 @@ class Account {
     bool? archived,
     String? image,
     String? notifyChannel,
+    bool? isSuspended,
+    String? suspendedAt,
+    String? suspendedReason,
+    int? suspendedBy,
+    bool clearSuspendedBy = false,
   }) =>
       Account(
         id: id ?? this.id,
@@ -249,6 +264,11 @@ class Account {
         archived: archived ?? this.archived,
         image: image ?? this.image,
         notifyChannel: notifyChannel ?? this.notifyChannel,
+        isSuspended: isSuspended ?? this.isSuspended,
+        suspendedAt: suspendedAt ?? this.suspendedAt,
+        suspendedReason: suspendedReason ?? this.suspendedReason,
+        suspendedBy:
+            clearSuspendedBy ? null : (suspendedBy ?? this.suspendedBy),
         createdAt: createdAt,
         updatedAt: DateTime.now(),
       );
@@ -269,6 +289,10 @@ class Account {
         'archived': archived ? 1 : 0,
         'image': image,
         'notify_channel': notifyChannel,
+        'is_suspended': isSuspended ? 1 : 0,
+        'suspended_at': suspendedAt,
+        'suspended_reason': suspendedReason,
+        'suspended_by': suspendedBy,
         'created_at': createdAt.toIso8601String(),
         'updated_at': updatedAt.toIso8601String(),
       };
@@ -278,7 +302,7 @@ class Account {
     final ob = ((m['opening_balance'] ?? 0) as num).toDouble();
     final bal = ((m['balance'] ?? ob) as num).toDouble();
     return Account(
-      id: m['id'] as int?,
+      id: (m['id'] as num?)?.toInt(),
       name: (m['name'] ?? '') as String,
       kind: AccountKind.fromCode((m['kind'] ?? 'customer') as String),
       openingBalance: ob,
@@ -297,9 +321,13 @@ class Account {
               .map((e) => e.trim())
               .where((e) => e.isNotEmpty)
               .toList(),
-      archived: ((m['archived'] ?? 0) as int) == 1,
+      archived: ((m['archived'] ?? 0) as num).toInt() == 1,
       image: (m['image'] ?? '') as String,
       notifyChannel: (m['notify_channel'] ?? 'whatsapp') as String,
+      isSuspended: ((m['is_suspended'] ?? 0) as num).toInt() == 1,
+      suspendedAt: '${m['suspended_at'] ?? ''}',
+      suspendedReason: '${m['suspended_reason'] ?? ''}',
+      suspendedBy: (m['suspended_by'] as num?)?.toInt(),
       createdAt: safeParseDateTime(m['created_at'], fallbackRaw: m['updated_at']),
       updatedAt: safeParseDateTime(m['updated_at'], fallbackRaw: m['created_at']),
     );
@@ -346,6 +374,9 @@ class Tx {
 
   /// معرّف الفاتورة الأصلية في حال كانت العملية مرتجع مبيعات (أضيف في v29).
   final String? originalTxId;
+
+  /// نوع المستند: فارغ/sale للمبيعات والعمليات التقليدية، و'purchase' لفاتورة المشتريات.
+  final String docKind;
   final DateTime date;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -373,6 +404,7 @@ class Tx {
     this.createdByUserId,
     this.cashierName = '',
     this.originalTxId,
+    this.docKind = '',
     required this.date,
     required this.createdAt,
     required this.updatedAt,
@@ -418,6 +450,7 @@ class Tx {
     int? createdByUserId,
     String? cashierName,
     String? originalTxId,
+    String? docKind,
     DateTime? date,
     bool clearAccountId = false,
     bool clearFromId = false,
@@ -448,6 +481,7 @@ class Tx {
         cashierName: cashierName ?? this.cashierName,
         originalTxId:
             clearOriginalTxId ? null : (originalTxId ?? this.originalTxId),
+        docKind: docKind ?? this.docKind,
         date: date ?? this.date,
         createdAt: createdAt,
         updatedAt: DateTime.now(),
@@ -477,14 +511,15 @@ class Tx {
         if (cashierName.isNotEmpty) 'cashier_name': cashierName,
         if (originalTxId != null && originalTxId!.isNotEmpty)
           'original_tx_id': originalTxId,
+        if (docKind.isNotEmpty) 'doc_kind': docKind,
         'date': date.toIso8601String(),
         'created_at': createdAt.toIso8601String(),
         'updated_at': updatedAt.toIso8601String(),
       };
 
   factory Tx.fromMap(Map<String, Object?> m) => Tx(
-        id: m['id'] as int?,
-        accountId: m['account_id'] as int?,
+        id: (m['id'] as num?)?.toInt(),
+        accountId: (m['account_id'] as num?)?.toInt(),
         accountKind: AccountKind.fromCode(
           (m['account_kind'] ?? 'customer') as String,
         ),
@@ -492,8 +527,8 @@ class Tx {
         amount: ((m['amount'] ?? 0) as num).toDouble(),
         currency: (m['currency'] ?? 'YER') as String,
         sign: (m['sign'] ?? '') as String,
-        fromId: m['from_id'] as int?,
-        toId: m['to_id'] as int?,
+        fromId: (m['from_id'] as num?)?.toInt(),
+        toId: (m['to_id'] as num?)?.toInt(),
         rate: ((m['rate'] ?? 1) as num).toDouble(),
         description: (m['description'] ?? '') as String,
         reference: (m['reference'] ?? '') as String,
@@ -504,12 +539,13 @@ class Tx {
         image: (m['image'] ?? '') as String,
         status: (m['status'] ?? 'done') as String,
         syncState: (m['sync_state'] ?? 'synced') as String,
-        createdByUserId: m['created_by_user_id'] as int?,
+        createdByUserId: (m['created_by_user_id'] as num?)?.toInt(),
         cashierName: (m['cashier_name'] ?? '') as String,
         originalTxId: (m['original_tx_id'] == null ||
                 '${m['original_tx_id']}'.trim().isEmpty)
             ? null
             : '${m['original_tx_id']}'.trim(),
+        docKind: '${m['doc_kind'] ?? ''}'.trim(),
         date: safeParseDateTime(m['date'], fallbackRaw: m['created_at']),
         createdAt: safeParseDateTime(m['created_at'], fallbackRaw: m['date']),
         updatedAt: safeParseDateTime(
@@ -563,6 +599,8 @@ class InvoiceLine {
   final double quantity;
   final double unitPrice;
   final double total;
+  final double costPrice;
+  final String costCurrency;
 
   const InvoiceLine({
     this.id,
@@ -573,6 +611,8 @@ class InvoiceLine {
     required this.quantity,
     required this.unitPrice,
     double? total,
+    this.costPrice = 0,
+    this.costCurrency = '',
   }) : total = total ?? quantity * unitPrice;
 
   Map<String, Object?> toMap({int? transactionId}) => {
@@ -584,20 +624,24 @@ class InvoiceLine {
         'quantity': quantity,
         'unit_price': unitPrice,
         'total': total,
+        'cost_price': costPrice,
+        'cost_currency': costCurrency,
       };
 
   factory InvoiceLine.fromMap(Map<String, Object?> m) {
     final quantity = ((m['quantity'] ?? 0) as num).toDouble();
     final unitPrice = ((m['unit_price'] ?? 0) as num).toDouble();
     return InvoiceLine(
-      id: m['id'] as int?,
-      txId: m['tx_id'] as int?,
-      itemId: m['item_id'] as int?,
+      id: (m['id'] as num?)?.toInt(),
+      txId: (m['tx_id'] as num?)?.toInt(),
+      itemId: (m['item_id'] as num?)?.toInt(),
       name: (m['name'] ?? '') as String,
       unit: (m['unit'] ?? 'حبة') as String,
       quantity: quantity,
       unitPrice: unitPrice,
       total: ((m['total'] ?? quantity * unitPrice) as num).toDouble(),
+      costPrice: ((m['cost_price'] ?? 0) as num).toDouble(),
+      costCurrency: '${m['cost_currency'] ?? ''}',
     );
   }
 }
@@ -1357,6 +1401,9 @@ class Item {
   final bool isDeleted;
   final bool isActive;
   final bool excludeFromShortages;
+
+  /// تاريخ الصلاحية الاختياري بصيغة YYYY-MM-DD (فارغ = بدون تاريخ صلاحية).
+  final String expiryDate;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -1380,6 +1427,7 @@ class Item {
     this.isDeleted = false,
     this.isActive = true,
     this.excludeFromShortages = false,
+    this.expiryDate = '',
     required this.createdAt,
     required this.updatedAt,
   });
@@ -1401,6 +1449,33 @@ class Item {
 
   bool get low => minQuantity > 0 && quantity <= minQuantity;
   bool get out => quantity <= 0;
+
+  DateTime? get parsedExpiryDate {
+    final s = expiryDate.trim();
+    if (s.isEmpty) return null;
+    return safeParseNullableDateTime(s);
+  }
+
+  bool get hasExpiry => parsedExpiryDate != null;
+
+  bool get isExpired {
+    final dt = parsedExpiryDate;
+    if (dt == null) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final exp = DateTime(dt.year, dt.month, dt.day);
+    return exp.isBefore(today);
+  }
+
+  bool isExpiringSoon({int withinDays = 30}) {
+    final dt = parsedExpiryDate;
+    if (dt == null) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final exp = DateTime(dt.year, dt.month, dt.day);
+    final diff = exp.difference(today).inDays;
+    return diff >= 0 && diff <= withinDays;
+  }
 
   Item copyWith({
     int? id,
@@ -1424,6 +1499,7 @@ class Item {
     bool? isDeleted,
     bool? isActive,
     bool? excludeFromShortages,
+    String? expiryDate,
   }) =>
       Item(
         id: id ?? this.id,
@@ -1445,6 +1521,7 @@ class Item {
         isDeleted: isDeleted ?? this.isDeleted,
         isActive: isActive ?? this.isActive,
         excludeFromShortages: excludeFromShortages ?? this.excludeFromShortages,
+        expiryDate: expiryDate ?? this.expiryDate,
         createdAt: createdAt,
         updatedAt: DateTime.now(),
       );
@@ -1469,6 +1546,7 @@ class Item {
         'is_deleted': isDeleted ? 1 : 0,
         'is_active': isActive ? 1 : 0,
         'exclude_from_shortages': excludeFromShortages ? 1 : 0,
+        'expiry_date': expiryDate,
         'created_at': createdAt.toIso8601String(),
         'updated_at': updatedAt.toIso8601String(),
       };
@@ -1502,6 +1580,7 @@ class Item {
       isActive: ((m['is_active'] ?? 1) as num).toInt() == 1,
       excludeFromShortages:
           ((m['exclude_from_shortages'] ?? 0) as num).toInt() == 1,
+      expiryDate: '${m['expiry_date'] ?? ''}'.trim(),
       createdAt: created,
       updatedAt: safeParseDateTime(m['updated_at'], fallback: created),
     );
@@ -1562,6 +1641,116 @@ class StockMove {
       notes: '${m['notes'] ?? ''}',
       date: d,
       createdAt: safeParseDateTime(m['created_at'], fallback: d),
+    );
+  }
+}
+
+/// تنبيه/تذكير يدوي (مرتبط بحساب عميل/مورد أو عام).
+class Reminder {
+  final int? id;
+  final int? accountId;
+  final String title;
+  final String note;
+  final DateTime dueAt;
+
+  /// '' (مرة واحدة) | 'daily' | 'weekly' | 'monthly'
+  final String repeatRule;
+
+  /// 'pending' | 'done' | 'dismissed'
+  final String status;
+  final bool notifyLocally;
+  final String notifiedAt;
+  final int? createdByUserId;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  const Reminder({
+    this.id,
+    this.accountId,
+    required this.title,
+    this.note = '',
+    required this.dueAt,
+    this.repeatRule = '',
+    this.status = 'pending',
+    this.notifyLocally = true,
+    this.notifiedAt = '',
+    this.createdByUserId,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  bool get isPending => status == 'pending';
+  bool get isDone => status == 'done';
+  bool get isOverdue => isPending && dueAt.isBefore(DateTime.now());
+
+  String get repeatLabel => switch (repeatRule) {
+        'daily' => 'يومي',
+        'weekly' => 'أسبوعي',
+        'monthly' => 'شهري',
+        _ => 'مرة واحدة',
+      };
+
+  Reminder copyWith({
+    int? id,
+    int? accountId,
+    bool clearAccountId = false,
+    String? title,
+    String? note,
+    DateTime? dueAt,
+    String? repeatRule,
+    String? status,
+    bool? notifyLocally,
+    String? notifiedAt,
+    int? createdByUserId,
+  }) =>
+      Reminder(
+        id: id ?? this.id,
+        accountId: clearAccountId ? null : (accountId ?? this.accountId),
+        title: title ?? this.title,
+        note: note ?? this.note,
+        dueAt: dueAt ?? this.dueAt,
+        repeatRule: repeatRule ?? this.repeatRule,
+        status: status ?? this.status,
+        notifyLocally: notifyLocally ?? this.notifyLocally,
+        notifiedAt: notifiedAt ?? this.notifiedAt,
+        createdByUserId: createdByUserId ?? this.createdByUserId,
+        createdAt: createdAt,
+        updatedAt: DateTime.now(),
+      );
+
+  Map<String, Object?> toMap() => {
+        if (id != null) 'id': id,
+        'account_id': accountId,
+        'title': title,
+        'note': note,
+        'due_at': dueAt.toIso8601String(),
+        'repeat_rule': repeatRule,
+        'status': status,
+        'notify_locally': notifyLocally ? 1 : 0,
+        'notified_at': notifiedAt,
+        if (createdByUserId != null) 'created_by_user_id': createdByUserId,
+        'created_at': createdAt.toIso8601String(),
+        'updated_at': updatedAt.toIso8601String(),
+      };
+
+  factory Reminder.fromMap(Map<String, Object?> m) {
+    final due = safeParseDateTime(m['due_at'], fallback: DateTime.now());
+    final created = safeParseDateTime(m['created_at'], fallback: due);
+    return Reminder(
+      id: (m['id'] as num?)?.toInt(),
+      accountId: (m['account_id'] as num?)?.toInt(),
+      title: '${m['title'] ?? ''}',
+      note: '${m['note'] ?? ''}',
+      dueAt: due,
+      repeatRule: '${m['repeat_rule'] ?? ''}'.trim(),
+      status: '${m['status'] ?? 'pending'}'.trim().isEmpty
+          ? 'pending'
+          : '${m['status']}',
+      notifyLocally: ((m['notify_locally'] ?? 1) as num).toInt() == 1,
+      notifiedAt: '${m['notified_at'] ?? ''}'.trim(),
+      createdByUserId: (m['created_by_user_id'] as num?)?.toInt(),
+      createdAt: created,
+      updatedAt: safeParseDateTime(m['updated_at'], fallback: created),
     );
   }
 }

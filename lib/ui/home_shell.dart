@@ -23,6 +23,7 @@ import '../data/update_service.dart';
 import 'update_section.dart';
 import 'profile_dialog.dart';
 import 'widgets/profile_completion_nudge.dart';
+import 'account_detail.dart';
 import 'account_form.dart';
 import 'accounts_screen.dart';
 import 'backup_screen.dart';
@@ -30,6 +31,8 @@ import 'chat_screen.dart';
 import 'currencies_screen.dart';
 import 'dashboard_screen.dart';
 import 'inventory_screen.dart';
+import 'purchases_screen.dart';
+import 'reminders_screen.dart';
 
 import 'dart:async';
 
@@ -43,6 +46,7 @@ import 'pos_screen.dart';
 import 'widgets/sync_arrows_indicator.dart';
 import 'widgets/golden_bell_icon.dart';
 import 'sync_ops_screen.dart';
+import '../data/sync/auto_backup.dart';
 import '../data/sync/sync_service.dart';
 
 import 'group_management_screen.dart';
@@ -70,13 +74,16 @@ import '../core/item_conflict.dart';
 import '../core/license_model.dart';
 import 'item_conflict_dialog.dart';
 
-/// كل شاشات التطبيق الاثنتي عشرة.
+/// كل شاشات التطبيق.
 enum AppScreen {
   dashboard('لوحة التحكم', Icons.dashboard_outlined, Icons.dashboard),
   pos('نقطة البيع (POS)', Icons.point_of_sale_outlined, Icons.point_of_sale),
+  purchases('المشتريات', Icons.local_shipping_outlined, Icons.local_shipping),
+  suppliers('الموردون', Icons.store_mall_directory_outlined, Icons.store_mall_directory),
   accounts('الحسابات', Icons.people_alt_outlined, Icons.people_alt),
   transactions('العمليات', Icons.receipt_long_outlined, Icons.receipt_long),
   vouchers('السندات', Icons.receipt_outlined, Icons.receipt),
+  reminders('التنبيهات والتذكيرات', Icons.notifications_active_outlined, Icons.notifications_active),
   reports('التقارير', Icons.bar_chart_outlined, Icons.bar_chart),
   inventory('إدارة المنتجات', Icons.inventory_2_outlined, Icons.inventory_2),
   currencies(
@@ -205,6 +212,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
   bool _dangerShown = false;
   bool _dangerSyncing = false; // سبينر «إعادة المحاولة» داخل بانر الخطر.
   DateTime? _dangerSnoozedUntil; // «إخفاء» = غفوة 30 دقيقة لا كتم دائم.
+  DateTime? _lastMaintenanceScanAt;
 
   @override
   void initState() {
@@ -229,6 +237,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       _maybeNudgeProfileCompletion();
       // (المتطلب 2-ب) فحص وعرض إشعار الحصاد اليومي الذكي إن تحققت شروطه.
       _maybeShowDailyHarvest();
+      unawaited(_runMaintenanceScans());
     });
     // (دفعة 58) المستمع العالمي لطلبات الانضمام — للمدير فقط.
     _startGlobalJoinWatcher();
@@ -371,6 +380,27 @@ class _HomeShellState extends ConsumerState<HomeShell>
     } catch (_) {}
   }
 
+  Future<void> _runMaintenanceScans() async {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    final now = DateTime.now();
+    if (_lastMaintenanceScanAt != null &&
+        now.difference(_lastMaintenanceScanAt!) < const Duration(seconds: 60)) {
+      return;
+    }
+    _lastMaintenanceScanAt = now;
+    try {
+      final repo = ref.read(repoProvider);
+      final dueCount = await repo.scanAndNotifyDueReminders();
+      final expCount = await repo.scanAndNotifyExpiringItems();
+      await AutoBackupService.scheduleLocalAutoBackupIfDue(repo);
+      if (mounted && (dueCount > 0 || expCount > 0)) {
+        ref.invalidate(notificationsProvider);
+        ref.invalidate(unreadCountProvider);
+        ref.invalidate(pendingRemindersCountProvider);
+      }
+    } catch (_) {}
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // عاد التطبيق للمقدمة بنقرة إشعار خارجي: افتح السجل المقصود فوراً.
@@ -379,6 +409,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       // إعادة تقييم اليقظة (ربما اقترن/غادر مجموعة أثناء عمل التطبيق).
       _ensureGroupKeepAlive();
       _startGlobalJoinWatcher();
+      unawaited(_runMaintenanceScans());
     }
   }
 
@@ -496,6 +527,20 @@ class _HomeShellState extends ConsumerState<HomeShell>
         return true;
       case 'account':
         _go(AppScreen.accounts);
+        final accId = int.tryParse(id);
+        if (accId != null) {
+          final acc = await ref.read(repoProvider).account(accId);
+          if (mounted && acc != null) {
+            await Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => AccountDetailScreen(accountId: accId),
+              ),
+            );
+          }
+        }
+        return true;
+      case 'reminder':
+        _go(AppScreen.reminders);
         return true;
       case 'item' || 'stockMove' || 'itemCategory':
         _go(AppScreen.inventory);
@@ -1306,6 +1351,20 @@ class _HomeShellState extends ConsumerState<HomeShell>
       showSnack(context, 'الوصول لقسم الحسابات مقيد لهذا المستخدم', error: true);
       return;
     }
+    if ((s == AppScreen.purchases || s == AppScreen.suppliers) &&
+        !isAdmin &&
+        !isAccountant &&
+        !can('edit_tx')) {
+      showSnack(context, 'الوصول للمشتريات والموردين مقيد لهذا المستخدم', error: true);
+      return;
+    }
+    if (s == AppScreen.reminders &&
+        !isAdmin &&
+        !isAccountant &&
+        !can('add_tx')) {
+      showSnack(context, 'التنبيهات والتذكيرات مقيدة لهذا المستخدم', error: true);
+      return;
+    }
     if (s == AppScreen.transactions && !isAdmin && !isAccountant && !can('edit_tx')) {
       showSnack(context, 'الوصول لقسم العمليات مقيد لهذا المستخدم', error: true);
       return;
@@ -1351,10 +1410,13 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
   Widget _body() => switch (_screen) {
         AppScreen.pos => const PosScreen(),
+        AppScreen.purchases => const PurchasesScreen(),
+        AppScreen.suppliers => const AccountsScreen(suppliersOnly: true),
         AppScreen.dashboard => DashboardScreen(onOpen: _go),
         AppScreen.accounts => const AccountsScreen(),
         AppScreen.transactions => const TransactionsScreen(),
         AppScreen.vouchers => const VouchersScreen(),
+        AppScreen.reminders => const RemindersScreen(),
         AppScreen.reports => const ReportsScreen(),
         AppScreen.inventory => const InventoryScreen(),
         AppScreen.currencies => const CurrenciesScreen(),
@@ -2673,6 +2735,9 @@ class _Drawer extends ConsumerWidget {
         AppScreen.dashboard => const Color(0xFF2563EB),
         AppScreen.transactions => const Color(0xFF0EA5E9),
         AppScreen.accounts => const Color(0xFF2563EB),
+        AppScreen.suppliers => const Color(0xFFEA580C),
+        AppScreen.purchases => const Color(0xFF0D9488),
+        AppScreen.reminders => const Color(0xFFF59E0B),
         AppScreen.reports => const Color(0xFF6366F1),
         AppScreen.settings => const Color(0xFF64748B),
         AppScreen.inventory => const Color(0xFF8B5CF6),
@@ -3061,6 +3126,7 @@ class _Drawer extends ConsumerWidget {
                         onTap: () {
                           ref.read(navAppModeProvider.notifier).setMode(NavAppMode.pos);
                           if (current != AppScreen.pos &&
+                              current != AppScreen.purchases &&
                               current != AppScreen.inventory &&
                               current != AppScreen.transactions) {
                             scheduleMicrotask(() => onSelect(AppScreen.pos));
@@ -3124,7 +3190,10 @@ class _Drawer extends ConsumerWidget {
                           }
                           ref.read(navAppModeProvider.notifier).setMode(NavAppMode.ledger);
                           if (current != AppScreen.accounts &&
+                              current != AppScreen.suppliers &&
+                              current != AppScreen.purchases &&
                               current != AppScreen.vouchers &&
+                              current != AppScreen.reminders &&
                               current != AppScreen.currencies &&
                               current != AppScreen.reports) {
                             scheduleMicrotask(() => onSelect(AppScreen.accounts));
@@ -3191,14 +3260,16 @@ class _Drawer extends ConsumerWidget {
                 ),
                 children: [
                   if (navMode == NavAppMode.pos) ...[
-                    // وضع المبيعات: نقطة البيع، إدارة المنتجات، وسجل العمليات/الفواتير فقط
+                    // وضع المبيعات: نقطة البيع، المشتريات، إدارة المنتجات، وسجل العمليات والتذكيرات
                     ..._drawerSection(
                       context,
                       'المبيعات والمنتجات',
                       const [
                         AppScreen.pos,
+                        AppScreen.purchases,
                         AppScreen.inventory,
                         AppScreen.transactions,
+                        AppScreen.reminders,
                       ],
                       items,
                       allowGroupInDrawer,
@@ -3207,15 +3278,18 @@ class _Drawer extends ConsumerWidget {
                       onSelect,
                     ),
                   ] else ...[
-                    // وضع المحاسبة: الحسابات، السندات، العملات، والتقارير فقط
+                    // وضع المحاسبة: الحسابات، الموردون، المشتريات، السندات، العملات، التقارير والتذكيرات
                     ..._drawerSection(
                       context,
                       'الدفاتر والمحاسبة',
                       const [
                         AppScreen.accounts,
+                        AppScreen.suppliers,
+                        AppScreen.purchases,
                         AppScreen.vouchers,
                         AppScreen.currencies,
                         AppScreen.reports,
+                        AppScreen.reminders,
                       ],
                       items,
                       allowGroupInDrawer,
@@ -3583,6 +3657,14 @@ class DrawerItems {
         // العملاء: للمدير أو المحاسب أو من يملك تعديل العمليات (محجوبة عن الكاشير).
         if (s == AppScreen.accounts) {
           return isAdmin || isAccountant || can('edit_tx');
+        }
+        // المشتريات والموردون: للمدير أو المحاسب أو من يملك تعديل العمليات.
+        if (s == AppScreen.purchases || s == AppScreen.suppliers) {
+          return isAdmin || isAccountant || can('edit_tx');
+        }
+        // التنبيهات والتذكيرات: لمن يملك إضافة عمليات أو المحاسب أو المدير.
+        if (s == AppScreen.reminders) {
+          return isAdmin || isAccountant || can('add_tx');
         }
         // العمليات: شاشة عمل — للمدير أو المحاسب أو من يملك تعديل العمليات.
         if (s == AppScreen.transactions) {

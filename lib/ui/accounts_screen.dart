@@ -19,7 +19,8 @@ final _balanceFilterProvider =
 
 /// شاشة الحسابات: بطاقة الملخص المالي للعملات + بحث وفلترة وقائمة الحسابات.
 class AccountsScreen extends ConsumerWidget {
-  const AccountsScreen({super.key});
+  final bool suppliersOnly;
+  const AccountsScreen({super.key, this.suppliersOnly = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -41,6 +42,7 @@ class AccountsScreen extends ConsumerWidget {
               filter: filter,
               currencies: curs,
               balanceFilter: balanceFilter,
+              suppliersOnly: suppliersOnly,
             ),
             Expanded(
               child: list.when(
@@ -88,6 +90,10 @@ class AccountsScreen extends ConsumerWidget {
                       c.code.trim().toUpperCase(): c.decimal,
                   };
                   final items = rawItems.where((it) {
+                    if (suppliersOnly &&
+                        it.account.kind != AccountKind.supplier) {
+                      return false;
+                    }
                     final dec =
                         decimals[it.account.currency.trim().toUpperCase()];
                     final bal = Fmt.roundMoney(it.balance, dec ?? 2);
@@ -105,21 +111,36 @@ class AccountsScreen extends ConsumerWidget {
 
                   if (items.isEmpty) {
                     return EmptyState(
-                      icon: Icons.people_outline,
-                      title: filter.query.isEmpty &&
-                              filter.kind == null &&
-                              balanceFilter == _BalanceFilter.all
-                          ? context.tr('لا توجد حسابات بعد')
-                          : context.tr('لا نتائج مطابقة'),
-                      message: filter.query.isEmpty &&
-                              filter.kind == null &&
-                              balanceFilter == _BalanceFilter.all
-                          ? context.tr('أضف أول حساب لعميل أو مورد')
-                          : context.tr('جرّب تغيير كلمة البحث أو الفلاتر'),
+                      icon: suppliersOnly
+                          ? Icons.local_shipping_outlined
+                          : Icons.people_outline,
+                      title: suppliersOnly
+                          ? context.tr('لا يوجد موردون بعد')
+                          : (filter.query.isEmpty &&
+                                  filter.kind == null &&
+                                  balanceFilter == _BalanceFilter.all
+                              ? context.tr('لا توجد حسابات بعد')
+                              : context.tr('لا نتائج مطابقة')),
+                      message: suppliersOnly
+                          ? context.tr('أضف أول مورد أو تاجر جملة لربطه بالمشتريات')
+                          : (filter.query.isEmpty &&
+                                  filter.kind == null &&
+                                  balanceFilter == _BalanceFilter.all
+                              ? context.tr('أضف أول حساب لعميل أو مورد')
+                              : context.tr('جرّب تغيير كلمة البحث أو الفلاتر')),
                       action: FilledButton.icon(
-                        onPressed: () => openAccountForm(context, ref),
+                        onPressed: () => openAccountForm(
+                          context,
+                          ref,
+                          presetKind:
+                              suppliersOnly ? AccountKind.supplier : null,
+                        ),
                         icon: const Icon(Icons.person_add_alt_1_rounded),
-                        label: Text(context.tr('إضافة حساب جديد')),
+                        label: Text(
+                          suppliersOnly
+                              ? context.tr('إضافة مورد جديد')
+                              : context.tr('إضافة حساب جديد'),
+                        ),
                       ),
                     );
                   }
@@ -152,11 +173,13 @@ class _EnhancedFilterBar extends ConsumerStatefulWidget {
   final AccountFilter filter;
   final List<CurrencyDef> currencies;
   final _BalanceFilter balanceFilter;
+  final bool suppliersOnly;
 
   const _EnhancedFilterBar({
     required this.filter,
     required this.currencies,
     required this.balanceFilter,
+    this.suppliersOnly = false,
   });
 
   @override
@@ -549,7 +572,12 @@ class _EnhancedFilterBarState extends ConsumerState<_EnhancedFilterBar> {
               ),
               onPressed: () {
                 Sfx.tap();
-                openAccountForm(context, ref);
+                openAccountForm(
+                  context,
+                  ref,
+                  presetKind:
+                      widget.suppliersOnly ? AccountKind.supplier : null,
+                );
               },
               child: const Icon(Icons.add, size: 22),
             ),
@@ -721,14 +749,44 @@ class _AccountCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        a.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              a.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          if (a.isSuspended && a.kind != AccountKind.supplier) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: debtRed.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(
+                                  color: debtRed.withValues(alpha: 0.4),
+                                ),
+                              ),
+                              child: const Text(
+                                'آجل موقوف',
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: debtRed,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 3),
                       Text(

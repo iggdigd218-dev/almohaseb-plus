@@ -77,7 +77,11 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
 /// الحساب في الإعدادات وشاشة الترحيب حتى يسجّل المسارَان سواءً تماماً.
 /// يُحظر إنشاء عقدة `/workspaces/{ws}` في السحابة إلا بعد استكمال كافة الحقول الإلزامية.
 Future<void> provisionCloudAfterSignIn(
-    Repo repo, WidgetRef ref, String url) async {
+  Repo repo,
+  WidgetRef ref,
+  String url, {
+  bool isExistingWorkspaceRestore = false,
+}) async {
   if (url.isEmpty) return;
   ProviderContainer? container;
   try {
@@ -89,12 +93,14 @@ Future<void> provisionCloudAfterSignIn(
       return;
     }
     final ws = await repo.activeWorkspaceId();
-    await CloudJoin.ensureOwnerMembership(repo,
-        backendUrl: url, workspaceId: ws);
-    await SubscriptionGuard.ensureTrialStarted(repo,
-        backendUrl: url, workspaceId: ws);
-    await AccountWorkspace.syncWorkspaceMetaToCloud(repo, backendUrl: url);
-    await AutoBackupService.silentWorkspaceBackup(repo, force: true);
+    final mode = await repo.workspaceMode();
+    if (mode != 'member') {
+      await CloudJoin.ensureOwnerMembership(repo,
+          backendUrl: url, workspaceId: ws);
+      await SubscriptionGuard.ensureTrialStarted(repo,
+          backendUrl: url, workspaceId: ws);
+      await AccountWorkspace.syncWorkspaceMetaToCloud(repo, backendUrl: url);
+    }
     if (container != null) {
       container.invalidate(subscriptionProvider);
     } else if (ref.context.mounted) {
@@ -103,10 +109,9 @@ Future<void> provisionCloudAfterSignIn(
   } catch (_) {
     // خلفية صامتة.
   }
-  // ══ (2026-09-22) الجلب التلقائي الكامل بعد تسجيل جوجل ══
-  // فور اكتمال الدخول: تُعاد تهيئة محرك المزامنة بالجلسة الجديدة وتُجلب
-  // كل بيانات الجهاز والمؤسسة مباشرة (دفع الطابور + سحب سحابي كامل) —
-  // لا انتظار للدورة الدورية ولا استرجاع بصمة مجهول بعد اليوم.
+  // ══ الجلب التلقائي الكامل قبل أي نسخة صامتة ══
+  // تُعاد تهيئة محرك المزامنة بالجلسة الجديدة وتُجلب كل بيانات المؤسسة
+  // أولاً قبل أخذ نسخة صامتة، لمنع رفع لقطة فارغة على منشأة مستعادة.
   try {
     final isReady = await SubscriptionGuard.isWorkspaceCloudReady(repo);
     if (!isReady) return;
@@ -121,7 +126,13 @@ Future<void> provisionCloudAfterSignIn(
     } else if (ref.context.mounted) {
       ref.invalidate(workspaceModeProvider);
     }
-    unawaited(engine.forceSyncNow());
+    await engine
+        .forceSyncNow()
+        .timeout(const Duration(seconds: 12), onTimeout: () {});
+    if (!isExistingWorkspaceRestore ||
+        await AutoBackupService.silentBackupDue(repo)) {
+      await AutoBackupService.silentWorkspaceBackup(repo, force: false);
+    }
   } catch (_) {
     // خلفية صامتة — الدورة الدورية تكمل لاحقاً.
   }

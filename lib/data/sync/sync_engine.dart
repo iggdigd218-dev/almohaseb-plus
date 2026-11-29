@@ -1546,6 +1546,7 @@ class SyncEngine {
                 EntityKind.conversation => 'conversations',
                 EntityKind.message => 'messages',
                 EntityKind.userPermission => 'user_permissions',
+                EntityKind.reminder => 'reminders',
               };
               final entityId = op.entityId;
               if (entityTable == 'transactions') {

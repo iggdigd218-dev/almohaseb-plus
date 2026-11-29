@@ -1800,6 +1800,8 @@ class AccountWorkspace {
             fromWorkspaceId: localWs,
             toWorkspaceId: remoteWs,
             resolutionMeta: resolution?.meta,
+            resolvedRole: resolution?.role ?? 'owner',
+            memberRoleCode: resolution?.memberRoleCode ?? 'admin',
           ).timeout(const Duration(seconds: 35),
               onTimeout: () => AccountLinkOutcome.failed);
           if (outcome == AccountLinkOutcome.switched) {
@@ -1926,7 +1928,11 @@ class AccountWorkspace {
     required String fromWorkspaceId,
     required String toWorkspaceId,
     Map<String, dynamic>? resolutionMeta,
+    bool knownExistingInCloud = false,
+    String resolvedRole = 'owner',
+    String memberRoleCode = 'admin',
   }) async {
+    FirebaseAuthRest.primeAccountInMemory(account);
     final root = backendUrl.replaceAll(RegExp(r'/+$'), '');
     final wsUrl = '$root/workspaces/${Uri.encodeComponent(toWorkspaceId)}';
 
@@ -2062,7 +2068,12 @@ class AccountWorkspace {
     // إذا لم توجد backup.json أو snapshot.json بعد، ولكن توجد meta.json أو subscription.json
     // أو كانت المنشأة مسجلة في السحابة وعملياتها في /operations، نبني حمولة استعادة أولية
     // ليتم التحول فوراً إلى المساحة الأصلية ويسحب CloudFirebaseTransport.pull كافة العمليات من /operations.
-    if (pulled == null && (remoteMeta != null || hasRemoteOperations)) {
+    // حمايةً للبيانات المحلية: لا يُسمح لـ knownExistingInCloud بإنشاء قشرة فارغة إلا عند
+    // التبديل إلى قاعدة معزولة فارغة مسبقاً (fromWorkspaceId == toWorkspaceId).
+    final allowKnownShell =
+        knownExistingInCloud && fromWorkspaceId == toWorkspaceId;
+    if (pulled == null &&
+        (remoteMeta != null || hasRemoteOperations || allowKnownShell)) {
       final settingsRows = <Map<String, Object?>>[];
       void addSetting(String k, Object? v) {
         final s = '${v ?? ''}'.trim();
@@ -2092,7 +2103,7 @@ class AccountWorkspace {
         addSetting('account.email', account.email.trim());
         addSetting('account.name', account.displayName);
       }
-      if (settingsRows.isNotEmpty) {
+      if (settingsRows.isNotEmpty || allowKnownShell) {
         pulled = {
           'format': 'nexora-backup',
           'data': {
@@ -2301,10 +2312,19 @@ class AccountWorkspace {
         ).timeout(const Duration(seconds: 8));
       } catch (_) {}
 
-      // 5) هوية سحابية مستقلة مقترنة بالمساحة الجديدة.
+      // 5) هوية سحابية مستقلة مقترنة بالمساحة الجديدة، مع تثبيت وضع العضوية قبل حفظ الجلسة.
+      final targetWsMode = resolvedRole == 'member' ? 'member' : 'host';
+      try {
+        await db.insert(
+          'sync_meta',
+          {'key': 'workspaceMode', 'value': targetWsMode},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      } catch (_) {}
       await FirebaseAuthRest.resetAnonymousSession(repo);
       await FirebaseAuthRest.ensureScopedAnonymous(repo, toWorkspaceId);
       await FirebaseAuthRest.initSilentAuth(repo);
+      FirebaseAuthRest.primeAccountInMemory(account);
       await FirebaseAuthRest.saveSession(repo, account);
       if (account.email.trim().isNotEmpty) {
         await repo.setSetting('account.email', account.email.trim());
@@ -2320,19 +2340,18 @@ class AccountWorkspace {
       await repo.setSetting('onboardingCompleted', '1');
       await repo.setSetting('has_completed_onboarding', '1');
       await repo.setSetting('cloudWorkspaceProvisioned', '1');
-      await repo.checkAndAutoPromoteManager();
-      await repo.ensureSelfPermissionRow(roleCode: 'admin');
-      await repo.restoreManagerOwnership();
+      if (resolvedRole == 'member') {
+        await repo.ensureSelfPermissionRow(
+          roleCode: memberRoleCode.isEmpty ? 'cashier' : memberRoleCode,
+        );
+      } else {
+        await repo.checkAndAutoPromoteManager();
+        await repo.ensureSelfPermissionRow(roleCode: 'admin');
+        await repo.restoreManagerOwnership();
+      }
       // تنظيف أي مساحات محلية يتيمة حتى تبقى مساحة واحدة فقط في الجهاز
       try {
         await repo.purgeNonEmailWorkspaces();
-      } catch (_) {}
-      try {
-        await db.insert(
-          'sync_meta',
-          {'key': 'workspaceMode', 'value': 'host'},
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
       } catch (_) {}
       return AccountLinkOutcome.switched;
     } catch (e) {
@@ -3608,10 +3627,16 @@ class AccountWorkspace {
     Repo repo, {
     required String backendUrl,
     required String targetWorkspaceId,
+    FirebaseAccount? overrideAccount,
+    Map<String, dynamic>? resolutionMeta,
+    bool knownExistingInCloud = false,
   }) async {
     final target = targetWorkspaceId.trim();
     if (target.isEmpty || target == 'default') return false;
     final currentWs = repo.requireWorkspaceId;
+    if (overrideAccount != null) {
+      FirebaseAuthRest.primeAccountInMemory(overrideAccount);
+    }
     if (target == currentWs) return true;
 
     final stBefore = await repo.settings();
@@ -3731,6 +3756,20 @@ class AccountWorkspace {
       } catch (_) {}
     }
 
+    if (overrideAccount != null && overrideAccount.email.trim().isNotEmpty) {
+      if (targetEmail.isEmpty) {
+        targetEmail = overrideAccount.email.trim().toLowerCase();
+      }
+      if (overrideAccount.uid.trim().isNotEmpty &&
+          (targetUid.isEmpty || targetUid.startsWith('email:'))) {
+        targetUid = overrideAccount.uid.trim();
+      }
+      if (targetDisplayName.isEmpty &&
+          overrideAccount.displayName.trim().isNotEmpty) {
+        targetDisplayName = overrideAccount.displayName.trim();
+      }
+    }
+
     if (targetEmail.isEmpty) targetEmail = prevEmail;
     if (targetUid.isEmpty && targetEmail == prevEmail) targetUid = prevUid;
     if (targetUid.isEmpty && targetEmail.isNotEmpty) {
@@ -3738,11 +3777,17 @@ class AccountWorkspace {
     }
     if (targetDisplayName.isEmpty) targetDisplayName = prevDisplayName;
 
-    final account = FirebaseAccount(
-      uid: targetUid,
-      email: targetEmail,
-      displayName: targetDisplayName,
-    );
+    final account = (overrideAccount != null &&
+            overrideAccount.idToken.isNotEmpty &&
+            (targetEmail.isEmpty ||
+                overrideAccount.email.trim().toLowerCase() == targetEmail))
+        ? overrideAccount
+        : FirebaseAccount(
+            uid: targetUid,
+            email: targetEmail,
+            displayName: targetDisplayName,
+          );
+    FirebaseAuthRest.primeAccountInMemory(account);
 
     // 3) إذا كانت قاعدة البيانات المعزولة للمنشأة المستهدفة فارغة محلياً، نجلب بياناتها من السحابة
     final localAccounts =
@@ -3753,13 +3798,19 @@ class AccountWorkspace {
             (stTarget['businessName'] ?? '').trim() != 'منشأتي';
 
     if (localAccounts.isEmpty && !hasLocalSetup && backendUrl.isNotEmpty) {
-      await _switchWorkspace(
+      final switchRes = await _switchWorkspace(
         repo,
         backendUrl: backendUrl,
         account: account,
         fromWorkspaceId: target,
         toWorkspaceId: target,
+        resolutionMeta: resolutionMeta,
+        knownExistingInCloud: knownExistingInCloud,
       );
+      if (switchRes == AccountLinkOutcome.failed ||
+          switchRes == AccountLinkOutcome.switchUnavailable) {
+        return false;
+      }
     } else if (backendUrl.isNotEmpty) {
       try {
         await CloudFirebaseTransport(
@@ -3778,16 +3829,31 @@ class AccountWorkspace {
             targetEmail)
         .trim()
         .toLowerCase();
-    final finalUid = (stAfter['account.uid'] ?? targetUid).trim();
+    final finalUid = (account.idToken.isNotEmpty && account.uid.isNotEmpty)
+        ? account.uid
+        : (stAfter['account.uid'] ?? targetUid).trim();
     final finalDisplayName =
         (stAfter['account.name'] ?? targetDisplayName).trim();
-    final finalAccount = FirebaseAccount(
-      uid: finalUid.isNotEmpty
-          ? finalUid
-          : (finalEmail.isNotEmpty ? 'email:${emailToKey(finalEmail)}' : ''),
-      email: finalEmail,
-      displayName: finalDisplayName,
-    );
+    final finalAccount = (account.idToken.isNotEmpty &&
+            (finalEmail.isEmpty ||
+                account.email.trim().toLowerCase() == finalEmail))
+        ? FirebaseAccount(
+            uid: finalUid.isNotEmpty ? finalUid : account.uid,
+            email: finalEmail.isNotEmpty ? finalEmail : account.email,
+            displayName: finalDisplayName.isNotEmpty
+                ? finalDisplayName
+                : account.displayName,
+            idToken: account.idToken,
+            refreshToken: account.refreshToken,
+            expiresInSeconds: account.expiresInSeconds,
+          )
+        : FirebaseAccount(
+            uid: finalUid.isNotEmpty
+                ? finalUid
+                : (finalEmail.isNotEmpty ? 'email:${emailToKey(finalEmail)}' : ''),
+            email: finalEmail,
+            displayName: finalDisplayName,
+          );
 
     if (finalAccount.uid.isNotEmpty || finalAccount.email.isNotEmpty) {
       await FirebaseAuthRest.saveSession(repo, finalAccount);

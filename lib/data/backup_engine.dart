@@ -197,6 +197,34 @@ class BackupRestoreResult {
   int get restoredRecords => restoredRecordsCount;
 }
 
+/// مدخل لنسخة احتياطية محلية محفوظة داخل مجلد المنشأة.
+class LocalBackupEntry {
+  final File file;
+  final String name;
+  final String kind; // manual | auto | safety | legacy
+  final DateTime modifiedTime;
+  final int sizeBytes;
+  final String workspaceId;
+
+  const LocalBackupEntry({
+    required this.file,
+    required this.name,
+    required this.kind,
+    required this.modifiedTime,
+    required this.sizeBytes,
+    this.workspaceId = '',
+  });
+
+  String get sizeLabel {
+    if (sizeBytes <= 0) return '';
+    if (sizeBytes < 1024) return '$sizeBytes B';
+    if (sizeBytes < 1024 * 1024) {
+      return '${(sizeBytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(sizeBytes / (1024 * 1024)).toStringAsFixed(2)} MB';
+  }
+}
+
 /// محرك النسخ الاحتياطي والاستعادة المتكامل (.nexora).
 class BackupEngine {
   BackupEngine._();
@@ -321,8 +349,16 @@ class BackupEngine {
     return 'MyAccounts_${kind}_V2_$day-$mon-$year $timePart.nexora';
   }
 
-  /// مجلد حفظ النسخ ولقطات الأمان المحلية.
-  static Future<Directory> backupsDirectory() async {
+  static String _safeWsFolder(String workspaceId) {
+    final cleaned = workspaceId.trim().replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    return cleaned.isEmpty ? 'default' : cleaned;
+  }
+
+  /// مجلد حفظ النسخ ولقطات الأمان المحلية (يدعم عزل المنشآت والنوع manual/auto).
+  static Future<Directory> backupsDirectory({
+    String? workspaceId,
+    String? kind,
+  }) async {
     if (debugBackupsDirectoryOverride != null) {
       await debugBackupsDirectoryOverride!.create(recursive: true);
       return debugBackupsDirectoryOverride!;
@@ -333,9 +369,127 @@ class BackupEngine {
     } catch (_) {
       base = Directory.systemTemp;
     }
-    final dir = Directory(p.join(base.path, 'backups'));
+    var targetPath = p.join(base.path, 'backups');
+    final cleanWs = workspaceId?.trim() ?? '';
+    if (cleanWs.isNotEmpty) {
+      targetPath = p.join(targetPath, _safeWsFolder(cleanWs));
+    }
+    final cleanKind = kind?.trim() ?? '';
+    if (cleanKind.isNotEmpty) {
+      targetPath = p.join(targetPath, cleanKind);
+    }
+    final dir = Directory(targetPath);
     await dir.create(recursive: true);
     return dir;
+  }
+
+  /// تدوير النسخ داخل مجلد محدد والاحتفاظ بعدد أقصى من النسخ الأحدث.
+  static Future<void> pruneBackupFiles(
+    Directory dir, {
+    required int keepCount,
+    bool Function(String name)? matcher,
+  }) async {
+    if (keepCount < 1 || !await dir.exists()) return;
+    try {
+      final files = <File>[];
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = p.basename(entity.path);
+        final lower = name.toLowerCase();
+        if (!lower.endsWith('.nexora') && !lower.endsWith('.db')) continue;
+        if (matcher != null && !matcher(name)) continue;
+        files.add(entity);
+      }
+      if (files.length <= keepCount) return;
+      final timed = <MapEntry<File, DateTime>>[];
+      for (final f in files) {
+        try {
+          timed.add(MapEntry(f, await f.lastModified()));
+        } catch (_) {}
+      }
+      timed.sort((a, b) => b.value.compareTo(a.value));
+      for (final old in timed.skip(keepCount)) {
+        try {
+          await old.key.delete();
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  /// إنشاء نسخة احتياطية محلية معزولة حسب المنشأة مع تدوير تلقائي:
+  /// يدوي: حد أقصى 10 نسخ — تلقائي: حد أقصى 5 نسخ.
+  static Future<File> saveScopedLocalBackup(
+    Repo repo, {
+    bool isAuto = false,
+  }) async {
+    final wsId = await repo.activeWorkspaceId();
+    final kind = isAuto ? 'auto' : 'manual';
+    final dir = await backupsDirectory(workspaceId: wsId, kind: kind);
+    final file = await createNexoraPackage(
+      repo,
+      outputDirectory: dir,
+      isAuto: isAuto,
+    );
+    await pruneBackupFiles(
+      dir,
+      keepCount: isAuto ? 5 : 10,
+      matcher: (n) => n.toLowerCase().endsWith('.nexora'),
+    );
+    return file;
+  }
+
+  /// استعراض النسخ الاحتياطية المحلية الخاصة بالمنشأة النشطة مرتبة من الأحدث للأقدم.
+  static Future<List<LocalBackupEntry>> listLocalBackups(Repo repo) async {
+    final wsId = await repo.activeWorkspaceId();
+    final out = <LocalBackupEntry>[];
+    final seenPaths = <String>{};
+
+    Future<void> scanDir(Directory dir, String kind, {bool legacyOnly = false}) async {
+      if (!await dir.exists()) return;
+      try {
+        await for (final entity in dir.list(followLinks: false)) {
+          if (entity is! File) continue;
+          final path = entity.path;
+          if (!seenPaths.add(path)) continue;
+          final name = p.basename(path);
+          final lower = name.toLowerCase();
+          if (!lower.endsWith('.nexora')) continue;
+          if (legacyOnly && !name.startsWith('MyAccounts_') && !name.startsWith(kSafetySnapshotBaseName)) {
+            continue;
+          }
+          try {
+            final stat = await entity.stat();
+            final effectiveKind = name.startsWith(kSafetySnapshotBaseName)
+                ? 'safety'
+                : (kind == 'legacy' && name.contains('_Auto_') ? 'auto' : kind);
+            out.add(LocalBackupEntry(
+              file: entity,
+              name: name,
+              kind: effectiveKind,
+              modifiedTime: stat.modified,
+              sizeBytes: stat.size,
+              workspaceId: wsId,
+            ));
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+
+    if (debugBackupsDirectoryOverride != null) {
+      await scanDir(debugBackupsDirectoryOverride!, 'manual');
+    } else {
+      final manualDir = await backupsDirectory(workspaceId: wsId, kind: 'manual');
+      final autoDir = await backupsDirectory(workspaceId: wsId, kind: 'auto');
+      final wsRootDir = await backupsDirectory(workspaceId: wsId);
+      final legacyDir = await backupsDirectory();
+      await scanDir(manualDir, 'manual');
+      await scanDir(autoDir, 'auto');
+      await scanDir(wsRootDir, 'safety');
+      await scanDir(legacyDir, 'legacy', legacyOnly: true);
+    }
+
+    out.sort((a, b) => b.modifiedTime.compareTo(a.modifiedTime));
+    return out;
   }
 
   /// 3. إنشاء حزمة محمية مضغوطة (.nexora) بصيغة Gzip:
@@ -495,7 +649,8 @@ class BackupEngine {
       await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
     } catch (_) {}
 
-    final dir = targetDir ?? await backupsDirectory();
+    final wsId = await repo.activeWorkspaceId();
+    final dir = targetDir ?? await backupsDirectory(workspaceId: wsId);
     await dir.create(recursive: true);
     final snapshotFile =
         File(p.join(dir.path, '$kSafetySnapshotBaseName.nexora'));

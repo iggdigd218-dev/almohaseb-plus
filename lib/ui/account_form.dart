@@ -17,6 +17,7 @@ Future<bool> openAccountForm(
   BuildContext context,
   WidgetRef ref, {
   Account? existing,
+  AccountKind? presetKind,
 }) async {
   final r = await showDialog<bool>(
     context: context,
@@ -30,6 +31,7 @@ Future<bool> openAccountForm(
         constraints: const BoxConstraints(maxWidth: 480),
         child: AccountFormScreen(
           existing: existing,
+          presetKind: presetKind,
           embedded: true,
         ),
       ),
@@ -40,9 +42,15 @@ Future<bool> openAccountForm(
 
 class AccountFormScreen extends ConsumerStatefulWidget {
   final Account? existing;
+  final AccountKind? presetKind;
   final bool embedded;
 
-  const AccountFormScreen({super.key, this.existing, this.embedded = false});
+  const AccountFormScreen({
+    super.key,
+    this.existing,
+    this.presetKind,
+    this.embedded = false,
+  });
 
   @override
   ConsumerState<AccountFormScreen> createState() => _State();
@@ -98,7 +106,7 @@ class _State extends ConsumerState<AccountFormScreen> {
       text: a?.creditLimit == null ? '' : Fmt.money(a!.creditLimit!, 2),
     );
     _tags = TextEditingController(text: a?.tags.join('، ') ?? '');
-    _kind = a?.kind ?? AccountKind.customer;
+    _kind = a?.kind ?? widget.presetKind ?? AccountKind.customer;
     _currency = a?.currency ?? 'YER';
     _archived = a?.archived ?? false;
     final rawNotify = (a?.notifyChannel ?? 'none').trim();

@@ -1,78 +1,413 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/accounting.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
+import '../core/models.dart';
+import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
-import 'widgets.dart';
 import 'home_shell.dart' show AppScreen;
+import 'widgets.dart';
 
-
-/// لوحة التحكم الرئيسية — تصميم مبسّط:
+/// لوحة التحكم الرئيسية — تصميم مبسّط وقابل للتخصيص المرن (ملاحظة #7):
 ///  - بطاقة ملخّص الحساب أعلى الشاشة مع سحب أفقي بين العملات.
-///  - ٦ أيقونات رئيسية كبيرة وواضحة.
-///  - قسم «أقسام أخرى» لبقية الميزات حتى لا يُخفى شيء.
+///  - شبكة بطاقات بدون تكرار الشريط السفلي (المبيعات، المشتريات، الموردون، المنتجات، الديون، التذكيرات).
+///  - زر `+` لإضافة بطاقات إضافية من الكتالوج، ضغط مطوّل للتخصيص/الحذف، وسحب وإفلات لإعادة الترتيب.
 ///  - التنبيهات وآخر العمليات.
-/// كل الأرقام تُقرأ من بيانات التطبيق الفعلية (لا قيم ثابتة).
-class DashboardScreen extends ConsumerWidget {
+class DashboardScreen extends ConsumerStatefulWidget {
   final void Function(AppScreen)? onOpen;
   const DashboardScreen({super.key, this.onOpen});
 
-  /// الأيقونات الست الرئيسية (كما في التصميم المرجعي): دوائر متدرجة بأيقونات بيضاء.
-  static const _mainTiles = <_Tile>[
-    // (3.70.0 — توحيد الثيم) تدرجات مطابقة تماماً لألوان أقسام القائمة
-    // الجانبية (_colorOf في home_shell) — لا درجات شاذة خارج اللوحة.
+  @override
+  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  static const List<String> _defaultTileIds = <String>[
+    'pos',
+    'purchases',
+    'suppliers',
+    'inventory',
+    'vouchers',
+    'reminders',
+  ];
+
+  static const List<_Tile> _catalog = <_Tile>[
     _Tile(
-      'المبيعات',
-      Icons.shopping_cart_rounded,
-      Color(0xFF22C55E),
-      Color(0xFF16A34A),
-      AppScreen.pos,
+      id: 'pos',
+      label: 'المبيعات',
+      subtitle: 'نقطة البيع السريعة',
+      icon: Icons.shopping_cart_rounded,
+      g1: Color(0xFF22C55E),
+      g2: Color(0xFF16A34A),
+      target: AppScreen.pos,
     ),
     _Tile(
-      'العملاء',
-      Icons.groups_rounded,
-      Color(0xFF3B82F6),
-      Color(0xFF2563EB),
-      AppScreen.accounts,
+      id: 'purchases',
+      label: 'المشتريات',
+      subtitle: 'بضاعة الجملة والفواتير',
+      icon: Icons.local_shipping_rounded,
+      g1: Color(0xFF14B8A6),
+      g2: Color(0xFF0D9488),
+      target: AppScreen.purchases,
     ),
     _Tile(
-      'الديون',
-      Icons.credit_card_rounded,
-      Color(0xFFFBBF24),
-      Color(0xFFF59E0B),
-      AppScreen.vouchers,
+      id: 'suppliers',
+      label: 'الموردون',
+      subtitle: 'حسابات التجار والموردين',
+      icon: Icons.store_mall_directory_rounded,
+      g1: Color(0xFFFB923C),
+      g2: Color(0xFFEA580C),
+      target: AppScreen.suppliers,
     ),
     _Tile(
-      'إدارة المنتجات',
-      Icons.inventory_2_rounded,
-      Color(0xFFA78BFA),
-      Color(0xFF8B5CF6),
-      AppScreen.inventory,
+      id: 'inventory',
+      label: 'إدارة المنتجات',
+      subtitle: 'الأصناف والمخزون والصلاحية',
+      icon: Icons.inventory_2_rounded,
+      g1: Color(0xFFA78BFA),
+      g2: Color(0xFF8B5CF6),
+      target: AppScreen.inventory,
     ),
     _Tile(
-      'المعاملات',
-      Icons.description_rounded,
-      Color(0xFF38BDF8),
-      Color(0xFF0EA5E9),
-      AppScreen.transactions,
+      id: 'vouchers',
+      label: 'السندات والديون',
+      subtitle: 'سندات القبض والصرف',
+      icon: Icons.credit_card_rounded,
+      g1: Color(0xFFFBBF24),
+      g2: Color(0xFFF59E0B),
+      target: AppScreen.vouchers,
     ),
     _Tile(
-      'التقارير',
-      Icons.bar_chart_rounded,
-      Color(0xFF818CF8),
-      Color(0xFF6366F1),
-      AppScreen.reports,
+      id: 'reminders',
+      label: 'التنبيهات والتذكيرات',
+      subtitle: 'مواعيد السداد والمتابعة',
+      icon: Icons.notifications_active_rounded,
+      g1: Color(0xFFF59E0B),
+      g2: Color(0xFFD97706),
+      target: AppScreen.reminders,
+    ),
+    _Tile(
+      id: 'transactions',
+      label: 'المعاملات والمصروفات',
+      subtitle: 'سجل القيود والمصروفات',
+      icon: Icons.description_rounded,
+      g1: Color(0xFF38BDF8),
+      g2: Color(0xFF0EA5E9),
+      target: AppScreen.transactions,
+    ),
+    _Tile(
+      id: 'accounts',
+      label: 'العملاء',
+      subtitle: 'دفتر حسابات العملاء',
+      icon: Icons.groups_rounded,
+      g1: Color(0xFF3B82F6),
+      g2: Color(0xFF2563EB),
+      target: AppScreen.accounts,
+    ),
+    _Tile(
+      id: 'reports',
+      label: 'التقارير',
+      subtitle: 'الإحصائيات والتقارير المالية',
+      icon: Icons.bar_chart_rounded,
+      g1: Color(0xFF818CF8),
+      g2: Color(0xFF6366F1),
+      target: AppScreen.reports,
+    ),
+    _Tile(
+      id: 'currencies',
+      label: 'العملات',
+      subtitle: 'أسعار الصرف والعملات',
+      icon: Icons.currency_exchange_rounded,
+      g1: Color(0xFF0EA5E9),
+      g2: Color(0xFF0284C7),
+      target: AppScreen.currencies,
+    ),
+    _Tile(
+      id: 'backup',
+      label: 'النسخ الاحتياطي',
+      subtitle: 'النسخ المحلي وGoogle Drive',
+      icon: Icons.backup_rounded,
+      g1: Color(0xFF14B8A6),
+      g2: Color(0xFF0F766E),
+      target: AppScreen.backup,
+    ),
+    _Tile(
+      id: 'chat',
+      label: 'الدردشة',
+      subtitle: 'تواصل فريق العمل',
+      icon: Icons.forum_rounded,
+      g1: Color(0xFF4ADE80),
+      g2: Color(0xFF22C55E),
+      target: AppScreen.chat,
+    ),
+    _Tile(
+      id: 'activity',
+      label: 'سجل النشاط',
+      subtitle: 'مراجعة العمليات والتعديلات',
+      icon: Icons.history_rounded,
+      g1: Color(0xFF94A3B8),
+      g2: Color(0xFF64748B),
+      target: AppScreen.activity,
+    ),
+    _Tile(
+      id: 'settings',
+      label: 'الإعدادات',
+      subtitle: 'إعدادات المنشأة والنظام',
+      icon: Icons.settings_rounded,
+      g1: Color(0xFF64748B),
+      g2: Color(0xFF475569),
+      target: AppScreen.settings,
     ),
   ];
 
+  bool _editMode = false;
+  List<String>? _localOverrideIds;
+
+  bool _isScreenAllowed(AppScreen s) {
+    final user = ref.read(currentUserProvider).valueOrNull;
+    final devRole = ref.read(deviceRoleProvider).valueOrNull?.role;
+    final canManageGroup =
+        ref.read(canManageGroupProvider).valueOrNull ?? false;
+    final wsMode = ref.read(workspaceModeProvider).valueOrNull ?? 'standalone';
+    final isOwnerAsync = ref.read(isOwnerProvider).valueOrNull;
+    final isOwner = (wsMode == 'member') ? false : (isOwnerAsync ?? true);
+    final googleLinked = ref.read(googleLinkedProvider).valueOrNull ?? false;
+    final st = ref.read(settingsProvider).valueOrNull ?? const <String, String>{};
+    final isLocalStandalone =
+        (wsMode == 'standalone' && !googleLinked) ||
+            (st['account.type'] ?? '') == 'individual';
+
+    final isDeputy = user?.role == UserRole.agent ||
+        devRole == UserRole.agent ||
+        canManageGroup;
+    final isAdmin = isDeputy ||
+        ((wsMode == 'member')
+            ? false
+            : (isOwner ||
+                (user?.role == UserRole.admin &&
+                    user?.role != UserRole.cashier &&
+                    user?.role != UserRole.viewer)));
+    final isAccountant = user?.role == UserRole.accountant;
+    bool can(String p) => isAdmin || (user == null) || user.can(p);
+
+    return switch (s) {
+      AppScreen.pos => can('add_tx'),
+      AppScreen.purchases => isAdmin || isAccountant || can('edit_tx'),
+      AppScreen.suppliers => isAdmin || isAccountant || can('edit_tx'),
+      AppScreen.inventory => can('edit_tx'),
+      AppScreen.vouchers => isAdmin || isAccountant || can('approve_vouchers'),
+      AppScreen.reminders => isAdmin || isAccountant || can('add_tx'),
+      AppScreen.transactions => isAdmin || isAccountant || can('edit_tx'),
+      AppScreen.accounts => isAdmin || isAccountant || can('edit_tx'),
+      AppScreen.reports => can('view_reports'),
+      AppScreen.currencies => can('manage_currencies'),
+      AppScreen.backup => () {
+          if (wsMode == 'member') return false;
+          if (user != null &&
+              (user.role == UserRole.cashier ||
+                  user.role == UserRole.dataentry ||
+                  user.role == UserRole.viewer ||
+                  user.role == UserRole.accountant)) {
+            return false;
+          }
+          return true;
+        }(),
+      AppScreen.chat => !isLocalStandalone,
+      AppScreen.activity => can('view_reports') || can('delete_tx'),
+      AppScreen.settings => isAdmin,
+      _ => false,
+    };
+  }
+
+  String _layoutKey() {
+    final user = ref.read(currentUserProvider).valueOrNull;
+    return 'dashboard.layout.${user?.id ?? 0}';
+  }
+
+  List<_Tile> _allowedCatalog() =>
+      _catalog.where((t) => _isScreenAllowed(t.target)).toList();
+
+  List<_Tile> _resolveActiveTiles(Map<String, String> settings) {
+    final allowed = _allowedCatalog();
+    final byId = {for (final t in allowed) t.id: t};
+
+    List<String> ids;
+    if (_localOverrideIds != null) {
+      ids = _localOverrideIds!;
+    } else {
+      final raw = (settings[_layoutKey()] ?? '').trim();
+      List<String>? parsed;
+      if (raw.isNotEmpty) {
+        try {
+          final dec = jsonDecode(raw);
+          if (dec is List) {
+            parsed = dec.map((e) => '$e').toList();
+          }
+        } catch (_) {}
+      }
+      ids = (parsed != null && parsed.isNotEmpty) ? parsed : _defaultTileIds;
+    }
+
+    final result = <_Tile>[];
+    final seen = <String>{};
+    for (final id in ids) {
+      final t = byId[id];
+      if (t != null && seen.add(id)) {
+        result.add(t);
+      }
+    }
+    // إذا كانت كل البطاقات المخصصة محجوبة عن هذا الدور، نسقط للبطاقات الافتراضية المسموحة.
+    if (result.isEmpty && _localOverrideIds == null) {
+      for (final id in _defaultTileIds) {
+        final t = byId[id];
+        if (t != null && seen.add(id)) {
+          result.add(t);
+        }
+      }
+    }
+    return result;
+  }
+
+  Future<void> _persistLayout(List<String> ids) async {
+    setState(() => _localOverrideIds = List<String>.from(ids));
+    try {
+      await ref.read(repoProvider).setSetting(_layoutKey(), jsonEncode(ids));
+      ref.invalidate(settingsProvider);
+    } catch (_) {}
+  }
+
+  Future<void> _resetToDefaults() async {
+    Sfx.tap();
+    final allowedIds = _allowedCatalog().map((t) => t.id).toSet();
+    final defaults = _defaultTileIds.where(allowedIds.contains).toList();
+    await _persistLayout(defaults);
+    if (mounted) {
+      setState(() => _editMode = false);
+      showSnack(context, 'تمت استعادة الترتيب الافتراضي للبطاقات');
+    }
+  }
+
+  Future<void> _openAddTileSheet(List<_Tile> activeTiles) async {
+    Sfx.tap();
+    final activeIds = activeTiles.map((t) => t.id).toSet();
+    final available =
+        _allowedCatalog().where((t) => !activeIds.contains(t.id)).toList();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'إضافة بطاقة إلى الشاشة الرئيسية',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'اضغط مطولاً على أي بطاقة لتخصيص الترتيب أو الحذف',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(ctx).hintColor,
+                ),
+              ),
+              const Divider(height: 18),
+              if (available.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Column(
+                    children: [
+                      const Text(
+                        'تمت إضافة جميع البطاقات المتاحة لصلاحياتك.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _resetToDefaults();
+                        },
+                        icon: const Icon(Icons.restore_rounded, size: 18),
+                        label: const Text('استعادة الترتيب الافتراضي'),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: available.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, i) {
+                      final tile = available[i];
+                      return ListTile(
+                        leading: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [tile.g1, tile.g2],
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(tile.icon, color: Colors.white, size: 21),
+                        ),
+                        title: Text(
+                          context.tr(tile.label),
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        subtitle: Text(
+                          tile.subtitle,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        trailing: const Icon(Icons.add_circle_outline_rounded),
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          final next = [...activeTiles.map((t) => t.id), tile.id];
+                          _persistLayout(next);
+                        },
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final summary = ref.watch(summaryProvider);
     final currencies = ref.watch(currenciesProvider);
     final hidden = ref.watch(hideBalancesProvider);
+    final settings = ref.watch(settingsProvider).valueOrNull ?? const {};
+    final pendingReminders =
+        ref.watch(pendingRemindersCountProvider).valueOrNull ?? 0;
+
+    // إعادة مزامنة الصلاحيات عند التغيير
+    ref.watch(currentUserProvider);
+    ref.watch(isOwnerProvider);
+    ref.watch(workspaceModeProvider);
+
+    final activeTiles = _resolveActiveTiles(settings);
 
     return RefreshIndicator(
       onRefresh: () async => bump(ref),
@@ -117,39 +452,167 @@ class DashboardScreen extends ConsumerWidget {
                     owedByUs: s.owedByUs,
                     salesByCurrency: s.salesByCurrency,
                     hidden: hidden,
-                    onToggleHidden: () {
+                    onToggleHidden: () async {
                       final next = !hidden;
                       ref.read(hideBalancesProvider.notifier).state = next;
-                      ref
-                          .read(repoProvider)
-                          .setSetting('hideBalances', next ? '1' : '0');
+                      try {
+                        await ref
+                            .read(repoProvider)
+                            .setSetting('hideBalances', next ? '1' : '0');
+                      } catch (_) {}
                     },
                   ),
-                  const SizedBox(height: 18),
-                  GridView.count(
-                    crossAxisCount: 3,
+                  const SizedBox(height: 14),
+                  if (_editMode)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Card(
+                        margin: EdgeInsets.zero,
+                        color: AppColors.primarySoftOf(context),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.drag_indicator_rounded,
+                                size: 18,
+                                color: AppColors.primaryOf(context),
+                              ),
+                              const SizedBox(width: 6),
+                              const Expanded(
+                                child: Text(
+                                  'اسحب البطاقات لتغيير مواقعها أو اضغط × للإزالة',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _resetToDefaults,
+                                child: const Text('افتراضي'),
+                              ),
+                              FilledButton(
+                                style: FilledButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: () =>
+                                    setState(() => _editMode = false),
+                                child: const Text('تم'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  GridView.builder(
+                    itemCount: activeTiles.length + 1,
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    mainAxisSpacing: 12,
-                    crossAxisSpacing: 12,
-                    childAspectRatio: 0.88,
-                    children: [
-                      for (final t in _mainTiles)
-                        _FeatureTile(
-                          tile: t,
-                          big: true,
-                          onTap: () => onOpen?.call(t.target),
-                        ),
-                    ],
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                      childAspectRatio: 0.88,
+                    ),
+                    itemBuilder: (ctx, i) {
+                      if (i == activeTiles.length) {
+                        return _AddCardTile(
+                          onTap: () => _openAddTileSheet(activeTiles),
+                        );
+                      }
+                      final t = activeTiles[i];
+                      final badgeCount =
+                          t.id == 'reminders' ? pendingReminders : 0;
+
+                      final card = _FeatureTile(
+                        tile: t,
+                        big: true,
+                        badgeCount: badgeCount,
+                        editMode: _editMode,
+                        onTap: () {
+                          if (_editMode) return;
+                          widget.onOpen?.call(t.target);
+                        },
+                        onLongPress: () {
+                          Sfx.tap();
+                          setState(() => _editMode = true);
+                        },
+                        onRemove: _editMode
+                            ? () {
+                                Sfx.tap();
+                                final next = activeTiles
+                                    .where((x) => x.id != t.id)
+                                    .map((x) => x.id)
+                                    .toList();
+                                _persistLayout(next);
+                              }
+                            : null,
+                      );
+
+                      if (!_editMode) return card;
+
+                      return DragTarget<String>(
+                        onWillAcceptWithDetails: (d) => d.data != t.id,
+                        onAcceptWithDetails: (d) {
+                          final ids = activeTiles.map((x) => x.id).toList();
+                          final fromIdx = ids.indexOf(d.data);
+                          final toIdx = ids.indexOf(t.id);
+                          if (fromIdx < 0 || toIdx < 0 || fromIdx == toIdx) {
+                            return;
+                          }
+                          final moved = ids.removeAt(fromIdx);
+                          ids.insert(toIdx, moved);
+                          Sfx.tap();
+                          _persistLayout(ids);
+                        },
+                        builder: (ctx, candidates, _) {
+                          final hovered = candidates.isNotEmpty;
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 140),
+                            decoration: hovered
+                                ? BoxDecoration(
+                                    borderRadius: BorderRadius.circular(18),
+                                    border: Border.all(
+                                      color: AppColors.primaryOf(ctx),
+                                      width: 2,
+                                    ),
+                                  )
+                                : null,
+                            child: Draggable<String>(
+                              data: t.id,
+                              feedback: SizedBox(
+                                width: 108,
+                                height: 120,
+                                child: Material(
+                                  color: Colors.transparent,
+                                  elevation: 8,
+                                  borderRadius: BorderRadius.circular(18),
+                                  child: Opacity(opacity: 0.9, child: card),
+                                ),
+                              ),
+                              childWhenDragging: Opacity(
+                                opacity: 0.3,
+                                child: card,
+                              ),
+                              child: card,
+                            ),
+                          );
+                        },
+                      );
+                    },
                   ),
                 ],
               );
             },
           ),
           const SizedBox(height: 18),
-          _Alerts(onOpen: onOpen),
+          _Alerts(onOpen: widget.onOpen),
           const SizedBox(height: 8),
-          _Recent(onOpen: onOpen),
+          _Recent(onOpen: widget.onOpen),
         ],
       ),
     );
@@ -186,9 +649,6 @@ class _CurrencyCardState extends State<_CurrencyCard> {
   final _controller = PageController();
   int _page = 0;
 
-  // (3.70.0 — توحيد الثيم) لوحة مشتقة من ألوان التطبيق المعتمدة:
-  // المحلية = primaryOf (0F766E)، SAR = infoOf، USD = violetOf، مع نسخ
-  // لينة (Soft) وتدرّجات محسوبة — تتكيف مع الفاتح/ الداكن تلقائياً.
   (Color, Color, Color, Color) _themePalette(
     String code,
     BuildContext context,
@@ -282,7 +742,6 @@ class _CurrencyCardState extends State<_CurrencyCard> {
                         ],
                       ),
                       const SizedBox(height: 3),
-                      // المبلغ البارز (صافي الرصيد لهذه العملة) + أيقونة عين مدمجة لإخفاء/إظهار الأرصدة بضغطة واحدة.
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
@@ -448,9 +907,6 @@ class _AmountPill extends StatelessWidget {
             child: Icon(arrow, size: 13, color: color),
           ),
           const SizedBox(width: 8),
-          // (الهوية البصرية) العمود يتمدد داخل الحبّة فيُقيَّد عرض النص
-          // ويُقصّ بـ ellipsis بدل تجاوز الحدّ — الخط الأعرض كشف تجاوزاً
-          // قدره 12px على شاشة 360 في اختبار التخطيط.
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -488,32 +944,161 @@ class _AmountPill extends StatelessWidget {
 }
 
 // ===========================================================================
-// عناصر الأيقونات
+// عناصر الأيقونات والبطاقات القابلة للتخصيص
 // ===========================================================================
 
 class _Tile {
+  final String id;
   final String label;
+  final String subtitle;
   final IconData icon;
   final Color g1;
   final Color g2;
   final AppScreen target;
-  const _Tile(this.label, this.icon, this.g1, this.g2, this.target);
+  const _Tile({
+    required this.id,
+    required this.label,
+    required this.subtitle,
+    required this.icon,
+    required this.g1,
+    required this.g2,
+    required this.target,
+  });
 }
 
 class _FeatureTile extends StatelessWidget {
   final _Tile tile;
   final bool big;
+  final int badgeCount;
+  final bool editMode;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final VoidCallback? onRemove;
   const _FeatureTile({
     required this.tile,
     required this.onTap,
     this.big = true,
+    this.badgeCount = 0,
+    this.editMode = false,
+    this.onLongPress,
+    this.onRemove,
   });
 
   @override
   Widget build(BuildContext context) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: Material(
+            color: AppColors.surfaceOf(context),
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: onTap,
+              onLongPress: onLongPress,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: editMode
+                        ? AppColors.primaryOf(context).withValues(alpha: 0.55)
+                        : AppColors.borderOf(context),
+                    width: editMode ? 1.5 : 1,
+                  ),
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Badge(
+                      isLabelVisible: badgeCount > 0 && !editMode,
+                      label: Text('$badgeCount'),
+                      child: Container(
+                        width: big ? 54 : 46,
+                        height: big ? 54 : 46,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [tile.g1, tile.g2],
+                          ),
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: [
+                            BoxShadow(
+                              color: tile.g2.withValues(alpha: .28),
+                              blurRadius: 12,
+                              offset: const Offset(0, 5),
+                            ),
+                          ],
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          tile.icon,
+                          color: Colors.white,
+                          size: big ? 26 : 22,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    Text(
+                      context.tr(tile.label),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: big ? 12.5 : 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textOf(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (editMode && onRemove != null)
+          PositionedDirectional(
+            top: -5,
+            end: -5,
+            child: InkWell(
+              onTap: onRemove,
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  color: AppColors.dangerOf(context),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: AppColors.surfaceOf(context),
+                    width: 2,
+                  ),
+                ),
+                child: const Icon(
+                  Icons.close_rounded,
+                  size: 14,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _AddCardTile extends StatelessWidget {
+  final VoidCallback onTap;
+  const _AddCardTile({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = AppColors.primaryOf(context);
     return Material(
-      color: AppColors.surfaceOf(context),
+      color: AppColors.surface2Of(context),
       borderRadius: BorderRadius.circular(18),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
@@ -521,45 +1106,34 @@ class _FeatureTile extends StatelessWidget {
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: AppColors.borderOf(context)),
+            border: Border.all(
+              color: primary.withValues(alpha: 0.35),
+              width: 1.2,
+            ),
           ),
           padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: big ? 54 : 46,
-                height: big ? 54 : 46,
+                width: 50,
+                height: 50,
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [tile.g1, tile.g2],
-                  ),
+                  color: primary.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: tile.g2.withValues(alpha: .28),
-                      blurRadius: 12,
-                      offset: const Offset(0, 5),
-                    ),
-                  ],
                 ),
                 alignment: Alignment.center,
-                child: Icon(
-                  tile.icon,
-                  color: Colors.white,
-                  size: big ? 26 : 22,
-                ),
+                child: Icon(Icons.add_rounded, color: primary, size: 30),
               ),
               const SizedBox(height: 7),
               Text(
-                context.tr(tile.label),
+                'إضافة بطاقة',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: big ? 13 : 12.5,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w800,
-                  color: AppColors.textOf(context),
+                  color: primary,
                 ),
               ),
             ],
@@ -571,7 +1145,7 @@ class _FeatureTile extends StatelessWidget {
 }
 
 // ===========================================================================
-// التنبيهات
+// التنبيهات وآخر العمليات
 // ===========================================================================
 
 class _Alerts extends ConsumerWidget {

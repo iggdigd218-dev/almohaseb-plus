@@ -34,6 +34,8 @@ class AutoBackupService {
   static const kTimeKey = 'backup.auto.time'; // HH:mm — لوضع «يومياً»
   static const kDriveKey = 'backup.auto.drive'; // 1|0 — وجهة Drive
   static const kLastScheduledKey = 'backup.auto.lastAt';
+  static const kLastLocalNexoraKey = 'backup.auto.lastLocalNexoraAt';
+  static const localAutoBackupInterval = Duration(hours: 24);
 
   // ==================== الثلاثي الصامت (منقول حرفياً) ====================
 
@@ -200,15 +202,10 @@ class AutoBackupService {
       }
       final src = File(path);
       if (!await src.exists()) return null;
-      Directory base;
-      try {
-        base = await getApplicationDocumentsDirectory();
-      } catch (_) {
-        base = Directory.systemTemp;
-      }
-      final dir =
-          await Directory('${base.path}${Platform.pathSeparator}backups')
-              .create(recursive: true);
+      final dir = await BackupEngine.backupsDirectory(
+        workspaceId: repo.requireWorkspaceId,
+        kind: 'auto',
+      );
       final dest =
           '${dir.path}${Platform.pathSeparator}${snapshotName(repo.requireWorkspaceId, DateTime.now())}';
       var vacuumed = false;
@@ -225,7 +222,7 @@ class AutoBackupService {
         } catch (_) {}
         await src.copy(dest);
       }
-      // (دفعة التدقيق) دورة فورية بعد كل لقطة: نُبقي أحدث 10 فقط.
+      // تدوير فوري بعد كل لقطة: نُبقي أحدث 5 نسخ تلقائية لكل منشأة.
       await _pruneLocalBackups(dir);
       return dest;
     } catch (_) {
@@ -233,12 +230,10 @@ class AutoBackupService {
     }
   }
 
-  /// (دفعة التدقيق) تدوير النسخ المحلية: يُبقي أحدث 10 ملفات لكل نمط
-  /// (backup_*.db وMyAccounts_Auto_*.nexora) — كانت اللقطات تتراكم بلا
-  /// سقف (لقطة كل ساعتين) حتى يمتلئ تخزين الجهاز. لا يرمي استثناءات أبداً.
+  /// تدوير النسخ المحلية التلقائية: يُبقي أحدث 5 ملفات لكل نمط داخل مجلد المنشأة.
   static Future<void> _pruneLocalBackups(Directory dir) async {
     try {
-      const keepPerPattern = 10;
+      const keepPerPattern = 5;
       const patterns = ['backup_', 'MyAccounts_Auto_'];
       final entities = await dir.list().toList();
       for (final pattern in patterns) {
@@ -303,31 +298,74 @@ class AutoBackupService {
     } catch (_) {}
   }
 
-  /// دورة نسخ مجدولة كاملة: لقطة محلية + حزمة (.nexora) إلى Drive (مجاني دائماً عند توفر
-  /// تسجيل الدخول، وحصراً للمدير أو الحساب الفردي).
+  /// دورة نسخ مجدولة كاملة: لقطة/حزمة محلية معزولة (بحد أقصى 5) + حزمة (.nexora) إلى Drive.
   static Future<void> runScheduled(Repo repo) async {
     if (!await repo.canAccessBackupAndRestore()) return;
     final st = await repo.settings();
+    final wsId = await repo.activeWorkspaceId();
+    final storeName = (st['businessName'] ?? '').trim();
     final file = await takeLocalSnapshot(repo);
-    if (file != null && (st[kDriveKey] ?? '1') == '1') {
+    File? autoPkg;
+    try {
+      autoPkg = await BackupEngine.saveScopedLocalBackup(repo, isAuto: true);
+    } catch (_) {}
+    if ((file != null || autoPkg != null) && (st[kDriveKey] ?? '1') == '1') {
       try {
         final svc = GoogleDriveService.instance;
         if (await svc.restoreSession() != null) {
-          final pkg = await BackupEngine.createNexoraPackage(
-            repo,
-            isAuto: true,
+          final pkg = autoPkg ??
+              await BackupEngine.createNexoraPackage(
+                repo,
+                isAuto: true,
+              );
+          await svc.uploadLatest(
+            pkg,
+            auto: true,
+            workspaceId: wsId,
+            storeName: storeName,
           );
-          await svc.uploadLatest(pkg, auto: true);
         }
       } catch (_) {}
-      // (دفعة التدقيق) تنظيف حزم Auto المؤقتة القديمة بعد محاولة الرفع.
       await _pruneTempAutoPackages();
     }
-    // (4) إيقاف اللقطات الشاملة والفحص العشوائي (No Full Dumps):
-    // تم تعطيل رفع اللقطة الكاملة تلقائياً إلى Firebase RTDB في الخلفية
-    // للاعتماد التام على المزامنة الذكية التراكمية (Delta-Sync) ومنع هدر البيانات.
-    await repo.setSetting(
-        kLastScheduledKey, DateTime.now().toIso8601String());
+    final nowIso = DateTime.now().toIso8601String();
+    await repo.setSetting(kLastScheduledKey, nowIso);
+    await repo.setSetting(kLastLocalNexoraKey, nowIso);
+  }
+
+  /// فحص دوري خفيف عند تشغيل التطبيق أو العودة من الخلفية:
+  /// يأخذ نسخة تلقائية محلية `.nexora` للمنشأة النشطة كل 24 ساعة (بحد أقصى 5 نسخ).
+  static Future<void> scheduleLocalAutoBackupIfDue(Repo repo) async {
+    try {
+      if (!await repo.canAccessBackupAndRestore()) return;
+      final st = await repo.settings();
+      if ((st[kModeKey] ?? '') == 'off') return;
+      final last = DateTime.tryParse(st[kLastLocalNexoraKey] ?? '');
+      if (last != null &&
+          DateTime.now().difference(last) < localAutoBackupInterval) {
+        return;
+      }
+      final wsId = await repo.activeWorkspaceId();
+      final storeName = (st['businessName'] ?? '').trim();
+      final pkg = await BackupEngine.saveScopedLocalBackup(repo, isAuto: true);
+      await repo.setSetting(
+        kLastLocalNexoraKey,
+        DateTime.now().toIso8601String(),
+      );
+      if ((st[kDriveKey] ?? '1') == '1') {
+        try {
+          final svc = GoogleDriveService.instance;
+          if (await svc.restoreSession() != null) {
+            await svc.uploadLatest(
+              pkg,
+              auto: true,
+              workspaceId: wsId,
+              storeName: storeName,
+            );
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
   }
 
   /// المدخل الموحّد للمحرك: يشغّل الجدول المحلي/Drive إن حان،
@@ -338,6 +376,7 @@ class AutoBackupService {
         await runScheduled(repo);
         return;
       }
+      await scheduleLocalAutoBackupIfDue(repo);
     } catch (_) {}
   }
 }

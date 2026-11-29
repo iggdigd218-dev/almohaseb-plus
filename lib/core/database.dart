@@ -26,7 +26,7 @@ class AppDatabase {
   static Future<Database>? _opening;
   static String _activeWorkspaceId = defaultWorkspaceIdConst;
   static bool _isTestOverride = false;
-  static const int _version = 30;
+  static const int _version = 31;
 
   /// مفتاح التخزين الدائم للمنشأة النشطة في SharedPreferences
   static const String kPrefActiveWorkspaceId = 'nexora_active_workspace_id';
@@ -593,6 +593,10 @@ class AppDatabase {
         archived        INTEGER NOT NULL DEFAULT 0,
         image           TEXT DEFAULT '',
         notify_channel  TEXT NOT NULL DEFAULT 'whatsapp',
+        is_suspended    INTEGER NOT NULL DEFAULT 0,
+        suspended_at    TEXT DEFAULT '',
+        suspended_reason TEXT DEFAULT '',
+        suspended_by    INTEGER,
         deleted_at      TEXT DEFAULT '',
         deleted_by      INTEGER,
         restore_op_id   TEXT DEFAULT '',
@@ -632,6 +636,7 @@ class AppDatabase {
         created_by_user_id INTEGER,
         cashier_name TEXT DEFAULT '',
         original_tx_id TEXT,
+        doc_kind     TEXT DEFAULT '',
         date         TEXT NOT NULL,
         deleted_at   TEXT DEFAULT '',
         deleted_by   INTEGER,
@@ -655,10 +660,16 @@ class AppDatabase {
     // قواعد قديمة أنشأت الجدول قبل v20 بدون عمود التجزئة — أضفه (idempotent).
     await _addColumn(db, 'transactions', 'attachment_hash', "TEXT DEFAULT ''");
     await _addColumn(db, 'transactions', 'original_tx_id', 'TEXT');
+    await _addColumn(db, 'transactions', 'doc_kind', "TEXT DEFAULT ''");
     await _tryCreateIndex(
       db,
       'idx_tx_original_tx_id',
       'CREATE INDEX IF NOT EXISTS idx_tx_original_tx_id ON transactions(original_tx_id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_tx_doc_kind',
+      'CREATE INDEX IF NOT EXISTS idx_tx_doc_kind ON transactions(doc_kind)',
     );
 
     // ---------- السندات ----------
@@ -846,6 +857,19 @@ class AppDatabase {
       'CREATE INDEX IF NOT EXISTS idx_tx_items_tx ON transaction_items(tx_id)',
     );
 
+    // ---------- التنبيهات والتذكيرات اليدوية ----------
+    await db.execute(createRemindersSql);
+    await _tryCreateIndex(
+      db,
+      'idx_rem_ws_due',
+      'CREATE INDEX IF NOT EXISTS idx_rem_ws_due ON reminders(workspace_id, due_at)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_rem_acc',
+      'CREATE INDEX IF NOT EXISTS idx_rem_acc ON reminders(account_id)',
+    );
+
     // ---------- الإعدادات ----------
     await db.execute('''
       CREATE TABLE IF NOT EXISTS settings (
@@ -942,6 +966,10 @@ class AppDatabase {
       // (3.98.39 / D1-D2) عمود exclude_from_shortages + فهرس الأصناف
       // + فهرس الفئات المركّب — idempotent تماماً.
       await migrateToV30(db);
+    } catch (_) {}
+    try {
+      // (3.98.63 / v31) تعليق الآجل + الصلاحية + المشتريات + تكلفة الفواتير + التذكيرات.
+      await migrateToV31(db);
     } catch (_) {}
     try {
       // (2026-09-26) أعمدة حالة الحذف والنشاط للأصناف (is_deleted, is_active)
@@ -1411,6 +1439,7 @@ class AppDatabase {
         is_deleted    INTEGER NOT NULL DEFAULT 0,
         is_active     INTEGER NOT NULL DEFAULT 1,
         exclude_from_shortages INTEGER NOT NULL DEFAULT 0,
+        expiry_date   TEXT DEFAULT '',
         deleted_at    TEXT DEFAULT '',
         deleted_by    INTEGER,
         restore_op_id TEXT DEFAULT '',
@@ -1439,17 +1468,40 @@ class AppDatabase {
 
   static const createTransactionItemsSql = '''
       CREATE TABLE IF NOT EXISTS transaction_items (
-        id          INTEGER PRIMARY KEY AUTOINCREMENT,
-        tx_id       INTEGER NOT NULL,
-        workspace_id TEXT NOT NULL DEFAULT 'default',
-        item_id     INTEGER,
-        name        TEXT NOT NULL,
-        unit        TEXT NOT NULL DEFAULT 'حبة',
-        quantity    REAL NOT NULL CHECK (quantity > 0),
-        unit_price  REAL NOT NULL CHECK (unit_price >= 0),
-        total       REAL NOT NULL CHECK (total >= 0),
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        tx_id         INTEGER NOT NULL,
+        workspace_id  TEXT NOT NULL DEFAULT 'default',
+        item_id       INTEGER,
+        name          TEXT NOT NULL,
+        unit          TEXT NOT NULL DEFAULT 'حبة',
+        quantity      REAL NOT NULL CHECK (quantity > 0),
+        unit_price    REAL NOT NULL CHECK (unit_price >= 0),
+        total         REAL NOT NULL CHECK (total >= 0),
+        cost_price    REAL NOT NULL DEFAULT 0,
+        cost_currency TEXT DEFAULT '',
         FOREIGN KEY (tx_id) REFERENCES transactions (id) ON DELETE CASCADE,
         FOREIGN KEY (item_id) REFERENCES items (id) ON DELETE SET NULL
+      )''';
+
+  static const createRemindersSql = '''
+      CREATE TABLE IF NOT EXISTS reminders (
+        id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id       TEXT NOT NULL DEFAULT 'default',
+        account_id         INTEGER,
+        title              TEXT NOT NULL,
+        note               TEXT DEFAULT '',
+        due_at             TEXT NOT NULL,
+        repeat_rule        TEXT DEFAULT '',
+        status             TEXT NOT NULL DEFAULT 'pending',
+        notify_locally     INTEGER NOT NULL DEFAULT 1,
+        notified_at        TEXT DEFAULT '',
+        created_by_user_id INTEGER,
+        deleted_at         TEXT DEFAULT '',
+        deleted_by         INTEGER,
+        restore_op_id      TEXT DEFAULT '',
+        created_at         TEXT NOT NULL,
+        updated_at         TEXT NOT NULL,
+        FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE SET NULL
       )''';
 
   /// ترقية المخطط مع الحفاظ على كل البيانات القائمة.
@@ -1963,6 +2015,10 @@ class AppDatabase {
     if (from < 30) {
       await migrateToV30(db);
     }
+    // ====== v31: تعليق الآجل، صلاحية المنتجات، فواتير المشتريات، تكلفة الفاتورة، التذكيرات ======
+    if (from < 31) {
+      await migrateToV31(db);
+    }
     // ====== v17: ضمان المخطط الكامل عند كل فتح (إصلاح قواعد ويندوز الناقصة) ======
     // أي جدول ناقص من بناء سابق يُنشأ، والبذرة idempotent. هذا يغلق نهائيًا
     // خطأ "table workspaces already exists" و"تعذّر تحميل الفئات/الإعدادات".
@@ -2365,7 +2421,73 @@ class AppDatabase {
     try {
       await db.insert(
         'sync_meta',
-        {'key': 'schema_ensured_v', 'value': '$_version'},
+        {'key': 'schema_ensured_v', 'value': '30'},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } catch (_) {}
+  }
+
+  /// (3.98.63 — v31) Migration v30 → v31:
+  ///  • أعمدة تعليق البيع الآجل على الحسابات (`is_suspended`, `suspended_at`, `suspended_reason`, `suspended_by`).
+  ///  • حقل تاريخ الصلاحية الاختياري للأصناف (`items.expiry_date`) وفهرسه.
+  ///  • حفظ تكلفة الوحدة وقت البيع (`transaction_items.cost_price`, `cost_currency`) لأرباح نقطة البيع.
+  ///  • تصنيف نوع المستند (`transactions.doc_kind`) لفصل فواتير المشتريات عن المبيعات.
+  ///  • جدول التذكيرات والتنبيهات اليدوية (`reminders`).
+  /// idempotent بالكامل: آمنة عند كل فتح وبعد استعادة أي نسخة احتياطية قديمة.
+  static Future<void> migrateToV31(Database db) async {
+    await _addColumn(
+      db,
+      'accounts',
+      'is_suspended',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
+    await _addColumn(db, 'accounts', 'suspended_at', "TEXT DEFAULT ''");
+    await _addColumn(db, 'accounts', 'suspended_reason', "TEXT DEFAULT ''");
+    await _addColumn(db, 'accounts', 'suspended_by', 'INTEGER');
+
+    await _addColumn(db, 'items', 'expiry_date', "TEXT DEFAULT ''");
+    await _tryCreateIndex(
+      db,
+      'idx_items_expiry',
+      'CREATE INDEX IF NOT EXISTS idx_items_expiry ON items(expiry_date)',
+    );
+
+    await _addColumn(
+      db,
+      'transaction_items',
+      'cost_price',
+      'REAL NOT NULL DEFAULT 0',
+    );
+    await _addColumn(
+      db,
+      'transaction_items',
+      'cost_currency',
+      "TEXT DEFAULT ''",
+    );
+
+    await _addColumn(db, 'transactions', 'doc_kind', "TEXT DEFAULT ''");
+    await _tryCreateIndex(
+      db,
+      'idx_tx_doc_kind',
+      'CREATE INDEX IF NOT EXISTS idx_tx_doc_kind ON transactions(doc_kind)',
+    );
+
+    await db.execute(createRemindersSql);
+    await _tryCreateIndex(
+      db,
+      'idx_rem_ws_due',
+      'CREATE INDEX IF NOT EXISTS idx_rem_ws_due ON reminders(workspace_id, due_at)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_rem_acc',
+      'CREATE INDEX IF NOT EXISTS idx_rem_acc ON reminders(account_id)',
+    );
+
+    try {
+      await db.insert(
+        'sync_meta',
+        {'key': 'schema_ensured_v', 'value': '31'},
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     } catch (_) {}
@@ -2377,6 +2499,9 @@ class AppDatabase {
   static Future<void> ensureLatestColumns(Database db) async {
     try {
       await migrateToV30(db);
+    } catch (_) {}
+    try {
+      await migrateToV31(db);
     } catch (_) {}
     await _healCatalogDates(db);
     try {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +21,7 @@ import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/pos_cart.dart';
 import '../data/providers.dart';
+import '../data/repository.dart' show AccountCreditSuspendedException;
 import '../data/sync/subscription_guard.dart' show Feature;
 import 'barcode_scanner.dart';
 import 'pos_gate.dart';
@@ -269,6 +271,19 @@ class _PosScreenState extends ConsumerState<PosScreen>
       showSnack(context,
           '⚠️ «${item.name}»: البيع تجاوز الرصيد الدفتري (رصيد سالب)',
           error: true, silent: true);
+    } else if (item.isExpired) {
+      showSnack(
+        context,
+        '⚠️ تنبيه: الصنف «${item.name}» منتهي الصلاحية (${item.expiryDate})',
+        error: true,
+        silent: true,
+      );
+    } else if (item.isExpiringSoon()) {
+      showSnack(
+        context,
+        '⏳ تنبيه: صلاحية «${item.name}» قريبة الانتهاء (${item.expiryDate})',
+        silent: true,
+      );
     }
     Sfx.click();
   }
@@ -3009,6 +3024,12 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   final needsAccount = _payment != _PosPayment.cash;
                   final accountMissing = needsAccount &&
                       (_selectedCustomerId == null || isGenericCashCustomer);
+                  final accountSuspended = needsAccount &&
+                      selectedAccount != null &&
+                      selectedAccount.kind != AccountKind.supplier &&
+                      selectedAccount.isSuspended;
+                  final isOwnerNow =
+                      ref.watch(isOwnerProvider).valueOrNull ?? false;
                   final paidNow = _payment == _PosPayment.partial
                       ? (Fmt.parseAmount(
                               ThousandsFormatter.strip(_paidCtrl.text)) ??
@@ -3396,6 +3417,122 @@ class _PosScreenState extends ConsumerState<PosScreen>
                       ),
                     ],
 
+                    // تحذير إيقاف البيع الآجل المؤقت — يمنع البيع الآجل/الجزئي مع إمكانية طلب التفعيل.
+                    if (accountSuspended)
+                      Container(
+                        margin: const EdgeInsets.only(top: 10),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.dangerOf(context)
+                              .withValues(alpha: .10),
+                          border:
+                              Border.all(color: AppColors.dangerOf(context)),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.block_rounded,
+                                    size: 18,
+                                    color: AppColors.dangerOf(context)),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'البيع الآجل موقوف مؤقتاً لهذا العميل',
+                                    style: TextStyle(
+                                      color: AppColors.dangerOf(context),
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (selectedAccount.suspendedReason.trim().isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'السبب: ${selectedAccount.suspendedReason.trim()}',
+                                style: TextStyle(
+                                  color: AppColors.dangerOf(context),
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                if (!isOwnerNow)
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        foregroundColor:
+                                            AppColors.dangerOf(context),
+                                      ),
+                                      onPressed: () async {
+                                        try {
+                                          await ref
+                                              .read(repoProvider)
+                                              .requestCreditReactivation(
+                                                selectedAccount.id!,
+                                              );
+                                          if (mounted) {
+                                            showSnack(
+                                              context,
+                                              'تم إرسال طلب إعادة التفعيل لمدير المنشأة ✅',
+                                            );
+                                          }
+                                        } catch (e) {
+                                          if (mounted) {
+                                            showSnack(context, '$e',
+                                                error: true);
+                                          }
+                                        }
+                                      },
+                                      icon: const Icon(
+                                        Icons.notifications_active_outlined,
+                                        size: 16,
+                                      ),
+                                      label: const Text(
+                                        'طلب تفعيل من المدير',
+                                        style: TextStyle(fontSize: 11.5),
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                      onPressed: () async {
+                                        await ref
+                                            .read(repoProvider)
+                                            .setAccountCreditSuspended(
+                                              selectedAccount.id!,
+                                              suspended: false,
+                                            );
+                                        bump(ref);
+                                        setSheetState(() {});
+                                      },
+                                      icon: const Icon(
+                                        Icons.lock_open_rounded,
+                                        size: 16,
+                                      ),
+                                      label: const Text(
+                                        'إعادة تفعيل الآجل',
+                                        style: TextStyle(fontSize: 11.5),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+
                     // تحذير تجاوز حد الائتمان — قبل السماح بالتأكيد.
                     if (needsAccount && _selectedCustomerId != null)
                       FutureBuilder<_CreditCheck?>(
@@ -3697,7 +3834,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
               width: double.infinity,
               height: 46,
               child: FilledButton.icon(
-                onPressed: (_saving || accountMissing || partialInvalid)
+                onPressed: (_saving ||
+                        accountMissing ||
+                        accountSuspended ||
+                        partialInvalid)
                     ? null
                     : () => _executeSale(ctx),
                 icon: _saving
@@ -3804,6 +3944,21 @@ class _PosScreenState extends ConsumerState<PosScreen>
         showSnack(
           context,
           'يجب اختيار أو تسجيل حساب عميل لتسجيل المديونية/المتبقي الآجل',
+          error: true,
+          silent: true,
+        );
+        return;
+      }
+      if (acc.isSuspended && acc.kind != AccountKind.supplier) {
+        Sfx.reject();
+        if (!mounted) return;
+        showSnack(
+          context,
+          AccountCreditSuspendedException(
+            accountId: acc.id!,
+            accountName: acc.name,
+            reason: acc.suspendedReason,
+          ).toString(),
           error: true,
           silent: true,
         );
@@ -4076,7 +4231,9 @@ class _PosScreenState extends ConsumerState<PosScreen>
     } catch (e) {
       if (mounted) {
         Sfx.error();
-        final msg = e is StateError ? e.message : 'تعذّر إتمام الفاتورة: $e';
+        final msg = e is AccountCreditSuspendedException
+            ? e.toString()
+            : (e is StateError ? e.message : 'تعذّر إتمام الفاتورة: $e');
         showSnack(
           context,
           msg,
@@ -5481,6 +5638,7 @@ class _PosSalesSummarySheetState extends ConsumerState<_PosSalesSummarySheet> {
   String? _selectedDeviceId;
   int? _selectedUserId;
   String _breakdownTab = 'timeline'; // 'timeline' | 'section' | 'category' | 'item' | 'device' | 'user'
+  int? _selectedTimelineIndex;
 
   @override
   void initState() {
@@ -5526,8 +5684,10 @@ class _PosSalesSummarySheetState extends ConsumerState<_PosSalesSummarySheet> {
         currency: _selectedCurrency == 'all' ? null : _selectedCurrency,
       );
       if (!mounted) return;
+      final tl = (res['timeline'] as List?) ?? const [];
       setState(() {
         _data = res;
+        _selectedTimelineIndex = tl.isNotEmpty ? tl.length - 1 : null;
         _loading = false;
       });
     } catch (_) {
@@ -5584,6 +5744,8 @@ class _PosSalesSummarySheetState extends ConsumerState<_PosSalesSummarySheet> {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final allowed = _data['allowed'] == true;
+    final isOwner = (ref.watch(isOwnerProvider).valueOrNull ?? false) &&
+        (_data['isOwner'] == true);
     final invoiceCount = (_data['invoiceCount'] as int?) ?? 0;
     final returnCount = (_data['returnCount'] as int?) ?? 0;
     final grossByCur =
@@ -5596,6 +5758,9 @@ class _PosSalesSummarySheetState extends ConsumerState<_PosSalesSummarySheet> {
         (_data['cashByCurrency'] as Map<String, double>?) ?? const {};
     final creditByCur =
         (_data['creditByCurrency'] as Map<String, double>?) ?? const {};
+    final profitByCur = isOwner
+        ? ((_data['profitByCurrency'] as Map<String, double>?) ?? const {})
+        : const <String, double>{};
     final currencies = {
       ...grossByCur.keys,
       ...netByCur.keys,
@@ -6066,6 +6231,132 @@ class _PosSalesSummarySheetState extends ConsumerState<_PosSalesSummarySheet> {
                           ),
                         )
                       else ...[
+                        // بطاقة إجمالي / صافي الأرباح — حصرية لمدير المنشأة فقط ومخفية تماماً عن الأعضاء
+                        if (isOwner && currencies.isNotEmpty)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topRight,
+                                end: Alignment.bottomLeft,
+                                colors: [
+                                  const Color(0xFF059669)
+                                      .withValues(alpha: 0.14),
+                                  const Color(0xFF0EA5E9)
+                                      .withValues(alpha: 0.08),
+                                ],
+                              ),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: const Color(0xFF059669)
+                                    .withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.insights_rounded,
+                                      color: Color(0xFF059669),
+                                      size: 20,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        l10n.tr(
+                                          'إجمالي / صافي الأرباح',
+                                          'Total / Net Profit',
+                                        ),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 14.5,
+                                        ),
+                                      ),
+                                    ),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF059669)
+                                            .withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.admin_panel_settings_outlined,
+                                            size: 13,
+                                            color: Color(0xFF047857),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            l10n.tr('للمدير فقط', 'Owner Only'),
+                                            style: const TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: Color(0xFF047857),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                for (final code in currencies) ...[
+                                  () {
+                                    final prof = profitByCur[code] ?? 0.0;
+                                    final isNeg = prof < 0;
+                                    return Padding(
+                                      padding: const EdgeInsets.only(bottom: 4),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            '${l10n.tr('صافي الربح', 'Net Profit')} ($code)',
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.text2Of(context),
+                                            ),
+                                          ),
+                                          Text(
+                                            '${Fmt.money(prof)} $code',
+                                            style: TextStyle(
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.w900,
+                                              color: isNeg
+                                                  ? AppColors.dangerOf(context)
+                                                  : const Color(0xFF059669),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  }(),
+                                ],
+                                const SizedBox(height: 4),
+                                Text(
+                                  l10n.tr(
+                                    'يُحسب من فرق سعر البيع وتكلفة الصنف مع خصم المرتجعات والخصومات ضمن الفلاتر الحالية.',
+                                    'Calculated from sale price minus item cost after returns & discounts.',
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.text2Of(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
                         // ملخص العملات (صافي المبيعات، نقداً، آجل، المرتجعات)
                         for (final code in currencies) ...[
                           Container(
@@ -6219,7 +6510,12 @@ class _PosSalesSummarySheetState extends ConsumerState<_PosSalesSummarySheet> {
                               ),
                               const SizedBox(height: 12),
                               if (_breakdownTab == 'timeline')
-                                _buildTimelineChart(context, timeline, l10n)
+                                _buildTimelineChart(
+                                  context,
+                                  timeline,
+                                  l10n,
+                                  isOwner: isOwner,
+                                )
                               else if (_breakdownTab == 'section')
                                 _buildPercentageList(context, bySection, l10n)
                               else if (_breakdownTab == 'category')
@@ -6331,8 +6627,9 @@ class _PosSalesSummarySheetState extends ConsumerState<_PosSalesSummarySheet> {
   Widget _buildTimelineChart(
     BuildContext context,
     List<Map<String, Object?>> timeline,
-    L10n l10n,
-  ) {
+    L10n l10n, {
+    required bool isOwner,
+  }) {
     if (timeline.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 16),
@@ -6344,61 +6641,238 @@ class _PosSalesSummarySheetState extends ConsumerState<_PosSalesSummarySheet> {
         ),
       );
     }
+
+    final isRetFocus = _invoiceType == 'return';
+    final values = <double>[
+      for (final r in timeline)
+        ((isRetFocus ? r['returns'] : r['net']) as num?)?.toDouble() ?? 0.0,
+    ];
+    final returnValues = <double>[
+      for (final r in timeline) ((r['returns']) as num?)?.toDouble() ?? 0.0,
+    ];
+    final hasAnyReturns = !isRetFocus && returnValues.any((v) => v > 0);
+    final selIdx = (_selectedTimelineIndex != null &&
+            _selectedTimelineIndex! >= 0 &&
+            _selectedTimelineIndex! < timeline.length)
+        ? _selectedTimelineIndex!
+        : (timeline.length - 1);
+    final selRow = timeline[selIdx];
+    final selLabel = '${selRow['label'] ?? ''}';
+    final selSales = ((selRow['sales'] as num?) ?? 0).toDouble();
+    final selReturns = ((selRow['returns'] as num?) ?? 0).toDouble();
+    final selNet = ((selRow['net'] as num?) ?? 0).toDouble();
+    final selCount = ((selRow['count'] as num?) ?? 0).toInt();
+    final selRetCount = ((selRow['returnCount'] as num?) ?? 0).toInt();
+    final selPct = ((selRow['percent'] as num?) ?? 0).toDouble();
+    final selDelta = ((selRow['delta'] as num?) ?? 0).toDouble();
+    final selDeltaPct = (selRow['deltaPercent'] as num?)?.toDouble();
+    final selProfit = isOwner ? (selRow['profit'] as num?)?.toDouble() : null;
+
+    final primaryColor =
+        isRetFocus ? const Color(0xFFD97706) : AppColors.primaryOf(context);
+    const returnLineColor = Color(0xFFD97706);
+
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final row in timeline) ...[
-          () {
-            final label = '${row['label'] ?? ''}';
-            final sales = ((row['sales'] as num?) ?? 0).toDouble();
-            final returns = ((row['returns'] as num?) ?? 0).toDouble();
-            final count = ((row['count'] as num?) ?? 0).toInt();
-            final retCount = ((row['returnCount'] as num?) ?? 0).toInt();
-            final pct = ((row['percent'] as num?) ?? 0).toDouble();
-            final isRetFocus = _invoiceType == 'return';
-            final val = isRetFocus ? returns : sales;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+        // بطاقة تفاصيل النقطة المحددة باللمس مع سهم ونسبة التغير
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: AppColors.surface2Of(context),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.borderOf(context)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '$label (${isRetFocus ? '$retCount مرتجع' : '$count فاتورة'})',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        '${Fmt.money(val)} (${pct.toStringAsFixed(1)}%)',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w900,
-                          color: AppColors.textOf(context),
-                        ),
-                      ),
-                    ],
+                  Icon(Icons.touch_app_outlined,
+                      size: 15, color: primaryColor),
+                  const SizedBox(width: 6),
+                  Text(
+                    selLabel,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 13,
+                    ),
                   ),
-                  const SizedBox(height: 4),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: LinearProgressIndicator(
-                      value: (pct / 100.0).clamp(0.0, 1.0),
-                      minHeight: 8,
-                      backgroundColor: AppColors.borderOf(context),
-                      color: isRetFocus
-                          ? const Color(0xFFD97706)
-                          : AppColors.primaryOf(context),
+                  const SizedBox(width: 8),
+                  if (selDeltaPct != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: (selDelta >= 0
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFFEF4444))
+                            .withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        selDelta == 0
+                            ? '• 0%'
+                            : '${selDelta > 0 ? '▲' : '▼'} ${Fmt.money(selDelta.abs())} (${selDeltaPct >= 0 ? '+' : ''}${selDeltaPct.toStringAsFixed(1)}%)',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: selDelta > 0
+                              ? const Color(0xFF059669)
+                              : (selDelta < 0
+                                  ? const Color(0xFFDC2626)
+                                  : AppColors.text2Of(context)),
+                        ),
+                      ),
+                    ),
+                  const Spacer(),
+                  Text(
+                    '${selPct.toStringAsFixed(1)}%',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: primaryColor,
                     ),
                   ),
                 ],
               ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  Text(
+                    '${l10n.tr('المبيعات', 'Sales')}: ${Fmt.money(selSales)} ($selCount)',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (selReturns > 0 || selRetCount > 0)
+                    Text(
+                      '${l10n.tr('المرتجع', 'Returns')}: ${Fmt.money(selReturns)} ($selRetCount)',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFFD97706),
+                      ),
+                    ),
+                  Text(
+                    '${l10n.tr('الصافي', 'Net')}: ${Fmt.money(selNet)}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w900,
+                      color: primaryColor,
+                    ),
+                  ),
+                  if (selProfit != null)
+                    Text(
+                      '${l10n.tr('الربح', 'Profit')}: ${Fmt.money(selProfit)}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF059669),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        LayoutBuilder(
+          builder: (ctx, box) {
+            final minChartWidth = box.maxWidth;
+            final desiredWidth =
+                math.max(minChartWidth, timeline.length * 42.0);
+            void pickAt(double dx) {
+              if (timeline.isEmpty) return;
+              const hPad = 18.0;
+              final usable = (desiredWidth - hPad * 2).clamp(1.0, desiredWidth);
+              final ratio = ((dx - hPad) / usable).clamp(0.0, 1.0);
+              final idx = timeline.length == 1
+                  ? 0
+                  : (ratio * (timeline.length - 1)).round();
+              if (idx != _selectedTimelineIndex) {
+                setState(() => _selectedTimelineIndex = idx);
+              }
+            }
+
+            return Directionality(
+              textDirection: TextDirection.ltr,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (d) => pickAt(d.localPosition.dx),
+                  onHorizontalDragUpdate: (d) => pickAt(d.localPosition.dx),
+                  child: SizedBox(
+                    width: desiredWidth,
+                    height: 205,
+                    child: CustomPaint(
+                      painter: _SalesTimelinePainter(
+                        timeline: timeline,
+                        values: values,
+                        secondaryValues: hasAnyReturns ? returnValues : null,
+                        selectedIndex: selIdx,
+                        primaryColor: primaryColor,
+                        secondaryColor: returnLineColor,
+                        gridColor: AppColors.borderOf(context),
+                        labelColor: AppColors.text2Of(context),
+                        surfaceColor: AppColors.surfaceOf(context),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             );
-          }(),
-        ],
+          },
+        ),
+        const SizedBox(height: 6),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 10,
+              height: 3,
+              decoration: BoxDecoration(
+                color: primaryColor,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              isRetFocus
+                  ? l10n.tr('المرتجعات', 'Returns')
+                  : l10n.tr('صافي المبيعات', 'Net Sales'),
+              style: TextStyle(fontSize: 11, color: AppColors.text2Of(context)),
+            ),
+            if (hasAnyReturns) ...[
+              const SizedBox(width: 14),
+              Container(
+                width: 10,
+                height: 3,
+                decoration: BoxDecoration(
+                  color: returnLineColor,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                l10n.tr('المرتجعات', 'Returns'),
+                style:
+                    TextStyle(fontSize: 11, color: AppColors.text2Of(context)),
+              ),
+            ],
+            const SizedBox(width: 10),
+            Text(
+              l10n.tr('• المس النقاط للتفاصيل', '• Touch points for details'),
+              style: TextStyle(fontSize: 10.5, color: AppColors.text3Of(context)),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -6520,4 +6994,208 @@ class _PosCrumbSep extends StatelessWidget {
       ),
     );
   }
+}
+
+class _SalesTimelinePainter extends CustomPainter {
+  final List<Map<String, Object?>> timeline;
+  final List<double> values;
+  final List<double>? secondaryValues;
+  final int selectedIndex;
+  final Color primaryColor;
+  final Color secondaryColor;
+  final Color gridColor;
+  final Color labelColor;
+  final Color surfaceColor;
+
+  const _SalesTimelinePainter({
+    required this.timeline,
+    required this.values,
+    this.secondaryValues,
+    required this.selectedIndex,
+    required this.primaryColor,
+    required this.secondaryColor,
+    required this.gridColor,
+    required this.labelColor,
+    required this.surfaceColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.isEmpty) return;
+    const topPad = 18.0;
+    const bottomPad = 30.0;
+    const hPad = 18.0;
+    final chartH = math.max(10.0, size.height - topPad - bottomPad);
+    final chartW = math.max(10.0, size.width - hPad * 2);
+
+    var maxVal = 0.0;
+    for (final v in values) {
+      if (v > maxVal) maxVal = v;
+    }
+    if (secondaryValues != null) {
+      for (final v in secondaryValues!) {
+        if (v > maxVal) maxVal = v;
+      }
+    }
+    if (maxVal <= 0) maxVal = 1.0;
+
+    final gridPaint = Paint()
+      ..color = gridColor.withValues(alpha: 0.55)
+      ..strokeWidth = 1;
+    for (var i = 0; i <= 3; i++) {
+      final y = topPad + (chartH * i / 3.0);
+      canvas.drawLine(
+        Offset(hPad, y),
+        Offset(size.width - hPad, y),
+        gridPaint,
+      );
+      if (i == 0 || i == 2) {
+        final vLabel = Fmt.money(maxVal * (1.0 - i / 3.0), 0);
+        final tp = TextPainter(
+          text: TextSpan(
+            text: vLabel,
+            style: TextStyle(color: labelColor, fontSize: 9.5),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        tp.paint(canvas, Offset(hPad, y - tp.height - 1));
+      }
+    }
+
+    Offset pointAt(int i, double val) {
+      final x = values.length == 1
+          ? hPad + chartW / 2
+          : hPad + (chartW * i / (values.length - 1));
+      final norm = (val / maxVal).clamp(0.0, 1.0);
+      final y = topPad + chartH - (norm * chartH);
+      return Offset(x, y);
+    }
+
+    final pts = <Offset>[
+      for (var i = 0; i < values.length; i++) pointAt(i, values[i]),
+    ];
+
+    // خط ثانوي للمرتجعات عند وجودها
+    if (secondaryValues != null && secondaryValues!.length == values.length) {
+      final secPts = <Offset>[
+        for (var i = 0; i < secondaryValues!.length; i++)
+          pointAt(i, secondaryValues![i]),
+      ];
+      final secPath = Path()..moveTo(secPts.first.dx, secPts.first.dy);
+      for (var i = 1; i < secPts.length; i++) {
+        secPath.lineTo(secPts[i].dx, secPts[i].dy);
+      }
+      canvas.drawPath(
+        secPath,
+        Paint()
+          ..color = secondaryColor.withValues(alpha: 0.85)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
+
+    // مساحة التدرج أسفل المنحنى الأساسي
+    final areaPath = Path()..moveTo(pts.first.dx, topPad + chartH);
+    for (final p in pts) {
+      areaPath.lineTo(p.dx, p.dy);
+    }
+    areaPath.lineTo(pts.last.dx, topPad + chartH);
+    areaPath.close();
+    canvas.drawPath(
+      areaPath,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            primaryColor.withValues(alpha: 0.28),
+            primaryColor.withValues(alpha: 0.02),
+          ],
+        ).createShader(Rect.fromLTWH(hPad, topPad, chartW, chartH)),
+    );
+
+    // المنحنى الرئيسي
+    final linePath = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (var i = 1; i < pts.length; i++) {
+      final prev = pts[i - 1];
+      final cur = pts[i];
+      final midX = (prev.dx + cur.dx) / 2;
+      linePath.cubicTo(midX, prev.dy, midX, cur.dy, cur.dx, cur.dy);
+    }
+    canvas.drawPath(
+      linePath,
+      Paint()
+        ..color = primaryColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // خط عمودي على النقطة المحددة
+    final selPt = pts[selectedIndex.clamp(0, pts.length - 1)];
+    canvas.drawLine(
+      Offset(selPt.dx, topPad),
+      Offset(selPt.dx, topPad + chartH),
+      Paint()
+        ..color = primaryColor.withValues(alpha: 0.45)
+        ..strokeWidth = 1.2,
+    );
+
+    // نقاط البيانات والتسميات السفلية
+    final step = values.length <= 8
+        ? 1
+        : (values.length <= 16 ? 2 : (values.length / 8).ceil());
+    for (var i = 0; i < pts.length; i++) {
+      final p = pts[i];
+      final isSel = i == selectedIndex;
+      if (isSel || values[i] > 0 || values.length <= 14) {
+        canvas.drawCircle(
+          p,
+          isSel ? 5.5 : 3.0,
+          Paint()..color = isSel ? primaryColor : surfaceColor,
+        );
+        canvas.drawCircle(
+          p,
+          isSel ? 5.5 : 3.0,
+          Paint()
+            ..color = isSel ? surfaceColor : primaryColor
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = isSel ? 2.2 : 1.8,
+        );
+      }
+
+      if (i % step == 0 || i == pts.length - 1 || isSel) {
+        final rawLabel = '${timeline[i]['label'] ?? ''}';
+        final shortLabel = rawLabel.length >= 10
+            ? rawLabel.substring(5) // MM-DD
+            : rawLabel;
+        final tp = TextPainter(
+          text: TextSpan(
+            text: shortLabel,
+            style: TextStyle(
+              color: isSel ? primaryColor : labelColor,
+              fontSize: 9.5,
+              fontWeight: isSel ? FontWeight.w900 : FontWeight.w500,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        tp.paint(
+          canvas,
+          Offset(
+            (p.dx - tp.width / 2).clamp(2.0, size.width - tp.width - 2.0),
+            topPad + chartH + 8,
+          ),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SalesTimelinePainter oldDelegate) =>
+      oldDelegate.selectedIndex != selectedIndex ||
+      oldDelegate.values != values ||
+      oldDelegate.primaryColor != primaryColor;
 }

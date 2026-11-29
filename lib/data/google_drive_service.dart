@@ -28,12 +28,16 @@ class GoogleDriveBackupInfo {
   final String name;
   final DateTime? modifiedTime;
   final int? sizeBytes;
+  final String workspaceId;
+  final String storeName;
 
   const GoogleDriveBackupInfo({
     this.id = '',
     required this.name,
     this.modifiedTime,
     this.sizeBytes,
+    this.workspaceId = '',
+    this.storeName = '',
   });
 
   String get sizeLabel {
@@ -65,12 +69,16 @@ class _DriveFile {
   final String name;
   final DateTime? modifiedTime;
   final int? sizeBytes;
+  final String workspaceId;
+  final String storeName;
 
   const _DriveFile({
     required this.id,
     required this.name,
     this.modifiedTime,
     this.sizeBytes,
+    this.workspaceId = '',
+    this.storeName = '',
   });
 
   GoogleDriveBackupInfo toPublicInfo() => GoogleDriveBackupInfo(
@@ -78,6 +86,8 @@ class _DriveFile {
         name: name,
         modifiedTime: modifiedTime,
         sizeBytes: sizeBytes,
+        workspaceId: workspaceId,
+        storeName: storeName,
       );
 }
 
@@ -223,14 +233,44 @@ class GoogleDriveService {
     }
   }
 
-  Future<GoogleDriveBackupInfo?> latestBackup() async {
+  static const int maxDriveBackupsPerWorkspace = 5;
+
+  List<GoogleDriveBackupInfo> _scopeBackupsForWorkspace(
+    List<GoogleDriveBackupInfo> items,
+    String? workspaceId,
+  ) {
+    final target = workspaceId?.trim() ?? '';
+    if (target.isEmpty || target == 'default') return items;
+    final matching = <GoogleDriveBackupInfo>[];
+    final legacy = <GoogleDriveBackupInfo>[];
+    for (final b in items) {
+      final bWs = b.workspaceId.trim();
+      if (bWs == target) {
+        matching.add(b);
+      } else if (bWs.isEmpty) {
+        // التوافق الخلفي: النسخ القديمة التي لم تُوسَم بمعرف منشأة تبقى متاحة
+        legacy.add(b);
+      }
+      // أما النسخ الموسومة صراحة لمعرف منشأة أخرى فتُستبعد لمنع التداخل
+    }
+    return [...matching, ...legacy];
+  }
+
+  Future<GoogleDriveBackupInfo?> latestBackup({String? workspaceId}) async {
     if (debugListBackupsOverride != null) {
-      final list = await debugListBackupsOverride!();
+      final list = _scopeBackupsForWorkspace(
+        await debugListBackupsOverride!(),
+        workspaceId,
+      );
       return list.isEmpty ? null : list.first;
     }
     return _withDrive((client, headers) async {
-      final files = await _listMatchingBackups(client, headers, pageSize: 10);
-      if (files.isNotEmpty) return files.first.toPublicInfo();
+      final files = await _listMatchingBackups(client, headers, pageSize: 25);
+      final scoped = _scopeBackupsForWorkspace(
+        files.map((f) => f.toPublicInfo()).toList(),
+        workspaceId,
+      );
+      if (scoped.isNotEmpty) return scoped.first;
       final file = await _findBackup(client, headers);
       return file?.toPublicInfo();
     });
@@ -238,25 +278,35 @@ class GoogleDriveService {
 
   /// جلب قائمة النسخ الاحتياطية الحديثة المطابقة لبادئة التطبيق من Google Drive
   /// مرتبة من الأحدث إلى الأقدم لعرضها في نافذة الاستعراض المدمجة (Drive Backup Picker).
-  Future<List<GoogleDriveBackupInfo>> listBackups({int pageSize = 50}) async {
+  Future<List<GoogleDriveBackupInfo>> listBackups({
+    int pageSize = 50,
+    String? workspaceId,
+  }) async {
     if (debugListBackupsOverride != null) {
       final list = await debugListBackupsOverride!();
-      return list
+      final filtered = list
           .where((item) => matchesAppBackupPrefix(item.name))
           .toList();
+      return _scopeBackupsForWorkspace(filtered, workspaceId);
     }
     return _withDrive((client, headers) async {
       final files =
           await _listMatchingBackups(client, headers, pageSize: pageSize);
-      return files.map((f) => f.toPublicInfo()).toList();
+      return _scopeBackupsForWorkspace(
+        files.map((f) => f.toPublicInfo()).toList(),
+        workspaceId,
+      );
     });
   }
 
-  /// يرفع نسخة احتياطية جديدة باسم مؤرخ دقيق (أو يحدّث النسخة) على Google Drive.
+  /// يرفع نسخة احتياطية جديدة باسم مؤرخ دقيق (أو يحدّث النسخة) على Google Drive
+  /// مع ربطها بالمنشأة وتدوير النسخ القديمة للمنشأة للاحتفاظ بأحدث 5 نسخ.
   Future<GoogleDriveBackupInfo> uploadLatest(
     io.File localFile, {
     bool auto = false,
     String? customFileName,
+    String? workspaceId,
+    String? storeName,
   }) async {
     if (!await localFile.exists()) {
       throw const GoogleDriveException('ملف النسخة المحلي غير موجود.');
@@ -264,6 +314,8 @@ class GoogleDriveService {
     final bytes = await localFile.readAsBytes();
     final targetName =
         customFileName ?? formatDriveBackupFileName(auto: auto);
+    final cleanWs = workspaceId?.trim() ?? '';
+    final cleanStore = storeName?.trim() ?? '';
     return _withDrive((client, headers) async {
       String? newlyCreatedId;
       try {
@@ -271,9 +323,14 @@ class GoogleDriveService {
           client,
           headers,
           fileName: targetName,
+          workspaceId: cleanWs,
+          storeName: cleanStore,
         );
         newlyCreatedId = created.id;
         final updated = await _uploadContent(client, headers, created, bytes);
+        if (cleanWs.isNotEmpty && cleanWs != 'default') {
+          await _pruneWorkspaceBackups(client, headers, workspaceId: cleanWs);
+        }
         return updated.toPublicInfo();
       } catch (_) {
         if (newlyCreatedId != null) {
@@ -289,16 +346,42 @@ class GoogleDriveService {
     });
   }
 
+  Future<void> _pruneWorkspaceBackups(
+    http.Client client,
+    Map<String, String> headers, {
+    required String workspaceId,
+  }) async {
+    try {
+      final all = await _listMatchingBackups(client, headers, pageSize: 50);
+      final sameWorkspace = all
+          .where((f) => f.workspaceId.trim() == workspaceId.trim())
+          .toList();
+      if (sameWorkspace.length <= maxDriveBackupsPerWorkspace) return;
+      for (final old in sameWorkspace.skip(maxDriveBackupsPerWorkspace)) {
+        try {
+          await client.delete(
+            _fileUri('/files/${Uri.encodeComponent(old.id)}'),
+            headers: headers,
+          );
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
   /// يرفع ملف نسخة احتياطية باسم مخصص أو مؤرخ إلى Google Drive.
   Future<GoogleDriveBackupInfo> uploadBackupFile(
     io.File localFile, {
     String? fileName,
     bool auto = false,
+    String? workspaceId,
+    String? storeName,
   }) =>
       uploadLatest(
         localFile,
         auto: auto,
         customFileName: fileName,
+        workspaceId: workspaceId,
+        storeName: storeName,
       );
 
   /// ينزّل نسخة محددة بمعرّفها (أو أحدث نسخة إن كان المعرّف فارغاً) إلى ملف مؤقت.
@@ -521,7 +604,14 @@ class GoogleDriveService {
     http.Client client,
     Map<String, String> headers, {
     String fileName = backupFileName,
+    String workspaceId = '',
+    String storeName = '',
   }) async {
+    final appProps = <String, String>{
+      'app': 'nexora',
+      if (workspaceId.trim().isNotEmpty) 'workspaceId': workspaceId.trim(),
+      if (storeName.trim().isNotEmpty) 'storeName': storeName.trim(),
+    };
     // محاولة الإنشاء داخل appDataFolder أولاً
     var response = await client.post(
       _fileUri('/files', {'fields': _fileFields}),
@@ -530,6 +620,7 @@ class GoogleDriveService {
         'name': fileName,
         'mimeType': _mimeType,
         'parents': ['appDataFolder'],
+        'appProperties': appProps,
       }),
     );
 
@@ -541,7 +632,11 @@ class GoogleDriveService {
           ...headers,
           'Content-Type': 'application/json; charset=utf-8',
         },
-        body: jsonEncode({'name': fileName, 'mimeType': _mimeType}),
+        body: jsonEncode({
+          'name': fileName,
+          'mimeType': _mimeType,
+          'appProperties': appProps,
+        }),
       );
     }
 
@@ -586,12 +681,21 @@ class GoogleDriveService {
       throw const GoogleDriveException('معرّف ملف Google Drive مفقود.');
     }
     final modified = json['modifiedTime'];
+    final props = json['appProperties'];
+    var wsId = '';
+    var store = '';
+    if (props is Map) {
+      wsId = '${props['workspaceId'] ?? props['workspace_id'] ?? ''}'.trim();
+      store = '${props['storeName'] ?? props['store_name'] ?? ''}'.trim();
+    }
     return _DriveFile(
       id: id,
       name: json['name'] is String ? json['name'] as String : backupFileName,
       modifiedTime:
           modified is String ? DateTime.tryParse(modified)?.toLocal() : null,
       sizeBytes: int.tryParse('${json['size'] ?? ''}'),
+      workspaceId: wsId,
+      storeName: store,
     );
   }
 

@@ -126,6 +126,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   int? _rootId; // الفئة الرئيسية المختارة (null = الكل)
   int? _subId; // الفئة الفرعية المختارة (null = كل ما تحت الرئيسية)
   bool _selectionMode = false;
+  bool _expiryOnly = false;
   final Set<int> _selectedItemIds = <int>{};
   StreamSubscription<int>? _syncBusSub;
 
@@ -236,6 +237,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     final out = items.where((it) {
       // استثناء صريح للأصناف المحذوفة
       if (it.isDeleted) return false;
+      if (_expiryOnly && (!it.hasExpiry || (!it.isExpired && !it.isExpiringSoon()))) {
+        return false;
+      }
       if (ids != null) {
         if (_sectionId == kGeneralSectionId && _rootId == null) {
           final isUncategorized = it.categoryId == null || it.categoryId == 0;
@@ -465,6 +469,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
               _rootId = null;
               _subId = null;
               _sectionId = null;
+              _expiryOnly = false;
             });
           },
           icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
@@ -780,6 +785,54 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                           ),
                         ),
                       ),
+                      if (items.any((it) =>
+                              !it.isDeleted &&
+                              !it.archived &&
+                              it.hasExpiry &&
+                              (it.isExpired || it.isExpiringSoon())) ||
+                          _expiryOnly) ...[
+                        const SizedBox(width: 4),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => setState(() => _expiryOnly = !_expiryOnly),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _expiryOnly
+                                  ? Colors.orange.withValues(alpha: 0.18)
+                                  : Colors.orange.withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: _expiryOnly
+                                    ? Colors.orange.shade700
+                                    : Colors.orange.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.event_busy_outlined,
+                                  size: 13,
+                                  color: Colors.orange.shade800,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  'الصلاحية (${items.where((it) => !it.isDeleted && !it.archived && it.hasExpiry && (it.isExpired || it.isExpiringSoon())).length})',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.orange.shade900,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
@@ -2706,6 +2759,33 @@ class _ItemTile extends ConsumerWidget {
                             text: badge,
                           ),
                         _Meta(icon: Icons.straighten, text: item.unit),
+                        if (item.hasExpiry &&
+                            (item.isExpired || item.isExpiringSoon()))
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: (item.isExpired
+                                      ? Colors.red
+                                      : Colors.orange)
+                                  .withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(
+                              item.isExpired
+                                  ? 'منتهي ${item.expiryDate}'
+                                  : 'ينتهي ${item.expiryDate}',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: item.isExpired
+                                    ? Colors.red.shade700
+                                    : Colors.orange.shade800,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 7),
@@ -3507,6 +3587,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
   int? _categoryId;
   int? _sectionId;
   String? _image;
+  String _expiryDate = '';
   int? _nextPlu;
   bool _includeInShortages = true;
   bool _saving = false;
@@ -3521,6 +3602,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
     _categoryId = widget.presetCategoryId ?? i?.categoryId;
     _sectionId = widget.presetSectionId ?? i?.sectionId;
     _image = i?.image ?? '';
+    _expiryDate = i?.expiryDate ?? '';
     _includeInShortages = !(i?.excludeFromShortages ?? false);
     _name = TextEditingController(text: i?.name ?? '');
     _sku = TextEditingController(text: i?.sku ?? '');
@@ -3704,6 +3786,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
       quantity: parsedQty,
       minQuantity: Fmt.parseAmount(_min.text) ?? 0,
       excludeFromShortages: !_includeInShortages,
+      expiryDate: _expiryDate.trim(),
       category: category?.name ?? 'عام',
       notes: _notes.text.trim(),
     );
@@ -4368,6 +4451,84 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 8),
+            // ══ حقل اختياري ومختصر لتاريخ الصلاحية (لا يثقل الأصناف بدون صلاحية) ══
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () async {
+                final initial = safeParseNullableDateTime(_expiryDate) ??
+                    DateTime.now().add(const Duration(days: 180));
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: initial,
+                  firstDate: DateTime(2020),
+                  lastDate: DateTime(2100),
+                );
+                if (picked != null && mounted) {
+                  final formatted =
+                      '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                  setState(() => _expiryDate = formatted);
+                }
+              },
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: _expiryDate.isEmpty
+                      ? AppColors.surface2Of(context)
+                      : AppColors.primarySoftOf(context),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: _expiryDate.isEmpty
+                        ? AppColors.borderOf(context)
+                        : AppColors.primaryOf(context).withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.event_available_outlined,
+                      size: 17,
+                      color: _expiryDate.isEmpty
+                          ? AppColors.text3Of(context)
+                          : AppColors.primaryOf(context),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _expiryDate.isEmpty
+                            ? 'تاريخ الصلاحية (اختياري — اضغط للتحديد)'
+                            : 'تاريخ الصلاحية: $_expiryDate',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: _expiryDate.isEmpty
+                              ? FontWeight.w500
+                              : FontWeight.w700,
+                          color: _expiryDate.isEmpty
+                              ? AppColors.text2Of(context)
+                              : AppColors.textOf(context),
+                        ),
+                      ),
+                    ),
+                    if (_expiryDate.isNotEmpty)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => setState(() => _expiryDate = ''),
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 17,
+                            color: AppColors.dangerOf(context),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
                   ],
                 ),

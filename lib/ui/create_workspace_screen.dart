@@ -203,15 +203,41 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
             ),
           );
           if (openExisting == true && mounted) {
+            try {
+              ref.read(syncEngineProvider).stop();
+            } catch (_) {}
             final restored = await AccountWorkspace.switchToExistingWorkspace(
               repo,
               backendUrl: url,
               targetWorkspaceId: existingWs,
+              overrideAccount: authedAccount,
+              knownExistingInCloud: url.isNotEmpty,
             );
             if (restored) {
               await repo.setSetting('account.type', 'enterprise');
               await repo.setSetting(kOnboardingDoneKey, '1');
               await repo.setSetting('onboardingCompleted', '1');
+              if (authedAccount != null) {
+                await FirebaseAuthRest.saveSession(repo, authedAccount);
+              }
+              try {
+                final engine = ref.read(syncEngineProvider);
+                engine.stop();
+                await engine.start();
+                await engine
+                    .forceSyncNow()
+                    .timeout(const Duration(seconds: 10), onTimeout: () {});
+              } catch (_) {}
+              ref.invalidate(googleLinkedProvider);
+              ref.invalidate(currentUserProvider);
+              ref.invalidate(deviceRoleProvider);
+              ref.invalidate(effectivePermissionsProvider);
+              ref.invalidate(canManageGroupProvider);
+              ref.invalidate(settingsProvider);
+              ref.invalidate(isOwnerProvider);
+              ref.invalidate(workspaceModeProvider);
+              ref.invalidate(subscriptionProvider);
+              bump(ref);
               if (!mounted) return;
               Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
                 MaterialPageRoute(
@@ -239,9 +265,20 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           deviceFingerprint: hwFp,
           phone: fullPhone,
         ).timeout(
-          const Duration(seconds: 7),
-          onTimeout: () => const CloudWorkspaceResolution.notFound(),
+          const Duration(seconds: 10),
+          onTimeout: () => const CloudWorkspaceResolution.timeout(),
         );
+
+        if (preCheck.isNetworkOrTimeoutError) {
+          if (!mounted) return;
+          setState(() {
+            _busy = false;
+            _errorMsg =
+                'تعذر الاتصال بالسحابة أو انتهت مهلة الفحص؛ يرجى التحقق من اتصال الإنترنت والمحاولة مجدداً.';
+          });
+          Sfx.error();
+          return;
+        }
 
         if (preCheck.found && preCheck.workspaceId.isNotEmpty) {
           final existingWs = preCheck.workspaceId;
@@ -292,15 +329,42 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           );
 
           if (confirmed == true && mounted) {
+            try {
+              ref.read(syncEngineProvider).stop();
+            } catch (_) {}
             final restored = await AccountWorkspace.switchToExistingWorkspace(
               repo,
               backendUrl: url,
               targetWorkspaceId: existingWs,
+              overrideAccount: authedAccount,
+              resolutionMeta: preCheck.meta,
+              knownExistingInCloud: true,
             );
             if (restored) {
               await repo.setSetting('account.type', 'enterprise');
               await repo.setSetting(kOnboardingDoneKey, '1');
               await repo.setSetting('onboardingCompleted', '1');
+              if (authedAccount != null) {
+                await FirebaseAuthRest.saveSession(repo, authedAccount);
+              }
+              try {
+                final engine = ref.read(syncEngineProvider);
+                engine.stop();
+                await engine.start();
+                await engine
+                    .forceSyncNow()
+                    .timeout(const Duration(seconds: 10), onTimeout: () {});
+              } catch (_) {}
+              ref.invalidate(googleLinkedProvider);
+              ref.invalidate(currentUserProvider);
+              ref.invalidate(deviceRoleProvider);
+              ref.invalidate(effectivePermissionsProvider);
+              ref.invalidate(canManageGroupProvider);
+              ref.invalidate(settingsProvider);
+              ref.invalidate(isOwnerProvider);
+              ref.invalidate(workspaceModeProvider);
+              ref.invalidate(subscriptionProvider);
+              bump(ref);
               if (mounted) {
                 Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
                   MaterialPageRoute(
@@ -310,6 +374,14 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               }
               return;
             }
+            if (mounted) {
+              setState(() {
+                _busy = false;
+                _errorMsg =
+                    'تعذّر فتح المنشأة السابقة واستعادة بياناتها. تأكد من الاتصال بالإنترنت وحاول مرة أخرى.';
+              });
+            }
+            return;
           } else {
             if (mounted) {
               setState(() {
