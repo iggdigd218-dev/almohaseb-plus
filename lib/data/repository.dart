@@ -2810,7 +2810,7 @@ class Repo {
       double txProfitDelta = 0.0;
       if (isOwner && matchedLines.isNotEmpty) {
         var totalRawLineRev = 0.0;
-        var matchedRawRev = 0.0;
+        var eligibleRawRev = 0.0;
         var matchedCost = 0.0;
         for (final l in txLines) {
           final qty = ((l['quantity'] as num?) ?? 1).toDouble();
@@ -2826,7 +2826,6 @@ class Repo {
           final lineTotal = ((l['total'] as num?) ??
                   (qty * ((l['unit_price'] as num?) ?? 0)))
               .toDouble();
-          matchedRawRev += lineTotal;
           final savedCost = ((l['cost_price'] as num?) ?? 0).toDouble();
           final currentCost = ((im?['buy_price'] as num?) ?? 0).toDouble();
           final unitCost = savedCost > 0 ? savedCost : currentCost;
@@ -2834,21 +2833,28 @@ class Repo {
           final costCur = rawCostCur.isNotEmpty
               ? rawCostCur
               : '${im?['currency'] ?? t.currency}'.trim();
-          if (unitCost > 0 &&
-              (costCur.isEmpty ||
-                  costCur.toUpperCase() == t.currency.toUpperCase())) {
-            matchedCost += unitCost * qty;
+          final sameCurrencyCost = unitCost <= 0 ||
+              costCur.isEmpty ||
+              costCur.toUpperCase() == t.currency.toUpperCase();
+          if (sameCurrencyCost) {
+            eligibleRawRev += lineTotal;
+            if (unitCost > 0) {
+              matchedCost += unitCost * qty;
+            }
           }
         }
+        final discountFactor =
+            (totalRawLineRev > 0 && t.amount < totalRawLineRev)
+                ? (t.amount / totalRawLineRev)
+                : 1.0;
         final double effectiveRevForProfit;
-        if (sectionId == null && categoryId == null && itemId == null) {
+        if (sectionId == null &&
+            categoryId == null &&
+            itemId == null &&
+            eligibleRawRev == totalRawLineRev) {
           effectiveRevForProfit = t.amount;
         } else {
-          final discountFactor =
-              (totalRawLineRev > 0 && t.amount < totalRawLineRev)
-                  ? (t.amount / totalRawLineRev)
-                  : 1.0;
-          effectiveRevForProfit = matchedRawRev * discountFactor;
+          effectiveRevForProfit = eligibleRawRev * discountFactor;
         }
         final txProfit = effectiveRevForProfit - matchedCost;
         txProfitDelta = isRet ? -txProfit : txProfit;
@@ -3634,6 +3640,7 @@ class Repo {
       // تحديداً (موسومة [#ret:<id>]) فيُحسم أثرها من الرصيد ويُرفع التصحيح
       // للسحابة. المرتجعات القديمة غير الموسومة لا تُمس إطلاقاً (توافق خلفي:
       // لم تكن تُغيّر الرصيد أصلاً فلا يصح خصمها عند حذفها).
+      final deletedCompanionPayments = <Map<String, Object?>>[];
       if (!isSaleType && itemRows.isNotEmpty) {
         final docKind = '${rows.first['doc_kind'] ?? ''}'.trim();
         final origIdField = '${rows.first['original_tx_id'] ?? ''}'.trim();
@@ -3652,7 +3659,7 @@ class Repo {
               await _deleteStockMoveRowInTxn(txn, rec, tagged.first);
             }
           }
-          // حذف أي دفعة نقدية مرافقة مرتبطة بهذه الفاتورة
+          // حذف أي دفعة نقدية مرافقة مرتبطة بهذه الفاتورة مع حفظها في حمولة السلة
           final companionRows = await txn.query(
             'transactions',
             where:
@@ -3662,6 +3669,7 @@ class Repo {
           for (final comp in companionRows) {
             final compId = (comp['id'] as num?)?.toInt();
             if (compId == null) continue;
+            deletedCompanionPayments.add(Map<String, Object?>.from(comp));
             await txn.update(
               'transactions',
               {'deleted_at': now, 'deleted_by': _currentUserId, 'updated_at': now},
@@ -3724,6 +3732,8 @@ class Repo {
         'payload': jsonEncode({
           'transaction': Map.from(rows.first),
           'items': itemRows,
+          if (deletedCompanionPayments.isNotEmpty)
+            'purchase_payments': deletedCompanionPayments,
         }),
         'label':
             'عملية بمبلغ ${rows.first['amount']} ${rows.first['currency']}',
@@ -7423,11 +7433,13 @@ class Repo {
             restoredLines.addAll(existingRows.map(InvoiceLine.fromMap));
           }
 
-          // إعادة خصم كميات الأصناف المسترجعة من المخزون ذرياً
+          // إعادة عكس/ترحيل حركات المخزون ذرياً حسب نوع الفاتورة
           final txType = OpType.fromCode('${tx['type'] ?? 'debit'}');
-          final isSaleType = txType == OpType.revenue ||
-              txType == OpType.debit ||
-              txType == OpType.inflow;
+          final docKind = '${tx['doc_kind'] ?? ''}'.trim();
+          final isSaleType = docKind != 'purchase' &&
+              (txType == OpType.revenue ||
+                  txType == OpType.debit ||
+                  txType == OpType.inflow);
           if (isSaleType && restoredLines.isNotEmpty) {
             final nowDt = DateTime.now();
             final refLabel = '${tx['reference'] ?? ''}'.trim();
@@ -7447,6 +7459,61 @@ class Repo {
                         'إعادة خصم مخزون لاسترجاع فاتورة #${refLabel.isEmpty ? txId : refLabel}',
                   ),
                 );
+              }
+            }
+          } else if (docKind == 'purchase') {
+            final nowDt = DateTime.now();
+            final refLabel = '${tx['reference'] ?? ''}'.trim();
+            final accIdRaw = tx['account_id'];
+            final accId =
+                accIdRaw is int ? accIdRaw : int.tryParse('$accIdRaw');
+            for (final line in restoredLines) {
+              if (line.itemId != null && line.quantity > 0) {
+                await _applyStockMoveInTxn(
+                  txn,
+                  rec,
+                  StockMove(
+                    itemId: line.itemId!,
+                    quantity: line.quantity,
+                    kind: StockKind.purchase,
+                    unitPrice: line.unitPrice,
+                    accountId: accId,
+                    date: nowDt,
+                    createdAt: nowDt,
+                    notes:
+                        'مشتريات #${refLabel.isEmpty ? txId : refLabel} [#pur:$txId]',
+                  ),
+                );
+              }
+            }
+            // استرجاع أي دفعة مقدمة مرافقة لفاتورة المشتريات
+            final rawPayments = decodedMap['purchase_payments'];
+            if (rawPayments is List) {
+              for (final rp in rawPayments) {
+                if (rp is! Map) continue;
+                final comp = Map<String, Object?>.from(rp);
+                comp.removeWhere((k, _) => k.startsWith('__'));
+                await _ensureParentAccounts(txn, comp);
+                comp['deleted_at'] = '';
+                comp['updated_at'] = now;
+                await txn.insert(
+                  'transactions',
+                  comp,
+                  conflictAlgorithm: ConflictAlgorithm.replace,
+                );
+                final compIdRaw = comp['id'];
+                final compId =
+                    compIdRaw is int ? compIdRaw : int.tryParse('$compIdRaw');
+                if (compId != null) {
+                  await rec.record(
+                    entityType: EntityKind.tx,
+                    entityId: '$compId',
+                    opType: OpKind.restore,
+                    payload: Map<String, Object?>.from(comp)
+                      ..['items'] = const <Map<String, Object?>>[],
+                    parentOpId: '',
+                  );
+                }
               }
             }
           } else if (restoredLines.isNotEmpty &&
@@ -11413,14 +11480,30 @@ class Repo {
           ),
         );
 
+        final existingItemRows = await txn.query(
+          'items',
+          columns: ['id', 'currency'],
+          where: 'id = ?',
+          whereArgs: [l.itemId],
+          limit: 1,
+        );
+        final itemCur = existingItemRows.isNotEmpty
+            ? '${existingItemRows.first['currency'] ?? ''}'.trim()
+            : '';
+        final sameCurrency = itemCur.isEmpty ||
+            itemCur.toUpperCase() == currency.toUpperCase();
+        final willUpdateSellPrice = updateItemSellPrice &&
+            l.sellPrice != null &&
+            l.sellPrice! >= 0;
         final patch = <String, Object?>{};
-        if (updateItemCost) {
+        if (updateItemCost && (sameCurrency || willUpdateSellPrice)) {
           patch['buy_price'] = l.buyPrice;
         }
-        if (updateItemSellPrice &&
-            l.sellPrice != null &&
-            l.sellPrice! >= 0) {
+        if (willUpdateSellPrice) {
           patch['sell_price'] = l.sellPrice!;
+          if (!sameCurrency) {
+            patch['currency'] = currency;
+          }
         }
         if (l.expiryDate != null && l.expiryDate!.trim().isNotEmpty) {
           patch['expiry_date'] = l.expiryDate!.trim();

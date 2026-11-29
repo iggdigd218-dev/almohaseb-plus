@@ -2421,7 +2421,7 @@ class AppDatabase {
     try {
       await db.insert(
         'sync_meta',
-        {'key': 'schema_ensured_v', 'value': '$_version'},
+        {'key': 'schema_ensured_v', 'value': '30'},
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     } catch (_) {}
@@ -2487,7 +2487,7 @@ class AppDatabase {
     try {
       await db.insert(
         'sync_meta',
-        {'key': 'schema_ensured_v', 'value': '$_version'},
+        {'key': 'schema_ensured_v', 'value': '31'},
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     } catch (_) {}

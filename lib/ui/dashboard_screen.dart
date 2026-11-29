@@ -452,12 +452,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     owedByUs: s.owedByUs,
                     salesByCurrency: s.salesByCurrency,
                     hidden: hidden,
-                    onToggleHidden: () {
+                    onToggleHidden: () async {
                       final next = !hidden;
                       ref.read(hideBalancesProvider.notifier).state = next;
-                      ref
-                          .read(repoProvider)
-                          .setSetting('hideBalances', next ? '1' : '0');
+                      try {
+                        await ref
+                            .read(repoProvider)
+                            .setSetting('hideBalances', next ? '1' : '0');
+                      } catch (_) {}
                     },
                   ),
                   const SizedBox(height: 14),

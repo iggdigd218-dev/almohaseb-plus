@@ -1800,7 +1800,6 @@ class AccountWorkspace {
             fromWorkspaceId: localWs,
             toWorkspaceId: remoteWs,
             resolutionMeta: resolution?.meta,
-            knownExistingInCloud: resolution?.found == true,
             resolvedRole: resolution?.role ?? 'owner',
             memberRoleCode: resolution?.memberRoleCode ?? 'admin',
           ).timeout(const Duration(seconds: 35),
@@ -2069,8 +2068,12 @@ class AccountWorkspace {
     // إذا لم توجد backup.json أو snapshot.json بعد، ولكن توجد meta.json أو subscription.json
     // أو كانت المنشأة مسجلة في السحابة وعملياتها في /operations، نبني حمولة استعادة أولية
     // ليتم التحول فوراً إلى المساحة الأصلية ويسحب CloudFirebaseTransport.pull كافة العمليات من /operations.
+    // حمايةً للبيانات المحلية: لا يُسمح لـ knownExistingInCloud بإنشاء قشرة فارغة إلا عند
+    // التبديل إلى قاعدة معزولة فارغة مسبقاً (fromWorkspaceId == toWorkspaceId).
+    final allowKnownShell =
+        knownExistingInCloud && fromWorkspaceId == toWorkspaceId;
     if (pulled == null &&
-        (remoteMeta != null || hasRemoteOperations || knownExistingInCloud)) {
+        (remoteMeta != null || hasRemoteOperations || allowKnownShell)) {
       final settingsRows = <Map<String, Object?>>[];
       void addSetting(String k, Object? v) {
         final s = '${v ?? ''}'.trim();
@@ -2100,7 +2103,7 @@ class AccountWorkspace {
         addSetting('account.email', account.email.trim());
         addSetting('account.name', account.displayName);
       }
-      if (settingsRows.isNotEmpty || knownExistingInCloud) {
+      if (settingsRows.isNotEmpty || allowKnownShell) {
         pulled = {
           'format': 'nexora-backup',
           'data': {

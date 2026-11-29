@@ -1919,6 +1919,10 @@ final accountRemindersProvider =
 
 final pendingRemindersCountProvider = FutureProvider<int>((ref) async {
   ref.watch(refreshProvider);
-  return ref.read(repoProvider).pendingRemindersCount();
+  try {
+    return await ref.read(repoProvider).pendingRemindersCount();
+  } catch (_) {
+    return 0;
+  }
 });
 

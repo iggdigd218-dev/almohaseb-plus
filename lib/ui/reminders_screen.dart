@@ -469,13 +469,6 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
     final canDelete = isOwner || (me?.can('delete_tx') ?? false);
 
     return Scaffold(
-      floatingActionButton: canAdd
-          ? FloatingActionButton.extended(
-              onPressed: () => openReminderForm(context, ref),
-              icon: const Icon(Icons.add_alarm_rounded),
-              label: const Text('تذكير جديد'),
-            )
-          : null,
       body: RefreshIndicator(
         onRefresh: () async {
           await ref.read(repoProvider).scanAndNotifyDueReminders();
@@ -509,7 +502,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
             }).toList();
 
             return ListView(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 96),
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
               children: [
                 Card(
                   margin: EdgeInsets.zero,
@@ -565,6 +558,14 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                             ],
                           ),
                         ),
+                        if (canAdd) ...[
+                          const SizedBox(width: 8),
+                          FilledButton.icon(
+                            onPressed: () => openReminderForm(context, ref),
+                            icon: const Icon(Icons.add_alarm_rounded, size: 18),
+                            label: const Text('تذكير جديد'),
+                          ),
+                        ],
                       ],
                     ),
                   ),
