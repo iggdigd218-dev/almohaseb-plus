@@ -67,6 +67,83 @@ class ParentAccountNotFoundException implements Exception {
       'الحساب الأب ($column = $accountId) محذوف نهائياً — لا يمكن الاسترجاع.';
 }
 
+/// يُرمى عند محاولة تسجيل عملية أو فاتورة آجلة على عميل موقوف بيعه الآجل مؤقتاً.
+class AccountCreditSuspendedException implements Exception {
+  final int accountId;
+  final String accountName;
+  final String reason;
+
+  const AccountCreditSuspendedException({
+    required this.accountId,
+    required this.accountName,
+    this.reason = '',
+  });
+
+  String get message => toString();
+
+  @override
+  String toString() => reason.trim().isEmpty
+      ? 'البيع الآجل موقوف مؤقتاً للحساب «$accountName» — يرجى السداد أو طلب إعادة التفعيل من مدير المنشأة.'
+      : 'البيع الآجل موقوف مؤقتاً للحساب «$accountName» ($reason) — يرجى السداد أو طلب إعادة التفعيل من مدير المنشأة.';
+}
+
+/// سطر إدخال صنف في فاتورة مشتريات جملة.
+class PurchaseLineInput {
+  final int itemId;
+  final String name;
+  final String unit;
+  final double quantity;
+  final double buyPrice;
+  final double? sellPrice;
+  final String? expiryDate;
+
+  const PurchaseLineInput({
+    required this.itemId,
+    required this.name,
+    this.unit = 'حبة',
+    required this.quantity,
+    required this.buyPrice,
+    this.sellPrice,
+    this.expiryDate,
+  });
+
+  double get total => quantity * buyPrice;
+}
+
+/// ملخص فاتورة مشتريات لعرضها في السجل.
+class PurchaseInvoiceSummary {
+  final Tx tx;
+  final String supplierName;
+  final int lineCount;
+  final double totalQuantity;
+  final String paymentMode; // 'cash' | 'credit' | 'partial'
+  final double paidAmount;
+
+  const PurchaseInvoiceSummary({
+    required this.tx,
+    required this.supplierName,
+    required this.lineCount,
+    required this.totalQuantity,
+    required this.paymentMode,
+    required this.paidAmount,
+  });
+}
+
+/// تنبيه صلاحية منتج محدد بتاريخ صلاحية.
+class ExpiryAlert {
+  final Item item;
+  final DateTime expiryDate;
+  final int daysRemaining;
+
+  const ExpiryAlert({
+    required this.item,
+    required this.expiryDate,
+    required this.daysRemaining,
+  });
+
+  bool get isExpired => daysRemaining < 0;
+}
+
 /// مستودع البيانات — كل قراءة وكتابة تمرّ من هنا.
 class Repo {
   /// Optional injection keeps multi-device QA databases independent. Production
@@ -1204,6 +1281,7 @@ class Repo {
         'sections',
         'items',
         'stock_moves',
+        'reminders',
         'conversations',
         'messages',
         'users',
@@ -1356,6 +1434,7 @@ class Repo {
         'sections',
         'items',
         'stock_moves',
+        'reminders',
         'conversations',
         'messages',
         'users',
@@ -1603,6 +1682,220 @@ class Repo {
       'account',
       '$id',
     );
+  }
+
+  /// إيقاف أو إعادة تفعيل البيع الآجل المؤقت لحساب عميل (مدير المنشأة فقط).
+  Future<void> setAccountCreditSuspended(
+    int accountId, {
+    required bool suspended,
+    String reason = '',
+  }) async {
+    if (!await isWorkspaceOwner()) {
+      throw StateError(
+        'إيقاف أو إعادة تفعيل البيع الآجل متاح لمدير المنشأة فقط.',
+      );
+    }
+    final db = await _db;
+    final nowIso = DateTime.now().toIso8601String();
+    late String accName;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'accounts',
+        where: 'id = ?',
+        whereArgs: [accountId],
+        limit: 1,
+      );
+      if (rows.isEmpty) {
+        throw StateError('الحساب غير موجود.');
+      }
+      accName = '${rows.first['name'] ?? ''}';
+      final patch = <String, Object?>{
+        'is_suspended': suspended ? 1 : 0,
+        'suspended_at': suspended ? nowIso : '',
+        'suspended_reason': suspended ? reason.trim() : '',
+        'suspended_by': suspended ? _currentUserId : null,
+        'updated_at': nowIso,
+      };
+      await txn.update(
+        'accounts',
+        patch,
+        where: 'id = ?',
+        whereArgs: [accountId],
+      );
+      final rec = SyncRecorder(
+        db: txn,
+        deviceId: requireDeviceId,
+        workspaceId: requireWorkspaceId,
+        userId: _currentUserId,
+      );
+      await rec.record(
+        entityType: EntityKind.account,
+        entityId: '$accountId',
+        opType: OpKind.update,
+        payload: {...rows.first, ...patch, 'id': accountId},
+      );
+      await logActivityTx(
+        txn,
+        suspended
+            ? 'إيقاف البيع الآجل مؤقتاً للحساب: $accName'
+            : 'إعادة تفعيل البيع الآجل للحساب: $accName',
+        'account',
+        '$accountId',
+      );
+    });
+    await notify(
+      title: suspended
+          ? 'تم إيقاف البيع الآجل للحساب: $accName'
+          : 'تم إعادة تفعيل البيع الآجل للحساب: $accName',
+      body: suspended && reason.trim().isNotEmpty
+          ? 'السبب: ${reason.trim()}'
+          : (suspended
+              ? 'سيبقى البيع النقدي وسداد الأرصدة متاحين لهذا الحساب.'
+              : 'أصبح البيع الآجل متاحاً مرة أخرى لهذا الحساب.'),
+      kind: suspended ? 'warning' : 'info',
+      entityType: 'account',
+      entityId: '$accountId',
+    );
+  }
+
+  /// إرسال طلب لمدير المنشأة لإعادة تفعيل البيع الآجل لحساب موقوف (متاح للأعضاء).
+  Future<void> requestCreditReactivation(
+    int accountId, {
+    String note = '',
+  }) async {
+    final acc = await account(accountId);
+    if (acc == null) throw StateError('الحساب غير موجود.');
+    final me = await currentUser();
+    final requester = (me?.name ?? '').trim().isNotEmpty
+        ? me!.name.trim()
+        : 'أحد أعضاء المنشأة';
+    final payloadJson = jsonEncode({
+      'accountId': accountId,
+      'accountName': acc.name,
+      'requester': requester,
+      'note': note.trim(),
+      'requestedAt': DateTime.now().toIso8601String(),
+    });
+    final key = 'credit_reactivate_req:$accountId';
+    await setSetting(key, payloadJson);
+    try {
+      await queueOperation(
+        entityType: EntityKind.setting,
+        entityId: key,
+        opType: OpKind.settings,
+        payload: {'key': key, 'value': payloadJson},
+      );
+    } catch (_) {}
+    await logActivity(
+      'طلب إعادة تفعيل البيع الآجل للحساب: ${acc.name}',
+      'account',
+      '$accountId',
+    );
+    await notify(
+      title: 'تم إرسال طلب إعادة تفعيل البيع الآجل',
+      body: 'العميل: ${acc.name} — بانتظار موافقة مدير المنشأة.',
+      kind: 'info',
+      entityType: 'account',
+      entityId: '$accountId',
+    );
+  }
+
+  /// يفحص تلقائياً بعد أي سداد/تخفيض مديونية ما إذا كان رصيد العميل الموقوف قد أصبح صفراً
+  /// أو سالباً (له) في جميع العملات النشطة، ويعيد تفعيل البيع الآجل ذرياً مع المزامنة.
+  Future<({int accountId, String accountName})?>
+      _autoReactivateCreditIfSettledInTxn(
+    DatabaseExecutor txn,
+    SyncRecorder rec,
+    int accountId,
+    String nowIso,
+  ) async {
+    final accRows = await txn.query(
+      'accounts',
+      where: 'id = ?',
+      whereArgs: [accountId],
+      limit: 1,
+    );
+    if (accRows.isEmpty) return null;
+    final accRow = accRows.first;
+    final isSuspended = ((accRow['is_suspended'] as num?)?.toInt() ?? 0) == 1;
+    if (!isSuspended) return null;
+
+    final acc = Account.fromMap(accRow);
+    final accCur = acc.currency.trim().toUpperCase();
+    final balByCur = <String, double>{accCur: acc.openingBalance};
+    final txRows = await txn.query(
+      'transactions',
+      columns: const <String>[
+        'id',
+        'account_id',
+        'account_kind',
+        'type',
+        'amount',
+        'currency',
+        'sign',
+        'from_id',
+        'to_id',
+        'rate',
+        'date',
+        'created_at',
+        'updated_at',
+      ],
+      where:
+          "COALESCE(deleted_at,'') = '' AND (account_id = ? OR from_id = ? OR to_id = ?)",
+      whereArgs: [accountId, accountId, accountId],
+    );
+    for (final r in txRows) {
+      final t = Tx.fromMap(r);
+      final rawCur = t.currency.trim().toUpperCase();
+      final tCur = rawCur.isEmpty ? accCur : rawCur;
+      if (t.type != OpType.transfer) {
+        final eff = t.effectOn(accountId);
+        if (eff != null) {
+          balByCur[tCur] = (balByCur[tCur] ?? 0.0) + eff;
+        }
+      } else {
+        if (t.fromId == accountId) {
+          balByCur[tCur] = (balByCur[tCur] ?? 0.0) - t.amount;
+        }
+        if (t.toId == accountId) {
+          if (tCur == accCur || t.rate <= 0 || t.rate == 1.0) {
+            balByCur[tCur] = (balByCur[tCur] ?? 0.0) + t.amount;
+          } else {
+            balByCur[accCur] = (balByCur[accCur] ?? 0.0) + (t.amount * t.rate);
+          }
+        }
+      }
+    }
+
+    final allSettled = balByCur.values.every((b) => b <= 0.0001);
+    if (!allSettled) return null;
+
+    final patch = <String, Object?>{
+      'is_suspended': 0,
+      'suspended_at': '',
+      'suspended_reason': 'سداد الرصيد بالكامل (تفعيل تلقائي)',
+      'suspended_by': null,
+      'updated_at': nowIso,
+    };
+    await txn.update(
+      'accounts',
+      patch,
+      where: 'id = ?',
+      whereArgs: [accountId],
+    );
+    await rec.record(
+      entityType: EntityKind.account,
+      entityId: '$accountId',
+      opType: OpKind.update,
+      payload: {...accRow, ...patch, 'id': accountId},
+    );
+    await logActivityTx(
+      txn,
+      'تفعيل البيع الآجل تلقائياً بعد سداد رصيد: ${acc.name}',
+      'account',
+      '$accountId',
+    );
+    return (accountId: accountId, accountName: acc.name);
   }
 
   /// حذف ناعم (soft delete): لا يُحذف السجل فعليًا، بل يوضع deleted_at.
@@ -1860,19 +2153,67 @@ class Repo {
       }
       throw StateError('اختر الحساب.');
     }
-    // التحقق الصارم لمنع الديون المجهولة في البيع الآجل والجزئي:
-    // لا يجوز خروج أي مبلغ متبقٍّ غير مسدد أو مديونية مربوطة بحساب "عميل نقدي عام".
-    if (t.type == OpType.debit && t.accountId != null) {
+    // التحقق الصارم لمنع الديون المجهولة في البيع الآجل والجزئي،
+    // وكذلك حظر البيع الآجل للحسابات الموقوفة مؤقتاً.
+    if (t.type == OpType.debit &&
+        t.accountId != null &&
+        t.docKind != 'purchase' &&
+        t.accountKind != AccountKind.supplier) {
       final db = await _db;
       final accRows = await db.query(
         'accounts',
-        columns: const <String>['name'],
+        columns: const <String>[
+          'name',
+          'kind',
+          'is_suspended',
+          'suspended_reason',
+        ],
         where: 'id = ?',
         whereArgs: [t.accountId!],
+        limit: 1,
       );
-      final accName = accRows.isEmpty ? '' : ('${accRows.first['name'] ?? ''}').trim();
-      if (accRows.isEmpty || accName == 'عميل نقدي' || accName == 'عميل نقدي عام') {
-        throw StateError('يجب اختيار أو تسجيل حساب عميل لتسجيل المديونية/المتبقي الآجل');
+      final accName =
+          accRows.isEmpty ? '' : ('${accRows.first['name'] ?? ''}').trim();
+      if (accRows.isEmpty ||
+          accName == 'عميل نقدي' ||
+          accName == 'عميل نقدي عام') {
+        throw StateError(
+            'يجب اختيار أو تسجيل حساب عميل لتسجيل المديونية/المتبقي الآجل');
+      }
+      final accKindStr = '${accRows.first['kind'] ?? 'customer'}';
+      final isSuspended =
+          ((accRows.first['is_suspended'] as num?)?.toInt() ?? 0) == 1;
+      if (isSuspended && accKindStr != AccountKind.supplier.code) {
+        var shouldBlock = t.id == null;
+        if (!shouldBlock && t.id != null) {
+          final prevRows = await db.query(
+            'transactions',
+            columns: const <String>['type', 'account_id', 'amount'],
+            where: 'id = ?',
+            whereArgs: [t.id!],
+            limit: 1,
+          );
+          if (prevRows.isEmpty) {
+            shouldBlock = true;
+          } else {
+            final prev = prevRows.first;
+            final prevType = '${prev['type'] ?? ''}';
+            final prevAccId = prev['account_id'] as int?;
+            final prevAmt = ((prev['amount'] as num?) ?? 0).toDouble();
+            if (prevType != OpType.debit.code ||
+                prevAccId != t.accountId ||
+                t.amount > prevAmt + 0.0001) {
+              shouldBlock = true;
+            }
+          }
+        }
+        if (shouldBlock) {
+          throw AccountCreditSuspendedException(
+            accountId: t.accountId!,
+            accountName: accName,
+            reason: '${accRows.first['suspended_reason'] ?? ''}',
+          );
+        }
       }
     }
     await _ensureCan(t.id == null ? 'add_tx' : 'edit_tx')
@@ -1903,9 +2244,11 @@ class Repo {
     final relImage = MediaPaths.toRelative(t.image);
     late final int id;
     final lowStockAlerts = <({int itemId, String name, double qty, double minQty})>[];
-    final isSaleType = t.type == OpType.revenue ||
-        t.type == OpType.debit ||
-        t.type == OpType.inflow;
+    final reactivatedAccounts = <({int accountId, String accountName})>[];
+    final isSaleType = t.docKind != 'purchase' &&
+        (t.type == OpType.revenue ||
+            t.type == OpType.debit ||
+            t.type == OpType.inflow);
 
     await db.transaction((txn) async {
       final rec = SyncRecorder(
@@ -1917,6 +2260,42 @@ class Repo {
       final nowDt = DateTime.now();
       final now = nowDt.toIso8601String();
       var savedRef = t.reference.trim();
+
+      // تثبيت سعر التكلفة التاريخي على سطور فواتير البيع إن لم يُمرّر مسبقاً.
+      Future<List<InvoiceLine>> enrichLinesCost(List<InvoiceLine> src) async {
+        if (!isSaleType || src.isEmpty) return src;
+        final out = <InvoiceLine>[];
+        for (final line in src) {
+          if (line.itemId != null && line.costPrice <= 0) {
+            final itemRows = await txn.query(
+              'items',
+              columns: const <String>['buy_price', 'currency'],
+              where: 'id = ?',
+              whereArgs: [line.itemId!],
+              limit: 1,
+            );
+            if (itemRows.isNotEmpty) {
+              final bp = ((itemRows.first['buy_price'] as num?) ?? 0).toDouble();
+              final bc = '${itemRows.first['currency'] ?? t.currency}';
+              out.add(InvoiceLine(
+                id: line.id,
+                txId: line.txId,
+                itemId: line.itemId,
+                name: line.name,
+                unit: line.unit,
+                quantity: line.quantity,
+                unitPrice: line.unitPrice,
+                total: line.total,
+                costPrice: bp,
+                costCurrency: line.costCurrency.isNotEmpty ? line.costCurrency : bc,
+              ));
+              continue;
+            }
+          }
+          out.add(line);
+        }
+        return out;
+      }
 
       if (t.id == null) {
         if (savedRef.isEmpty) {
@@ -1936,12 +2315,13 @@ class Repo {
         id = await txn.insert('transactions', map);
         final saved = Map<String, Object?>.from(map)..['id'] = id;
         if (items != null) {
+          final enriched = await enrichLinesCost(items);
           await txn.delete(
             'transaction_items',
             where: 'tx_id = ?',
             whereArgs: [id],
           );
-          for (final line in items) {
+          for (final line in enriched) {
             final lm = line.toMap(transactionId: id);
             lm['workspace_id'] = requireWorkspaceId;
             lm['id'] = newGlobalId();
@@ -1990,12 +2370,13 @@ class Repo {
         map['updated_at'] = now;
         await txn.update('transactions', map, where: 'id = ?', whereArgs: [id]);
         if (items != null) {
+          final enriched = await enrichLinesCost(items);
           await txn.delete(
             'transaction_items',
             where: 'tx_id = ?',
             whereArgs: [id],
           );
-          for (final line in items) {
+          for (final line in enriched) {
             final lm = line.toMap(transactionId: id);
             lm['workspace_id'] = requireWorkspaceId;
             lm['id'] = newGlobalId();
@@ -2071,6 +2452,21 @@ class Repo {
         }
       }
 
+      // فحص التفعيل التلقائي للبيع الآجل عند سداد الرصيد بالكامل.
+      final touchedAccounts = <int>{
+        if (t.accountId != null && t.accountId! > 0) t.accountId!,
+        if (t.fromId != null && t.fromId! > 0) t.fromId!,
+        if (companionTx?.accountId != null && companionTx!.accountId! > 0)
+          companionTx.accountId!,
+      };
+      for (final accId in touchedAccounts) {
+        final reactivated =
+            await _autoReactivateCreditIfSettledInTxn(txn, rec, accId, now);
+        if (reactivated != null) {
+          reactivatedAccounts.add(reactivated);
+        }
+      }
+
       await logActivityTx(
         txn,
         t.id == null ? '${t.type.label}: ${t.amount}' : 'تعديل عملية',
@@ -2087,6 +2483,15 @@ class Repo {
         kind: 'warning',
         entityType: 'item',
         entityId: '${alert.itemId}',
+      );
+    }
+    for (final ra in reactivatedAccounts) {
+      await notify(
+        title: 'تم إعادة تفعيل البيع الآجل تلقائياً: ${ra.accountName}',
+        body: 'تم سداد رصيد العميل بالكامل وأصبح البيع الآجل متاحاً تلقائياً.',
+        kind: 'info',
+        entityType: 'account',
+        entityId: '${ra.accountId}',
       );
     }
     return id;
@@ -2168,6 +2573,7 @@ class Repo {
     if (!allowed) {
       return const {
         'allowed': false,
+        'isOwner': false,
         'invoiceCount': 0,
         'returnCount': 0,
         'grossByCurrency': <String, double>{},
@@ -2184,9 +2590,11 @@ class Repo {
         'invoices': <Map<String, Object?>>[],
       };
     }
+    final isOwner = await isWorkspaceOwner();
     final db = await _db;
     final whereParts = <String>[
       "(t.deleted_at IS NULL OR t.deleted_at = '')",
+      "COALESCE(t.doc_kind, '') != 'purchase'",
       "t.description NOT LIKE 'دفعة مقدمة من فاتورة%'",
       "("
           "EXISTS (SELECT 1 FROM transaction_items ti WHERE ti.tx_id = t.id) OR "
@@ -2291,6 +2699,7 @@ class Repo {
     final netByCur = <String, double>{};
     final cashByCur = <String, double>{};
     final creditByCur = <String, double>{};
+    final profitByCur = <String, double>{};
     final allCurrencies = <String>{};
 
     final singleDay = from != null &&
@@ -2299,7 +2708,7 @@ class Repo {
         from.month == to.month &&
         from.day == to.day;
     final timelineMap =
-        <String, ({double sales, double returns, int count, int retCount})>{};
+        <String, ({double sales, double returns, double profit, int count, int retCount})>{};
     final sectionTotals = <int?, ({String name, double amount, int count})>{};
     final categoryTotals = <int?, ({String name, double amount, int count})>{};
     final itemTotals =
@@ -2315,6 +2724,7 @@ class Repo {
 
     for (final r in rows) {
       final t = Tx.fromMap(r);
+      if (t.docKind == 'purchase') continue;
       final desc = t.description.trim();
       final isRet = desc.startsWith('مرتجع ') ||
           t.category == 'مرتجع مبيعات' ||
@@ -2397,14 +2807,64 @@ class Repo {
         }
       }
 
+      double txProfitDelta = 0.0;
+      if (isOwner && matchedLines.isNotEmpty) {
+        var totalRawLineRev = 0.0;
+        var matchedRawRev = 0.0;
+        var matchedCost = 0.0;
+        for (final l in txLines) {
+          final qty = ((l['quantity'] as num?) ?? 1).toDouble();
+          final lineTotal = ((l['total'] as num?) ??
+                  (qty * ((l['unit_price'] as num?) ?? 0)))
+              .toDouble();
+          totalRawLineRev += lineTotal;
+        }
+        for (final l in matchedLines) {
+          final lid = l['item_id'] as int?;
+          final im = lid != null ? itemMeta[lid] : null;
+          final qty = ((l['quantity'] as num?) ?? 1).toDouble();
+          final lineTotal = ((l['total'] as num?) ??
+                  (qty * ((l['unit_price'] as num?) ?? 0)))
+              .toDouble();
+          matchedRawRev += lineTotal;
+          final savedCost = ((l['cost_price'] as num?) ?? 0).toDouble();
+          final currentCost = ((im?['buy_price'] as num?) ?? 0).toDouble();
+          final unitCost = savedCost > 0 ? savedCost : currentCost;
+          final rawCostCur = '${l['cost_currency'] ?? ''}'.trim();
+          final costCur = rawCostCur.isNotEmpty
+              ? rawCostCur
+              : '${im?['currency'] ?? t.currency}'.trim();
+          if (unitCost > 0 &&
+              (costCur.isEmpty ||
+                  costCur.toUpperCase() == t.currency.toUpperCase())) {
+            matchedCost += unitCost * qty;
+          }
+        }
+        final double effectiveRevForProfit;
+        if (sectionId == null && categoryId == null && itemId == null) {
+          effectiveRevForProfit = t.amount;
+        } else {
+          final discountFactor =
+              (totalRawLineRev > 0 && t.amount < totalRawLineRev)
+                  ? (t.amount / totalRawLineRev)
+                  : 1.0;
+          effectiveRevForProfit = matchedRawRev * discountFactor;
+        }
+        final txProfit = effectiveRevForProfit - matchedCost;
+        txProfitDelta = isRet ? -txProfit : txProfit;
+        profitByCur[t.currency] =
+            (profitByCur[t.currency] ?? 0.0) + txProfitDelta;
+      }
+
       final bucketKey = singleDay
           ? '${t.date.hour.toString().padLeft(2, '0')}:00'
           : '${t.date.year.toString().padLeft(4, '0')}-${t.date.month.toString().padLeft(2, '0')}-${t.date.day.toString().padLeft(2, '0')}';
       final prevBucket = timelineMap[bucketKey] ??
-          (sales: 0.0, returns: 0.0, count: 0, retCount: 0);
+          (sales: 0.0, returns: 0.0, profit: 0.0, count: 0, retCount: 0);
       timelineMap[bucketKey] = (
         sales: prevBucket.sales + (isRet ? 0.0 : effectiveAmount),
         returns: prevBucket.returns + (isRet ? effectiveAmount : 0.0),
+        profit: prevBucket.profit + txProfitDelta,
         count: prevBucket.count + (isRet ? 0 : 1),
         retCount: prevBucket.retCount + (isRet ? 1 : 0),
       );
@@ -2507,32 +2967,82 @@ class Repo {
       if ((netByCur[k] ?? 0) < 0) netByCur[k] = 0;
     }
 
-    final sortedBucketKeys = timelineMap.keys.toList()..sort();
-    double totalTimelineBase = 0;
-    for (final k in sortedBucketKeys) {
-      final b = timelineMap[k]!;
-      totalTimelineBase +=
-          filterType == 'return' ? b.returns : (b.sales + b.returns);
+    // تعبئة السلسلة الزمنية الكثيفة (بالساعات لليوم الواحد، وبالأيام للنطاقات الأكبر)
+    final denseBucketKeys = <String>[];
+    if (timelineMap.isNotEmpty || filteredInvoices.isNotEmpty) {
+      if (singleDay && from != null) {
+        final now = DateTime.now();
+        final isToday = from.year == now.year &&
+            from.month == now.month &&
+            from.day == now.day;
+        var maxHour = isToday ? now.hour : 23;
+        for (final k in timelineMap.keys) {
+          final hh = int.tryParse(k.split(':').first) ?? 0;
+          if (hh > maxHour) maxHour = hh;
+        }
+        for (var h = 0; h <= maxHour.clamp(0, 23); h++) {
+          denseBucketKeys.add('${h.toString().padLeft(2, '0')}:00');
+        }
+      } else if (from != null && to != null) {
+        var curDay = DateTime(from.year, from.month, from.day);
+        final endDay = DateTime(to.year, to.month, to.day);
+        final totalDays = endDay.difference(curDay).inDays;
+        if (totalDays >= 0 && totalDays <= 366) {
+          for (var i = 0; i <= totalDays; i++) {
+            final d = curDay.add(Duration(days: i));
+            denseBucketKeys.add(
+              '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}',
+            );
+          }
+        } else {
+          denseBucketKeys.addAll(timelineMap.keys.toList()..sort());
+        }
+      } else {
+        denseBucketKeys.addAll(timelineMap.keys.toList()..sort());
+      }
     }
-    final timeline = <Map<String, Object?>>[
-      for (final k in sortedBucketKeys)
-        () {
-          final b = timelineMap[k]!;
-          final focusVal = filterType == 'return' ? b.returns : b.sales;
-          final pct = totalTimelineBase > 0
-              ? ((focusVal / totalTimelineBase) * 100.0).clamp(0.0, 100.0)
-              : 0.0;
-          return <String, Object?>{
-            'label': k,
-            'sales': b.sales,
-            'returns': b.returns,
-            'net': (b.sales - b.returns) < 0 ? 0.0 : (b.sales - b.returns),
-            'count': b.count,
-            'returnCount': b.retCount,
-            'percent': pct,
-          };
-        }(),
-    ];
+
+    double totalTimelineBase = 0;
+    for (final k in denseBucketKeys) {
+      final b = timelineMap[k];
+      if (b != null) {
+        totalTimelineBase +=
+            filterType == 'return' ? b.returns : (b.sales + b.returns);
+      }
+    }
+    final timeline = <Map<String, Object?>>[];
+    double? prevFocusVal;
+    for (final k in denseBucketKeys) {
+      final b = timelineMap[k] ??
+          (sales: 0.0, returns: 0.0, profit: 0.0, count: 0, retCount: 0);
+      final netVal = (b.sales - b.returns) < 0 ? 0.0 : (b.sales - b.returns);
+      final focusVal = filterType == 'return' ? b.returns : netVal;
+      final pct = totalTimelineBase > 0
+          ? ((focusVal / totalTimelineBase) * 100.0).clamp(0.0, 100.0)
+          : 0.0;
+      final double delta = prevFocusVal == null ? 0.0 : (focusVal - prevFocusVal);
+      final double? deltaPercent;
+      if (prevFocusVal == null) {
+        deltaPercent = null;
+      } else if (prevFocusVal == 0) {
+        deltaPercent = focusVal > 0 ? 100.0 : 0.0;
+      } else {
+        deltaPercent = ((delta / prevFocusVal) * 100.0);
+      }
+      prevFocusVal = focusVal;
+      timeline.add(<String, Object?>{
+        'label': k,
+        'sales': b.sales,
+        'returns': b.returns,
+        'net': netVal,
+        if (isOwner) 'profit': b.profit,
+        'count': b.count,
+        'returnCount': b.retCount,
+        'percent': pct,
+        'delta': delta,
+        'deltaPercent': deltaPercent,
+      });
+    }
 
     List<Map<String, Object?>> buildRankedBreakdown<K>(
       Map<K, ({String name, double amount, int count})> src,
@@ -2577,6 +3087,7 @@ class Repo {
 
     return {
       'allowed': true,
+      'isOwner': isOwner,
       'invoiceCount': invoiceCount,
       'returnCount': returnCount,
       'grossByCurrency': grossByCur,
@@ -2584,6 +3095,7 @@ class Repo {
       'netByCurrency': netByCur,
       'cashByCurrency': cashByCur,
       'creditByCurrency': creditByCur,
+      if (isOwner) 'profitByCurrency': profitByCur,
       'timeline': timeline,
       'bySection': buildRankedBreakdown(sectionTotals),
       'byCategory': buildRankedBreakdown(categoryTotals),
@@ -2636,6 +3148,7 @@ class Repo {
     final cleanNum = q.replaceAll('#', '').trim();
     final whereParts = <String>[
       "(t.deleted_at IS NULL OR t.deleted_at = '')",
+      "COALESCE(t.doc_kind, '') != 'purchase'",
       "t.description NOT LIKE 'دفعة مقدمة من فاتورة%'",
       "("
           "EXISTS (SELECT 1 FROM transaction_items ti WHERE ti.tx_id = t.id) OR "
@@ -2916,6 +3429,8 @@ class Repo {
             unit: line.unit,
             quantity: line.quantity,
             unitPrice: line.unitPrice,
+            costPrice: line.costPrice,
+            costCurrency: line.costCurrency,
           ),
         );
       }
@@ -2954,7 +3469,31 @@ class Repo {
       returnTxId = await txn.insert('transactions', retMap);
 
       for (final line in resolvedLines) {
-        final lm = line.toMap(transactionId: returnTxId);
+        var effectiveCost = line.costPrice;
+        var effectiveCostCur = line.costCurrency;
+        if (effectiveCost <= 0 && line.itemId != null) {
+          final itemRows = await txn.query(
+            'items',
+            columns: const <String>['buy_price', 'currency'],
+            where: 'id = ?',
+            whereArgs: [line.itemId!],
+            limit: 1,
+          );
+          if (itemRows.isNotEmpty) {
+            effectiveCost = ((itemRows.first['buy_price'] as num?) ?? 0).toDouble();
+            effectiveCostCur = '${itemRows.first['currency'] ?? originalTx.currency}';
+          }
+        }
+        final lm = InvoiceLine(
+          itemId: line.itemId,
+          name: line.name,
+          unit: line.unit,
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          total: line.total,
+          costPrice: effectiveCost,
+          costCurrency: effectiveCostCur,
+        ).toMap(transactionId: returnTxId);
         lm['workspace_id'] = requireWorkspaceId;
         lm['id'] = newGlobalId();
         await txn.insert('transaction_items', lm);
@@ -2996,6 +3535,15 @@ class Repo {
           opType: OpKind.update,
           payload: updatedOrig
             ..['items'] = await _lineMaps(txn, originalTx.id!),
+        );
+      }
+
+      if (!isCashRefund && originalTx.accountId != null) {
+        await _autoReactivateCreditIfSettledInTxn(
+          txn,
+          rec,
+          originalTx.accountId!,
+          nowIso,
         );
       }
 
@@ -3087,8 +3635,47 @@ class Repo {
       // للسحابة. المرتجعات القديمة غير الموسومة لا تُمس إطلاقاً (توافق خلفي:
       // لم تكن تُغيّر الرصيد أصلاً فلا يصح خصمها عند حذفها).
       if (!isSaleType && itemRows.isNotEmpty) {
+        final docKind = '${rows.first['doc_kind'] ?? ''}'.trim();
         final origIdField = '${rows.first['original_tx_id'] ?? ''}'.trim();
-        if (origIdField.isNotEmpty) {
+        if (docKind == 'purchase') {
+          for (final row in itemRows) {
+            final line = InvoiceLine.fromMap(row);
+            if (line.itemId == null || line.quantity <= 0) continue;
+            final tagged = await txn.query(
+              'stock_moves',
+              where:
+                  "item_id = ? AND kind = 'purchase' AND (deleted_at IS NULL OR deleted_at = '') AND notes LIKE ?",
+              whereArgs: [line.itemId!, '%[#pur:$id]%'],
+              limit: 1,
+            );
+            if (tagged.isNotEmpty) {
+              await _deleteStockMoveRowInTxn(txn, rec, tagged.first);
+            }
+          }
+          // حذف أي دفعة نقدية مرافقة مرتبطة بهذه الفاتورة
+          final companionRows = await txn.query(
+            'transactions',
+            where:
+                "doc_kind = 'purchase_payment' AND COALESCE(deleted_at, '') = '' AND notes LIKE ?",
+            whereArgs: ['%[#pur_pay:$id]%'],
+          );
+          for (final comp in companionRows) {
+            final compId = (comp['id'] as num?)?.toInt();
+            if (compId == null) continue;
+            await txn.update(
+              'transactions',
+              {'deleted_at': now, 'deleted_by': _currentUserId, 'updated_at': now},
+              where: 'id = ?',
+              whereArgs: [compId],
+            );
+            await rec.record(
+              entityType: EntityKind.tx,
+              entityId: '$compId',
+              opType: OpKind.delete_,
+              payload: {...comp, 'deleted_at': now, 'updated_at': now},
+            );
+          }
+        } else if (origIdField.isNotEmpty) {
           for (final row in itemRows) {
             final line = InvoiceLine.fromMap(row);
             if (line.itemId == null || line.quantity <= 0) continue;
@@ -3921,7 +4508,31 @@ class Repo {
     final nowDt = DateTime.now();
     final nowIso = nowDt.toIso8601String();
 
+    if (v.status == 'approved' &&
+        v.kind == VoucherKind.debit &&
+        v.accountId != null) {
+      final accRows = await db.query(
+        'accounts',
+        columns: const <String>['name', 'kind', 'is_suspended', 'suspended_reason'],
+        where: 'id = ?',
+        whereArgs: [v.accountId!],
+        limit: 1,
+      );
+      if (accRows.isNotEmpty) {
+        final r = accRows.first;
+        final isSuspended = ((r['is_suspended'] as num?)?.toInt() ?? 0) == 1;
+        if (isSuspended && '${r['kind'] ?? ''}' != AccountKind.supplier.code) {
+          throw AccountCreditSuspendedException(
+            accountId: v.accountId!,
+            accountName: '${r['name'] ?? ''}',
+            reason: '${r['suspended_reason'] ?? ''}',
+          );
+        }
+      }
+    }
+
     late final int id;
+    ({int accountId, String accountName})? reactivated;
     await db.transaction((txn) async {
       final rec = SyncRecorder(
         db: txn,
@@ -4162,7 +4773,25 @@ class Repo {
         await logActivityTx(
             txn, 'تعديل ${v.kind.label} ${v.number}', 'voucher', '$id');
       }
+
+      if (v.status == 'approved' && v.accountId != null && v.accountId! > 0) {
+        reactivated = await _autoReactivateCreditIfSettledInTxn(
+          txn,
+          rec,
+          v.accountId!,
+          nowIso,
+        );
+      }
     });
+    if (reactivated != null) {
+      await notify(
+        title: 'تم إعادة تفعيل البيع الآجل تلقائياً: ${reactivated!.accountName}',
+        body: 'تم سداد رصيد العميل بالكامل عبر السند وأصبح البيع الآجل متاحاً تلقائياً.',
+        kind: 'info',
+        entityType: 'account',
+        entityId: '${reactivated!.accountId}',
+      );
+    }
     return id;
   }
 
@@ -7055,6 +7684,7 @@ class Repo {
     'settings',
     'items',
     'stock_moves',
+    'reminders',
     'templates',
   ];
 
@@ -7072,6 +7702,7 @@ class Repo {
     'items',
     'transaction_items',
     'vouchers',
+    'reminders',
     'conversations',
     'messages',
     'stock_moves',
@@ -7086,6 +7717,7 @@ class Repo {
     'transactions',
     'transaction_items',
     'vouchers',
+    'reminders',
     'categories',
     'sections',
     'item_categories',
@@ -7111,6 +7743,18 @@ class Repo {
     'sellPrice': 'sell_price',
     'minQuantity': 'min_quantity',
     'excludeFromShortages': 'exclude_from_shortages',
+    'expiryDate': 'expiry_date',
+    'costPrice': 'cost_price',
+    'costCurrency': 'cost_currency',
+    'docKind': 'doc_kind',
+    'isSuspended': 'is_suspended',
+    'suspendedAt': 'suspended_at',
+    'suspendedReason': 'suspended_reason',
+    'suspendedBy': 'suspended_by',
+    'dueAt': 'due_at',
+    'repeatRule': 'repeat_rule',
+    'notifyLocally': 'notify_locally',
+    'notifiedAt': 'notified_at',
     'categoryId': 'category_id',
     'conversationId': 'conversation_id',
     'createdAt': 'created_at',
@@ -7318,6 +7962,7 @@ class Repo {
           'transaction_items',
           'items',
           'vouchers',
+          'reminders',
           'transactions',
           'accounts',
           'categories',
@@ -7490,6 +8135,7 @@ class Repo {
       ('transactions', EntityKind.tx),
       ('stock_moves', EntityKind.stockMove),
       ('vouchers', EntityKind.voucher),
+      ('reminders', EntityKind.reminder),
       ('users', EntityKind.user),
       ('user_permissions', EntityKind.userPermission),
     ];
@@ -10551,4 +11197,643 @@ class Repo {
         force: force,
         isManagerOverride: isManagerOverride,
       );
+
+  // ==================== المشتريات وبضاعة الجملة (ملاحظة #4) ====================
+
+  /// حفظ فاتورة مشتريات جملة ذرياً: تحديث المخزون، التكلفة/سعر البيع/الصلاحية الاختيارية،
+  /// وحساب المورد وطريقة الدفع (نقدي / آجل / دفع جزئي).
+  Future<int> savePurchaseInvoice({
+    int? supplierId,
+    required String paymentMode, // 'cash' | 'credit' | 'partial'
+    double paidAmount = 0,
+    required List<PurchaseLineInput> lines,
+    required DateTime date,
+    String currency = 'YER',
+    String reference = '',
+    String notes = '',
+    bool updateItemCost = true,
+    bool updateItemSellPrice = false,
+  }) async {
+    await _ensureCan('add_tx');
+    if (lines.isEmpty) {
+      throw StateError('أضف صنفاً واحداً على الأقل لفاتورة المشتريات.');
+    }
+    for (final l in lines) {
+      if (l.itemId <= 0) {
+        throw StateError('معرّف الصنف غير صالح.');
+      }
+      if (!l.quantity.isFinite || l.quantity <= 0) {
+        throw StateError('كمية الصنف «${l.name}» يجب أن تكون أكبر من صفر.');
+      }
+      if (!l.buyPrice.isFinite || l.buyPrice < 0) {
+        throw StateError('سعر شراء الصنف «${l.name}» غير صالح.');
+      }
+    }
+    final mode = paymentMode.trim().toLowerCase();
+    if (mode != 'cash' && mode != 'credit' && mode != 'partial') {
+      throw StateError('طريقة الدفع غير صالحة.');
+    }
+    if ((mode == 'credit' || mode == 'partial') && supplierId == null) {
+      throw StateError('اختر المورد للشراء الآجل أو الدفع الجزئي.');
+    }
+
+    final totalRaw = lines.fold<double>(0, (s, l) => s + l.total);
+    final dec = await _decimalsOf(currency);
+    final total = Fmt.roundMoney(totalRaw, dec);
+    if (total <= 0) {
+      throw StateError('إجمالي فاتورة المشتريات يجب أن يكون أكبر من صفر.');
+    }
+    final paid = Fmt.roundMoney(paidAmount, dec);
+    if (mode == 'partial' && (paid <= 0 || paid >= total)) {
+      throw StateError('المبلغ المدفوع مقدماً يجب أن يكون أكبر من صفر وأقل من الإجمالي.');
+    }
+
+    final db = await _db;
+    final me = await currentUser();
+    final nowDt = DateTime.now();
+    final now = nowDt.toIso8601String();
+    final st = await settings();
+    final autoSync = st['cloudAutoSync'] == '1';
+    final syncState = autoSync ? 'pending' : 'local';
+
+    late final int txId;
+    await db.transaction((txn) async {
+      final rec = await newRecorder(txn);
+      String supplierName = '';
+      if (supplierId != null) {
+        final sRows = await txn.query(
+          'accounts',
+          columns: ['id', 'name', 'kind'],
+          where: "id = ? AND COALESCE(deleted_at,'') = ''",
+          whereArgs: [supplierId],
+          limit: 1,
+        );
+        if (sRows.isEmpty) {
+          throw StateError('حساب المورد غير موجود.');
+        }
+        supplierName = '${sRows.first['name'] ?? ''}'.trim();
+      }
+
+      var ref = reference.trim();
+      if (ref.isEmpty) {
+        ref = await _nextSequence(txn, 'counter_tx', table: 'transactions');
+      }
+
+      final opType = mode == 'cash'
+          ? (supplierId != null ? OpType.expense : OpType.outflow)
+          : OpType.credit;
+      final accKind =
+          supplierId != null ? AccountKind.supplier : AccountKind.general;
+      final modeLabel = switch (mode) {
+        'cash' => 'نقداً',
+        'credit' => 'آجل',
+        _ => 'جزئي (مدفوع $paid)',
+      };
+      final desc = supplierName.isNotEmpty
+          ? 'فاتورة مشتريات ($modeLabel) — $supplierName'
+          : 'فاتورة مشتريات نقدية (${lines.length} أصناف)';
+      final metaNotes = [
+        if (notes.trim().isNotEmpty) notes.trim(),
+        '[PURCHASE_MODE:$mode]',
+        if (mode == 'partial') '[PURCHASE_PAID:$paid]',
+      ].join('\n');
+
+      txId = newGlobalId();
+      final tx = Tx(
+        id: txId,
+        accountId: supplierId,
+        accountKind: accKind,
+        type: opType,
+        amount: total,
+        currency: currency,
+        description: desc,
+        reference: ref,
+        notes: metaNotes,
+        category: 'مشتريات',
+        syncState: syncState,
+        createdByUserId: me?.id,
+        cashierName: me?.name ?? '',
+        docKind: 'purchase',
+        date: date,
+        createdAt: nowDt,
+        updatedAt: nowDt,
+      );
+      final map = tx.toMap();
+      map['workspace_id'] = requireWorkspaceId;
+      map['id'] = txId;
+      map['created_at'] = now;
+      map['updated_at'] = now;
+      await txn.insert('transactions', map);
+
+      for (final l in lines) {
+        final line = InvoiceLine(
+          txId: txId,
+          itemId: l.itemId,
+          name: l.name,
+          unit: l.unit,
+          quantity: l.quantity,
+          unitPrice: l.buyPrice,
+          total: Fmt.roundMoney(l.total, dec),
+          costPrice: l.buyPrice,
+          costCurrency: currency,
+        );
+        final lm = line.toMap(transactionId: txId);
+        lm['workspace_id'] = requireWorkspaceId;
+        lm['id'] = newGlobalId();
+        await txn.insert('transaction_items', lm);
+      }
+
+      final savedPayload = Map<String, Object?>.from(map)
+        ..['id'] = txId
+        ..['items'] = await _lineMaps(txn, txId);
+      await rec.record(
+        entityType: EntityKind.tx,
+        entityId: '$txId',
+        opType: OpKind.create,
+        payload: savedPayload,
+      );
+
+      // دفعة مقدمة على فاتورة المشتريات الجزئية (تُخصم من ذمة المورد وتُسجل منصرفاً نقدياً)
+      if (mode == 'partial' && paid > 0 && supplierId != null) {
+        final compNowDt = nowDt.add(const Duration(milliseconds: 1));
+        final compNow = compNowDt.toIso8601String();
+        final compRef =
+            await _nextSequence(txn, 'counter_tx', table: 'transactions');
+        final compId = newGlobalId();
+        final compTx = Tx(
+          id: compId,
+          accountId: supplierId,
+          accountKind: AccountKind.supplier,
+          type: OpType.outflow,
+          amount: paid,
+          currency: currency,
+          description: 'دفعة مقدمة — فاتورة مشتريات #$ref',
+          reference: compRef,
+          notes: '[#pur_pay:$txId]',
+          category: 'مشتريات',
+          syncState: syncState,
+          createdByUserId: me?.id,
+          cashierName: me?.name ?? '',
+          docKind: 'purchase_payment',
+          date: date,
+          createdAt: compNowDt,
+          updatedAt: compNowDt,
+        );
+        final compMap = compTx.toMap();
+        compMap['workspace_id'] = requireWorkspaceId;
+        compMap['id'] = compId;
+        compMap['created_at'] = compNow;
+        compMap['updated_at'] = compNow;
+        await txn.insert('transactions', compMap);
+        await rec.record(
+          entityType: EntityKind.tx,
+          entityId: '$compId',
+          opType: OpKind.create,
+          payload: Map<String, Object?>.from(compMap)
+            ..['id'] = compId
+            ..['items'] = const <Map<String, Object?>>[],
+          explicitTime: compNowDt,
+        );
+      }
+
+      // تحديث المخزون + تحديث التكلفة/سعر البيع/تاريخ الصلاحية
+      for (final l in lines) {
+        await _applyStockMoveInTxn(
+          txn,
+          rec,
+          StockMove(
+            itemId: l.itemId,
+            quantity: l.quantity,
+            kind: StockKind.purchase,
+            unitPrice: l.buyPrice,
+            accountId: supplierId,
+            date: date,
+            createdAt: nowDt,
+            notes: 'مشتريات #$ref [#pur:$txId]',
+          ),
+        );
+
+        final patch = <String, Object?>{};
+        if (updateItemCost) {
+          patch['buy_price'] = l.buyPrice;
+        }
+        if (updateItemSellPrice &&
+            l.sellPrice != null &&
+            l.sellPrice! >= 0) {
+          patch['sell_price'] = l.sellPrice!;
+        }
+        if (l.expiryDate != null && l.expiryDate!.trim().isNotEmpty) {
+          patch['expiry_date'] = l.expiryDate!.trim();
+        }
+        if (patch.isNotEmpty) {
+          patch['updated_at'] = now;
+          await txn.update(
+            'items',
+            patch,
+            where: 'id = ?',
+            whereArgs: [l.itemId],
+          );
+          final updatedRows = await txn.query(
+            'items',
+            where: 'id = ?',
+            whereArgs: [l.itemId],
+            limit: 1,
+          );
+          if (updatedRows.isNotEmpty) {
+            final itemPayload = Map<String, Object?>.from(updatedRows.first)
+              ..['id'] = l.itemId
+              ..['__qty_changed'] = 0;
+            await rec.record(
+              entityType: EntityKind.item,
+              entityId: '${l.itemId}',
+              opType: OpKind.update,
+              payload: itemPayload,
+            );
+          }
+        }
+      }
+
+      await logActivityTx(
+        txn,
+        'فاتورة مشتريات #$ref (${lines.length} أصناف) — $total $currency',
+        'tx',
+        '$txId',
+      );
+    });
+
+    return txId;
+  }
+
+  /// قائمة فواتير المشتريات (الأحدث أولاً).
+  Future<List<PurchaseInvoiceSummary>> purchaseInvoices({
+    int? supplierId,
+    DateTime? from,
+    DateTime? to,
+    int limit = 100,
+  }) async {
+    final db = await _db;
+    final where = <String>[
+      "COALESCE(t.deleted_at, '') = ''",
+      "t.doc_kind = 'purchase'",
+    ];
+    final args = <Object?>[];
+    if (supplierId != null) {
+      where.add('t.account_id = ?');
+      args.add(supplierId);
+    }
+    if (from != null) {
+      final dFrom =
+          '${from.year.toString().padLeft(4, '0')}-${from.month.toString().padLeft(2, '0')}-${from.day.toString().padLeft(2, '0')}';
+      where.add('substr(t.date, 1, 10) >= ?');
+      args.add(dFrom);
+    }
+    if (to != null) {
+      final dTo =
+          '${to.year.toString().padLeft(4, '0')}-${to.month.toString().padLeft(2, '0')}-${to.day.toString().padLeft(2, '0')}';
+      where.add('substr(t.date, 1, 10) <= ?');
+      args.add(dTo);
+    }
+    final rows = await db.rawQuery(
+      '''
+      SELECT t.*,
+             COALESCE(a.name, '') AS supplier_name,
+             COUNT(ti.id) AS line_count,
+             COALESCE(SUM(ti.quantity), 0) AS total_qty
+      FROM transactions t
+      LEFT JOIN accounts a ON a.id = t.account_id
+      LEFT JOIN transaction_items ti ON ti.tx_id = t.id
+      WHERE ${where.join(' AND ')}
+      GROUP BY t.id
+      ORDER BY t.date DESC, t.id DESC
+      LIMIT ?
+      ''',
+      [...args, limit],
+    );
+
+    final out = <PurchaseInvoiceSummary>[];
+    final paidMatch = RegExp(r'\[PURCHASE_PAID:([0-9.]+)\]');
+    final modeMatch = RegExp(r'\[PURCHASE_MODE:(cash|credit|partial)\]');
+    for (final r in rows) {
+      final tx = Tx.fromMap(r);
+      final mMode = modeMatch.firstMatch(tx.notes)?.group(1);
+      final mode = mMode ??
+          (tx.type == OpType.expense || tx.type == OpType.outflow
+              ? 'cash'
+              : 'credit');
+      final mPaid = paidMatch.firstMatch(tx.notes)?.group(1);
+      final paid = mode == 'cash'
+          ? tx.amount
+          : (mode == 'partial' ? (double.tryParse(mPaid ?? '') ?? 0) : 0.0);
+      final supName = '${r['supplier_name'] ?? ''}'.trim();
+      out.add(PurchaseInvoiceSummary(
+        tx: tx,
+        supplierName: supName.isNotEmpty ? supName : 'شراء نقدي مباشر',
+        lineCount: ((r['line_count'] ?? 0) as num).toInt(),
+        totalQuantity: ((r['total_qty'] ?? 0) as num).toDouble(),
+        paymentMode: mode,
+        paidAmount: paid,
+      ));
+    }
+    return out;
+  }
+
+  // ==================== صلاحية المنتجات (ملاحظة #5) ====================
+
+  /// يعيد فقط المنتجات التي لها تاريخ صلاحية محدد ومنتهية أو قريبة الانتهاء خلال [withinDays] يوماً.
+  Future<List<ExpiryAlert>> itemExpiryAlerts({int withinDays = 30}) async {
+    final list = await items();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final alerts = <ExpiryAlert>[];
+    for (final it in list) {
+      final exp = it.parsedExpiryDate;
+      if (exp == null) continue;
+      final expDay = DateTime(exp.year, exp.month, exp.day);
+      final diff = expDay.difference(today).inDays;
+      if (diff <= withinDays) {
+        alerts.add(ExpiryAlert(
+          item: it,
+          expiryDate: expDay,
+          daysRemaining: diff,
+        ));
+      }
+    }
+    alerts.sort((a, b) => a.daysRemaining.compareTo(b.daysRemaining));
+    return alerts;
+  }
+
+  /// فحص المنتجات ذات الصلاحية المنتهية/القريبة وإصدار إشعار داخلي واحد يومياً دون تكرار مزعج.
+  Future<int> scanAndNotifyExpiringItems({int withinDays = 30}) async {
+    final alerts = await itemExpiryAlerts(withinDays: withinDays);
+    if (alerts.isEmpty) return 0;
+    final st = await settings();
+    final now = DateTime.now();
+    final todayStr =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    var count = 0;
+    for (final al in alerts.take(10)) {
+      if (al.item.id == null) continue;
+      final dedupKey = 'expiry_notif_${al.item.id}';
+      final lastTag = st[dedupKey] ?? '';
+      final currentTag = al.isExpired ? 'expired:$todayStr' : 'soon:$todayStr';
+      if (lastTag == currentTag) continue;
+      final expFmt =
+          '${al.expiryDate.year}-${al.expiryDate.month.toString().padLeft(2, '0')}-${al.expiryDate.day.toString().padLeft(2, '0')}';
+      await notify(
+        title: al.isExpired
+            ? '⚠️ منتج منتهي الصلاحية: ${al.item.name}'
+            : '⏳ قريب انتهاء الصلاحية: ${al.item.name}',
+        body: al.isExpired
+            ? 'انتهت الصلاحية بتاريخ $expFmt (منذ ${al.daysRemaining.abs()} يوم).'
+            : (al.daysRemaining == 0
+                ? 'تنتهي الصلاحية اليوم ($expFmt).'
+                : 'تبقى ${al.daysRemaining} يوم على انتهاء الصلاحية ($expFmt).'),
+        kind: 'warning',
+        entityType: 'item',
+        entityId: '${al.item.id}',
+      );
+      await setSetting(dedupKey, currentTag);
+      count++;
+    }
+    return count;
+  }
+
+  // ==================== التنبيهات والتذكيرات اليدوية (ملاحظة #6) ====================
+
+  Future<List<Reminder>> reminders({
+    int? accountId,
+    String? status,
+    String query = '',
+    int limit = 200,
+  }) async {
+    final db = await _db;
+    final where = <String>["COALESCE(deleted_at, '') = ''"];
+    final args = <Object?>[];
+    if (accountId != null) {
+      where.add('account_id = ?');
+      args.add(accountId);
+    }
+    if (status != null && status.isNotEmpty) {
+      where.add('status = ?');
+      args.add(status);
+    }
+    if (query.trim().isNotEmpty) {
+      final like = '%${query.trim()}%';
+      where.add('(title LIKE ? OR note LIKE ?)');
+      args.addAll([like, like]);
+    }
+    final rows = await db.query(
+      'reminders',
+      where: where.join(' AND '),
+      whereArgs: args,
+      orderBy:
+          "CASE WHEN status = 'pending' THEN 0 ELSE 1 END, due_at ASC, id DESC",
+      limit: limit,
+    );
+    return rows.map(Reminder.fromMap).toList();
+  }
+
+  Future<int> pendingRemindersCount({int? accountId}) async {
+    final db = await _db;
+    final where = <String>[
+      "COALESCE(deleted_at, '') = ''",
+      "status = 'pending'",
+      if (accountId != null) 'account_id = ?',
+    ];
+    final r = await db.rawQuery(
+      'SELECT COUNT(*) c FROM reminders WHERE ${where.join(' AND ')}',
+      accountId != null ? [accountId] : null,
+    );
+    return (r.first['c'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<int> saveReminder(Reminder r) async {
+    await _ensureCan(r.id == null ? 'add_tx' : 'edit_tx');
+    if (r.title.trim().isEmpty) {
+      throw StateError('أدخل عنوان التذكير.');
+    }
+    final db = await _db;
+    final now = DateTime.now().toIso8601String();
+    late final int id;
+    await db.transaction((txn) async {
+      final rec = await newRecorder(txn);
+      final map = r.toMap();
+      map['workspace_id'] = requireWorkspaceId;
+      map['updated_at'] = now;
+      if (r.id == null) {
+        id = newGlobalId();
+        map['id'] = id;
+        map['created_at'] = now;
+        await txn.insert('reminders', map);
+        await rec.record(
+          entityType: EntityKind.reminder,
+          entityId: '$id',
+          opType: OpKind.create,
+          payload: map,
+        );
+      } else {
+        id = r.id!;
+        await txn.update('reminders', map, where: 'id = ?', whereArgs: [id]);
+        await rec.record(
+          entityType: EntityKind.reminder,
+          entityId: '$id',
+          opType: OpKind.update,
+          payload: Map<String, Object?>.from(map)..['id'] = id,
+        );
+      }
+    });
+    return id;
+  }
+
+  Future<void> toggleReminderDone(Reminder r) async {
+    if (r.id == null) return;
+    await _ensureCan('add_tx');
+    final nowDt = DateTime.now();
+    final now = nowDt.toIso8601String();
+    final nextStatus = r.isDone ? 'pending' : 'done';
+    final db = await _db;
+    await db.transaction((txn) async {
+      final rec = await newRecorder(txn);
+      await txn.update(
+        'reminders',
+        {
+          'status': nextStatus,
+          if (nextStatus == 'pending') 'notified_at': '',
+          'updated_at': now,
+        },
+        where: 'id = ?',
+        whereArgs: [r.id],
+      );
+      final rows = await txn.query('reminders', where: 'id = ?', whereArgs: [r.id], limit: 1);
+      if (rows.isNotEmpty) {
+        await rec.record(
+          entityType: EntityKind.reminder,
+          entityId: '${r.id}',
+          opType: OpKind.update,
+          payload: rows.first,
+        );
+      }
+
+      // إذا كان التذكير متكرراً وتم إنجازه، ننشئ الموعد القادم تلقائياً.
+      if (nextStatus == 'done' && r.repeatRule.isNotEmpty) {
+        DateTime? nextDue;
+        if (r.repeatRule == 'daily') {
+          nextDue = r.dueAt.add(const Duration(days: 1));
+        } else if (r.repeatRule == 'weekly') {
+          nextDue = r.dueAt.add(const Duration(days: 7));
+        } else if (r.repeatRule == 'monthly') {
+          final nm = r.dueAt.month == 12 ? 1 : r.dueAt.month + 1;
+          final ny = r.dueAt.month == 12 ? r.dueAt.year + 1 : r.dueAt.year;
+          final maxD = DateTime(ny, nm + 1, 0).day;
+          nextDue = DateTime(
+            ny,
+            nm,
+            r.dueAt.day > maxD ? maxD : r.dueAt.day,
+            r.dueAt.hour,
+            r.dueAt.minute,
+          );
+        }
+        if (nextDue != null) {
+          final nextId = newGlobalId();
+          final nextRem = Reminder(
+            id: nextId,
+            accountId: r.accountId,
+            title: r.title,
+            note: r.note,
+            dueAt: nextDue,
+            repeatRule: r.repeatRule,
+            status: 'pending',
+            notifyLocally: r.notifyLocally,
+            createdByUserId: r.createdByUserId,
+            createdAt: nowDt,
+            updatedAt: nowDt,
+          );
+          final nMap = nextRem.toMap()
+            ..['workspace_id'] = requireWorkspaceId
+            ..['id'] = nextId;
+          await txn.insert('reminders', nMap);
+          await rec.record(
+            entityType: EntityKind.reminder,
+            entityId: '$nextId',
+            opType: OpKind.create,
+            payload: nMap,
+            explicitTime: nowDt.add(const Duration(milliseconds: 1)),
+          );
+        }
+      }
+    });
+  }
+
+  Future<void> deleteReminder(int id) async {
+    await _ensureCan('delete_tx');
+    final db = await _db;
+    final now = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      final rows = await txn.query('reminders', where: 'id = ?', whereArgs: [id], limit: 1);
+      if (rows.isEmpty) return;
+      await txn.update(
+        'reminders',
+        {'deleted_at': now, 'updated_at': now},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      final rec = await newRecorder(txn);
+      await rec.record(
+        entityType: EntityKind.reminder,
+        entityId: '$id',
+        opType: OpKind.delete_,
+        payload: {...rows.first, 'deleted_at': now, 'updated_at': now},
+      );
+    });
+  }
+
+  /// فحص التذكيرات المستحقة محلياً وإصدار إشعار داخلي لمرة واحدة لكل موعد مستحق.
+  Future<int> scanAndNotifyDueReminders() async {
+    final db = await _db;
+    final cutoff = DateTime.now().toIso8601String();
+    final rows = await db.query(
+      'reminders',
+      where:
+          "COALESCE(deleted_at, '') = '' AND status = 'pending' AND notify_locally = 1 AND COALESCE(notified_at, '') = '' AND due_at <= ?",
+      whereArgs: [cutoff],
+      orderBy: 'due_at ASC',
+      limit: 15,
+    );
+    if (rows.isEmpty) return 0;
+    final accRows = await db.query(
+      'accounts',
+      columns: ['id', 'name'],
+      where: "COALESCE(deleted_at, '') = ''",
+    );
+    final accNames = {
+      for (final a in accRows)
+        if (a['id'] is int) a['id'] as int: '${a['name'] ?? ''}'.trim(),
+    };
+    final now = DateTime.now().toIso8601String();
+    var count = 0;
+    for (final row in rows) {
+      final r = Reminder.fromMap(row);
+      if (r.id == null) continue;
+      final accName = r.accountId != null ? (accNames[r.accountId!] ?? '') : '';
+      final bodyParts = <String>[
+        if (accName.isNotEmpty) 'الحساب: $accName',
+        if (r.note.trim().isNotEmpty) r.note.trim(),
+      ];
+      await notify(
+        title: '⏰ تذكير مستحق: ${r.title}',
+        body: bodyParts.isEmpty ? 'حان موعد التذكير المجدول.' : bodyParts.join(' — '),
+        kind: 'warning',
+        entityType: r.accountId != null ? 'account' : 'reminder',
+        entityId: '${r.accountId ?? r.id}',
+      );
+      await db.update(
+        'reminders',
+        {'notified_at': now},
+        where: 'id = ?',
+        whereArgs: [r.id],
+      );
+      count++;
+    }
+    return count;
+  }
 }

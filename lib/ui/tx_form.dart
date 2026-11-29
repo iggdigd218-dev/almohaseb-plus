@@ -14,6 +14,7 @@ import '../core/sfx.dart';
 import '../core/receipt_image.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
+import '../data/repository.dart' show AccountCreditSuspendedException;
 import 'calculator.dart';
 import 'pos_screen.dart';
 import 'tx_share.dart';
@@ -223,6 +224,25 @@ class _TxFormState extends ConsumerState<TxForm> {
   Account? get _account =>
       _accounts.where((a) => a.id == _accountId).firstOrNull;
 
+  bool get _isCreditSuspended {
+    if (_type != OpType.debit) return false;
+    final acc = _account;
+    if (acc == null || acc.kind == AccountKind.supplier || !acc.isSuspended) {
+      return false;
+    }
+    return true;
+  }
+
+  bool get _blocksNewCredit {
+    if (!_isCreditSuspended) return false;
+    final old = widget.existing;
+    if (old == null || widget.isCopy || old.type != OpType.debit || old.accountId != _accountId) {
+      return true;
+    }
+    final editedAmount = Fmt.parseAmount(_amount.text) ?? 0;
+    return editedAmount > old.amount + 0.0001;
+  }
+
   bool get _isTransfer => _type == OpType.transfer;
 
   /// تفاصيل فاتورة المبيعات (الأصناف) تظهر فقط لعمليات البيع (قبض أو عليه).
@@ -406,9 +426,10 @@ class _TxFormState extends ConsumerState<TxForm> {
             error: true);
         Navigator.pop(context, true);
       } else {
-        showSnack(
-            context, e is StateError ? e.message : 'تعذّر حفظ العملية: $e',
-            error: true, silent: true);
+        final msg = e is AccountCreditSuspendedException
+            ? e.message
+            : (e is StateError ? e.message : 'تعذّر حفظ العملية: $e');
+        showSnack(context, msg, error: true, silent: true);
       }
     } finally {
       slowWarning?.cancel();
@@ -528,6 +549,10 @@ class _TxFormState extends ConsumerState<TxForm> {
 
                     // ══ الصف 2: الحساب + التاريخ في صف واحد ══
                     _accountAndDateRow(),
+                    if (_isCreditSuspended) ...[
+                      const SizedBox(height: 8),
+                      _creditSuspendedBanner(),
+                    ],
                     const SizedBox(height: 8),
 
                     // ══ الصف 3: المبلغ + العملة في صف واحد ══
@@ -562,7 +587,7 @@ class _TxFormState extends ConsumerState<TxForm> {
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        onPressed: _saving ? null : _save,
+                        onPressed: (_saving || _blocksNewCredit) ? null : _save,
                         icon: _saving
                             ? const SizedBox(
                                 width: 18,
@@ -572,9 +597,18 @@ class _TxFormState extends ConsumerState<TxForm> {
                                   color: Colors.white,
                                 ),
                               )
-                            : const Icon(Icons.save_outlined, size: 19),
+                            : Icon(
+                                _blocksNewCredit
+                                    ? Icons.block_rounded
+                                    : Icons.save_outlined,
+                                size: 19,
+                              ),
                         label: Text(
-                          _saving ? 'جارٍ الحفظ...' : 'حفظ العملية',
+                          _saving
+                              ? 'جارٍ الحفظ...'
+                              : (_blocksNewCredit
+                                  ? 'البيع الآجل موقوف لهذا الحساب'
+                                  : 'حفظ العملية'),
                         ),
                       ),
                     ),
@@ -1190,6 +1224,91 @@ class _TxFormState extends ConsumerState<TxForm> {
     } catch (e) {
       if (mounted) showSnack(context, 'تعذّر فتح الكاميرا', error: true);
     }
+  }
+
+  Widget _creditSuspendedBanner() {
+    final acc = _account;
+    if (acc == null) return const SizedBox.shrink();
+    final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? false;
+    final danger = AppColors.dangerOf(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: danger.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: danger.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.block_rounded, color: danger, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'البيع الآجل موقوف لهذا الحساب',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: danger,
+                  ),
+                ),
+                if (acc.suspendedReason.trim().isNotEmpty)
+                  Text(
+                    acc.suspendedReason.trim(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppColors.text2Of(context),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          TextButton(
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            ),
+            onPressed: _saving
+                ? null
+                : () async {
+                    try {
+                      final repo = ref.read(repoProvider);
+                      if (isOwner) {
+                        await repo.setAccountCreditSuspended(
+                          acc.id!,
+                          suspended: false,
+                        );
+                        bump(ref);
+                        await _load();
+                        if (mounted) {
+                          showSnack(context, 'تمت إعادة تفعيل البيع الآجل ✅');
+                        }
+                      } else {
+                        await repo.requestCreditReactivation(acc.id!);
+                        bump(ref);
+                        if (mounted) {
+                          showSnack(context, 'تم إرسال طلب التفعيل إلى المدير 📩');
+                        }
+                      }
+                    } catch (e) {
+                      if (mounted) {
+                        showSnack(context, '$e', error: true);
+                      }
+                    }
+                  },
+            child: Text(
+              isOwner ? 'إعادة تفعيل' : 'طلب تفعيل',
+              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _signPicker() {

@@ -48,7 +48,7 @@ int dependencyRank(SyncOperation op) {
     EntityKind.itemCategory => 2,
     EntityKind.item => 3,
     EntityKind.tx => 4,
-    EntityKind.voucher || EntityKind.stockMove => 5,
+    EntityKind.voucher || EntityKind.stockMove || EntityKind.reminder => 5,
     EntityKind.user || EntityKind.userPermission ||
     EntityKind.currency ||
     EntityKind.setting =>
@@ -69,7 +69,7 @@ int dependencyRankOfMap(Object? v) {
     'itemCategory' => 2,
     'item' => 3,
     'tx' => 4,
-    'voucher' || 'stockMove' => 5,
+    'voucher' || 'stockMove' || 'reminder' => 5,
     'user' || 'userPermission' || 'currency' || 'setting' => 6,
     _ => 7,
   };
@@ -1728,6 +1728,36 @@ extension ApplyRemoteOp on Repo {
       } catch (e, st) {
         debugPrint('applyRemoteOperation item_conflict error: $e\n$st');
       }
+    } else if (op.entityType == EntityKind.setting &&
+        op.entityId.startsWith('credit_reactivate_req:')) {
+      try {
+        final rawVal = '${op.payload['value'] ?? ''}'.trim();
+        if (rawVal.isNotEmpty) {
+          final parsed = jsonDecode(rawVal);
+          if (parsed is Map) {
+            final accId = '${parsed['accountId'] ?? ''}';
+            final accName = '${parsed['accountName'] ?? 'عميل'}';
+            final requester = '${parsed['requester'] ?? 'عضو'}';
+            final note = '${parsed['note'] ?? ''}'.trim();
+            final title = '🔔 طلب إعادة تفعيل البيع الآجل: $accName';
+            final body = note.isEmpty
+                ? 'أرسل ($requester) طلباً لإعادة تفعيل البيع الآجل للحساب «$accName».'
+                : 'أرسل ($requester) طلباً لإعادة تفعيل البيع الآجل للحساب «$accName»: $note';
+            await txn.insert('notifications', {
+              'workspace_id': op.workspaceId,
+              'title': title,
+              'body': body,
+              'kind': 'warning',
+              'seen': 0,
+              'entity_type': 'account',
+              'entity_id': accId,
+              'created_at': DateTime.now().toIso8601String(),
+            });
+          }
+        }
+      } catch (e, st) {
+        debugPrint('applyRemoteOperation credit_reactivate_req error: $e\n$st');
+      }
     }
     await _insertStoredOperation(txn, op);
     if (op.entityType == EntityKind.message) {
@@ -2277,6 +2307,7 @@ extension ApplyRemoteOp on Repo {
         EntityKind.message => 'messages',
         EntityKind.userPermission => 'user_permissions',
         EntityKind.section => 'sections',
+        EntityKind.reminder => 'reminders',
         EntityKind.unknown => '__unknown__',
       };
 
@@ -2398,6 +2429,8 @@ extension ApplyRemoteOp on Repo {
         try {
           final txLines = await db.rawQuery('''
             SELECT ti.quantity AS qty, t.type AS tx_type,
+                   COALESCE(t.doc_kind, '') AS doc_kind,
+                   COALESCE(t.account_kind, '') AS acc_kind,
                    COALESCE(t.original_tx_id, '') AS orig_id,
                    COALESCE(t.notes, '') AS notes,
                    COALESCE(t.created_at, '') AS tx_created_at,
@@ -2409,6 +2442,12 @@ extension ApplyRemoteOp on Repo {
               AND COALESCE(t.status, 'done') != 'cancelled'
           ''', [itemId]);
           for (final tl in txLines) {
+            final docKind = '${tl['doc_kind'] ?? ''}'.trim();
+            final accKind = '${tl['acc_kind'] ?? ''}'.trim();
+            if (docKind == 'purchase' || accKind == 'supplier') {
+              // فواتير المشتريات تُعالج عبر StockKind.purchase في stock_moves ولا تُحتسب كمبيعات
+              continue;
+            }
             final q = (tl['qty'] as num?)?.toDouble() ?? 0.0;
             if (q <= 0) continue;
             if (hasAdjust && lastAdjustMs > 0) {

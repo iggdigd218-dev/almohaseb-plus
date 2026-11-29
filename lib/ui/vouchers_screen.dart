@@ -10,6 +10,7 @@ import '../core/receipt_image.dart';
 import '../core/theme.dart';
 import '../core/whatsapp.dart';
 import '../data/providers.dart';
+import '../data/repository.dart' show AccountCreditSuspendedException;
 import '../data/sync/subscription_guard.dart' show Feature;
 import 'trial_ui.dart' show featureNeedsStamp;
 import 'voucher_doc.dart';
@@ -362,9 +363,18 @@ Future<void> openVoucherPreview(
                             await repo.saveVoucher(
                               v.copyWith(status: 'approved'),
                             );
+                          } on AccountCreditSuspendedException catch (e) {
+                            if (context.mounted) {
+                              showSnack(context, e.message, error: true);
+                            }
+                            return;
                           } catch (e) {
                             if (context.mounted) {
-                              showSnack(context, '$e', error: true);
+                              showSnack(
+                                context,
+                                e is StateError ? e.message : '$e',
+                                error: true,
+                              );
                             }
                             return;
                           }
@@ -605,6 +615,10 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
       Navigator.pop(context);
       showSnack(context, 'تم إنشاء السند $number ✅');
       await openVoucherPreview(context, ref, v.copyWith(id: id));
+    } on AccountCreditSuspendedException catch (e) {
+      if (mounted) {
+        showSnack(context, e.message, error: true);
+      }
     } catch (e) {
       if (mounted) {
         showSnack(
@@ -690,6 +704,46 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
                     onChanged: (v) => setState(() => _accountId = v),
                     validator: (v) => v == null ? 'اختر الحساب' : null,
                   ),
+                  if (_kind == VoucherKind.debit &&
+                      _accounts.any((a) =>
+                          a.id == _accountId &&
+                          a.kind != AccountKind.supplier &&
+                          a.isSuspended)) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: AppColors.dangerOf(context)
+                            .withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: AppColors.dangerOf(context)
+                              .withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.block_rounded,
+                            size: 18,
+                            color: AppColors.dangerOf(context),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'هذا الحساب موقوف عن البيع الآجل؛ لن يتمكن النظام من اعتماد سند قيد مدين له قبل إعادة التفعيل.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.dangerOf(context),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   Row(
                     children: [

@@ -21,6 +21,7 @@ import '../core/thermal_invoice_doc.dart';
 import '../data/providers.dart';
 import '../data/sync/subscription_guard.dart' show Feature, kWatermarkText;
 import 'account_form.dart';
+import 'reminders_screen.dart';
 import 'transactions_screen.dart' show showTxDetails;
 import 'trial_ui.dart' show featureNeedsStamp;
 import 'tx_form.dart';
@@ -42,6 +43,8 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
 
   /// فلتر كبسولة العملة: null = عرض كل العملات.
   String? _capsuleCur;
+  DateTimeRange? _dateRange;
+  bool _creditBusy = false;
   Account? _latestAccount;
   List<Tx>? _latestTxs;
 
@@ -128,9 +131,29 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
         }
         final activeCur = _capsuleCur ?? a.currency;
         final c = defOf(activeCur);
-        final txs = _capsuleCur == null
+        final curFilteredTxs = _capsuleCur == null
             ? allTxs
             : allTxs.where((t) => t.currency == _capsuleCur).toList();
+        final range = _dateRange;
+        final txs = range == null
+            ? curFilteredTxs
+            : curFilteredTxs.where((t) {
+                final start = DateTime(
+                  range.start.year,
+                  range.start.month,
+                  range.start.day,
+                );
+                final end = DateTime(
+                  range.end.year,
+                  range.end.month,
+                  range.end.day,
+                  23,
+                  59,
+                  59,
+                  999,
+                );
+                return !t.date.isBefore(start) && !t.date.isAfter(end);
+              }).toList();
         final balance = balByCur[activeCur] ?? 0.0;
 
         var totalDebit = 0.0;
@@ -158,7 +181,7 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
             totalCredit += e.abs();
           }
         }
-        if (activeCur == a.currency && a.openingBalance != 0) {
+        if (range == null && activeCur == a.currency && a.openingBalance != 0) {
           if (a.openingBalance > 0) {
             totalDebit += a.openingBalance;
           } else {
@@ -202,40 +225,140 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                   _refreshAccountData();
                 },
               ),
-              IconButton(
-                tooltip: context.tr('مشاركة كشف الحساب'),
-                icon: const Icon(Icons.share_outlined),
-                onPressed: () => _showShareStatementSheet(
+              PopupMenuButton<String>(
+                tooltip: 'خيارات الحساب وكشف الحساب',
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                onSelected: (v) => _action(
                   context,
                   ref,
                   account: a,
+                  action: v,
                   txs: txs,
                   txRunningBalance: txRunningBalance,
                   currency: c,
                   balance: balance,
                   totalDebit: totalDebit,
                   totalCredit: totalCredit,
+                  isOwner: isOwner,
                 ),
-              ),
-              if (canEdit)
-                IconButton(
-                  tooltip: context.tr('تعديل'),
-                  icon: const Icon(Icons.edit_outlined),
-                  onPressed: () async {
-                    await openAccountForm(context, ref, existing: a);
-                    _refreshAccountData();
-                  },
-                ),
-              if (canDelete)
-                PopupMenuButton<String>(
-                  onSelected: (v) => _action(context, ref, a, v),
-                  itemBuilder: (_) => [
+                itemBuilder: (menuCtx) => [
+                  const PopupMenuItem(
+                    value: 'reminders',
+                    child: Row(
+                      children: [
+                        Icon(Icons.notifications_active_outlined, size: 19),
+                        SizedBox(width: 10),
+                        Text('تنبيهات وتذكيرات الحساب'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'share',
+                    child: Row(
+                      children: [
+                        Icon(Icons.share_outlined, size: 19),
+                        SizedBox(width: 10),
+                        Text('مشاركة كشف الحساب (PDF / واتساب)'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'print_save',
+                    child: Row(
+                      children: [
+                        Icon(Icons.print_outlined, size: 19),
+                        SizedBox(width: 10),
+                        Text('الطباعة والمعاينة وحفظ PDF'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'filter_date',
+                    child: Row(
+                      children: [
+                        const Icon(Icons.date_range_outlined, size: 19),
+                        const SizedBox(width: 10),
+                        Text(
+                          _dateRange == null
+                              ? 'تصفية الفترة الزمنية'
+                              : 'تغيير أو مسح تصفية الفترة',
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (canEdit)
+                    const PopupMenuItem(
+                      value: 'edit',
+                      child: Row(
+                        children: [
+                          Icon(Icons.edit_outlined, size: 19),
+                          SizedBox(width: 10),
+                          Text('تعديل بيانات الحساب'),
+                        ],
+                      ),
+                    ),
+                  if (isOwner && a.kind != AccountKind.supplier)
+                    PopupMenuItem(
+                      value: 'suspend_toggle',
+                      child: Row(
+                        children: [
+                          Icon(
+                            a.isSuspended
+                                ? Icons.lock_open_rounded
+                                : Icons.block_rounded,
+                            size: 19,
+                            color: a.isSuspended
+                                ? AppColors.greenOf(menuCtx)
+                                : AppColors.dangerOf(menuCtx),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            a.isSuspended
+                                ? 'إعادة تفعيل البيع الآجل'
+                                : 'إيقاف البيع الآجل مؤقتاً',
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (!isOwner &&
+                      a.isSuspended &&
+                      a.kind != AccountKind.supplier)
+                    const PopupMenuItem(
+                      value: 'request_reactivate',
+                      child: Row(
+                        children: [
+                          Icon(Icons.mark_email_read_outlined, size: 19),
+                          SizedBox(width: 10),
+                          Text('طلب تفعيل البيع الآجل'),
+                        ],
+                      ),
+                    ),
+                  if (canDelete) const PopupMenuDivider(),
+                  if (canDelete)
                     PopupMenuItem(
                       value: 'delete',
-                      child: Text(context.tr('حذف نهائي')),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.delete_forever_outlined,
+                            size: 19,
+                            color: AppColors.dangerOf(menuCtx),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            context.tr('حذف نهائي'),
+                            style: TextStyle(
+                              color: AppColors.dangerOf(menuCtx),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ],
-                ),
+                ],
+              ),
             ],
           ),
           body: SafeArea(
@@ -244,6 +367,10 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 84),
               children: [
+                if (a.isSuspended && a.kind != AccountKind.supplier) ...[
+                  _buildCreditSuspendedCard(context, ref, a, isOwner: isOwner),
+                  const SizedBox(height: 8),
+                ],
                 Card(
                   margin: EdgeInsets.zero,
                   clipBehavior: Clip.none,
@@ -475,6 +602,43 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                     ),
                   ),
                 ],
+                if (_dateRange != null) ...[
+                  const SizedBox(height: 8),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    color: AppColors.infoSoftOf(context),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.date_range_rounded,
+                            size: 16,
+                            color: AppColors.infoOf(context),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'الفترة: ${Fmt.date(_dateRange!.start)} ← ${Fmt.date(_dateRange!.end)}',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.infoOf(context),
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => setState(() => _dateRange = null),
+                            child: const Text('إظهار الكل'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 if (txs.isEmpty)
                   Card(
@@ -533,29 +697,335 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
     );
   }
 
-  Future<void> _action(
+  Widget _buildCreditSuspendedCard(
+    BuildContext context,
+    WidgetRef ref,
+    Account a, {
+    required bool isOwner,
+  }) {
+    final danger = AppColors.dangerOf(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      color: danger.withValues(alpha: 0.08),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: danger.withValues(alpha: 0.35)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.block_rounded, color: danger, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'البيع الآجل موقوف مؤقتاً لهذا الحساب',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: danger,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              a.suspendedReason.trim().isNotEmpty
+                  ? 'السبب: ${a.suspendedReason.trim()} · البيع النقدي وسداد الرصيد متاحان، ويُعاد التفعيل تلقائياً عند تصفير المديونية.'
+                  : 'البيع النقدي وسداد الأرصدة متاحان، ويُعاد التفعيل تلقائياً عند تصفير الرصيد أو بقرار المدير.',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppColors.text2Of(context),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: isOwner
+                  ? FilledButton.icon(
+                      onPressed: _creditBusy
+                          ? null
+                          : () => _toggleSuspendCredit(context, ref, a),
+                      icon: const Icon(Icons.lock_open_rounded, size: 17),
+                      label: const Text('إعادة تفعيل البيع الآجل'),
+                    )
+                  : OutlinedButton.icon(
+                      onPressed: _creditBusy
+                          ? null
+                          : () => _requestCreditReactivationDialog(
+                                context,
+                                ref,
+                                a,
+                              ),
+                      icon: const Icon(Icons.mark_email_read_outlined, size: 17),
+                      label: const Text('طلب تفعيل من المدير'),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleSuspendCredit(
     BuildContext context,
     WidgetRef ref,
     Account a,
-    String v,
   ) async {
     final repo = ref.read(repoProvider);
-    if (v == 'delete') {
+    if (a.isSuspended) {
       final ok = await confirmDialog(
         context,
-        title: context.tr('حذف الحساب'),
-        message:
-            'سيُحذف «${a.name}» وكل عملياته. يمكن استرجاعه من سلة المحذوفات.',
-        confirmText: context.tr('حذف'),
-        danger: true,
+        title: 'إعادة تفعيل البيع الآجل',
+        message: 'هل تريد إعادة تفعيل البيع الآجل للحساب «${a.name}» الآن؟',
+        confirmText: 'تفعيل',
       );
       if (!ok) return;
-      await repo.deleteAccount(a.id!);
+      setState(() => _creditBusy = true);
+      try {
+        await repo.setAccountCreditSuspended(a.id!, suspended: false);
+        await _refreshAccountData();
+        if (context.mounted) {
+          showSnack(context, 'تم إعادة تفعيل البيع الآجل لـ «${a.name}»');
+        }
+      } catch (e) {
+        if (context.mounted) showSnack(context, '$e', error: true);
+      } finally {
+        if (mounted) setState(() => _creditBusy = false);
+      }
+      return;
+    }
+
+    final reasonCtrl = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إيقاف البيع الآجل مؤقتاً'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'سيُمنع تسجيل أي فواتير أو عمليات بيع آجل جديدة على «${a.name}»، بينما يبقى البيع النقدي والسداد متاحين.',
+              style: const TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: reasonCtrl,
+              decoration: const InputDecoration(
+                labelText: 'سبب الإيقاف (اختياري)',
+                hintText: 'مثال: تأخر في سداد الدفعات المستحقة',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.dangerOf(ctx),
+            ),
+            onPressed: () => Navigator.pop(ctx, reasonCtrl.text.trim()),
+            child: const Text('إيقاف الآجل'),
+          ),
+        ],
+      ),
+    );
+    reasonCtrl.dispose();
+    if (reason == null) return;
+
+    setState(() => _creditBusy = true);
+    try {
+      await repo.setAccountCreditSuspended(
+        a.id!,
+        suspended: true,
+        reason: reason,
+      );
+      await _refreshAccountData();
+      if (context.mounted) {
+        showSnack(context, 'تم إيقاف البيع الآجل للحساب «${a.name}»');
+      }
+    } catch (e) {
+      if (context.mounted) showSnack(context, '$e', error: true);
+    } finally {
+      if (mounted) setState(() => _creditBusy = false);
+    }
+  }
+
+  Future<void> _requestCreditReactivationDialog(
+    BuildContext context,
+    WidgetRef ref,
+    Account a,
+  ) async {
+    final noteCtrl = TextEditingController();
+    final note = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('طلب إعادة تفعيل البيع الآجل'),
+        content: TextField(
+          controller: noteCtrl,
+          maxLines: 2,
+          decoration: const InputDecoration(
+            labelText: 'ملاحظة للمدير (اختياري)',
+            hintText: 'مثال: العميل التزم بسداد الدفعة القادمة',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, noteCtrl.text.trim()),
+            child: const Text('إرسال الطلب'),
+          ),
+        ],
+      ),
+    );
+    noteCtrl.dispose();
+    if (note == null) return;
+
+    setState(() => _creditBusy = true);
+    try {
+      await ref.read(repoProvider).requestCreditReactivation(a.id!, note: note);
       bump(ref);
       if (context.mounted) {
-        Navigator.pop(context);
-        showSnack(context, context.tr('تم حذف الحساب'));
+        showSnack(context, 'تم إرسال طلب إعادة التفعيل لمدير المنشأة');
       }
+    } catch (e) {
+      if (context.mounted) showSnack(context, '$e', error: true);
+    } finally {
+      if (mounted) setState(() => _creditBusy = false);
+    }
+  }
+
+  Future<void> _action(
+    BuildContext context,
+    WidgetRef ref, {
+    required Account account,
+    required String action,
+    required List<Tx> txs,
+    required Map<Tx, double> txRunningBalance,
+    required CurrencyDef currency,
+    required double balance,
+    required double totalDebit,
+    required double totalCredit,
+    required bool isOwner,
+  }) async {
+    final repo = ref.read(repoProvider);
+    switch (action) {
+      case 'reminders':
+        await openAccountRemindersSheet(context, ref, account: account);
+        break;
+      case 'share':
+        await _showShareStatementSheet(
+          context,
+          ref,
+          account: account,
+          txs: txs,
+          txRunningBalance: txRunningBalance,
+          currency: currency,
+          balance: balance,
+          totalDebit: totalDebit,
+          totalCredit: totalCredit,
+          dateRange: _dateRange,
+        );
+        break;
+      case 'print_save':
+        await _runPdfAction(
+          context,
+          ref,
+          choice: 'pdf_print',
+          account: account,
+          txs: txs,
+          txRunningBalance: txRunningBalance,
+          currency: currency,
+          balance: balance,
+          totalDebit: totalDebit,
+          totalCredit: totalCredit,
+          dateRange: _dateRange,
+        );
+        break;
+      case 'filter_date':
+        if (_dateRange != null) {
+          final pickedAction = await showModalBottomSheet<String>(
+            context: context,
+            showDragHandle: true,
+            builder: (ctx) => SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.date_range_outlined),
+                    title: const Text('اختيار فترة زمنية أخرى'),
+                    onTap: () => Navigator.pop(ctx, 'pick'),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.clear_all_rounded),
+                    title: const Text('إلغاء التصفية وإظهار كل العمليات'),
+                    onTap: () => Navigator.pop(ctx, 'clear'),
+                  ),
+                ],
+              ),
+            ),
+          );
+          if (pickedAction == 'clear') {
+            setState(() => _dateRange = null);
+            return;
+          }
+          if (pickedAction != 'pick' || !context.mounted) return;
+        }
+        final now = DateTime.now();
+        final picked = await showDateRangePicker(
+          context: context,
+          firstDate: DateTime(2015),
+          lastDate: DateTime(now.year + 2),
+          initialDateRange: _dateRange ??
+              DateTimeRange(
+                start: DateTime(now.year, now.month, 1),
+                end: now,
+              ),
+        );
+        if (picked != null && mounted) {
+          setState(() => _dateRange = picked);
+        }
+        break;
+      case 'edit':
+        await openAccountForm(context, ref, existing: account);
+        await _refreshAccountData();
+        break;
+      case 'suspend_toggle':
+        if (isOwner) {
+          await _toggleSuspendCredit(context, ref, account);
+        }
+        break;
+      case 'request_reactivate':
+        await _requestCreditReactivationDialog(context, ref, account);
+        break;
+      case 'delete':
+        final ok = await confirmDialog(
+          context,
+          title: context.tr('حذف نهائي للحساب'),
+          message:
+              'سيُحذف «${account.name}» وكل عملياته. يرجى التأكد قبل المتابعة (يمكن الاستعادة من سلة المحذوفات عند الحاجة).',
+          confirmText: context.tr('حذف نهائي'),
+          danger: true,
+        );
+        if (!ok) return;
+        await repo.deleteAccount(account.id!);
+        bump(ref);
+        if (context.mounted) {
+          Navigator.pop(context);
+          showSnack(context, context.tr('تم حذف الحساب'));
+        }
+        break;
     }
   }
 
@@ -569,6 +1039,7 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
     required double balance,
     required double totalDebit,
     required double totalCredit,
+    DateTimeRange? dateRange,
   }) async {
     Sfx.tap();
     final choice = await showModalBottomSheet<String>(
@@ -648,7 +1119,7 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                   ),
                 ),
                 title: const Text(
-                  'طباعة / معاينة كشف الحساب',
+                  'طباعة / معاينة / حفظ PDF',
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: const Text(
@@ -678,10 +1149,39 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
         totalDebit: totalDebit,
         totalCredit: totalCredit,
         stamp: stamp,
+        dateRange: dateRange,
       );
       return;
     }
 
+    await _runPdfAction(
+      context,
+      ref,
+      choice: choice,
+      account: account,
+      txs: txs,
+      txRunningBalance: txRunningBalance,
+      currency: currency,
+      balance: balance,
+      totalDebit: totalDebit,
+      totalCredit: totalCredit,
+      dateRange: dateRange,
+    );
+  }
+
+  Future<void> _runPdfAction(
+    BuildContext context,
+    WidgetRef ref, {
+    required String choice,
+    required Account account,
+    required List<Tx> txs,
+    required Map<Tx, double> txRunningBalance,
+    required CurrencyDef currency,
+    required double balance,
+    required double totalDebit,
+    required double totalCredit,
+    DateTimeRange? dateRange,
+  }) async {
     final stamp = await featureNeedsStamp(ref, Feature.reportsExport);
     if (!context.mounted) return;
 
@@ -696,6 +1196,7 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
         totalDebit: totalDebit,
         totalCredit: totalCredit,
         stamp: stamp,
+        dateRange: dateRange,
       );
       final safeName = account.name
           .trim()
@@ -747,6 +1248,7 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
     required double totalDebit,
     required double totalCredit,
     required bool stamp,
+    DateTimeRange? dateRange,
   }) async {
     final st = await ref.read(repoProvider).settings();
     final orgName = (st['businessName'] ?? '').trim();
@@ -756,11 +1258,18 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
     }
     sb.writeln('*كشف حساب: ${account.name}*');
     sb.writeln('التاريخ: ${Fmt.date(DateTime.now())}');
+    if (dateRange != null) {
+      sb.writeln(
+        'الفترة: ${Fmt.date(dateRange.start)} ← ${Fmt.date(dateRange.end)}',
+      );
+    }
     sb.writeln('العملة: ${currency.name} (${currency.symbol})');
     sb.writeln('────────────────');
 
     final chronological = txs.reversed.toList();
-    if (account.openingBalance != 0 && currency.code == account.currency) {
+    if (dateRange == null &&
+        account.openingBalance != 0 &&
+        currency.code == account.currency) {
       final opDir = account.openingBalance > 0 ? 'عليه' : 'له';
       sb.writeln(
         '• رصيد افتتاحي: ${Fmt.money(account.openingBalance.abs(), currency.decimal)} ${currency.symbol} ($opDir)',
@@ -821,6 +1330,7 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
     required double totalDebit,
     required double totalCredit,
     required bool stamp,
+    DateTimeRange? dateRange,
   }) async {
     final st = await ref.read(repoProvider).settings();
     final orgName = PdfFonts.sanitize(
@@ -978,6 +1488,16 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                             color: PdfColors.grey700,
                           ),
                         ),
+                        if (dateRange != null)
+                          pw.Text(
+                            PdfFonts.sanitize(
+                              'الفترة: ${Fmt.date(dateRange.start)} - ${Fmt.date(dateRange.end)}',
+                            ),
+                            style: const pw.TextStyle(
+                              fontSize: 8.5,
+                              color: PdfColors.blue700,
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -1120,7 +1640,8 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
               'التاريخ',
             ],
             data: [
-              if (account.openingBalance != 0 &&
+              if (dateRange == null &&
+                  account.openingBalance != 0 &&
                   currency.code == account.currency)
                 [
                   '${Fmt.money(account.openingBalance.abs(), currency.decimal)} (${account.openingBalance > 0 ? 'عليه' : 'له'})',

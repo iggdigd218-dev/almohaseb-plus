@@ -40,6 +40,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   String? _cloudError;
   GoogleAccountInfo? _googleAccount;
   GoogleDriveBackupInfo? _cloudBackup;
+  List<LocalBackupEntry> _localBackups = const [];
+  String _workspaceId = '';
+  String _storeName = '';
 
   /// بريد الحساب من الجلسة **الموحّدة** (قسم «حساب المؤسسة»).
   String? _accountEmail;
@@ -94,8 +97,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     String? cloudError;
     bool liveSync = false;
     String? accountEmail;
+    String wsId = '';
+    String storeName = '';
+    List<LocalBackupEntry> localBackups = const [];
     try {
       final repo = ref.read(repoProvider);
+      wsId = await repo.activeWorkspaceId();
       final engine = _tryReadSyncEngine();
       liveSync = await BackupEngine.isLiveCloudSyncActive(
         repo,
@@ -106,6 +113,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       }
       final wsMode = await repo.workspaceMode();
       final stAll = await repo.settings();
+      storeName = (stAll['businessName'] ?? '').trim();
+      localBackups = await BackupEngine.listLocalBackups(repo);
       final isLocalStandalone = wsMode == 'standalone' &&
           (stAll['cloudWorkspaceProvisioned'] ?? '') != '1' &&
           (stAll['account.email'] ?? '').trim().isEmpty;
@@ -159,7 +168,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           } catch (_) {}
         }
         try {
-          backup = await _drive.latestBackup();
+          backup = await _drive.latestBackup(workspaceId: wsId);
         } catch (e) {
           cloudError = '$e';
         }
@@ -174,14 +183,24 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       _cloudError = cloudError;
       _accountEmail = accountEmail;
       _liveSyncActive = liveSync;
+      _workspaceId = wsId;
+      _storeName = storeName;
+      _localBackups = localBackups;
       _cloudLoading = false;
     });
   }
 
-  /// إنشاء حزمة احتياطية مضغوطة محمية (.nexora) تحتوي على database.db (VACUUM INTO) و manifest.json.
+  /// إنشاء حزمة احتياطية مضغوطة محمية (.nexora) محفوظة في مجلد المنشأة (الاحتفاظ بـ 10 يدوية / 5 تلقائية).
   Future<File> _createBackupFile({bool auto = false}) async {
     final repo = ref.read(repoProvider);
-    return BackupEngine.createNexoraPackage(repo, auto: auto);
+    final file = await BackupEngine.saveScopedLocalBackup(repo, isAuto: auto);
+    try {
+      final list = await BackupEngine.listLocalBackups(repo);
+      if (mounted) {
+        setState(() => _localBackups = list);
+      }
+    } catch (_) {}
+    return file;
   }
 
   Future<void> _backup() async {
@@ -297,13 +316,23 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         }
       } else {
         if (!mounted) return;
+        final m = inspection.manifest;
+        final backupDateStr = m.lastTransactionDate != null
+            ? Fmt.dateTime(m.lastTransactionDate!.toLocal())
+            : (m.createdAtDate != null
+                ? Fmt.dateTime(m.createdAtDate!.toLocal())
+                : m.createdAt);
+        final wsInfo = m.workspaceId.isNotEmpty ? '\n• المنشأة: ${m.workspaceId}' : '';
         final ok = await confirmDialog(
           context,
           title: '⚠️ تأكيد استعادة النسخة الاحتياطية',
           message:
-              'سيتم إنشاء لقطة أمان تلقائية لبياناتك الحالية باسم '
-              '(${BackupEngine.safetySnapshotPrefix}) ثم استبدال قاعدة البيانات '
-              'بمحتوى النسخة المختارة.\n\nهل تريد المتابعة؟',
+              'سيتم أخذ لقطة أمان تلقائية لبياناتك الحالية باسم '
+              '(${BackupEngine.safetySnapshotPrefix}) ثم استبدال قاعدة البيانات بالكامل.\n\n'
+              'تفاصيل التوافق:$wsInfo\n'
+              '• تاريخ النسخة: $backupDateStr\n'
+              '• إصدار المخطط: v${m.schemaVersion}\n\n'
+              'هل تريد المتابعة؟',
           confirmText: 'استعادة الآن',
           danger: true,
         );
@@ -391,7 +420,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       GoogleDriveBackupInfo? backup;
       String? cloudError;
       try {
-        backup = await _drive.latestBackup();
+        backup = await _drive.latestBackup(workspaceId: _workspaceId);
       } catch (e) {
         cloudError = '$e';
       }
@@ -452,10 +481,19 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         }
         return;
       }
+      final repo = ref.read(repoProvider);
+      final wsId = _workspaceId.isNotEmpty
+          ? _workspaceId
+          : await repo.activeWorkspaceId();
+      final storeName = _storeName.isNotEmpty
+          ? _storeName
+          : ((await repo.settings())['businessName'] ?? '').trim();
       final file = await _createBackupFile(auto: false);
       final backup = await _drive.uploadBackupFile(
         file,
         fileName: p.basename(file.path),
+        workspaceId: wsId,
+        storeName: storeName,
       );
       if (mounted) {
         setState(() {
@@ -500,15 +538,22 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     }
 
     if (!mounted) return;
+    final wsId = _workspaceId.isNotEmpty
+        ? _workspaceId
+        : await repo.activeWorkspaceId();
+    if (!mounted) return;
     final selectedFile = await showDriveBackupPickerDialog(
       context,
       driveService: _drive,
+      workspaceId: wsId,
     );
     if (selectedFile == null || !mounted) return;
 
     setState(() => _busy = true);
     try {
       await _inspectAndExecuteRestore(selectedFile);
+      final refreshed = await BackupEngine.listLocalBackups(repo);
+      if (mounted) setState(() => _localBackups = refreshed);
     } catch (e) {
       if (mounted) {
         showSnack(context, 'تعذّرت الاستعادة من Google Drive: $e', error: true);
@@ -748,6 +793,127 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 if (_busy) ...[
                   const SizedBox(height: 12),
                   const LinearProgressIndicator(),
+                ],
+                if (_localBackups.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  const Divider(height: 1),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Icon(Icons.folder_copy_outlined,
+                          size: 18, color: AppColors.primaryOf(context)),
+                      const SizedBox(width: 6),
+                      const Expanded(
+                        child: Text(
+                          'النسخ المحلية المحفوظة للمنشأة (10 يدوية / 5 تلقائية)',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  for (final entry in _localBackups.take(6))
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHighest
+                            .withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: AppColors.borderOf(context)),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            entry.kind == 'safety'
+                                ? Icons.health_and_safety_outlined
+                                : (entry.kind == 'auto'
+                                    ? Icons.schedule_rounded
+                                    : Icons.archive_outlined),
+                            size: 18,
+                            color: entry.kind == 'safety'
+                                ? const Color(0xFFD97706)
+                                : AppColors.primaryOf(context),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  entry.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  '${entry.kind == 'safety' ? 'لقطة أمان' : (entry.kind == 'auto' ? 'تلقائي' : 'يدوي')} • ${Fmt.dateTime(entry.modifiedTime)}${entry.sizeLabel.isNotEmpty ? ' • ${entry.sizeLabel}' : ''}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.text3Of(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'مشاركة',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: _busy
+                                ? null
+                                : () => Share.shareXFiles([
+                                      XFile(entry.file.path),
+                                    ], subject: entry.name),
+                            icon: const Icon(Icons.share_outlined, size: 18),
+                          ),
+                          IconButton(
+                            tooltip: 'استعادة هذه النسخة',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: (_busy || restoreDisabledBySync)
+                                ? null
+                                : () async {
+                                    if (await ensureFeatureUnlocked(
+                                      context,
+                                      ref,
+                                      featureKey: 'restore',
+                                      featureName: 'نقاط الاسترجاع',
+                                      description:
+                                          'استرجع بياناتك من أي نسخة احتياطية بأمان.',
+                                    )) {
+                                      setState(() => _busy = true);
+                                      try {
+                                        await _inspectAndExecuteRestore(
+                                            entry.file);
+                                      } catch (e) {
+                                        if (mounted) {
+                                          showSnack(
+                                            context,
+                                            'تعذّرت الاستعادة: $e',
+                                            error: true,
+                                          );
+                                        }
+                                      } finally {
+                                        if (mounted) {
+                                          setState(() => _busy = false);
+                                        }
+                                      }
+                                    }
+                                  },
+                            icon: const Icon(Icons.restore_rounded, size: 19),
+                          ),
+                        ],
+                      ),
+                    ),
                 ],
               ],
             ),
@@ -1070,20 +1236,24 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 Future<File?> showDriveBackupPickerDialog(
   BuildContext context, {
   GoogleDriveService? driveService,
+  String? workspaceId,
 }) {
   return showDialog<File?>(
     context: context,
     builder: (_) => DriveBackupPickerDialog(
       driveService: driveService ?? GoogleDriveService.instance,
+      workspaceId: workspaceId,
     ),
   );
 }
 
 class DriveBackupPickerDialog extends StatefulWidget {
   final GoogleDriveService driveService;
+  final String? workspaceId;
   const DriveBackupPickerDialog({
     super.key,
     required this.driveService,
+    this.workspaceId,
   });
 
   @override
@@ -1118,7 +1288,9 @@ class _DriveBackupPickerDialogState extends State<DriveBackupPickerDialog> {
       _error = null;
     });
     try {
-      final list = await widget.driveService.listBackups();
+      final list = await widget.driveService.listBackups(
+        workspaceId: widget.workspaceId,
+      );
       if (!mounted) return;
       setState(() {
         _allBackups = list;
