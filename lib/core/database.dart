@@ -524,23 +524,36 @@ class AppDatabase {
     if (!await sourceDbFile.exists()) {
       throw StateError('ملف قاعدة البيانات المستخرج غير موجود.');
     }
-    final targetWs = (workspaceId != null && workspaceId.trim().isNotEmpty)
-        ? workspaceId.trim()
-        : _activeWorkspaceId;
+    final requestedWs = (workspaceId ?? '').trim();
+    final targetWs =
+        requestedWs.isNotEmpty ? requestedWs : _activeWorkspaceId;
+    final prevWs = _activeWorkspaceId;
     String? currentPath;
     if (_db != null) {
       currentPath = _db!.path;
     }
     await close();
+    if (requestedWs.isNotEmpty) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (targetWs == defaultWorkspaceIdConst) {
+          await prefs.remove(kPrefActiveWorkspaceId);
+        } else {
+          await prefs.setString(kPrefActiveWorkspaceId, targetWs);
+        }
+      } catch (_) {}
+    }
     _activeWorkspaceId = targetWs;
     try {
       final dir = await databaseDirectory();
-      final targetPath = (currentPath != null &&
-              currentPath.isNotEmpty &&
-              currentPath != ':memory:' &&
-              !currentPath.contains('in_memory'))
-          ? currentPath
-          : p.join(dir, dbFileNameFor(targetWs));
+      final expectedWsPath = p.join(dir, dbFileNameFor(targetWs));
+      final canReuseCurrent = currentPath != null &&
+          currentPath.isNotEmpty &&
+          currentPath != ':memory:' &&
+          !currentPath.contains('in_memory') &&
+          (requestedWs.isEmpty || targetWs == prevWs) &&
+          p.equals(currentPath, expectedWsPath);
+      final targetPath = canReuseCurrent ? currentPath : expectedWsPath;
 
       // حذف ملفات الـ WAL و الـ SHM المؤقتة لمنع أي تعارض أو تلف بعد الاستبدال.
       for (final suffix in ['-wal', '-shm', '-journal']) {

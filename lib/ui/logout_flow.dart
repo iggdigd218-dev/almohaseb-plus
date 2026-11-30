@@ -136,7 +136,7 @@ Future<void> _adminLogout(
   AppUser? me,
   required String email,
 }) async {
-  // 1) التحقق من أمان الجهاز — البصمة/قفل الشاشة إن توفر.
+  // 1) التحقق من أمان الجهاز — البصمة/قفل الشاشة، أو كلمة المرور المحلية إن غابت البصمة.
   if (await Security.biometricsAvailable()) {
     final ok =
         await Security.authenticate(reason: 'تحقق أمني قبل تسجيل الخروج');
@@ -146,6 +146,84 @@ Future<void> _adminLogout(
         showSnack(c0, 'أُلغي الخروج — لم ينجح التحقق الأمني', error: true);
       }
       return;
+    }
+  } else {
+    String storedHash = '';
+    try {
+      final st = await repo.settings();
+      storedHash =
+          (st['account.passwordHash'] ?? st['password_hash'] ?? '').trim();
+    } catch (_) {}
+    if (storedHash.isEmpty && me != null && me.password.trim().isNotEmpty) {
+      storedHash = me.password.trim();
+    }
+    final wsId = repo.requireWorkspaceId.trim();
+    if (storedHash.isNotEmpty || wsId.isNotEmpty) {
+      final hasLocalWsPw = wsId.isNotEmpty &&
+          (await AccountWorkspace.verifyLocalWorkspacePassword(wsId, '__probe__')) !=
+              null;
+      if (storedHash.isNotEmpty || hasLocalWsPw) {
+        final c0 = rootNavigatorKey.currentContext;
+        if (c0 != null && c0.mounted) {
+          final pwCtrl = TextEditingController();
+          var err = '';
+          final verified = await showDialog<bool>(
+            context: c0,
+            builder: (ctx) => StatefulBuilder(
+              builder: (ctx, setDlgState) => AlertDialog(
+                title: const Text('تأكيد تسجيل الخروج'),
+                content: TextField(
+                  controller: pwCtrl,
+                  obscureText: true,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: 'أدخل كلمة مرور الحساب / المنشأة',
+                    errorText: err.isEmpty ? null : err,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: const Text('إلغاء'),
+                  ),
+                  FilledButton(
+                    onPressed: () async {
+                      final entered = pwCtrl.text.trim();
+                      var ok = false;
+                      if (entered.isNotEmpty) {
+                        if (storedHash.isNotEmpty &&
+                            Security.verify(entered, storedHash)) {
+                          ok = true;
+                        } else if (wsId.isNotEmpty &&
+                            await AccountWorkspace.verifyLocalWorkspacePassword(
+                                    wsId, entered) ==
+                                true) {
+                          ok = true;
+                        }
+                      }
+                      if (!ctx.mounted) return;
+                      if (ok) {
+                        Navigator.pop(ctx, true);
+                      } else {
+                        setDlgState(() => err = 'كلمة المرور غير صحيحة');
+                      }
+                    },
+                    child: const Text('تأكيد'),
+                  ),
+                ],
+              ),
+            ),
+          );
+          pwCtrl.dispose();
+          if (verified != true) {
+            if (c0.mounted) {
+              showSnack(c0, 'أُلغي الخروج — لم ينجح التحقق الأمني', error: true);
+            }
+            return;
+          }
+        }
+      }
     }
   }
   // 2) اشتراط وكيل: المدير/المالك فقط (الوكيل نفسه لا يحتاج وكيلاً،

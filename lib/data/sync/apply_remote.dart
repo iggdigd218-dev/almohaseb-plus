@@ -1560,7 +1560,61 @@ extension ApplyRemoteOp on Repo {
         await _mirrorTrash(txn, op, existing);
         break;
       case OpKind.restore:
-        if (columns.contains('deleted_at')) {
+        if (existing.isEmpty && row.isNotEmpty) {
+          await nullDanglingSection(txn, table, row);
+          final missingParent = await findMissingForeignParent(
+            txn,
+            table,
+            row,
+            op,
+            txLines: table == 'transactions' ? lines : null,
+          );
+          if (missingParent != null) {
+            await SyncQuarantineStore.quarantineOp(
+              txn,
+              op: op,
+              reason: SyncQuarantineStore.kReasonMissingParentFk,
+              missingParentTable: missingParent.table,
+              missingParentId: missingParent.id,
+              details:
+                  'Deferred restore ${op.entityType.name}:${op.entityId} awaiting ${missingParent.table}:${missingParent.id}',
+            );
+            return false;
+          }
+          final insertRow = <String, Object?>{
+            ...row,
+            primaryKey: op.entityId,
+            if (columns.contains('deleted_at')) 'deleted_at': '',
+            if (columns.contains('restore_op_id')) 'restore_op_id': op.id,
+            if (columns.contains('is_deleted')) 'is_deleted': 0,
+            if (columns.contains('is_active')) 'is_active': 1,
+            if (columns.contains('archived')) 'archived': 0,
+            if (columns.contains('updated_at')) 'updated_at': now,
+            if (columns.contains('sync_state')) 'sync_state': 'synced',
+          };
+          for (final col in tableInfo) {
+            final name = col['name'] as String;
+            if (insertRow.containsKey(name)) continue;
+            final notNull = (col['notnull'] as int? ?? 0) == 1;
+            final hasDefault = col['dflt_value'] != null;
+            final isPk = (col['pk'] as int? ?? 0) > 0;
+            if (!notNull || hasDefault || isPk) continue;
+            final type = ((col['type'] as String?) ?? '').toUpperCase();
+            insertRow[name] = switch (name) {
+              'created_at' || 'updated_at' || 'date' => now,
+              _ => type.contains('INT') ||
+                      type.contains('REAL') ||
+                      type.contains('NUM')
+                  ? 0
+                  : '',
+            };
+          }
+          await txn.insert(
+            table,
+            insertRow,
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        } else if (columns.contains('deleted_at')) {
           // (دفعة التدقيق) تصفير deleted_at وحده لا يكفي: الجداول ذات
           // العمودين (مثل items) تظل تعتبر السجل محذوفاً/معطلاً — يجب
           // رفع is_deleted وإعادة is_active معاً ليظهر الصنف المسترجع
@@ -1577,6 +1631,16 @@ extension ApplyRemoteOp on Repo {
               },
               where: '$primaryKey = ?',
               whereArgs: [op.entityId]);
+        }
+        if (op.entityType == EntityKind.tx && lines != null) {
+          await _replaceInvoiceLines(txn, op, lines);
+        }
+        if (op.entityType == EntityKind.section) {
+          final secId = int.tryParse(op.entityId);
+          await _autoHealOrphanItems(txn, sectionId: secId);
+        } else if (op.entityType == EntityKind.itemCategory) {
+          final catId = int.tryParse(op.entityId);
+          await _autoHealOrphanItems(txn, categoryId: catId);
         }
         // الاسترجاع على جهاز آخر يزيل السجل المقابل من سلتنا المحلية.
         await _removeTrashMirror(txn, op);

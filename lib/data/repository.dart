@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../core/accounting.dart';
@@ -17,6 +18,7 @@ import '../core/device_names.dart';
 import '../core/format.dart';
 import '../core/item_conflict.dart';
 import '../core/secret_store.dart';
+import '../core/security.dart';
 import '../core/media_paths.dart';
 import '../core/models.dart';
 import '../core/rbac.dart';
@@ -187,6 +189,9 @@ class Repo {
         sourceDbFile,
         workspaceId: workspaceId,
       );
+      if (workspaceId != null && workspaceId.trim().isNotEmpty) {
+        _workspaceId = workspaceId.trim();
+      }
       await initSyncInfra();
       return reopened;
     }
@@ -3959,13 +3964,42 @@ class Repo {
     });
   }
 
+  /// تعيين رمز مشرف نقطة البيع (POS Master PIN) مشفراً بملح عشوائي (v2$) ومزامنته.
+  Future<void> setPosMasterPin(String pin) async {
+    if (!await isWorkspaceOwner() && !await can('manage_users')) {
+      throw StateError('تعيين رمز مشرف نقطة البيع متاح للمدير فقط.');
+    }
+    final clean = pin.trim();
+    if (clean.isEmpty) {
+      await setSyncedSetting('pos.master_pin', '');
+      return;
+    }
+    if (clean.length < 4) {
+      throw ArgumentError('يجب أن يتكون رمز المشرف من 4 أرقام على الأقل.');
+    }
+    final hashed = Security.hash(clean);
+    await setSyncedSetting('pos.master_pin', hashed);
+  }
+
   /// (F7-1) التحقق الآمن من رمز مشرف نقطة البيع (POS Master PIN) بدون أي رمز افتراضي ثابت.
+  /// يدعم الصيغة المملّحة (v2$) والتوافق الخلفي مع القيم النصية القديمة مع ترقيتها تلقائياً عند المالك.
   Future<bool> verifyPosMasterPin(String candidatePin) async {
     final entered = candidatePin.trim();
     if (entered.isEmpty) return false;
     final stored = (await getSetting('pos.master_pin') ?? '').trim();
     if (stored.isEmpty) return false;
-    return entered == stored;
+    if (stored.startsWith('v2\$')) {
+      return Security.verify(entered, stored);
+    }
+    final legacyMatched = Security.constantTimeEquals(entered, stored);
+    if (legacyMatched) {
+      try {
+        if (await isWorkspaceOwner()) {
+          await setSyncedSetting('pos.master_pin', Security.hash(entered));
+        }
+      } catch (_) {}
+    }
+    return legacyMatched;
   }
 
   // ==================== الإعدادات ====================
@@ -4001,6 +4035,16 @@ class Repo {
           'value': value,
         },
         conflictAlgorithm: ConflictAlgorithm.replace);
+    if (key == 'biometric' || key == 'autoLock') {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (key == 'biometric') {
+          await prefs.setBool(Security.kPrefBiometricMirror, value == '1');
+        } else {
+          await prefs.setBool(Security.kPrefAutoLockMirror, value == '1');
+        }
+      } catch (_) {}
+    }
   }
 
   /// (2026-09-22) إعداد متزامن: يُكتب محلياً ويُصعَّد كعملية إعدادات
@@ -7648,6 +7692,11 @@ class Repo {
         'items' => EntityKind.item,
         'vouchers' => EntityKind.voucher,
         'users' => EntityKind.user,
+        'user_permissions' => EntityKind.userPermission,
+        'sections' => EntityKind.section,
+        'reminders' => EntityKind.reminder,
+        'conversations' => EntityKind.conversation,
+        'messages' => EntityKind.message,
         'item_categories' => EntityKind.itemCategory,
         'stock_moves' => EntityKind.stockMove,
         _ => EntityKind.tx,
@@ -7745,6 +7794,7 @@ class Repo {
     'sections',
     'item_categories',
     'users',
+    'user_permissions',
     'conversations',
     'messages',
     'activity',
@@ -7760,6 +7810,7 @@ class Repo {
     'currencies',
     'categories',
     'users',
+    'user_permissions',
     'accounts',
     'transactions',
     // (2026-09-24) الأقسام قبل الفئات: section_id مفتاح أجنبي إلى sections
@@ -8034,6 +8085,7 @@ class Repo {
           'accounts',
           'categories',
           'item_categories',
+          'user_permissions',
           'users',
           'currencies',
           'settings',
@@ -8042,7 +8094,11 @@ class Repo {
           'notifications',
           'sections',
         ]) {
-          await txn.delete(table);
+          try {
+            await txn.delete(table);
+          } catch (_) {
+            if (table != 'user_permissions') rethrow;
+          }
         }
         // استعادة نظيفة: صفوف الطابور المعلقة تشير لعمليات ما قبل الاستعادة
         // وقد تتضارب مع الحالة المستعادة — تُلغى، وresyncAllToGroup يعيد

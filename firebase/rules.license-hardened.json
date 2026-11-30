@@ -74,8 +74,9 @@
       ".read": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72')"
     },
     "vouchers": {
-      ".read": "auth != null",
+      ".read": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72')",
       "$code": {
+        ".read": "auth != null",
         ".write": "auth != null && ((auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72') || (data.exists() && data.child('is_used').val() !== true && data.child('isUsed').val() !== true && newData.exists() && newData.child('is_used').val() === true && newData.child('isUsed').val() === true && newData.child('used_by_ws').val() !== null && newData.child('used_by_ws').val() === newData.child('usedByWs').val() && newData.child('duration_days').val() === data.child('duration_days').val() && newData.child('is_lifetime').val() === data.child('is_lifetime').val() && newData.child('used_at').val() >= (now - 600000)))"
       }
     },

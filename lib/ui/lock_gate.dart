@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/security.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
+import '../data/repository.dart';
+import '../data/sync/account_workspace.dart';
 import 'onboarding_screen.dart';
 
 /// بوابة القفل — تعترض التطبيق قبل عرضه إن كانت البصمة مفعّلة.
@@ -24,6 +27,9 @@ class _LockGateState extends ConsumerState<LockGate>
   bool _expelled = false;
   bool _autoLock = false;
   bool _prompting = false;
+  bool _bioAvailable = true;
+  bool _hasPasswordFallback = false;
+  String? _statusNote;
 
   @override
   void initState() {
@@ -38,9 +44,57 @@ class _LockGateState extends ConsumerState<LockGate>
     super.dispose();
   }
 
+  Future<bool> _detectPasswordFallback(Repo repo) async {
+    try {
+      final st = await repo.settings();
+      final accHash = (st['account.passwordHash'] ?? st['password_hash'] ?? '')
+          .trim();
+      if (accHash.isNotEmpty) return true;
+      final wsId = repo.requireWorkspaceId.trim();
+      if (wsId.isNotEmpty) {
+        final prefs = await SharedPreferences.getInstance();
+        final wsHash =
+            (prefs.getString('workspace_pw_hash.$wsId') ?? '').trim();
+        if (wsHash.isNotEmpty) return true;
+      }
+      final me = await repo.currentUser();
+      if (me != null && me.password.trim().isNotEmpty) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  Future<bool> _verifyFallbackPassword(String entered) async {
+    final clean = entered.trim();
+    if (clean.isEmpty) return false;
+    final repo = ref.read(repoProvider);
+    try {
+      final wsId = repo.requireWorkspaceId.trim();
+      if (wsId.isNotEmpty) {
+        final localOk =
+            await AccountWorkspace.verifyLocalWorkspacePassword(wsId, clean);
+        if (localOk == true) return true;
+      }
+      final st = await repo.settings();
+      final accHash =
+          (st['account.passwordHash'] ?? st['password_hash'] ?? '').trim();
+      if (accHash.isNotEmpty && Security.verify(clean, accHash)) {
+        return true;
+      }
+      final me = await repo.currentUser();
+      if (me != null &&
+          me.password.trim().isNotEmpty &&
+          Security.verify(clean, me.password.trim())) {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   Future<void> _init() async {
     var enabled = false;
     var expelled = false;
+    var bioAvail = true;
+    var hasPw = false;
     try {
       // نستخدم نفس الـ Repo المُهيّأ في main.dart عبر Riverpod — لا ننشئ اتصالاً جديدًا.
       final repo = ref.read(repoProvider);
@@ -50,12 +104,31 @@ class _LockGateState extends ConsumerState<LockGate>
       } else if (await repo.isWorkspaceExpelledOrRevoked()) {
         expelled = true;
       } else {
-        final st = await repo.settings().timeout(const Duration(seconds: 3));
+        final st = await repo.settings().timeout(const Duration(seconds: 4));
         enabled = st['biometric'] == '1';
         _autoLock = st['autoLock'] == '1';
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setBool(Security.kPrefBiometricMirror, enabled);
+          await prefs.setBool(Security.kPrefAutoLockMirror, _autoLock);
+        } catch (_) {}
+        if (enabled) {
+          bioAvail = await Security.biometricsAvailable();
+          hasPw = await _detectPasswordFallback(repo);
+        }
       }
     } catch (_) {
-      enabled = false;
+      // قاعدة البيانات غير متاحة مؤقتاً: نعتمد على مرآة SharedPreferences بمبدأ الإغلاق الآمن (Fail-Closed).
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        enabled = prefs.getBool(Security.kPrefBiometricMirror) ?? false;
+        _autoLock = prefs.getBool(Security.kPrefAutoLockMirror) ?? false;
+      } catch (_) {
+        enabled = false;
+      }
+      if (enabled) {
+        bioAvail = await Security.biometricsAvailable();
+      }
     }
     if (!mounted) return;
     if (expelled) {
@@ -76,6 +149,8 @@ class _LockGateState extends ConsumerState<LockGate>
     setState(() {
       _checking = false;
       _locked = true;
+      _bioAvailable = bioAvail;
+      _hasPasswordFallback = hasPw;
     });
     await _unlock();
   }
@@ -87,12 +162,93 @@ class _LockGateState extends ConsumerState<LockGate>
     }
   }
 
+  Future<void> _unlockWithPassword() async {
+    if (!mounted) return;
+    final ctrl = TextEditingController();
+    var errorText = '';
+    final unlocked = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Text('فتح القفل بكلمة المرور'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: ctrl,
+                obscureText: true,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: 'كلمة مرور الحساب / المنشأة',
+                  errorText: errorText.isEmpty ? null : errorText,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final ok = await _verifyFallbackPassword(ctrl.text);
+                if (!ctx.mounted) return;
+                if (ok) {
+                  Navigator.pop(ctx, true);
+                } else {
+                  setDlgState(() => errorText = 'كلمة المرور غير صحيحة');
+                }
+              },
+              child: const Text('تحقق'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    if (unlocked == true && mounted) {
+      setState(() {
+        _locked = false;
+        _statusNote = null;
+      });
+    }
+  }
+
   Future<void> _unlock() async {
     if (_prompting) return;
     _prompting = true;
-    final ok = await Security.authenticate();
-    _prompting = false;
-    if (ok && mounted) setState(() => _locked = false);
+    try {
+      final bioAvail = await Security.biometricsAvailable();
+      if (mounted && bioAvail != _bioAvailable) {
+        setState(() => _bioAvailable = bioAvail);
+      }
+      if (bioAvail) {
+        final ok = await Security.authenticate();
+        if (ok && mounted) {
+          setState(() {
+            _locked = false;
+            _statusNote = null;
+          });
+        }
+        return;
+      }
+      final hasPw = await _detectPasswordFallback(ref.read(repoProvider));
+      if (mounted && hasPw != _hasPasswordFallback) {
+        setState(() => _hasPasswordFallback = hasPw);
+      }
+      if (hasPw) {
+        await _unlockWithPassword();
+      } else if (mounted) {
+        setState(() {
+          _statusNote =
+              'البصمة غير متاحة حالياً — استخدم كلمة المرور أو أعد تسجيل الدخول';
+        });
+      }
+    } finally {
+      _prompting = false;
+    }
   }
 
   @override
@@ -161,7 +317,7 @@ class _LockGateState extends ConsumerState<LockGate>
               ),
               const SizedBox(height: 18),
               Icon(
-                Icons.fingerprint,
+                _bioAvailable ? Icons.fingerprint : Icons.lock_outline,
                 size: 46,
                 color: AppColors.primaryOf(context),
               ),
@@ -176,7 +332,10 @@ class _LockGateState extends ConsumerState<LockGate>
               ),
               const SizedBox(height: 8),
               Text(
-                'التطبيق مقفل — أكّد هويتك بالبصمة للمتابعة',
+                _statusNote ??
+                    (_bioAvailable
+                        ? 'التطبيق مقفل — أكّد هويتك بالبصمة للمتابعة'
+                        : 'التطبيق مقفل — أكّد هويتك للمتابعة'),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13.5,
@@ -184,11 +343,35 @@ class _LockGateState extends ConsumerState<LockGate>
                 ),
               ),
               const SizedBox(height: 28),
-              FilledButton.icon(
-                onPressed: _unlock,
-                icon: const Icon(Icons.lock_open_outlined),
-                label: const Text('فتح القفل'),
-              ),
+              if (_bioAvailable)
+                FilledButton.icon(
+                  onPressed: _unlock,
+                  icon: const Icon(Icons.lock_open_outlined),
+                  label: const Text('فتح القفل'),
+                ),
+              if (_hasPasswordFallback) ...[
+                if (_bioAvailable) const SizedBox(height: 10),
+                FilledButton.tonalIcon(
+                  onPressed: _unlockWithPassword,
+                  icon: const Icon(Icons.password_outlined),
+                  label: const Text('فتح بكلمة المرور'),
+                ),
+              ],
+              if (!_bioAvailable && !_hasPasswordFallback) ...[
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(
+                        builder: (_) => const OnboardingScreen(),
+                      ),
+                      (_) => false,
+                    );
+                  },
+                  icon: const Icon(Icons.login_outlined),
+                  label: const Text('إعادة تسجيل الدخول'),
+                ),
+              ],
             ],
           ),
         ),
