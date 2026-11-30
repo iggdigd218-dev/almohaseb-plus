@@ -228,19 +228,17 @@ void main() {
         version: 2,
         parentOpId: '',
         payload: {
-          'row': {
-            'id': 7001,
-            'account_id': 501,
-            'type': 'revenue',
-            'amount': 2500.0,
-            'currency': 'YER',
-            'description': 'فاتورة مستعادة',
-            'date': now.toIso8601String(),
-            'deleted_at': now.toIso8601String(),
-            'created_at': now.toIso8601String(),
-            'updated_at': now.toIso8601String(),
-          },
-          'lines': [
+          'id': 7001,
+          'account_id': 501,
+          'type': 'revenue',
+          'amount': 2500.0,
+          'currency': 'YER',
+          'description': 'فاتورة مستعادة',
+          'date': now.toIso8601String(),
+          'deleted_at': now.toIso8601String(),
+          'created_at': now.toIso8601String(),
+          'updated_at': now.toIso8601String(),
+          'items': [
             {
               'name': 'صنف مستعاد',
               'unit': 'حبة',

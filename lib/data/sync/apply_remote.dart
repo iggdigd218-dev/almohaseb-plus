@@ -1560,7 +1560,10 @@ extension ApplyRemoteOp on Repo {
         await _mirrorTrash(txn, op, existing);
         break;
       case OpKind.restore:
-        if (existing.isEmpty && row.isNotEmpty) {
+        final hasDomainPayload = op.payload.keys.any(
+          (k) => k != 'items' && k != primaryKey && columns.contains(k),
+        );
+        if (existing.isEmpty && hasDomainPayload) {
           await nullDanglingSection(txn, table, row);
           final missingParent = await findMissingForeignParent(
             txn,
