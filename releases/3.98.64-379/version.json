@@ -1,0 +1,37 @@
+{
+  "version": "3.98.64+379",
+  "minSupported": "3.13.0",
+  "sha256": "e4e29da07f2659d3b4d26d170c2acf7feb9d2b9ac36b7686c67f71eb2fb0f647",
+  "sha256Variants": {
+    "arm64": "e4e29da07f2659d3b4d26d170c2acf7feb9d2b9ac36b7686c67f71eb2fb0f647",
+    "armv7": "fb94796037a483c7acb50fe6724d95aa731e5ccc79565743edc54adf5a7880d1"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.64-379/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.64-379/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.64-379/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.64-379/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-11-30T15:13:05Z",
+  "notes": "• تشفير رمز مشرف نقطة البيع (PIN) بالملح العشوائي، وتفعيل التحقق بكلمة المرور وإغلاق الأمان التلقائي في بوابة القفل وتسجيل الخروج عند غياب البصمة.\n• ضمان عزل قواعد بيانات المنشآت عند استعادة نسخ (.nexora) واستعادة سطور الفواتير والسجلات المحذوفة بدقة عبر المزامنة السحابية وحماية قسائم الاشتراك.\n• توحيد حسابات العملات المتعددة وفق أسعار الصرف المعتمدة وفصل قيود القبض والصرف النقدي عن قائمة الأرباح والخسائر بدقة محاسبية تامة."
+}
