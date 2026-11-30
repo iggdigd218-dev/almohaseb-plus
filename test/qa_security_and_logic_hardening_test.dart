@@ -180,7 +180,10 @@ void main() {
 
         // التأكد من بقاء قاعدة ws_alpha سليمة ولم يُستبدل ملفها
         await AppDatabase.instance.close();
-        final verifyA = await databaseFactory.openDatabase(pathA, readOnly: true);
+        final verifyA = await databaseFactory.openDatabase(
+          pathA,
+          options: OpenDatabaseOptions(readOnly: true),
+        );
         final aSettings = await verifyA.query(
           'settings',
           where: 'key = ?',
@@ -218,10 +221,12 @@ void main() {
         id: 'OP-RESTORE-TX-1',
         deviceId: 'DEVICE-REMOTE-A',
         workspaceId: 'default',
+        userId: null,
         entityType: EntityKind.tx,
         entityId: '7001',
         opType: OpKind.restore,
         version: 2,
+        parentOpId: '',
         payload: {
           'row': {
             'id': 7001,
