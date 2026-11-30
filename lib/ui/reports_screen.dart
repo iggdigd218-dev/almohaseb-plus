@@ -784,6 +784,24 @@ ReportTable buildReport(
       )
       .name;
 
+  double rateOf(String code, [double? txRate]) {
+    if (txRate != null && txRate.isFinite && txRate > 0 && txRate != 1.0) {
+      return txRate;
+    }
+    final norm = code.trim().toUpperCase();
+    for (final c in currencies) {
+      if (c.code.trim().toUpperCase() == norm) {
+        return (c.rate.isFinite && c.rate > 0) ? c.rate : 1.0;
+      }
+    }
+    return 1.0;
+  }
+
+  final multiCurrencyAccounts =
+      d.accounts.map((a) => a.currency.trim().toUpperCase()).toSet().length > 1;
+  final multiCurrencyTxs =
+      d.txs.map((t) => t.currency.trim().toUpperCase()).toSet().length > 1;
+
   switch (tab) {
     case ReportTab.summary:
       final per = <String, List<double>>{}; // [مستحق لنا, علينا, الصافي]
@@ -797,11 +815,13 @@ ReportTable buildReport(
         }
         e[2] += bal;
       }
+      final convertAccTotals = per.length > 1;
       var tRec = 0.0, tPay = 0.0, tNet = 0.0;
       final rows = per.entries.map((e) {
-        tRec += e.value[0];
-        tPay += e.value[1];
-        tNet += e.value[2];
+        final r = convertAccTotals ? rateOf(e.key) : 1.0;
+        tRec += e.value[0] * r;
+        tPay += e.value[1] * r;
+        tNet += e.value[2] * r;
         return [
           '${cname(e.key)} (${sym(e.key)})',
           Fmt.money(e.value[0]),
@@ -818,10 +838,11 @@ ReportTable buildReport(
             (t.type == OpType.revenue ||
                 (t.type == OpType.debit &&
                     t.accountKind != AccountKind.supplier));
+        final amt = multiCurrencyTxs ? t.amount * rateOf(t.currency, t.rate) : t.amount;
         if (isSale) {
-          tSales += t.amount;
+          tSales += amt;
         } else if (isRet) {
-          tSales -= t.amount;
+          tSales -= amt;
         }
       }
       tSales = tSales.clamp(0.0, double.infinity);
@@ -872,8 +893,9 @@ ReportTable buildReport(
       for (final a in d.accounts) {
         final key = a.category.trim().isEmpty ? 'بدون تصنيف' : a.category;
         final e = cat.putIfAbsent(key, () => [0, 0]);
+        final bal = d.balances[a.id!] ?? 0;
         e[0] += 1;
-        e[1] += d.balances[a.id!] ?? 0;
+        e[1] += multiCurrencyAccounts ? bal * rateOf(a.currency) : bal;
       }
       return ReportTable(
         headers: const ['التصنيف', 'عدد الحسابات', 'إجمالي الرصيد'],
@@ -897,8 +919,9 @@ ReportTable buildReport(
         };
         final e = buckets.putIfAbsent(key, () => [0, 0]);
         final g = opGroup(t.type);
-        if (g == 'inflow') e[0] += t.amount;
-        if (g == 'outflow') e[1] += t.amount;
+        final amt = multiCurrencyTxs ? t.amount * rateOf(t.currency, t.rate) : t.amount;
+        if (g == 'inflow') e[0] += amt;
+        if (g == 'outflow') e[1] += amt;
       }
       final keys = buckets.keys.toList()..sort();
       return ReportTable(
@@ -969,10 +992,13 @@ ReportTable buildReport(
     case ReportTab.pl:
       var revenue = 0.0,
           expense = 0.0,
+          collections = 0.0,
+          disbursements = 0.0,
           receivable = 0.0,
           payable = 0.0,
           totalSales = 0.0;
       for (final t in d.txs) {
+        final amt = multiCurrencyTxs ? t.amount * rateOf(t.currency, t.rate) : t.amount;
         final isRet = t.description.trim().startsWith('مرتجع ') ||
             t.category == 'مرتجع مبيعات' ||
             t.notes.contains('[ORIG_TX:');
@@ -981,19 +1007,23 @@ ReportTable buildReport(
                 (t.type == OpType.debit &&
                     t.accountKind != AccountKind.supplier));
         if (isSale) {
-          totalSales += t.amount;
+          totalSales += amt;
         } else if (isRet) {
-          totalSales -= t.amount;
+          totalSales -= amt;
         }
         switch (t.type) {
-          case OpType.revenue || OpType.inflow:
-            revenue += t.amount;
-          case OpType.expense || OpType.outflow:
-            expense += t.amount;
+          case OpType.revenue:
+            revenue += amt;
+          case OpType.expense:
+            expense += amt;
+          case OpType.inflow:
+            collections += amt;
+          case OpType.outflow:
+            disbursements += amt;
           case OpType.debit:
-            receivable += t.amount;
+            receivable += amt;
           case OpType.credit:
-            payable += t.amount;
+            payable += amt;
           default:
             break;
         }
@@ -1007,6 +1037,8 @@ ReportTable buildReport(
           ['إجمالي الإيرادات', Fmt.money(revenue)],
           ['إجمالي المصروفات', Fmt.money(expense)],
           ['صافي الأرباح / الخسائر', Fmt.money(profit)],
+          ['التحصيلات النقدية (قبض)', Fmt.money(collections)],
+          ['المدفوعات النقدية (صرف)', Fmt.money(disbursements)],
         ],
         summary: [
           ('إجمالي المبيعات', Fmt.money(totalSales)),

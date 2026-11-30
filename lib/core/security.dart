@@ -9,6 +9,11 @@ import 'package:local_auth/local_auth.dart';
 class Security {
   static final _auth = LocalAuthentication();
 
+  /// مفاتيح مرآة القفل في SharedPreferences لضمان الإغلاق الآمن (fail-closed)
+  /// عند تعذّر قراءة قاعدة البيانات أو انتهاء مهلتها عند الإقلاع.
+  static const String kPrefBiometricMirror = 'app.lock_enabled_mirror';
+  static const String kPrefAutoLockMirror = 'app.auto_lock_mirror';
+
   /// هل يدعم الجهاز البصمة/الوجه وهل هناك بصمة مسجّلة؟
   static Future<bool> biometricsAvailable() async {
     try {
@@ -117,6 +122,8 @@ class Security {
       stored.isNotEmpty && !stored.startsWith('v2\$');
 
   /// مقارنة بوقت ثابت (تمنع هجمات التوقيت).
+  static bool constantTimeEquals(String a, String b) => _constEq(a, b);
+
   static bool _constEq(String a, String b) {
     if (a.length != b.length) return false;
     var diff = 0;

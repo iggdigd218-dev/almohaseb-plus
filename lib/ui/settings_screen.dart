@@ -670,9 +670,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                     return;
                                   }
                                   if (!context.mounted) return;
-                                  final ctrl = TextEditingController(
-                                    text: (st['pos.master_pin'] ?? '').trim(),
-                                  );
+                                  final hasExistingPin =
+                                      (st['pos.master_pin'] ?? '').trim().isNotEmpty;
+                                  final ctrl = TextEditingController();
                                   final saved = await showDialog<String>(
                                     context: context,
                                     builder: (ctx) => AlertDialog(
@@ -683,9 +683,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                         keyboardType: TextInputType.number,
                                         maxLength: 8,
                                         autofocus: true,
-                                        decoration: const InputDecoration(
-                                          labelText: 'الرمز السري الجديد (4 أرقام على الأقل)',
-                                          border: OutlineInputBorder(),
+                                        decoration: InputDecoration(
+                                          labelText: hasExistingPin
+                                              ? 'رمز سري جديد (4–8 أرقام)'
+                                              : 'الرمز السري الجديد (4 أرقام على الأقل)',
+                                          hintText: hasExistingPin
+                                              ? 'محفوظ ومشفّر — أدخل رمزاً جديداً للتغيير'
+                                              : null,
+                                          border: const OutlineInputBorder(),
                                         ),
                                       ),
                                       actions: [
@@ -693,10 +698,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                           onPressed: () => Navigator.pop(ctx),
                                           child: const Text('إلغاء'),
                                         ),
+                                        if (hasExistingPin)
+                                          TextButton(
+                                            onPressed: () => Navigator.pop(ctx, ''),
+                                            style: TextButton.styleFrom(
+                                              foregroundColor: Colors.redAccent,
+                                            ),
+                                            child: const Text('إيقاف الرمز'),
+                                          ),
                                         FilledButton(
                                           onPressed: () {
                                             final val = ctrl.text.trim();
-                                            if (val.isNotEmpty && val.length < 4) {
+                                            if (val.length < 4) {
                                               showSnack(
                                                 ctx,
                                                 'يجب أن يتكون الرمز من 4 أرقام على الأقل',
@@ -711,15 +724,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                       ],
                                     ),
                                   );
+                                  ctrl.dispose();
                                   if (saved != null) {
-                                    await repo.setSyncedSetting('pos.master_pin', saved);
+                                    await repo.setPosMasterPin(saved);
                                     bump(ref);
                                     if (context.mounted) {
                                       showSnack(
                                         context,
                                         saved.isEmpty
                                             ? 'تم إيقاف رمز مشرف نقطة البيع'
-                                            : 'تم تحديث رمز مشرف نقطة البيع بنجاح ✅',
+                                            : 'تم تحديث رمز مشرف نقطة البيع وتشفيره بنجاح ✅',
                                       );
                                     }
                                   }
