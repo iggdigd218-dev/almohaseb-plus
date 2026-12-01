@@ -129,6 +129,9 @@ void main() {
           container.read(allAccountsProvider.future),
           container.read(currenciesProvider.future),
           container.read(currentUserProvider.future),
+          container.read(workspaceModeProvider.future),
+          container.read(isOwnerProvider.future),
+          container.read(deviceRoleProvider.future),
           container.read(accountTxProvider(customerId).future),
         ]);
       });
@@ -276,6 +279,7 @@ void main() {
         expect(tester.takeException(), isNull);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 10));
         engine.stop();
         container.dispose();
         await tester.runAsync(() async {
