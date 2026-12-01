@@ -11473,7 +11473,7 @@ class Repo {
       final db = await _db;
       final placeholders = List.filled(ids.length, '?').join(',');
       final rows = await db.rawQuery(
-        'SELECT tx_id, name, qty FROM transaction_items '
+        'SELECT tx_id, name, quantity FROM transaction_items '
         'WHERE tx_id IN ($placeholders) ORDER BY id ASC',
         ids,
       );
@@ -11482,7 +11482,7 @@ class Repo {
         final txId = (r['tx_id'] as num?)?.toInt();
         final name = '${r['name'] ?? ''}'.trim();
         if (txId == null || name.isEmpty) continue;
-        final qty = (r['qty'] as num?)?.toDouble() ?? 0.0;
+        final qty = (r['quantity'] as num?)?.toDouble() ?? 0.0;
         final label = (withQty && qty > 0 && qty != 1)
             ? '$name (×${Fmt.qty(qty)})'
             : name;

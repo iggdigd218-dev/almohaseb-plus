@@ -346,8 +346,10 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   @override
   Widget build(BuildContext context) {
     final categoriesAsync = ref.watch(itemCategoryTreeProvider);
-    final itemsAsync = ref.watch(inventoryItemsProvider);
+    final itemSearchQ = ref.watch(itemQueryProvider).trim();
     final allCatalogAsync = ref.watch(itemsProvider);
+    final itemsAsync =
+        itemSearchQ.isEmpty ? allCatalogAsync : ref.watch(inventoryItemsProvider);
     final sectionsAsync = ref.watch(sectionsProvider);
     final openShortagesRequest = ref.watch(inventoryShortagesModeProvider);
     final sections = sectionsAsync.valueOrNull ?? const <Section>[];

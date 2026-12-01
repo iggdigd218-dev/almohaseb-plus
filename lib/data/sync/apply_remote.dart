@@ -1884,14 +1884,17 @@ extension ApplyRemoteOp on Repo {
         return;
       }
 
-      final stRows = await txn.query(
-        'settings',
-        columns: ['key', 'value'],
-        where: "key IN ('sync.joinedAtMs', 'notify.ownerAllPeerOps')",
-      );
-      final stMap = <String, String>{
-        for (final r in stRows) '${r['key'] ?? ''}': '${r['value'] ?? ''}',
-      };
+      var stMap = const <String, String>{};
+      try {
+        final stRows = await txn.query(
+          'settings',
+          columns: ['key', 'value'],
+          where: "key IN ('sync.joinedAtMs', 'notify.ownerAllPeerOps')",
+        );
+        stMap = <String, String>{
+          for (final r in stRows) '${r['key'] ?? ''}': '${r['value'] ?? ''}',
+        };
+      } catch (_) {}
       final joinedMs = int.tryParse((stMap['sync.joinedAtMs'] ?? '').trim()) ?? 0;
       if (joinedMs > 0 && opMs > 0 && opMs < joinedMs - 5000) {
         return;

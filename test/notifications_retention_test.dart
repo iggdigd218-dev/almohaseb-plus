@@ -32,43 +32,43 @@ void main() {
     await tmp.delete(recursive: true);
   });
 
-  group('سياسة الاحتفاظ بالإشعارات (6 ساعات) وحجب الإشعارات السابقة للمستخدمين الجدد', () {
-    test('1. إشعارات النظام لا تُحفظ لأكثر من 6 ساعات وتُحذف تلقائياً', () async {
+  group('سياسة الاحتفاظ بالإشعارات (10 أيام) وحجب الإشعارات السابقة للمستخدمين الجدد', () {
+    test('1. إشعارات النظام لا تُحفظ لأكثر من 10 أيام وتُحذف تلقائياً', () async {
       final now = DateTime.now();
 
-      // إشعار قديم عمره 7 ساعات (تجاوز حد الـ 6 ساعات)
-      final oldTime = now.subtract(const Duration(hours: 7)).toIso8601String();
+      // إشعار قديم عمره 11 يوماً (تجاوز حد الـ 10 أيام)
+      final oldTime = now.subtract(const Duration(days: 11)).toIso8601String();
       await db.insert('notifications', {
         'workspace_id': repo.requireWorkspaceId,
         'title': 'إشعار منتهي الصلاحية',
-        'body': 'هذا الإشعار مر عليه 7 ساعات',
+        'body': 'هذا الإشعار مر عليه 11 يوماً',
         'kind': 'info',
         'seen': 0,
         'created_at': oldTime,
       });
 
-      // إشعار حديث عمره ساعتان فقط
-      final recentTime = now.subtract(const Duration(hours: 2)).toIso8601String();
+      // إشعار حديث عمره 5 أيام فقط (ضمن مهلة الـ 10 أيام)
+      final recentTime = now.subtract(const Duration(days: 5)).toIso8601String();
       await db.insert('notifications', {
         'workspace_id': repo.requireWorkspaceId,
         'title': 'إشعار ساري المفعول',
-        'body': 'هذا الإشعار مر عليه ساعتان فقط',
+        'body': 'هذا الإشعار مر عليه 5 أيام فقط',
         'kind': 'info',
         'seen': 0,
         'created_at': recentTime,
       });
 
       // لضمان أن تاريخ أول استخدام لا يحجب الإشعار الحديث
-      await repo.setSetting('first_use_at', now.subtract(const Duration(hours: 5)).toIso8601String());
+      await repo.setSetting('first_use_at', now.subtract(const Duration(days: 12)).toIso8601String());
 
       // استعلام الإشعارات
       final list = await repo.notifications();
 
-      // يجب أن يحتوي على الإشعار الساري فقط، بينما تم استبعاد وحذف الإشعار الذي تجاوز 6 ساعات
+      // يجب أن يحتوي على الإشعار الساري فقط، بينما تم استبعاد وحذف الإشعار الذي تجاوز 10 أيام
       expect(list.any((n) => n['title'] == 'إشعار منتهي الصلاحية'), isFalse,
-          reason: 'الإشعار الأقدم من 6 ساعات يجب ألا يعود في الاستعلام');
+          reason: 'الإشعار الأقدم من 10 أيام يجب ألا يعود في الاستعلام');
       expect(list.any((n) => n['title'] == 'إشعار ساري المفعول'), isTrue,
-          reason: 'الإشعار الأحدث من 6 ساعات يجب أن يظهر');
+          reason: 'الإشعار الأحدث من 10 أيام يجب أن يظهر');
 
       // التحقق من أن قاعدة البيانات طهرت السجل المنتهي فعلياً
       final expiredRows = await db.query(
@@ -77,7 +77,7 @@ void main() {
         whereArgs: ['إشعار منتهي الصلاحية'],
       );
       expect(expiredRows, isEmpty,
-          reason: 'تم حذف الإشعار الأقدم من 6 ساعات نهائياً من قاعدة البيانات');
+          reason: 'تم حذف الإشعار الأقدم من 10 أيام نهائياً من قاعدة البيانات');
     });
 
     test('2. المستخدم الجديد لا تظهر له أي إشعارات قديمة سابقة لأول استخدام للتطبيق', () async {
