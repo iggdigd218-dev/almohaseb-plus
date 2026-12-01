@@ -14,6 +14,7 @@ import '../core/accounting.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/models.dart';
+import '../core/rbac.dart';
 import '../core/pdf_fonts.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
@@ -47,6 +48,7 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
   bool _creditBusy = false;
   Account? _latestAccount;
   List<Tx>? _latestTxs;
+  Map<int, String> _txItemsById = const {};
 
   @override
   void initState() {
@@ -58,10 +60,15 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
     final repo = ref.read(repoProvider);
     final acc = await repo.account(accountId);
     final list = await repo.transactions(accountId: accountId);
+    final txIds = list.map((t) => t.id).whereType<int>().toList();
+    final itemsMap = txIds.isEmpty
+        ? const <int, String>{}
+        : await repo.batchTxItemsSummary(txIds, maxItems: 4, withQty: true);
     if (mounted) {
       setState(() {
         _latestAccount = acc;
         _latestTxs = list;
+        _txItemsById = itemsMap;
       });
     }
   }
@@ -82,9 +89,18 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
         ref.watch(currenciesProvider).valueOrNull ?? kDefaultCurrencies;
     final hidden = ref.watch(hideBalancesProvider);
     final me = ref.watch(currentUserProvider).valueOrNull;
+    final devRole = ref.watch(deviceRoleProvider).valueOrNull?.role;
+    final wsMode =
+        ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
     final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? false;
-    final canEdit = isOwner || me == null || me.can('edit_tx');
-    final canDelete = isOwner || (me?.can('delete_tx') ?? true);
+    final restrictedMember = isRestrictedWorkspaceMember(
+      workspaceMode: wsMode,
+      isOwner: isOwner,
+      user: me,
+      deviceRole: devRole,
+    );
+    final canEdit = !restrictedMember && (isOwner || me == null || me.can('edit_tx'));
+    final canDelete = !restrictedMember && (isOwner || (me?.can('delete_tx') ?? true));
     final cachedAccount = _latestAccount ??
         ref
             .watch(allAccountsProvider)
@@ -264,6 +280,36 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                       ],
                     ),
                   ),
+                  if (a.contactNumber.isNotEmpty)
+                    PopupMenuItem(
+                      value: 'whatsapp',
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.chat_outlined,
+                            size: 19,
+                            color: AppColors.greenOf(menuCtx),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(context.tr('تواصل عبر واتساب')),
+                        ],
+                      ),
+                    ),
+                  if (a.contactNumber.isNotEmpty)
+                    PopupMenuItem(
+                      value: 'call',
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.call_outlined,
+                            size: 19,
+                            color: AppColors.primaryOf(menuCtx),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(context.tr('اتصال هاتفي')),
+                        ],
+                      ),
+                    ),
                   const PopupMenuItem(
                     value: 'print_save',
                     child: Row(
@@ -484,98 +530,6 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                             ],
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              flex: 3,
-                              child: SizedBox(
-                                height: 34,
-                                child: FilledButton.tonalIcon(
-                                  style: FilledButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    visualDensity: VisualDensity.compact,
-                                  ),
-                                  onPressed: () => _showShareStatementSheet(
-                                    context,
-                                    ref,
-                                    account: a,
-                                    txs: txs,
-                                    txRunningBalance: txRunningBalance,
-                                    currency: c,
-                                    balance: balance,
-                                    totalDebit: totalDebit,
-                                    totalCredit: totalCredit,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.share_outlined,
-                                    size: 15,
-                                  ),
-                                  label: Text(
-                                    context.tr('مشاركة كشف الحساب'),
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (a.contactNumber.isNotEmpty) ...[
-                              const SizedBox(width: 6),
-                              Expanded(
-                                flex: 2,
-                                child: SizedBox(
-                                  height: 34,
-                                  child: OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                      ),
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                    onPressed: () async {
-                                      final stamp = await featureNeedsStamp(
-                                          ref, Feature.whatsappClaims);
-                                      if (context.mounted) {
-                                        await _whatsapp(context, a, balance, c,
-                                            stamp: stamp);
-                                      }
-                                    },
-                                    icon: const Icon(Icons.chat, size: 15),
-                                    label: Text(
-                                      context.tr('واتساب'),
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                flex: 2,
-                                child: SizedBox(
-                                  height: 34,
-                                  child: OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                      ),
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                    onPressed: () => _call(context, a),
-                                    icon: const Icon(Icons.call, size: 15),
-                                    label: Text(
-                                      context.tr('اتصال'),
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
                       ],
                     ),
                   ),
@@ -679,6 +633,9 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                               accountId: accountId,
                               currency: defOf(txs[i].currency),
                               runningBalance: txRunningBalance[txs[i]] ?? 0.0,
+                              itemsSummary: txs[i].id != null
+                                  ? (_txItemsById[txs[i].id!] ?? '')
+                                  : '',
                               hidden: hidden,
                               canEdit: canEdit,
                               canDelete: canDelete,
@@ -937,6 +894,15 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
           totalCredit: totalCredit,
           dateRange: _dateRange,
         );
+        break;
+      case 'whatsapp':
+        final stamp = await featureNeedsStamp(ref, Feature.whatsappClaims);
+        if (context.mounted) {
+          await _whatsapp(context, account, balance, currency, stamp: stamp);
+        }
+        break;
+      case 'call':
+        await _call(context, account);
         break;
       case 'print_save':
         await _runPdfAction(
@@ -1267,6 +1233,11 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
     sb.writeln('────────────────');
 
     final chronological = txs.reversed.toList();
+    final txItemsMap = await ref.read(repoProvider).batchTxItemsSummary(
+          chronological.map((t) => t.id).whereType<int>(),
+          maxItems: 5,
+          withQty: true,
+        );
     if (dateRange == null &&
         account.openingBalance != 0 &&
         currency.code == account.currency) {
@@ -1281,9 +1252,8 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
       for (final t in chronological) {
         final eff = t.effectOn(account.id ?? accountId) ?? 0.0;
         final dir = eff >= 0 ? 'عليه' : 'له';
-        final desc = t.description.trim().isNotEmpty
-            ? t.description.trim()
-            : t.type.label;
+        final itemsText = t.id != null ? (txItemsMap[t.id!] ?? '') : '';
+        final desc = _formatStatementDesc(t, itemsText);
         final runBal = txRunningBalance[t] ?? 0.0;
         final runDir = runBal > 0 ? 'عليه' : (runBal < 0 ? 'له' : '0');
         sb.writeln(
@@ -1338,27 +1308,28 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
           ? st['businessName']!.trim()
           : 'كشف حساب مالي',
     );
-    final orgPhone = PdfFonts.sanitize((st['phone'] ?? st['whatsapp'] ?? '').trim());
+    final rawOrgPhone = (st['phone'] ?? '').trim().isNotEmpty
+        ? st['phone']!.trim()
+        : (st['whatsapp'] ?? '').trim();
+    final orgPhone = PdfFonts.sanitize(rawOrgPhone);
     final orgAddress = PdfFonts.sanitize((st['address'] ?? '').trim());
     final fonts = await PdfFonts.load();
     final regular = fonts.base;
     final bold = fonts.bold;
 
     final chronological = txs.reversed.toList();
+    final txItemsMap = await ref.read(repoProvider).batchTxItemsSummary(
+          chronological.map((t) => t.id).whereType<int>(),
+          maxItems: 5,
+          withQty: true,
+        );
     final nature = balance > 0
         ? 'عليه (مدين)'
         : (balance < 0 ? 'له (دائن)' : 'متوازن');
 
     String cleanStatementDescription(Tx t) {
-      final raw = t.description.trim();
-      if (raw.isEmpty) return PdfFonts.sanitize(t.type.label);
-      final cleaned = raw
-          .replaceAll(
-            RegExp(r'\s+رقم\s+#?[A-Za-z0-9._-]+', caseSensitive: false),
-            '',
-          )
-          .trim();
-      return PdfFonts.sanitize(cleaned.isEmpty ? raw : cleaned);
+      final itemsText = t.id != null ? (txItemsMap[t.id!] ?? '') : '';
+      return PdfFonts.sanitize(_formatStatementDesc(t, itemsText));
     }
 
     final doc = pw.Document(theme: fonts.theme);
@@ -1858,6 +1829,7 @@ class _TxTile extends ConsumerWidget {
   final int accountId;
   final CurrencyDef currency;
   final double runningBalance;
+  final String itemsSummary;
   final bool hidden;
   final bool canEdit;
   final bool canDelete;
@@ -1869,6 +1841,7 @@ class _TxTile extends ConsumerWidget {
     required this.accountId,
     required this.currency,
     required this.runningBalance,
+    this.itemsSummary = '',
     required this.hidden,
     required this.canEdit,
     required this.canDelete,
@@ -1885,7 +1858,9 @@ class _TxTile extends ConsumerWidget {
       final orgName = st['businessName']?.trim().isNotEmpty == true
           ? st['businessName']!
           : 'متجري';
-      final orgPhone = st['phone'] ?? '';
+      final orgPhone = (st['phone'] ?? '').trim().isNotEmpty
+          ? st['phone']!.trim()
+          : (st['whatsapp'] ?? '').trim();
       final footer = st['voucherFooter']?.trim().isNotEmpty == true
           ? st['voucherFooter']!
           : 'شكراً لتعاملكم معنا';
@@ -1996,10 +1971,10 @@ class _TxTile extends ConsumerWidget {
                         ),
                       ],
                     ),
-                    if (tx.description.trim().isNotEmpty) ...[
+                    if (_formatStatementDesc(tx, itemsSummary).isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Text(
-                        tx.description.trim(),
+                        _formatStatementDesc(tx, itemsSummary),
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
@@ -2170,15 +2145,30 @@ class _TxTile extends ConsumerWidget {
     final isDebitOp = !isCashSale && effect > 0;
     final isCreditOp = isCashSale || effect < 0;
 
-    // ألوان الخلايا الملونة للعمود الثاني (المبلغ) والعمود الرابع (الرصيد)
-    const softGreenBg = Color(0xFFD1FAE5);
-    const softRedBg = Color(0xFFFEE2E2);
-    const neutralBg = Color(0xFFF1F5F9);
+    // ألوان الخلايا الملونة للعمود الثاني (المبلغ) والعمود الرابع (الرصيد):
+    // واضحة ومريحة للعين (ليست باهتة ولا فاقعة مزعجة) مع إطار خفيف متناسق.
+    const softGreenBg = Color(0xFFB5F5D4);
+    const softGreenBorder = Color(0xFF34D399);
+    const greenNatureInk = Color(0xFF065F46);
+
+    const softRedBg = Color(0xFFFEC8C8);
+    const softRedBorder = Color(0xFFF87171);
+    const redNatureInk = Color(0xFF7F1D1D);
+
+    const neutralBg = Color(0xFFE2E8F0);
+    const neutralBorder = Color(0xFFCBD5E1);
+    const neutralNatureInk = Color(0xFF334155);
     const darkInk = Color(0xFF0F172A);
 
     final amountBg = isDebitOp
         ? softRedBg
         : (isCreditOp ? softGreenBg : neutralBg);
+    final amountBorder = isDebitOp
+        ? softRedBorder
+        : (isCreditOp ? softGreenBorder : neutralBorder);
+    final amountNatureColor = isDebitOp
+        ? redNatureInk
+        : (isCreditOp ? greenNatureInk : neutralNatureInk);
     final amountValue = isCashSale ? tx.amount : effect.abs();
     final amountText = hidden
         ? '••••'
@@ -2194,6 +2184,12 @@ class _TxTile extends ConsumerWidget {
     final balBg = balIsDebit
         ? softRedBg
         : (balIsCredit ? softGreenBg : neutralBg);
+    final balBorder = balIsDebit
+        ? softRedBorder
+        : (balIsCredit ? softGreenBorder : neutralBorder);
+    final balNatureColor = balIsDebit
+        ? redNatureInk
+        : (balIsCredit ? greenNatureInk : neutralNatureInk);
     final balText = hidden
         ? '••••'
         : Fmt.money(runningBalance.abs(), currency.decimal);
@@ -2201,17 +2197,11 @@ class _TxTile extends ConsumerWidget {
         ? context.tr('عليه')
         : (balIsCredit ? context.tr('له') : '—');
 
-    final rawDesc = tx.description
-        .trim()
-        .replaceAll(
-          RegExp(r'\s+رقم\s+#?[A-Za-z0-9._-]+', caseSensitive: false),
-          '',
-        )
-        .trim();
+    final formattedDesc = _formatStatementDesc(tx, itemsSummary);
     final fallbackTitle = isCashSale
         ? context.tr('فاتورة نقدية مدفوعة')
         : context.tr(tx.type.label);
-    final detailsText = rawDesc.isNotEmpty ? rawDesc : fallbackTitle;
+    final detailsText = formattedDesc.isNotEmpty ? formattedDesc : fallbackTitle;
 
     return Tooltip(
       message: context.tr('خيارات العملية'),
@@ -2260,7 +2250,11 @@ class _TxTile extends ConsumerWidget {
                   ),
                   decoration: BoxDecoration(
                     color: amountBg,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(7),
+                    border: Border.all(
+                      color: amountBorder.withValues(alpha: 0.65),
+                      width: 0.9,
+                    ),
                   ),
                   alignment: Alignment.center,
                   child: Column(
@@ -2285,8 +2279,8 @@ class _TxTile extends ConsumerWidget {
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 9.5,
-                            fontWeight: FontWeight.w700,
-                            color: darkInk.withValues(alpha: 0.78),
+                            fontWeight: FontWeight.w800,
+                            color: amountNatureColor,
                           ),
                         ),
                     ],
@@ -2330,7 +2324,11 @@ class _TxTile extends ConsumerWidget {
                   ),
                   decoration: BoxDecoration(
                     color: balBg,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(7),
+                    border: Border.all(
+                      color: balBorder.withValues(alpha: 0.65),
+                      width: 0.9,
+                    ),
                   ),
                   alignment: Alignment.center,
                   child: Column(
@@ -2354,8 +2352,8 @@ class _TxTile extends ConsumerWidget {
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 9.5,
-                          fontWeight: FontWeight.w700,
-                          color: darkInk.withValues(alpha: 0.78),
+                          fontWeight: FontWeight.w800,
+                          color: balNatureColor,
                         ),
                       ),
                     ],
@@ -2446,3 +2444,53 @@ class _CurrencyCapsule extends StatelessWidget {
   }
 }
 
+/// ينسّق وصف العملية في كشف الحساب وصفوف السجل ليُظهر أسماء الأصناف
+/// وكمياتها بدل العبارة العامة «فاتورة مبيعات»، مع الحفاظ على الملاحظات الخاصة.
+String _formatStatementDesc(Tx t, String itemsSummary) {
+  final raw = t.description
+      .trim()
+      .replaceAll(RegExp(r'\s*رقم\s*#[^\s]+'), '')
+      .trim();
+  final items = itemsSummary.trim();
+  if (items.isEmpty) {
+    return raw.isNotEmpty ? raw : t.type.label;
+  }
+
+  if (t.type == OpType.returnIn ||
+      t.type == OpType.returnOut ||
+      raw.startsWith('مرتجع')) {
+    return 'مرتجع: $items';
+  }
+
+  if (raw.startsWith('دفعة مقدمة من فاتورة مبيعات')) {
+    final paren = RegExp(r'\([^)]+\)').firstMatch(raw)?.group(0);
+    return paren != null ? 'دفعة: $items $paren' : 'دفعة: $items';
+  }
+
+  if (raw.startsWith('فاتورة مبيعات جزئية')) {
+    final paren = RegExp(r'\([^)]+\)').firstMatch(raw)?.group(0);
+    return paren != null ? '$items $paren' : items;
+  }
+
+  final isGeneric = raw.isEmpty ||
+      raw == t.type.label ||
+      raw == 'نقطة بيع' ||
+      raw == 'مبيعات' ||
+      raw == 'مبيعات نقدية' ||
+      raw == 'مبيعات آجلة' ||
+      raw == 'فاتورة مبيعات' ||
+      raw == 'فاتورة مبيعات نقدية' ||
+      raw == 'فاتورة مبيعات آجلة' ||
+      raw == 'فاتورة نقدية' ||
+      raw == 'فاتورة نقدية مدفوعة' ||
+      raw == 'فاتورة بيع' ||
+      raw == 'فاتورة مشتريات' ||
+      raw == 'فاتورة شراء';
+  if (isGeneric) return items;
+
+  final firstItem = items.split(RegExp(r'[،,]')).first.split('×').first.trim();
+  if (firstItem.isNotEmpty && raw.contains(firstItem)) {
+    return items;
+  }
+  return '$items · $raw';
+}

@@ -50,15 +50,7 @@ const _orgFields = <(String, String, IconData, TextInputType?, int)>[
   ('businessName', 'اسم المؤسسة', Icons.business_outlined, null, 1),
   ('businessNameEn', 'الاسم بالإنجليزية', Icons.translate, null, 1),
   ('address', 'العنوان', Icons.location_on_outlined, null, 2),
-  ('phone', 'الهاتف', Icons.phone_outlined, TextInputType.phone, 1),
   ('whatsapp', 'واتساب', Icons.chat_outlined, TextInputType.phone, 1),
-  (
-    'email',
-    'البريد الإلكتروني',
-    Icons.email_outlined,
-    TextInputType.emailAddress,
-    1,
-  ),
   (
     'managerName',
     'اسم المسؤول (يظهر على السندات)',
@@ -200,9 +192,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.settings_backup_restore_rounded,
             color: Color(0xFFB45309), size: 40),
-        title: const Text('استرجاع إدارة المجموعة'),
+        title: const Text('استرجاع إدارة الأجهزة'),
         content: const Text(
-          'ستستعيد ملكية المجموعة وتصبح المدير من جديد، ويتحول الجهاز '
+          'ستستعيد إدارة المنشأة والأجهزة وتصبح المدير من جديد، ويتحول الجهاز '
           'الذي سلّمته الإدارة إلى عضو.\n\n'
           'استخدم هذا فقط إذا تعذّر تفعيل الإدارة على الجهاز الجديد.\n\n'
           'هل تريد المتابعة؟',
@@ -285,8 +277,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       if (await repo.isWorkspaceOwner()) {
         if (context.mounted) {
           showSnack(context,
-              'أنت مدير المجموعة — لا يوجد مدير أعلى ليوافق على مغادرتك. '
-              'استخدم «تسليم الإدارة» أو «حل المجموعة» من إدارة المجموعة.');
+              'أنت مدير المنشأة — لا يوجد مدير أعلى ليوافق على مغادرتك. '
+              'استخدم «تسليم الإدارة» أو «حل المجموعة» من إدارة الأجهزة.');
         }
         return;
       }
@@ -479,6 +471,36 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                       ),
                                     ),
                                   ),
+                                Container(
+                                  margin: const EdgeInsets.only(top: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .surfaceContainerHighest
+                                        .withValues(alpha: 0.55),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                        color: Theme.of(context).dividerColor),
+                                  ),
+                                  child: const Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Icon(Icons.verified_user_outlined,
+                                          size: 18, color: Color(0xFF0284C7)),
+                                      SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'البريد الإلكتروني ورقم الهاتف الأساسي للحساب محميان ومرتبطان بالهوية السحابية ولا يُعدّلان من هنا؛ وتعتمد الفواتير وكشوفات الحساب رقم الواتساب تلقائياً عند عدم وجود رقم آخر.',
+                                          style: TextStyle(
+                                              fontSize: 11.5, height: 1.45),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ],
                             )
                           else
@@ -982,7 +1004,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                       Icons.groups_outlined,
                                       color: Color(0xFF7C3AED),
                                     ),
-                                    title: const Text('إدارة أعضاء المجموعة والصلاحيات'),
+                                    title: const Text('إدارة الأجهزة والموظفين والصلاحيات'),
                                     subtitle: const Text(
                                       'إدارة الأجهزة، تحديد الأدوار والصلاحيات، الحظر أو الطرد، وربط أعضاء جدد.',
                                       style: TextStyle(
@@ -1006,7 +1028,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                     ),
                                     title: const Text('طلبات خروج الموظفين'),
                                     subtitle: const Text(
-                                      'مراجعة والموافقة على طلبات تسجيل خروج أو مغادرة أعضاء المجموعة.',
+                                      'مراجعة والموافقة على طلبات تسجيل خروج أو مغادرة أعضاء المنشأة.',
                                       style: TextStyle(
                                           fontSize: 11.5, height: 1.5),
                                     ),
@@ -1015,6 +1037,35 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                         showLogoutRequestsSheet(ref),
                                   ),
                                 ),
+                                if (wsOwner) ...[
+                                  const SizedBox(height: 8),
+                                  Card(
+                                    child: SwitchListTile(
+                                      secondary: const Icon(
+                                        Icons.notifications_active_outlined,
+                                        color: Color(0xFF059669),
+                                      ),
+                                      title: const Text(
+                                          'إشعارات فورية لكل عمليات الأجهزة'),
+                                      subtitle: const Text(
+                                        'تنبيه خارجي بصوت التطبيق على جهاز المدير عند كل عملية بيع أو سند أو حركة من الأجهزة الأخرى.',
+                                        style: TextStyle(
+                                            fontSize: 11.5, height: 1.5),
+                                      ),
+                                      value: (st['notify.ownerAllPeerOps'] ??
+                                              '1') ==
+                                          '1',
+                                      onChanged: (v) async {
+                                        await ref
+                                            .read(repoProvider)
+                                            .setSetting(
+                                                'notify.ownerAllPeerOps',
+                                                v ? '1' : '0');
+                                        bump(ref);
+                                      },
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ],
@@ -1245,7 +1296,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                     leading: const Icon(
                                         Icons.admin_panel_settings_outlined,
                                         color: Color(0xFFB45309)),
-                                    title: const Text('استرجاع إدارة المجموعة'),
+                                    title: const Text('استرجاع إدارة الأجهزة'),
                                     subtitle: const Text(
                                       'سلّمت الإدارة مؤخراً ولم تُفعَّل على الجهاز '
                                       'الجديد؟ يمكنك استعادتها من هنا خلال 24 ساعة '

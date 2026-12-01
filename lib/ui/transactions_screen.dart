@@ -6,6 +6,7 @@ import '../core/accounting.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/models.dart';
+import '../core/rbac.dart';
 import '../core/thermal_invoice_doc.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
@@ -1119,6 +1120,18 @@ class _TxCard extends ConsumerWidget {
   }
 
   Future<void> _menu(BuildContext context, WidgetRef ref) async {
+    final isOwner = ref.read(isOwnerProvider).valueOrNull ?? true;
+    final wsMode = ref.read(workspaceModeProvider).valueOrNull ?? 'standalone';
+    final me = ref.read(currentUserProvider).valueOrNull;
+    final devRole = ref.read(deviceRoleProvider).valueOrNull?.role;
+    final restrictedMember = isRestrictedWorkspaceMember(
+      workspaceMode: wsMode,
+      isOwner: isOwner,
+      user: me,
+      deviceRole: devRole,
+    );
+    final canEditTx = !restrictedMember;
+    final canDeleteTx = !restrictedMember && (isOwner || (me?.can('delete_tx') ?? true));
     final action = await showModalBottomSheet<String>(
       context: context,
       builder: (_) => SafeArea(
@@ -1134,11 +1147,12 @@ class _TxCard extends ConsumerWidget {
               subtitle: const Text('كل تفاصيل العملية في نافذة واحدة'),
               onTap: () => Navigator.pop(context, 'view'),
             ),
-            ListTile(
-              leading: const Icon(Icons.edit_outlined),
-              title: const Text('تعديل العملية'),
-              onTap: () => Navigator.pop(context, 'edit'),
-            ),
+            if (canEditTx)
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('تعديل العملية'),
+                onTap: () => Navigator.pop(context, 'edit'),
+              ),
             ListTile(
               leading: const Icon(Icons.copy_all_outlined),
               title: const Text('تكرار العملية'),
@@ -1156,9 +1170,7 @@ class _TxCard extends ConsumerWidget {
               subtitle: const Text('معاينة وإعادة التوليد'),
               onTap: () => Navigator.pop(context, 'image'),
             ),
-            if (ref.read(isOwnerProvider).valueOrNull == true ||
-                (ref.read(currentUserProvider).valueOrNull?.can('delete_tx') ??
-                    true))
+            if (canDeleteTx)
               ListTile(
                 leading: Icon(
                   Icons.delete_outline,
@@ -1308,7 +1320,9 @@ Future<void> showTxDetails(
       final orgName = st['businessName']?.trim().isNotEmpty == true
           ? st['businessName']!
           : 'متجري';
-      final orgPhone = st['phone'] ?? '';
+      final orgPhone = (st['phone'] ?? '').trim().isNotEmpty
+          ? st['phone']!.trim()
+          : (st['whatsapp'] ?? '').trim();
       final footer = st['voucherFooter']?.trim().isNotEmpty == true
           ? st['voucherFooter']!
           : 'شكراً لتعاملكم معنا';
@@ -1754,15 +1768,24 @@ Future<void> showTxDetails(
                     onPressed: () => Navigator.pop(ctx),
                     child: const Text('إغلاق'),
                   ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    onPressed: () async {
-                      Navigator.pop(ctx);
-                      await openTxForm(context, ref, existing: tx);
-                    },
-                    icon: const Icon(Icons.edit_outlined, size: 16),
-                    label: const Text('تعديل'),
-                  ),
+                  if (!isRestrictedWorkspaceMember(
+                    workspaceMode:
+                        ref.read(workspaceModeProvider).valueOrNull ??
+                            'standalone',
+                    isOwner: ref.read(isOwnerProvider).valueOrNull ?? true,
+                    user: ref.read(currentUserProvider).valueOrNull,
+                    deviceRole: ref.read(deviceRoleProvider).valueOrNull?.role,
+                  )) ...[
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      onPressed: () async {
+                        Navigator.pop(ctx);
+                        await openTxForm(context, ref, existing: tx);
+                      },
+                      icon: const Icon(Icons.edit_outlined, size: 16),
+                      label: const Text('تعديل'),
+                    ),
+                  ],
                 ],
               ),
             ],

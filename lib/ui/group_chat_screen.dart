@@ -28,7 +28,12 @@ import 'widgets.dart';
 
 class GroupChatScreen extends ConsumerStatefulWidget {
   final bool embedded;
-  const GroupChatScreen({super.key, this.embedded = false});
+  final Future<bool> Function(String type, String id)? onOpenEntity;
+  const GroupChatScreen({
+    super.key,
+    this.embedded = false,
+    this.onOpenEntity,
+  });
 
   @override
   ConsumerState<GroupChatScreen> createState() => _GroupChatScreenState();
@@ -40,6 +45,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
   Timer? _ticker;
   StreamSubscription<int>? _bus;
   bool _sending = false;
+  Map<String, String>? _pendingRef;
 
   @override
   void initState() {
@@ -65,12 +71,18 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
   }
 
   Future<void> _send() async {
-    final body = _input.text.trim();
-    if (body.isEmpty || _sending) return;
+    final typed = _input.text.trim();
+    final pending = _pendingRef;
+    if ((typed.isEmpty && pending == null) || _sending) return;
+    final body = typed.isNotEmpty
+        ? typed
+        : '📌 ${pending!['ref_title'] ?? 'إشارة لسجل'}';
+    final payload = pending == null ? '' : jsonEncode(pending);
     setState(() => _sending = true);
     try {
-      await ref.read(repoProvider).sendGroupMessage(body);
+      await ref.read(repoProvider).sendGroupMessage(body, payload: payload);
       _input.clear();
+      if (mounted) setState(() => _pendingRef = null);
       Sfx.click();
       _refresh();
       await Future<void>.delayed(const Duration(milliseconds: 150));
@@ -88,8 +100,153 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
     }
   }
 
+  Future<void> _pickEntityReference() async {
+    if (_sending) return;
+    Sfx.tap();
+    final repo = ref.read(repoProvider);
+    final initial = await repo.searchChatReferences('');
+    if (!mounted) return;
+    final picked = await showModalBottomSheet<Map<String, String>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) {
+        var q = '';
+        var results = initial;
+        var loading = false;
+        return StatefulBuilder(
+          builder: (ctx, setModalState) => SafeArea(
+            child: SizedBox(
+              height: MediaQuery.sizeOf(ctx).height * 0.72,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'الإشارة إلى عملية أو حساب أو صنف',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        hintText: 'ابحث باسم عميل، صنف، وصف عملية، أو رقم...',
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        isDense: true,
+                        suffixIcon: loading
+                            ? const Padding(
+                                padding: EdgeInsets.all(10),
+                                child: SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                              )
+                            : null,
+                      ),
+                      onChanged: (val) async {
+                        q = val;
+                        setModalState(() => loading = true);
+                        final r = await repo.searchChatReferences(q);
+                        if (!ctx.mounted) return;
+                        setModalState(() {
+                          results = r;
+                          loading = false;
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: results.isEmpty
+                          ? const Center(
+                              child: Text('لا توجد نتائج مطابقة'),
+                            )
+                          : ListView.separated(
+                              itemCount: results.length,
+                              separatorBuilder: (_, __) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (_, i) {
+                                final item = results[i];
+                                final type = item['ref_type'] ?? '';
+                                final (icon, color) = switch (type) {
+                                  'tx' => (
+                                      Icons.receipt_long_outlined,
+                                      AppColors.primaryOf(ctx)
+                                    ),
+                                  'account' => (
+                                      Icons.person_outline,
+                                      AppColors.infoOf(ctx)
+                                    ),
+                                  'item' => (
+                                      Icons.inventory_2_outlined,
+                                      AppColors.teal
+                                    ),
+                                  'voucher' => (
+                                      Icons.description_outlined,
+                                      AppColors.violetOf(ctx)
+                                    ),
+                                  _ => (
+                                      Icons.link,
+                                      AppColors.primaryOf(ctx)
+                                    ),
+                                };
+                                return ListTile(
+                                  dense: true,
+                                  leading: CircleAvatar(
+                                    radius: 17,
+                                    backgroundColor:
+                                        color.withValues(alpha: 0.12),
+                                    child: Icon(icon, size: 18, color: color),
+                                  ),
+                                  title: Text(
+                                    item['ref_title'] ?? '',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    item['ref_subtitle'] ?? '',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 11.5),
+                                  ),
+                                  onTap: () => Navigator.pop(ctx, item),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (picked != null && mounted) {
+      setState(() => _pendingRef = picked);
+    }
+  }
+
   Future<void> _pickAttachment() async {
     if (_sending) return;
+    final st = ref.read(settingsProvider).valueOrNull ?? const <String, String>{};
+    final allowCloudMedia = (st['allow_cloud_media_sync'] ?? '0') == '1';
+    if (!allowCloudMedia) {
+      showSnack(
+        context,
+        'إرسال الوسائط والملفات معطّل افتراضياً من إدارة النظام لتوفير المساحة السحابية — تبقى الرسائل النصية مفعّلة.',
+      );
+      return;
+    }
     final choice = await showModalBottomSheet<String>(
       context: context,
       builder: (_) => SafeArea(
@@ -167,6 +324,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
   Widget build(BuildContext context) {
     final peersAsync = ref.watch(groupPeersProvider);
     final msgsAsync = ref.watch(groupMessagesProvider);
+    final st = ref.watch(settingsProvider).valueOrNull ?? const <String, String>{};
+    final allowCloudMedia = (st['allow_cloud_media_sync'] ?? '0') == '1';
     final peers = peersAsync.valueOrNull ?? const <GroupPeer>[];
     // أسماء كل الأجهزة (حتى المطرودة): رسائل من غادر تبقى منسوبة لاسمه.
     final allNames =
@@ -270,6 +429,15 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                               : inGroup
                                   ? known
                                   : '$known (غادر المجموعة)',
+                      onOpenRef: widget.onOpenEntity == null
+                          ? null
+                          : (type, id) async {
+                              if (!widget.embedded &&
+                                  Navigator.canPop(context)) {
+                                Navigator.pop(context);
+                              }
+                              await widget.onOpenEntity!(type, id);
+                            },
                     );
                   },
                 );
@@ -280,34 +448,117 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
             child: Container(
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
               color: AppColors.surfaceOf(context),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  IconButton(
-                    tooltip: 'إرفاق صورة أو ملف',
-                    onPressed: _sending ? null : _pickAttachment,
-                    icon: const Icon(Icons.attach_file, size: 20),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _input,
-                      decoration: const InputDecoration(
-                        hintText: 'اكتب رسالة للمجموعة (نص ورموز تعبيرية)...',
-                        isDense: true,
+                  if (_pendingRef != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
                       ),
-                      onSubmitted: (_) => _send(),
+                      decoration: BoxDecoration(
+                        color: AppColors.primarySoftOf(context),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: AppColors.primaryOf(context)
+                              .withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.alternate_email_rounded,
+                              size: 16, color: AppColors.primaryOf(context)),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _pendingRef!['ref_title'] ?? '',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                if ((_pendingRef!['ref_subtitle'] ?? '')
+                                    .isNotEmpty)
+                                  Text(
+                                    _pendingRef!['ref_subtitle']!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.text3Of(context),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.close, size: 16),
+                            onPressed: () =>
+                                setState(() => _pendingRef = null),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    tooltip: 'إرسال',
-                    onPressed: _sending ? null : _send,
-                    icon: _sending
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.send, size: 20),
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'الإشارة إلى عملية أو حساب أو صنف',
+                        onPressed: _sending ? null : _pickEntityReference,
+                        icon: Icon(
+                          Icons.alternate_email_rounded,
+                          size: 20,
+                          color: _pendingRef != null
+                              ? AppColors.primaryOf(context)
+                              : null,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: allowCloudMedia
+                            ? 'إرفاق صورة أو ملف'
+                            : 'الوسائط معطّلة من إدارة النظام لتوفير المساحة السحابية',
+                        onPressed: _sending ? null : _pickAttachment,
+                        icon: Icon(
+                          allowCloudMedia
+                              ? Icons.attach_file
+                              : Icons.attach_file_outlined,
+                          size: 20,
+                          color: allowCloudMedia
+                              ? null
+                              : Theme.of(context).disabledColor,
+                        ),
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: _input,
+                          decoration: const InputDecoration(
+                            hintText: 'اكتب رسالة أو أشر لسجل عبر @ ...',
+                            isDense: true,
+                          ),
+                          onSubmitted: (_) => _send(),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton.filled(
+                        tooltip: 'إرسال',
+                        onPressed: _sending ? null : _send,
+                        icon: _sending
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.send, size: 20),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -380,14 +631,30 @@ class _GroupBubble extends StatelessWidget {
   final ChatMessage message;
   final bool mine;
   final String senderName;
+  final Future<void> Function(String type, String id)? onOpenRef;
   const _GroupBubble({
     required this.message,
     required this.mine,
     required this.senderName,
+    this.onOpenRef,
   });
+
+  Map<String, Object?>? _parseRef() {
+    if (message.kind != 'text' || message.payload.trim().isEmpty) return null;
+    try {
+      final dec = jsonDecode(message.payload);
+      if (dec is Map &&
+          '${dec['ref_type'] ?? ''}'.isNotEmpty &&
+          '${dec['ref_id'] ?? ''}'.isNotEmpty) {
+        return Map<String, Object?>.from(dec);
+      }
+    } catch (_) {}
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
+    final entityRef = _parseRef();
     return Align(
       alignment: mine ? Alignment.centerLeft : Alignment.centerRight,
       // (دفعة 58 — متطلب 5) ضغطة مطوّلة تنسخ نص الرسالة للحافظة.
@@ -428,6 +695,84 @@ class _GroupBubble extends StatelessWidget {
             ),
             const SizedBox(height: 3),
             AttachmentView(message: message),
+            if (entityRef != null) ...[
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: onOpenRef == null
+                    ? null
+                    : () => onOpenRef!(
+                          '${entityRef['ref_type']}',
+                          '${entityRef['ref_id']}',
+                        ),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceOf(context),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: AppColors.primaryOf(context).withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        switch ('${entityRef['ref_type']}') {
+                          'tx' => Icons.receipt_long_outlined,
+                          'account' => Icons.person_outline,
+                          'item' => Icons.inventory_2_outlined,
+                          'voucher' => Icons.description_outlined,
+                          _ => Icons.link,
+                        },
+                        size: 18,
+                        color: AppColors.primaryOf(context),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${entityRef['ref_title'] ?? 'سجل مرتبط'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.primaryOf(context),
+                              ),
+                            ),
+                            if ('${entityRef['ref_subtitle'] ?? ''}'
+                                .isNotEmpty)
+                              Text(
+                                '${entityRef['ref_subtitle']}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.text3Of(context),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (onOpenRef != null) ...[
+                        const SizedBox(width: 6),
+                        Icon(
+                          Icons.open_in_new_rounded,
+                          size: 14,
+                          color: AppColors.primaryOf(context),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
             if (message.body.isNotEmpty)
               Text(
                 message.body,

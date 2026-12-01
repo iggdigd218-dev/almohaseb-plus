@@ -186,7 +186,7 @@ class _SyncOpsScreenState extends ConsumerState<SyncOpsScreen> {
                   icon: Icons.devices_other,
                   title: 'لا توجد أجهزة مرتبطة',
                   message:
-                      'اربط أجهزة المجموعة من شاشة إدارة المجموعة لتبدأ '
+                      'اربط الأجهزة من شاشة إدارة الأجهزة لتبدأ '
                       'المزامنة التلقائية الصامتة.',
                 ),
               )

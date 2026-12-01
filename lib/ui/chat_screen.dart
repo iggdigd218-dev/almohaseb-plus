@@ -22,7 +22,8 @@ import 'widgets.dart';
 /// فقط. لا عملاء ولا جهات اتصال خارجية هنا — التواصل مع العملاء يتم من
 /// شاشة الحسابات (واتساب/رسائل).
 class ChatScreen extends ConsumerWidget {
-  const ChatScreen({super.key});
+  final Future<bool> Function(String type, String id)? onOpenEntity;
+  const ChatScreen({super.key, this.onOpenEntity});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -58,7 +59,9 @@ class ChatScreen extends ConsumerWidget {
         trailing: const Icon(Icons.chevron_left),
         onTap: () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => const GroupChatScreen()),
+          MaterialPageRoute(
+            builder: (_) => GroupChatScreen(onOpenEntity: onOpenEntity),
+          ),
         ),
       ),
     );

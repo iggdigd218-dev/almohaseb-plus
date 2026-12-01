@@ -86,7 +86,7 @@ class AppLocalizations {
   String get navTransactions => isEn ? 'Transactions' : 'العمليات';
   String get navReports => isEn ? 'Reports' : 'التقارير';
   String get navAlerts => isEn ? 'Alerts & Notifications' : 'التنبيهات';
-  String get navGroup => isEn ? 'Devices & Sync' : 'إدارة المجموعة';
+  String get navGroup => isEn ? 'Device Management' : 'إدارة الأجهزة';
   String get navSettings => isEn ? 'Settings' : 'الإعدادات';
   String get navAbout => isEn ? 'About' : 'حول التطبيق';
 
@@ -159,7 +159,8 @@ class AppLocalizations {
     'التنبيهات': 'Alerts',
     'التنبيهات والمهام': 'Alerts & Tasks',
     'الإشعارات': 'Notifications',
-    'إدارة المجموعة': 'Group Management',
+    'إدارة الأجهزة': 'Device Management',
+    'إدارة المجموعة': 'Device Management',
     'أجهزة وأعضاء المجموعة': 'Group Devices & Members',
     'أجهزة الأعضاء المرتبطة': 'Linked Member Devices',
     'الأجهزة والربط': 'Devices & Pairing',

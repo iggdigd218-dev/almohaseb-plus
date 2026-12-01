@@ -81,7 +81,7 @@ class _State extends ConsumerState<GroupManagementScreen> {
       error: (e, _) => Scaffold(
         appBar: widget.embedded
             ? null
-            : AppBar(title: Text(context.tr('إدارة المجموعة'))),
+            : AppBar(title: Text(context.tr('إدارة الأجهزة'))),
         body: EmptyState(
           icon: Icons.error_outline,
           title: context.tr('خطأ'),
@@ -102,7 +102,7 @@ class _State extends ConsumerState<GroupManagementScreen> {
           return Scaffold(
             appBar: widget.embedded
                 ? null
-                : AppBar(title: Text(context.tr('إدارة المجموعة'))),
+                : AppBar(title: Text(context.tr('إدارة الأجهزة'))),
             body: EmptyState(
               icon: Icons.block,
               title: context.tr('غير مصرّح'),
