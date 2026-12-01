@@ -312,6 +312,7 @@ class MainActivity : FlutterFragmentActivity() {
                             PackageManager.PERMISSION_GRANTED) {
                             result.success(true)
                         } else {
+                            pendingPermissionResult?.success(false)
                             pendingPermissionResult = result
                             requestPermissions(arrayOf(perm), PERMISSION_REQ_CODE)
                         }

@@ -10,6 +10,7 @@ import '../core/format.dart';
 import '../core/keep_alive_service.dart';
 import '../core/media_paths.dart';
 import '../core/models.dart';
+import '../core/rbac.dart';
 import '../core/sfx.dart';
 import '../core/receipt_image.dart';
 import '../core/theme.dart';
@@ -28,26 +29,46 @@ Future<Object?> openTxForm(
   int? presetAccountId,
   bool isCopy = false,
   OpType? presetType,
-}) =>
-    showDialog<Object>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        clipBehavior: Clip.antiAlias,
-        backgroundColor: AppColors.surfaceOf(ctx),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: TxForm(
-            existing: existing,
-            presetAccountId: presetAccountId,
-            isCopy: isCopy,
-            presetType: presetType,
-          ),
+}) {
+  if (existing != null && !isCopy) {
+    final isOwner = ref.read(isOwnerProvider).valueOrNull ?? true;
+    final wsMode = ref.read(workspaceModeProvider).valueOrNull ?? 'standalone';
+    final me = ref.read(currentUserProvider).valueOrNull;
+    final devRole = ref.read(deviceRoleProvider).valueOrNull?.role;
+    if (isRestrictedWorkspaceMember(
+      workspaceMode: wsMode,
+      isOwner: isOwner,
+      user: me,
+      deviceRole: devRole,
+    )) {
+      showSnack(
+        context,
+        'تعديل العمليات القائمة متاح للمدير فقط',
+        error: true,
+      );
+      return Future<Object?>.value(null);
+    }
+  }
+  return showDialog<Object>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      clipBehavior: Clip.antiAlias,
+      backgroundColor: AppColors.surfaceOf(ctx),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: TxForm(
+          existing: existing,
+          presetAccountId: presetAccountId,
+          isCopy: isCopy,
+          presetType: presetType,
         ),
       ),
-    );
+    ),
+  );
+}
 
 class TxForm extends ConsumerStatefulWidget {
   final Tx? existing;

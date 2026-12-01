@@ -15,6 +15,7 @@
 //   - scan      : مسح باركود — نقرة عالية سريعة.
 //   - pair      : اقتران جهاز — نمط احتفالي صاعد.
 //   - synced    : اكتمال مزامنة عملية — نغمتان خفيفتان.
+//   - notify    : إشعار داخلي — رنة بلورية مميزة من نغمتين.
 //   - opCreated : إنشاء عملية — صوت الدفع + اهتزاز طويل (1.5 ثانية).
 
 import 'dart:async';
@@ -278,9 +279,10 @@ class Sfx {
 
   // ============ مساعدات ============
 
-  /// اهتزاز إشعار ملموس.
+  /// صوت واهتزاز إشعار داخلي مميز.
   static void notify() {
     if (_muted) return;
+    _playCustom('sfx_notify');
     final h = _hapticEnabled;
     if (h) HapticFeedback.mediumImpact();
     Future.delayed(

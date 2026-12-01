@@ -738,6 +738,7 @@ class CloudFirebaseTransport implements SyncTransport {
               : entries.length;
           final chunk = entries.sublist(i, end);
           ItemConflictHooks.beginTransactionScope();
+          ChatHooks.beginRemoteNoticeScope();
           try {
             await db.transaction((txn) async {
             for (final entry in chunk) {
@@ -830,8 +831,10 @@ class CloudFirebaseTransport implements SyncTransport {
             }
             });
             ItemConflictHooks.commitTransactionScope();
+            ChatHooks.commitRemoteNoticeScope();
           } catch (_) {
             ItemConflictHooks.discardTransactionScope();
+            ChatHooks.discardRemoteNoticeScope();
             rethrow;
           }
           if (end < entries.length) {
@@ -1026,14 +1029,13 @@ class CloudFirebaseTransport implements SyncTransport {
               ChatHooks.onMemberNotice?.call(
                 '👑 عادت إليك الإدارة',
                 'لقد تم استلام صلاحية المدير وعادت إليك — أنت الآن مالك '
-                    'المجموعة بكل الصلاحيات، وظهرت لديك إدارة المجموعة '
-                    'والأجهزة فوراً.',
+                    'المنشأة بكل الصلاحيات، وظهرت لديك إدارة الأجهزة فوراً.',
               );
             } else {
               ChatHooks.onMemberNotice?.call(
-                '👑 أنت الآن مدير المجموعة',
-                'سلّمك المدير السابق الإدارة — أصبحت مالك المجموعة بكل '
-                    'الصلاحيات، وظهرت لديك إدارة المجموعة والأجهزة فوراً.',
+                '👑 أنت الآن مدير المنشأة',
+                'سلّمك المدير السابق الإدارة — أصبحت مالك المنشأة بكل '
+                    'الصلاحيات، وظهرت لديك إدارة الأجهزة فوراً.',
               );
             }
           } else {
@@ -1046,8 +1048,8 @@ class CloudFirebaseTransport implements SyncTransport {
                 ? '${rows.first['name'] ?? 'جهاز آخر'}'
                 : 'جهاز آخر';
             ChatHooks.onMemberNotice?.call(
-              'تغيّر مدير المجموعة',
-              'انتقلت إدارة المجموعة إلى «$name».',
+              'تغيّر مدير المنشأة',
+              'انتقلت إدارة الأجهزة إلى «$name».',
             );
           }
         } catch (_) {}

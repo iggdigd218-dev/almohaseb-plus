@@ -4260,7 +4260,9 @@ class _PosScreenState extends ConsumerState<PosScreen>
       final stamp = await featureNeedsStamp(ref, Feature.reportsExport);
       final st = await repo.settings();
       final orgName = (st['businessName'] ?? 'المتجر').trim();
-      final orgPhone = (st['phone'] ?? '').trim();
+      final orgPhone = (st['phone'] ?? '').trim().isNotEmpty
+          ? st['phone']!.trim()
+          : (st['whatsapp'] ?? '').trim();
       final orgAddress =
           (st['address'] ?? st['businessAddress'] ?? st['orgAddress'] ?? '')
               .trim();
@@ -4490,7 +4492,9 @@ class _PosScreenState extends ConsumerState<PosScreen>
     final repo = ref.read(repoProvider);
     final st = await repo.settings();
     final orgName = (st['businessName'] ?? 'المتجر').trim();
-    final orgPhone = (st['phone'] ?? '').trim();
+    final orgPhone = (st['phone'] ?? '').trim().isNotEmpty
+        ? st['phone']!.trim()
+        : (st['whatsapp'] ?? '').trim();
     final orgAddress =
         (st['address'] ?? st['businessAddress'] ?? st['orgAddress'] ?? '')
             .trim();

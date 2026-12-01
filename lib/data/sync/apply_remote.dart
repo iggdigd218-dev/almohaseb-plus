@@ -5,12 +5,15 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../../core/accounting.dart';
 import '../../core/auth_config.dart';
 import '../../core/device_names.dart';
+import '../../core/format.dart';
 import '../../core/item_conflict.dart';
 import '../../core/media_paths.dart';
 import '../../core/models.dart';
 import '../repository.dart';
+import 'chat_hooks.dart';
 import 'conflict_resolver.dart';
 import 'error_localization_mapper.dart';
 import 'operation.dart';
@@ -1424,7 +1427,7 @@ extension ApplyRemoteOp on Repo {
                   'can_discount': (isAdv || permStr.contains('discount') || permStr.contains('edit_tx')) ? 1 : 0,
                   'can_delete_tx': (isAdv || permStr.contains('delete_tx')) ? 1 : 0,
                   'can_view_reports': (isAdv || permStr.contains('view_reports')) ? 1 : 0,
-                  'can_manage_items': (isAdv || permStr.contains('manage_items') || permStr.contains('items') || permStr.contains('edit_tx')) ? 1 : 0,
+                  'can_manage_items': (isAdv || permStr.contains('manage_items') || permStr.contains('items')) ? 1 : 0,
                   'is_active': 1,
                   'updated_at': DateTime.now().millisecondsSinceEpoch,
                 },
@@ -1820,17 +1823,301 @@ extension ApplyRemoteOp on Repo {
               'entity_id': accId,
               'created_at': DateTime.now().toIso8601String(),
             });
+            ChatHooks.emitRemoteNotice(RemoteNotifyEvent(
+              title: title,
+              body: body,
+              kind: 'warning',
+              entityType: 'account',
+              entityId: accId,
+              pushExternal: true,
+            ));
           }
         }
       } catch (e, st) {
         debugPrint('applyRemoteOperation credit_reactivate_req error: $e\n$st');
       }
     }
+    await _maybeRecordRemoteNotifications(
+      txn,
+      op: op,
+      row: row,
+      existing: existing,
+      ownDevId: ownDevId,
+    );
     await _insertStoredOperation(txn, op);
     if (op.entityType == EntityKind.message) {
       SyncActivityBus.instance.ping();
     }
     return true;
+  }
+
+  /// إشعارات تفاضلية حسب الدور ومسؤولية الجهاز:
+  /// - تقمع العمليات التاريخية أثناء الانضمام أو التأسيس لمنع طوفان الإشعارات.
+  /// - المدير يرى كافة عمليات الأجهزة (ودفع خارجي للعمليات المهمة أو كلها حسب إعداد «notify.ownerAllPeerOps»).
+  /// - الأعضاء يُخطَرون فقط بما يخص عملهم مباشرة (مثل إيقاف/تفعيل البيع الآجل لعميل أو سندات قيد الاعتماد).
+  Future<void> _maybeRecordRemoteNotifications(
+    DatabaseExecutor txn, {
+    required SyncOperation op,
+    required Map<String, Object?> row,
+    required List<Map<String, Object?>> existing,
+    required String ownDevId,
+  }) async {
+    try {
+      final senderDev = op.deviceId.trim();
+      if (senderDev.isEmpty || (ownDevId.isNotEmpty && senderDev == ownDevId)) {
+        return;
+      }
+      if (op.entityType != EntityKind.account &&
+          op.entityType != EntityKind.tx &&
+          op.entityType != EntityKind.voucher &&
+          op.entityType != EntityKind.item) {
+        return;
+      }
+
+      final opMs = op.serverTimeMs > 0
+          ? op.serverTimeMs
+          : (safeParseNullableDateTime(op.timestamp)?.millisecondsSinceEpoch ??
+              safeParseNullableDateTime(op.deviceTime)?.millisecondsSinceEpoch ??
+              0);
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (opMs > 0 && (nowMs - opMs) > const Duration(hours: 12).inMilliseconds) {
+        return;
+      }
+
+      var stMap = const <String, String>{};
+      try {
+        final stRows = await txn.query(
+          'settings',
+          columns: ['key', 'value'],
+          where: "key IN ('sync.joinedAtMs', 'notify.ownerAllPeerOps')",
+        );
+        stMap = <String, String>{
+          for (final r in stRows) '${r['key'] ?? ''}': '${r['value'] ?? ''}',
+        };
+      } catch (_) {}
+      final joinedMs = int.tryParse((stMap['sync.joinedAtMs'] ?? '').trim()) ?? 0;
+      if (joinedMs > 0 && opMs > 0 && opMs < joinedMs - 5000) {
+        return;
+      }
+
+      var isLocalOwner = false;
+      if (ownDevId.isNotEmpty) {
+        final devRows = await txn.query(
+          'devices',
+          columns: ['is_owner'],
+          where: 'id = ?',
+          whereArgs: [ownDevId],
+          limit: 1,
+        );
+        if (devRows.isNotEmpty) {
+          isLocalOwner = ((devRows.first['is_owner'] as num?)?.toInt() ?? 0) == 1;
+        }
+      }
+
+      // 1) تغيير حالة البيع الآجل لعميل: حدث حرج يهم جميع الأجهزة.
+      if (op.entityType == EntityKind.account &&
+          op.opType == OpKind.update &&
+          existing.isNotEmpty &&
+          row.containsKey('is_suspended')) {
+        final wasSusp =
+            ((existing.first['is_suspended'] as num?)?.toInt() ?? 0) == 1;
+        final nowSusp = ((row['is_suspended'] as num?)?.toInt() ?? 0) == 1;
+        if (wasSusp != nowSusp) {
+          final accName =
+              '${row['name'] ?? existing.first['name'] ?? 'عميل'}'.trim();
+          final reason = '${row['suspended_reason'] ?? ''}'.trim();
+          final title = nowSusp
+              ? '⛔ تم تقييد البيع الآجل: $accName'
+              : '✅ تم إعادة تفعيل الآجل: $accName';
+          final body = nowSusp
+              ? (reason.isNotEmpty
+                  ? 'السبب: $reason'
+                  : 'تم إيقاف البيع الآجل مؤقتاً لهذا الحساب؛ البيع النقدي وسداد الأرصدة متاحان.')
+              : 'أصبح البيع الآجل متاحاً مرة أخرى للحساب «$accName».';
+          await txn.insert('notifications', {
+            'workspace_id': op.workspaceId,
+            'title': title,
+            'body': body,
+            'kind': nowSusp ? 'warning' : 'success',
+            'seen': 0,
+            'entity_type': 'account',
+            'entity_id': op.entityId,
+            'created_at': DateTime.now().toIso8601String(),
+          });
+          ChatHooks.emitRemoteNotice(RemoteNotifyEvent(
+            title: title,
+            body: body,
+            kind: nowSusp ? 'warning' : 'success',
+            entityType: 'account',
+            entityId: op.entityId,
+            pushExternal: true,
+          ));
+          return;
+        }
+      }
+
+      final actor = await _resolveItemCreatorName(txn, op: op);
+
+      if (!isLocalOwner) {
+        // الأعضاء/المحاسب: يُخطَرون فقط بالسندات المعلقة لمن يملك صلاحية الاعتماد/المحاسبة.
+        if (op.entityType == EntityKind.voucher &&
+            op.opType == OpKind.create &&
+            '${row['status'] ?? ''}' == 'draft') {
+          final meRows = await txn.query(
+            'users',
+            columns: ['role', 'permissions'],
+            where: "is_me = 1 AND COALESCE(deleted_at,'') = ''",
+            limit: 1,
+          );
+          if (meRows.isNotEmpty) {
+            final role = '${meRows.first['role'] ?? ''}'.trim().toLowerCase();
+            final perms = '${meRows.first['permissions'] ?? ''}';
+            if (role == 'admin' ||
+                role == 'agent' ||
+                role == 'accountant' ||
+                perms.contains('approve_vouchers')) {
+              final amt = (row['amount'] as num?)?.toDouble() ?? 0.0;
+              final cur = '${row['currency'] ?? ''}'.trim();
+              final title = '📄 سند جديد بانتظار المراجعة ($actor)';
+              final body = 'المبلغ: ${Fmt.money(amt, 0)} $cur';
+              await txn.insert('notifications', {
+                'workspace_id': op.workspaceId,
+                'title': title,
+                'body': body,
+                'kind': 'info',
+                'seen': 0,
+                'entity_type': 'voucher',
+                'entity_id': op.entityId,
+                'created_at': DateTime.now().toIso8601String(),
+              });
+              ChatHooks.emitRemoteNotice(RemoteNotifyEvent(
+                title: title,
+                body: body,
+                kind: 'info',
+                entityType: 'voucher',
+                entityId: op.entityId,
+                pushExternal: true,
+              ));
+            }
+          }
+        }
+        return;
+      }
+
+      // 2) جهاز المدير: تغطية كاملة لكل عمليات الأقران في المنشأة.
+      final ownerAllPush = (stMap['notify.ownerAllPeerOps'] ?? '1') == '1';
+      final isSensitiveMutation = op.opType == OpKind.delete_ ||
+          op.opType == OpKind.restore ||
+          op.opType == OpKind.update;
+
+      String title = '';
+      String body = '';
+      String kind = 'info';
+      bool pushExternal = ownerAllPush || isSensitiveMutation;
+      final entityType = switch (op.entityType) {
+        EntityKind.tx => 'tx',
+        EntityKind.voucher => 'voucher',
+        EntityKind.item => 'item',
+        EntityKind.account => 'account',
+        _ => '',
+      };
+
+      switch (op.entityType) {
+        case EntityKind.tx:
+          final amt = double.tryParse(
+                  '${row['amount'] ?? existing.firstOrNull?['amount'] ?? 0}') ??
+              0.0;
+          final cur =
+              '${row['currency'] ?? existing.firstOrNull?['currency'] ?? ''}'
+                  .trim();
+          final desc =
+              '${row['description'] ?? existing.firstOrNull?['description'] ?? ''}'
+                  .trim();
+          final discount =
+              double.tryParse('${row['discount'] ?? 0}') ?? 0.0;
+          if (discount > 0) pushExternal = true;
+          final opType = OpType.fromCode(
+              '${row['type'] ?? existing.firstOrNull?['type'] ?? 'inflow'}');
+          final verb = switch (op.opType) {
+            OpKind.delete_ => '🗑️ حذف عملية',
+            OpKind.restore => '♻️ استعادة عملية',
+            OpKind.update => '✏️ تعديل عملية',
+            _ => '💰 ${opType.label}',
+          };
+          kind = op.opType == OpKind.delete_ || discount > 0 ? 'warning' : 'info';
+          title = '$verb · $actor';
+          body = '${Fmt.money(amt, 0)} $cur'
+              '${discount > 0 ? ' (خصم ${Fmt.money(discount, 0)})' : ''}'
+              '${desc.isNotEmpty ? ' · $desc' : ''}';
+        case EntityKind.voucher:
+          final amt = double.tryParse(
+                  '${row['amount'] ?? existing.firstOrNull?['amount'] ?? 0}') ??
+              0.0;
+          final cur =
+              '${row['currency'] ?? existing.firstOrNull?['currency'] ?? ''}'
+                  .trim();
+          final note =
+              '${row['note'] ?? existing.firstOrNull?['note'] ?? ''}'.trim();
+          final verb = switch (op.opType) {
+            OpKind.delete_ => '🗑️ حذف سند',
+            OpKind.restore => '♻️ استعادة سند',
+            OpKind.update => '✏️ تعديل سند',
+            _ => '📄 سند جديد',
+          };
+          kind = op.opType == OpKind.delete_ ? 'warning' : 'info';
+          title = '$verb · $actor';
+          body = '${Fmt.money(amt, 0)} $cur${note.isNotEmpty ? ' · $note' : ''}';
+        case EntityKind.item:
+          final itemName =
+              '${row['name'] ?? existing.firstOrNull?['name'] ?? 'صنف'}'.trim();
+          if (itemName == 'صنف' || itemName.startsWith('صنف مؤقت')) return;
+          final verb = switch (op.opType) {
+            OpKind.delete_ => '🗑️ حذف صنف',
+            OpKind.restore => '♻️ استعادة صنف',
+            OpKind.update => '📦 تعديل صنف',
+            _ => '📦 صنف جديد',
+          };
+          kind = op.opType == OpKind.delete_ ? 'warning' : 'info';
+          title = '$verb · $actor';
+          body = itemName;
+        case EntityKind.account:
+          final accName =
+              '${row['name'] ?? existing.firstOrNull?['name'] ?? 'حساب'}'.trim();
+          final verb = switch (op.opType) {
+            OpKind.delete_ => '🗑️ حذف حساب',
+            OpKind.restore => '♻️ استعادة حساب',
+            OpKind.update => '👤 تعديل حساب',
+            _ => '👤 حساب جديد',
+          };
+          kind = op.opType == OpKind.delete_ ? 'warning' : 'info';
+          title = '$verb · $actor';
+          body = accName;
+        default:
+          return;
+      }
+
+      if (title.isEmpty) return;
+      await txn.insert('notifications', {
+        'workspace_id': op.workspaceId,
+        'title': title,
+        'body': body,
+        'kind': kind,
+        'seen': 0,
+        'entity_type': entityType,
+        'entity_id': op.entityId,
+        'created_at': DateTime.now().toIso8601String(),
+      });
+      ChatHooks.emitRemoteNotice(RemoteNotifyEvent(
+        title: title,
+        body: body,
+        kind: kind,
+        entityType: entityType,
+        entityId: op.entityId,
+        pushExternal: pushExternal,
+      ));
+    } catch (e) {
+      debugPrint('_maybeRecordRemoteNotifications error: $e');
+    }
   }
 
   Future<void> _insertStoredOperation(
