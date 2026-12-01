@@ -2456,9 +2456,7 @@ String _formatStatementDesc(Tx t, String itemsSummary) {
     return raw.isNotEmpty ? raw : t.type.label;
   }
 
-  if (t.type == OpType.returnIn ||
-      t.type == OpType.returnOut ||
-      raw.startsWith('مرتجع')) {
+  if (raw.startsWith('مرتجع')) {
     return 'مرتجع: $items';
   }
 

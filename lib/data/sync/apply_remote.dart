@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../../core/accounting.dart';
 import '../../core/auth_config.dart';
 import '../../core/device_names.dart';
 import '../../core/format.dart';
@@ -2020,17 +2021,17 @@ extension ApplyRemoteOp on Repo {
 
       switch (op.entityType) {
         case EntityKind.tx:
-          final amt =
-              (row['amount'] ?? existing.firstOrNull?['amount'] as num?)
-                      ?.toDouble() ??
-                  0.0;
+          final amt = double.tryParse(
+                  '${row['amount'] ?? existing.firstOrNull?['amount'] ?? 0}') ??
+              0.0;
           final cur =
               '${row['currency'] ?? existing.firstOrNull?['currency'] ?? ''}'
                   .trim();
           final desc =
               '${row['description'] ?? existing.firstOrNull?['description'] ?? ''}'
                   .trim();
-          final discount = (row['discount'] as num?)?.toDouble() ?? 0.0;
+          final discount =
+              double.tryParse('${row['discount'] ?? 0}') ?? 0.0;
           if (discount > 0) pushExternal = true;
           final opType = OpType.fromCode(
               '${row['type'] ?? existing.firstOrNull?['type'] ?? 'inflow'}');
@@ -2046,10 +2047,9 @@ extension ApplyRemoteOp on Repo {
               '${discount > 0 ? ' (خصم ${Fmt.money(discount, 0)})' : ''}'
               '${desc.isNotEmpty ? ' · $desc' : ''}';
         case EntityKind.voucher:
-          final amt =
-              (row['amount'] ?? existing.firstOrNull?['amount'] as num?)
-                      ?.toDouble() ??
-                  0.0;
+          final amt = double.tryParse(
+                  '${row['amount'] ?? existing.firstOrNull?['amount'] ?? 0}') ??
+              0.0;
           final cur =
               '${row['currency'] ?? existing.firstOrNull?['currency'] ?? ''}'
                   .trim();
