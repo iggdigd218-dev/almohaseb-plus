@@ -254,6 +254,13 @@ void main() {
     });
 
     test('CAT-06 non-owner member in synced group cannot import catalog', () async {
+      final db = await repo.database;
+      await db.insert(
+        'sync_meta',
+        {'key': 'workspaceMode', 'value': 'member'},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await db.update('devices', {'is_owner': 0});
       await repo.setSetting('sync.workspaceMode', 'member');
       await repo.setSetting('sync.isOwner', '0');
 

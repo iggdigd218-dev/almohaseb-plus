@@ -579,7 +579,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   animation: _cardsScrollCtrl,
                   builder: (ctx, _) {
                     double progress = 0;
-                    if (_cardsScrollCtrl.hasClients) {
+                    if (_cardsScrollCtrl.hasClients &&
+                        _cardsScrollCtrl.positions.length == 1 &&
+                        _cardsScrollCtrl.position.hasContentDimensions) {
                       final maxExtent =
                           _cardsScrollCtrl.position.maxScrollExtent;
                       if (maxExtent > 0) {

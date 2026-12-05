@@ -255,20 +255,24 @@ void main() {
     await dbA.update('devices', {'is_owner': 1}, where: 'id = ?', whereArgs: ['DEV-OWN-1']);
     await dbA.insert('sync_meta', {'key': 'coOwnerDeviceIds', 'value': 'DEV-OWN-2'},
         conflictAlgorithm: ConflictAlgorithm.replace);
-    await dbA.insert('users', {
-      'id': 1,
-      'name': 'المدير الأصلي',
-      'role': 'admin',
-      'pin': '',
-      'password': '',
-      'permissions': 'manage_users,add_tx,edit_tx,delete_tx,view_reports',
-      'is_me': 1,
-      'active': 1,
-      'workspace_id': wsId,
-      'deleted_at': '',
-      'created_at': nowIso,
-      'updated_at': '2026-01-01T00:00:00.000Z',
-    });
+    await dbA.insert(
+      'users',
+      {
+        'id': 1,
+        'name': 'المدير الأصلي',
+        'role': 'admin',
+        'pin': '',
+        'password': '',
+        'permissions': 'manage_users,add_tx,edit_tx,delete_tx,view_reports',
+        'is_me': 1,
+        'active': 1,
+        'workspace_id': wsId,
+        'deleted_at': '',
+        'created_at': nowIso,
+        'updated_at': '2026-01-01T00:00:00.000Z',
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
 
     final resolver = ConflictResolver();
 

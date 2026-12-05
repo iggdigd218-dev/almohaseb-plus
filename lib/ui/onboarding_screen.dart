@@ -1257,6 +1257,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           ),
                           label: Text(
                             'تسجيل الدخول / إنشاء منشأة عبر ${l10n.googleAccountBtn}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w800,
@@ -1265,22 +1267,34 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(child: Divider(color: divider)),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            child: Text(
-                              'أو بالبريد الإلكتروني وكلمة المرور',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: AppColors.text2Of(context),
-                                fontWeight: FontWeight.w600,
+                      LayoutBuilder(
+                        builder: (ctx, constraints) => Row(
+                          children: [
+                            Expanded(child: Divider(color: divider)),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: (constraints.maxWidth - 36)
+                                    .clamp(80.0, 280.0),
+                              ),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 10),
+                                child: Text(
+                                  'أو بالبريد الإلكتروني وكلمة المرور',
+                                  textAlign: TextAlign.center,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.text2Of(ctx),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                          Expanded(child: Divider(color: divider)),
-                        ],
+                            Expanded(child: Divider(color: divider)),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 14),
                       TextField(

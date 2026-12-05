@@ -1453,13 +1453,13 @@ class SubscriptionGuard {
     );
   }
 
-  /// استنتاج المسار تلقائياً: مجموعة قائمة (مضيف أو عضو) = مؤسسة؛
-  /// العمل المنفرد = فردي.
+  /// استنتاج المسار تلقائياً: الانضمام كعضو لمجموعة أو وجود أكثر من جهاز مقترن = مؤسسة؛
+  /// المنشأة الجديدة بجهاز واحد تبدأ فردياً (تجربة 30 يوماً لجهاز واحد) وتترقى تلقائياً عند فتح كود ربط.
   static Future<String> _detectPlanType(Repo repo) async {
     try {
       final mode = await repo.workspaceMode();
-      if (mode == 'host' || mode == 'member') return 'enterprise';
-      // مضيف فعلي بأجهزة مقترنة أخرى (حتى لو تلكأ الوضع) = مؤسسة.
+      if (mode == 'member') return 'enterprise';
+      // مضيف فعلي بأجهزة مقترنة أخرى = مؤسسة.
       final db = await repo.database;
       final peers = await db.rawQuery(
           "SELECT COUNT(*) c FROM devices WHERE is_paired = 1 "

@@ -1774,7 +1774,13 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                               color: AppColors.infoOf(ctx),
                             ),
                             const SizedBox(width: 10),
-                            const Text('مشاركة الكتالوج'),
+                            const Expanded(
+                              child: Text(
+                                'مشاركة الكتالوج',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -1788,7 +1794,13 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                               color: AppColors.greenOf(ctx),
                             ),
                             const SizedBox(width: 10),
-                            const Text('حفظ الكتالوج'),
+                            const Expanded(
+                              child: Text(
+                                'حفظ الكتالوج',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -1802,7 +1814,13 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                               color: AppColors.primaryOf(ctx),
                             ),
                             const SizedBox(width: 10),
-                            const Text('تصدير الكتالوج'),
+                            const Expanded(
+                              child: Text(
+                                'تصدير الكتالوج',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -1818,7 +1836,13 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                                 color: AppColors.accentOf(ctx),
                               ),
                               const SizedBox(width: 10),
-                              const Text('استيراد كتالوج'),
+                              const Expanded(
+                                child: Text(
+                                  'استيراد كتالوج',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -1834,7 +1858,13 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                                 color: AppColors.primaryOf(ctx),
                               ),
                               const SizedBox(width: 10),
-                              const Text('استرجاع كتالوج الأصناف'),
+                              const Expanded(
+                                child: Text(
+                                  'استرجاع كتالوج الأصناف',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -1849,7 +1879,13 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                               color: AppColors.text2Of(ctx),
                             ),
                             const SizedBox(width: 10),
-                            const Text('إدارة الأقسام والفئات'),
+                            const Expanded(
+                              child: Text(
+                                'إدارة الأقسام والفئات',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                           ],
                         ),
                       ),
