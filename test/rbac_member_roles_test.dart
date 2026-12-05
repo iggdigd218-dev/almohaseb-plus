@@ -245,6 +245,7 @@ void main() {
       expect(agentUserId, isPositive);
       final deputyId = await repo.saveUser(AppUser(
         name: 'وكيل المدير',
+        email: 'deputy@rbac.test',
         role: UserRole.agent,
         permissions: defaultPerms(UserRole.agent),
         isMe: true,
@@ -257,20 +258,6 @@ void main() {
         {'is_owner': 0, 'user_id': deputyId},
         where: 'id = ?',
         whereArgs: [myDevId],
-      );
-      await db.insert(
-        'device_permissions',
-        {
-          'device_id': myDevId,
-          'role': 'agent',
-          'permissions': defaultPerms(UserRole.agent)
-              .entries
-              .where((e) => e.value)
-              .map((e) => e.key)
-              .join(','),
-          'updated_at': now,
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
       );
       await db.insert(
         'sync_meta',

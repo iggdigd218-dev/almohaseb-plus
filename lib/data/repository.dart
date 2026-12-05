@@ -26,7 +26,6 @@ import 'sync/account_workspace.dart';
 import 'sync/cloud_join.dart';
 import 'sync/device_id.dart';
 import 'sync/device_registry.dart';
-import 'sync/firebase_auth_service.dart';
 import 'sync/google_auth_service.dart';
 import 'sync/operation.dart';
 // (PR-2) استيراد دائري مقصود ومسموح في Dart: امتداد ApplyRemoteOp يوسّع

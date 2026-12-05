@@ -102,6 +102,7 @@ void main() {
     String deviceId = 'DEV-OWN-A',
     String workspaceMode = 'host',
     int isOwner = 1,
+    String backendUrl = '',
   }) async {
     final tmp = await Directory.systemTemp.createTemp('nexora_mo68_$tag');
     final db = await databaseFactory.openDatabase(
@@ -124,12 +125,21 @@ void main() {
     await repo.setSetting('account.email', ownerEmail);
     await repo.setSetting('account.uid', ownerUid);
     await repo.setSetting('account.type', 'enterprise');
-    await repo.setSetting('cloudBackendUrl', url);
+    await repo.setSetting('cloudBackendUrl', backendUrl);
     await db.insert('google_auth', {
       'id': 1,
       'google_id': ownerUid,
       'email': ownerEmail,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await repo.saveUser(AppUser(
+      name: 'المدير العام',
+      email: ownerEmail,
+      role: UserRole.admin,
+      permissions: defaultPerms(UserRole.admin),
+      isMe: true,
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+    ));
     await db.insert(
       'sync_meta',
       {'key': 'workspaceMode', 'value': workspaceMode},
@@ -142,15 +152,6 @@ void main() {
       where: 'id = ?',
       whereArgs: [deviceId],
     );
-    await repo.saveUser(AppUser(
-      name: 'المدير العام',
-      email: ownerEmail,
-      role: UserRole.admin,
-      permissions: defaultPerms(UserRole.admin),
-      isMe: true,
-      createdAt: DateTime.now(),
-      updatedAt: DateTime.now(),
-    ));
     final engine = SyncEngine(repo: repo, dbProvider: () async => db);
     return (db, repo, engine, tmp);
   }
@@ -180,8 +181,33 @@ void main() {
         late Repo repo;
         late SyncEngine engine;
         late Directory tmp;
+        late ProviderContainer container;
         await tester.runAsync(() async {
           (db, repo, engine, tmp) = await openHostRepo('drawer_group');
+          container = ProviderContainer(overrides: [
+            repoProvider.overrideWithValue(repo),
+            syncEngineProvider.overrideWithValue(engine),
+            canManageGroupProvider.overrideWith((ref) async => true),
+            isOwnerProvider.overrideWith((ref) async => true),
+            googleLinkedProvider.overrideWith((ref) async => true),
+            workspaceModeProvider.overrideWith((ref) async => 'host'),
+          ]);
+          await Future.wait([
+            container.read(settingsProvider.future),
+            container.read(summaryProvider.future),
+            container.read(accountsProvider.future),
+            container.read(allAccountsProvider.future),
+            container.read(currenciesProvider.future),
+            container.read(currentUserProvider.future),
+            container.read(usersProvider.future),
+            container.read(devicesProvider.future),
+            container.read(isOwnerProvider.future),
+            container.read(coOwnerDeviceIdsProvider.future),
+            container.read(ownerDisplayNameProvider.future),
+            container.read(canManageGroupProvider.future),
+            container.read(googleLinkedProvider.future),
+            container.read(workspaceModeProvider.future),
+          ]);
         });
         expect(await repo.canManageGroup(), isTrue);
         expect(await repo.isWorkspaceOwner(), isTrue);
@@ -189,15 +215,8 @@ void main() {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(800, 1400);
         try {
-          await tester.pumpWidget(ProviderScope(
-            overrides: [
-              repoProvider.overrideWithValue(repo),
-              syncEngineProvider.overrideWithValue(engine),
-              canManageGroupProvider.overrideWith((ref) async => true),
-              isOwnerProvider.overrideWith((ref) async => true),
-              googleLinkedProvider.overrideWith((ref) async => true),
-              workspaceModeProvider.overrideWith((ref) async => 'host'),
-            ],
+          await tester.pumpWidget(UncontrolledProviderScope(
+            container: container,
             child: MaterialApp(
               theme: AppTheme.light(),
               locale: const Locale('ar'),
@@ -234,6 +253,7 @@ void main() {
           engine.stop();
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump(const Duration(seconds: 15));
+          container.dispose();
           tester.view.resetPhysicalSize();
           tester.view.resetDevicePixelRatio();
           await tester.runAsync(() async {
@@ -331,6 +351,7 @@ void main() {
         late Repo repo;
         late SyncEngine engine;
         late Directory tmp;
+        late ProviderContainer container;
         await tester.runAsync(() async {
           (db, repo, engine, tmp) = await openHostRepo('group_coowners');
           final now = DateTime.now().toIso8601String();
@@ -363,18 +384,27 @@ void main() {
             {'key': 'coOwnerDeviceIds', 'value': 'DEV-OWN-B'},
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
+          container = ProviderContainer(overrides: [
+            repoProvider.overrideWithValue(repo),
+            syncEngineProvider.overrideWithValue(engine),
+            isOwnerProvider.overrideWith((ref) async => true),
+            workspaceModeProvider.overrideWith((ref) async => 'host'),
+          ]);
+          await Future.wait([
+            container.read(devicesProvider.future),
+            container.read(usersProvider.future),
+            container.read(isOwnerProvider.future),
+            container.read(coOwnerDeviceIdsProvider.future),
+            container.read(ownerDisplayNameProvider.future),
+            container.read(workspaceModeProvider.future),
+          ]);
         });
 
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(800, 1400);
         try {
-          await tester.pumpWidget(ProviderScope(
-            overrides: [
-              repoProvider.overrideWithValue(repo),
-              syncEngineProvider.overrideWithValue(engine),
-              isOwnerProvider.overrideWith((ref) async => true),
-              workspaceModeProvider.overrideWith((ref) async => 'host'),
-            ],
+          await tester.pumpWidget(UncontrolledProviderScope(
+            container: container,
             child: MaterialApp(
               theme: AppTheme.light(),
               locale: const Locale('ar'),
@@ -399,6 +429,7 @@ void main() {
           engine.stop();
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump(const Duration(seconds: 15));
+          container.dispose();
           tester.view.resetPhysicalSize();
           tester.view.resetDevicePixelRatio();
           await tester.runAsync(() async {
@@ -426,12 +457,14 @@ void main() {
         final (dbA, repoA, engineA, tmpA) = await openHostRepo(
           'multi_a',
           deviceId: 'DEV-OWN-A',
+          backendUrl: url,
         );
         final (dbB, repoB, engineB, tmpB) = await openHostRepo(
           'multi_b',
           deviceId: 'DEV-OWN-B',
           workspaceMode: 'member',
           isOwner: 0,
+          backendUrl: url,
         );
         try {
           // محاكاة جهاز مالك متضرر من إصدار 3.98.67 (mode=member, role=agent, demotedToAgentBy)

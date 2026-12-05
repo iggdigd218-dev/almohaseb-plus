@@ -453,16 +453,15 @@ Future<void> showDevicePermissionsDialog(
   final repo = ref.read(repoProvider);
   final devId = '${device['id'] ?? ''}'.trim();
   final coOwners = await repo.coOwnerDeviceIds();
+  if (!context.mounted) return;
   if (((device['is_owner'] as int?) ?? 0) == 1 ||
       devId == repo.deviceId ||
       coOwners.contains(devId)) {
-    if (context.mounted) {
-      showSnack(
-        context,
-        context.tr('لا يمكن خفض رتبة جهاز المالك أو وضعه كوكيل.'),
-        error: true,
-      );
-    }
+    showSnack(
+      context,
+      context.tr('لا يمكن خفض رتبة جهاز المالك أو وضعه كوكيل.'),
+      error: true,
+    );
     return;
   }
   final users = ref.read(usersProvider).valueOrNull ?? const <AppUser>[];
