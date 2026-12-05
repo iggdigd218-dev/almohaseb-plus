@@ -167,6 +167,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   bool _editMode = false;
   List<String>? _localOverrideIds;
+  final ScrollController _cardsScrollCtrl = ScrollController();
+
+  @override
+  void dispose() {
+    _cardsScrollCtrl.dispose();
+    super.dispose();
+  }
 
   bool _isScreenAllowed(AppScreen s) {
     final user = ref.read(currentUserProvider).valueOrNull;
@@ -393,6 +400,229 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
+  Widget _buildQuickCardsSection(
+    BuildContext context, {
+    required List<_Tile> activeTiles,
+    required int pendingReminders,
+  }) {
+    final totalItems = activeTiles.length + 1;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxW = constraints.maxWidth.isFinite && constraints.maxWidth > 0
+            ? constraints.maxWidth
+            : 340.0;
+        final visibleCols = maxW >= 700 ? 4 : 3;
+        final firstPageCap = visibleCols * 2;
+        final needsScroll = totalItems > firstPageCap;
+        const spacing = 12.0;
+        final peek = needsScroll ? 18.0 : 0.0;
+        final tileW =
+            ((maxW - spacing * (visibleCols - 1) - peek) / visibleCols)
+                .clamp(86.0, 152.0);
+        final tileH = (tileW / 0.88).clamp(112.0, 138.0);
+        final rowCount = totalItems <= visibleCols ? 1 : 2;
+        final colCount = needsScroll
+            ? visibleCols + ((totalItems - firstPageCap + 1) ~/ 2)
+            : (totalItems <= visibleCols ? totalItems : visibleCols);
+
+        Widget slotWidget(int slotIndex) {
+          if (slotIndex >= totalItems) {
+            return SizedBox(width: tileW, height: tileH);
+          }
+          if (slotIndex == activeTiles.length) {
+            return SizedBox(
+              width: tileW,
+              height: tileH,
+              child: _AddCardTile(
+                onTap: () => _openAddTileSheet(activeTiles),
+              ),
+            );
+          }
+          final t = activeTiles[slotIndex];
+          final badgeCount = t.id == 'reminders' ? pendingReminders : 0;
+          final card = _FeatureTile(
+            tile: t,
+            big: true,
+            badgeCount: badgeCount,
+            editMode: _editMode,
+            onTap: () {
+              if (_editMode) return;
+              widget.onOpen?.call(t.target);
+            },
+            onLongPress: () {
+              Sfx.tap();
+              setState(() => _editMode = true);
+            },
+            onRemove: _editMode
+                ? () {
+                    Sfx.tap();
+                    final next = activeTiles
+                        .where((x) => x.id != t.id)
+                        .map((x) => x.id)
+                        .toList();
+                    _persistLayout(next);
+                  }
+                : null,
+          );
+
+          final Widget interactiveCard;
+          if (!_editMode) {
+            interactiveCard = card;
+          } else {
+            interactiveCard = DragTarget<String>(
+              onWillAcceptWithDetails: (d) => d.data != t.id,
+              onAcceptWithDetails: (d) {
+                final ids = activeTiles.map((x) => x.id).toList();
+                final fromIdx = ids.indexOf(d.data);
+                final toIdx = ids.indexOf(t.id);
+                if (fromIdx < 0 || toIdx < 0 || fromIdx == toIdx) return;
+                final moved = ids.removeAt(fromIdx);
+                ids.insert(toIdx, moved);
+                Sfx.tap();
+                _persistLayout(ids);
+              },
+              builder: (ctx, candidates, _) {
+                final hovered = candidates.isNotEmpty;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  decoration: hovered
+                      ? BoxDecoration(
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: AppColors.primaryOf(ctx),
+                            width: 2,
+                          ),
+                        )
+                      : null,
+                  child: Draggable<String>(
+                    data: t.id,
+                    feedback: SizedBox(
+                      width: tileW,
+                      height: tileH,
+                      child: Material(
+                        color: Colors.transparent,
+                        elevation: 8,
+                        borderRadius: BorderRadius.circular(18),
+                        child: Opacity(opacity: 0.9, child: card),
+                      ),
+                    ),
+                    childWhenDragging: Opacity(
+                      opacity: 0.3,
+                      child: card,
+                    ),
+                    child: card,
+                  ),
+                );
+              },
+            );
+          }
+
+          return SizedBox(
+            width: tileW,
+            height: tileH,
+            child: interactiveCard,
+          );
+        }
+
+        final columns = <Widget>[];
+        for (var col = 0; col < colCount; col++) {
+          final topIndex = col < visibleCols
+              ? col
+              : firstPageCap + (col - visibleCols) * 2;
+          final bottomIndex = col < visibleCols
+              ? col + visibleCols
+              : firstPageCap + (col - visibleCols) * 2 + 1;
+          columns.add(
+            Padding(
+              padding: EdgeInsetsDirectional.only(
+                end: col == colCount - 1 ? 0 : spacing,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                clipBehavior: Clip.none,
+                children: [
+                  slotWidget(topIndex),
+                  if (rowCount == 2) ...[
+                    const SizedBox(height: spacing),
+                    slotWidget(bottomIndex),
+                  ],
+                ],
+              ),
+            ),
+          );
+        }
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SingleChildScrollView(
+              controller: _cardsScrollCtrl,
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              padding: const EdgeInsets.only(top: 6, bottom: 2),
+              physics: needsScroll
+                  ? const BouncingScrollPhysics()
+                  : const NeverScrollableScrollPhysics(),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: columns,
+              ),
+            ),
+            if (needsScroll) ...[
+              const SizedBox(height: 8),
+              Center(
+                child: AnimatedBuilder(
+                  animation: _cardsScrollCtrl,
+                  builder: (ctx, _) {
+                    double progress = 0;
+                    if (_cardsScrollCtrl.hasClients) {
+                      final maxExtent =
+                          _cardsScrollCtrl.position.maxScrollExtent;
+                      if (maxExtent > 0) {
+                        progress =
+                            (_cardsScrollCtrl.offset / maxExtent).clamp(0.0, 1.0);
+                      }
+                    }
+                    const trackW = 54.0;
+                    const thumbW = 22.0;
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: trackW,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: AppColors.borderOf(ctx),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Align(
+                            alignment: AlignmentDirectional(
+                              -1.0 + (2.0 * progress),
+                              0,
+                            ),
+                            child: Container(
+                              width: thumbW,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: AppColors.primaryOf(ctx),
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final summary = ref.watch(summaryProvider);
@@ -508,108 +738,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                         ),
                       ),
                     ),
-                  GridView.builder(
-                    itemCount: activeTiles.length + 1,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3,
-                      mainAxisSpacing: 12,
-                      crossAxisSpacing: 12,
-                      childAspectRatio: 0.88,
-                    ),
-                    itemBuilder: (ctx, i) {
-                      if (i == activeTiles.length) {
-                        return _AddCardTile(
-                          onTap: () => _openAddTileSheet(activeTiles),
-                        );
-                      }
-                      final t = activeTiles[i];
-                      final badgeCount =
-                          t.id == 'reminders' ? pendingReminders : 0;
-
-                      final card = _FeatureTile(
-                        tile: t,
-                        big: true,
-                        badgeCount: badgeCount,
-                        editMode: _editMode,
-                        onTap: () {
-                          if (_editMode) return;
-                          widget.onOpen?.call(t.target);
-                        },
-                        onLongPress: () {
-                          Sfx.tap();
-                          setState(() => _editMode = true);
-                        },
-                        onRemove: _editMode
-                            ? () {
-                                Sfx.tap();
-                                final next = activeTiles
-                                    .where((x) => x.id != t.id)
-                                    .map((x) => x.id)
-                                    .toList();
-                                _persistLayout(next);
-                              }
-                            : null,
-                      );
-
-                      if (!_editMode) return card;
-
-                      return DragTarget<String>(
-                        onWillAcceptWithDetails: (d) => d.data != t.id,
-                        onAcceptWithDetails: (d) {
-                          final ids = activeTiles.map((x) => x.id).toList();
-                          final fromIdx = ids.indexOf(d.data);
-                          final toIdx = ids.indexOf(t.id);
-                          if (fromIdx < 0 || toIdx < 0 || fromIdx == toIdx) {
-                            return;
-                          }
-                          final moved = ids.removeAt(fromIdx);
-                          ids.insert(toIdx, moved);
-                          Sfx.tap();
-                          _persistLayout(ids);
-                        },
-                        builder: (ctx, candidates, _) {
-                          final hovered = candidates.isNotEmpty;
-                          return AnimatedContainer(
-                            duration: const Duration(milliseconds: 140),
-                            decoration: hovered
-                                ? BoxDecoration(
-                                    borderRadius: BorderRadius.circular(18),
-                                    border: Border.all(
-                                      color: AppColors.primaryOf(ctx),
-                                      width: 2,
-                                    ),
-                                  )
-                                : null,
-                            child: Draggable<String>(
-                              data: t.id,
-                              feedback: SizedBox(
-                                width: 108,
-                                height: 120,
-                                child: Material(
-                                  color: Colors.transparent,
-                                  elevation: 8,
-                                  borderRadius: BorderRadius.circular(18),
-                                  child: Opacity(opacity: 0.9, child: card),
-                                ),
-                              ),
-                              childWhenDragging: Opacity(
-                                opacity: 0.3,
-                                child: card,
-                              ),
-                              child: card,
-                            ),
-                          );
-                        },
-                      );
-                    },
+                  _buildQuickCardsSection(
+                    context,
+                    activeTiles: activeTiles,
+                    pendingReminders: pendingReminders,
                   ),
                 ],
               );
             },
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
           _Alerts(onOpen: widget.onOpen),
           const SizedBox(height: 8),
           _Recent(onOpen: widget.onOpen),
@@ -1016,20 +1154,20 @@ class _FeatureTile extends StatelessWidget {
                       isLabelVisible: badgeCount > 0 && !editMode,
                       label: Text('$badgeCount'),
                       child: Container(
-                        width: big ? 54 : 46,
-                        height: big ? 54 : 46,
+                        width: big ? 48 : 42,
+                        height: big ? 48 : 42,
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
                             colors: [tile.g1, tile.g2],
                           ),
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(15),
                           boxShadow: [
                             BoxShadow(
                               color: tile.g2.withValues(alpha: .28),
-                              blurRadius: 12,
-                              offset: const Offset(0, 5),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
                             ),
                           ],
                         ),
@@ -1037,18 +1175,19 @@ class _FeatureTile extends StatelessWidget {
                         child: Icon(
                           tile.icon,
                           color: Colors.white,
-                          size: big ? 26 : 22,
+                          size: big ? 24 : 20,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 7),
+                    const SizedBox(height: 6),
                     Text(
                       context.tr(tile.label),
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: big ? 12.5 : 12,
+                        fontSize: big ? 11.5 : 11,
+                        height: 1.15,
                         fontWeight: FontWeight.w800,
                         color: AppColors.textOf(context),
                       ),

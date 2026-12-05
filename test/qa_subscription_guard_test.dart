@@ -707,4 +707,60 @@ void main() {
       );
     });
   });
+
+  group('ضوابط الوضع المحلي وتجربة البريد لـ 30 يوماً (جهاز واحد)', () {
+    test('الوضع المحلي (SubscriptionState.none) يسمح بالنسخ والاستعادة ويقيّد المزايا المدفوعة', () {
+      const localState = SubscriptionState.none;
+      expect(localState.status, 'none');
+      expect(localState.featureUnlocked((p) => p.canCloudBackup), isTrue);
+      expect(localState.featureUnlocked((p) => p.canRestoreData), isTrue);
+      expect(localState.featureUnlocked((p) => p.canUseCategories), isFalse);
+      expect(localState.featureUnlocked((p) => p.canSendNotifications), isFalse);
+      expect(localState.featureUnlocked((p) => p.canAdvancedSearch), isFalse);
+      expect(localState.featureUnlocked((p) => p.multiDeviceSync), isFalse);
+    });
+
+    test('الوضع المحلي غير المسجّل لا يستهلك الفترة التجريبية ولا يتصل بالسحابة', () async {
+      await repo.setSetting('account.type', 'individual');
+      await repo.setSetting('workspace.mode', 'standalone');
+      await repo.setSetting('account.email', '');
+      await repo.setSetting('cloudWorkspaceProvisioned', '0');
+
+      final ready = await SubscriptionGuard.isWorkspaceCloudReady(repo);
+      expect(ready, isFalse);
+
+      final cloud = _FakeRtdb();
+      final checked = await http.runWithClient(
+        () => SubscriptionGuard.check(
+          repo,
+          backendUrl: url,
+          workspaceId: 'ws_local_only',
+          force: true,
+        ),
+        cloud.client,
+      );
+      expect(checked.status, 'none');
+      expect(cloud.store, isEmpty);
+    });
+
+    test('التجربة السحابية لجهاز واحد تفتح مزايا الأفراد وتُبقي تعدد الأجهزة مقيداً', () async {
+      final cloud = _FakeRtdb();
+      SubscriptionGuard.debugServerNowOverride = (_) async => cloud.serverClock;
+      final st = await http.runWithClient(
+        () => SubscriptionGuard.ensureTrialStarted(
+          repo,
+          backendUrl: url,
+          workspaceId: 'ws_single_trial',
+        ),
+        cloud.client,
+      );
+      expect(st.status, 'trial');
+      expect(st.planType, 'individual');
+      expect(st.maxDevices, 1);
+      expect(st.featureUnlocked((p) => p.canUseCategories), isTrue);
+      expect(st.featureUnlocked((p) => p.canAdvancedSearch), isTrue);
+      expect(st.featureUnlocked((p) => p.multiDeviceSync), isFalse);
+      expect(st.featureUnlocked((p) => p.multiUser), isFalse);
+    });
+  });
 }

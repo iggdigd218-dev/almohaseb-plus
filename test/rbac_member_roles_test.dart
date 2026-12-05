@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nexora_app/core/database.dart';
 import 'package:nexora_app/core/models.dart';
 import 'package:nexora_app/data/repository.dart';
+import 'package:nexora_app/data/sync/cloud_join.dart';
 import 'package:nexora_app/ui/home_shell.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -183,12 +184,12 @@ void main() {
       expect(visibleScreens.contains(AppScreen.backup), isTrue);
     });
 
-    test('الوكيل (UserRole.agent) في وضع العضو يظهر له قسم إدارة المجموعة ويستطيع إدارة الأعضاء فعلياً', () async {
+    test('الوكيل (UserRole.agent) في وضع العضو يحتفظ بصلاحيات التشغيل ويُحجب عن إدارة المجموعة والأجهزة', () async {
       final deputy = AppUser(
         id: 2,
         name: 'وكيل المدير',
         role: UserRole.agent,
-        permissions: {for (final p in kPerms) p.key: true},
+        permissions: defaultPerms(UserRole.agent),
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
@@ -200,16 +201,20 @@ void main() {
       );
       expect(
         visibleScreens.contains(AppScreen.group),
-        isTrue,
-        reason: 'الوكيل يجب أن تظهر له شاشة إدارة المجموعة حتى في وضع العضو',
+        isFalse,
+        reason: 'الوكيل محظور من شاشة إدارة المجموعة والدعوات والأجهزة',
       );
+      expect(visibleScreens.contains(AppScreen.backup), isFalse);
+      // صلاحيات التشغيل المحاسبية للوكيل تبقى مفعلة بالكامل.
+      expect(visibleScreens.contains(AppScreen.accounts), isTrue);
+      expect(visibleScreens.contains(AppScreen.reports), isTrue);
+      expect(visibleScreens.contains(AppScreen.transactions), isTrue);
+      expect(visibleScreens.contains(AppScreen.pos), isTrue);
+      expect(visibleScreens.contains(AppScreen.inventory), isTrue);
+      expect(visibleScreens.contains(AppScreen.vouchers), isTrue);
 
-      // محاكاة جهاز عضو تم تعيينه وكيلاً
+      // أولاً: المالك ينشئ مستخدم وكيل وجهاز عضو آخر على نفس المنشأة ثم نتحول لتمثيل جهاز الوكيل.
       final myDevId = repo.requireDeviceId;
-      await db.update('devices', {'is_owner': 0}, where: 'id = ?', whereArgs: [myDevId]);
-      await repo.setSetting('workspaceMode', 'member');
-
-      // تسجيل جهاز عضو آخر ليقوم الوكيل بإدارته
       final now = DateTime.now().toIso8601String();
       await db.insert('devices', {
         'id': 'DEV-MEMBER-2',
@@ -224,42 +229,40 @@ void main() {
         'updated_at': now,
       });
 
-      // ترقية هذا الجهاز إلى وكيل
       await repo.promoteToDeputy('', deviceId: myDevId);
 
+      // محاكاة تشغيل التطبيق على جهاز الوكيل التابع (وضع عضو: is_owner = 0).
+      await db.update('devices', {'is_owner': 0}, where: 'id = ?', whereArgs: [myDevId]);
+      await repo.setSetting('workspaceMode', 'member');
+
       expect(await repo.isWorkspaceOwner(), isFalse);
-      expect(await repo.canManageGroup(), isTrue);
+      expect(await repo.canManageGroup(), isFalse);
+      expect(await repo.can('manage_users'), isFalse);
+      expect(await repo.can('add_tx'), isTrue);
+      expect(await repo.can('view_reports'), isTrue);
 
-      // الوكيل يعدل دور وصلاحيات العضو الآخر
-      await repo.setDevicePermissions(
-        'DEV-MEMBER-2',
-        UserRole.accountant,
-        {'add_tx', 'edit_tx', 'view_reports'},
+      // الوكيل يُرفض عند محاولة إدارة الأجهزة أو الدعوات أو الأعضاء.
+      await expectLater(repo.devices(), throwsA(isA<StateError>()));
+      await expectLater(
+        repo.setDevicePermissions('DEV-MEMBER-2', UserRole.accountant, {'add_tx'}),
+        throwsA(isA<StateError>()),
       );
-      var list = await repo.devices();
-      var target = list.firstWhere((d) => d['id'] == 'DEV-MEMBER-2');
-      expect(target['user_role'], equals(UserRole.accountant.code));
-
-      // الوكيل يحظر العضو مؤقتاً ثم يعيد السماح له
-      await repo.revokeDevice('DEV-MEMBER-2');
-      list = await repo.devices();
-      target = list.firstWhere((d) => d['id'] == 'DEV-MEMBER-2');
-      expect('${target['revoked_at'] ?? ''}'.isNotEmpty, isTrue);
-
-      await repo.restoreDevice('DEV-MEMBER-2');
-      list = await repo.devices();
-      target = list.firstWhere((d) => d['id'] == 'DEV-MEMBER-2');
-      expect('${target['revoked_at'] ?? ''}'.isEmpty, isTrue);
-
-      // الوكيل يعيد تسمية جهاز العضو ويطرده من المجموعة
-      await repo.renameDevice('DEV-MEMBER-2', 'جهاز محاسب الفرع');
-      list = await repo.devices();
-      target = list.firstWhere((d) => d['id'] == 'DEV-MEMBER-2');
-      expect(target['name'], equals('جهاز محاسب الفرع'));
-
-      await repo.expelDevice('DEV-MEMBER-2');
-      list = await repo.devices();
-      expect(list.any((d) => d['id'] == 'DEV-MEMBER-2'), isFalse);
+      await expectLater(repo.revokeDevice('DEV-MEMBER-2'), throwsA(isA<StateError>()));
+      await expectLater(repo.restoreDevice('DEV-MEMBER-2'), throwsA(isA<StateError>()));
+      await expectLater(repo.renameDevice('DEV-MEMBER-2', 'اسم'), throwsA(isA<StateError>()));
+      await expectLater(repo.expelDevice('DEV-MEMBER-2'), throwsA(isA<StateError>()));
+      await expectLater(CloudJoin.createInvite(repo), throwsA(isA<CloudJoinException>()));
+      await expectLater(
+        CloudJoin.approveJoinRequest(
+          repo,
+          backendUrl: 'https://example.firebaseio.com',
+          deviceId: 'DEV-MEMBER-2',
+          deviceName: 'جهاز عضو',
+          roleCode: 'cashier',
+          workspaceId: repo.requireWorkspaceId,
+        ),
+        throwsA(isA<CloudJoinException>()),
+      );
     });
   });
 }

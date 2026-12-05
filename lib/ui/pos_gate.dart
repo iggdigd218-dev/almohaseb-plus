@@ -34,13 +34,23 @@ class _SectionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Material(
-      color: tone.background,
+      color: tone.backgroundOf(context),
       borderRadius: BorderRadius.circular(AppRadius.card),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Padding(
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.card),
+            border: dark
+                ? Border.all(
+                    color: tone.foreground.withValues(alpha: 0.32),
+                    width: 1,
+                  )
+                : null,
+          ),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -51,15 +61,14 @@ class _SectionTile extends StatelessWidget {
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: AppColors.surfaceOf(context),
+                      color: dark
+                          ? AppColors.surface2Of(context)
+                          : AppColors.surfaceOf(context),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Icon(
                       icon,
-                      // (PR-8) أيقونة القسم بلونه الحي الخاص — لا أسود موحد.
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? Colors.white
-                          : tone.foreground,
+                      color: tone.foregroundOf(context),
                       size: 20,
                     ),
                   ),
@@ -69,7 +78,9 @@ class _SectionTile extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 7, vertical: 2),
                       decoration: BoxDecoration(
-                        color: AppColors.surfaceOf(context),
+                        color: dark
+                            ? AppColors.surface2Of(context)
+                            : AppColors.surfaceOf(context),
                         borderRadius: BorderRadius.circular(AppRadius.pill),
                       ),
                       child: Text(
@@ -77,7 +88,7 @@ class _SectionTile extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w800,
-                          color: tone.foreground,
+                          color: tone.foregroundOf(context),
                         ),
                       ),
                     ),
@@ -495,17 +506,15 @@ class _HorizontalSectionTile extends StatelessWidget {
     // القسم بدل الأسود الداكن الموحد.
     final bg = active
         ? (dark
-            ? tone.foreground.withValues(alpha: 0.22)
+            ? tone.foreground.withValues(alpha: 0.24)
             : Color.lerp(tone.background, tone.foreground, 0.10)!)
-        : (dark
-            ? tone.foreground.withValues(alpha: 0.14)
-            : tone.background);
+        : tone.backgroundOf(context);
     final borderColor = active
-        ? tone.foreground
+        ? tone.foregroundOf(context)
         : (dark
             ? AppColors.borderOf(context)
             : tone.foreground.withValues(alpha: 0.28));
-    final glyphColor = dark ? Colors.white : tone.foreground;
+    final glyphColor = tone.foregroundOf(context);
 
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: 8),
@@ -556,7 +565,7 @@ class _HorizontalSectionTile extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                   decoration: BoxDecoration(
-                    color: tone.foreground.withValues(alpha: 0.12),
+                    color: tone.foreground.withValues(alpha: dark ? 0.22 : 0.12),
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
@@ -566,7 +575,7 @@ class _HorizontalSectionTile extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 9,
                       fontWeight: FontWeight.w700,
-                      color: tone.foreground,
+                      color: glyphColor,
                     ),
                   ),
                 ),
@@ -666,11 +675,10 @@ class PosCategoryStrip extends StatelessWidget {
           padding: const EdgeInsetsDirectional.fromSTEB(12, 3, 12, 2),
           child: Row(
             children: [
-              // (PR-8) رأس حيوي صافٍ — بلا أي كحلي قاتم.
-              const Icon(
+              Icon(
                 Icons.grid_view_rounded,
                 size: 17,
-                color: Color(0xFF2563EB),
+                color: AppColors.primaryOf(context),
               ),
               const SizedBox(width: 6),
               Text(
@@ -685,8 +693,8 @@ class PosCategoryStrip extends StatelessWidget {
               InkWell(
                 borderRadius: BorderRadius.circular(8),
                 onTap: onShowAll ?? () => _openSheet(context),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -695,14 +703,14 @@ class PosCategoryStrip extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
-                          color: Color(0xFF2563EB),
+                          color: AppColors.primaryOf(context),
                         ),
                       ),
-                      SizedBox(width: 3),
+                      const SizedBox(width: 3),
                       Icon(
                         Icons.arrow_forward_rounded,
                         size: 13,
-                        color: Color(0xFF2563EB),
+                        color: AppColors.primaryOf(context),
                       ),
                     ],
                   ),
@@ -924,8 +932,8 @@ class _CatChip extends StatelessWidget {
     const catNavyActive = Color(0xFF1E40AF);
     final bg = dark
         ? (active
-            ? catNavyActive.withValues(alpha: 0.22)
-            : tone.foreground.withValues(alpha: 0.14))
+            ? AppColors.dPrimarySoft
+            : AppColors.surface2Of(context))
         : Colors.white;
     final borderColor = active
         ? (dark ? AppColors.primaryOf(context) : catNavyActive)

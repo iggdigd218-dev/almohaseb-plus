@@ -825,13 +825,15 @@ extension ApplyRemoteOp on Repo {
       ownDevId = requireDeviceId;
     } catch (_) {}
 
+    var senderAuthorizedOwner = false;
     if (SovereignAuthorityGuard.isSovereignMutation(op)) {
-      final authorized = await SovereignAuthorityGuard.isSenderAuthorizedOwner(
+      senderAuthorizedOwner =
+          await SovereignAuthorityGuard.isSenderAuthorizedOwner(
         txn,
         op,
         ownDeviceId: ownDevId,
       );
-      if (!authorized) {
+      if (!senderAuthorizedOwner) {
         await SyncQuarantineStore.quarantineOp(
           txn,
           op: op,
@@ -844,15 +846,11 @@ extension ApplyRemoteOp on Repo {
     }
 
     // (2026-09-28) حماية سيادية: لا يمكن لأي عملية سحابية قادمة من جهاز عضو
-    // أن تعدل حساب المالك الرئيسي أو تخفض رتبته أو تبدّل اسمه.
-    // ⚠️ هام جداً: الاستعلام يتم حصرياً عبر `txn` (وليس `isWorkspaceOwner`/`currentUser`
-    // التي تستعمل `db` فتسبب قفلاً ذاتياً Deadlock داخل معاملة SQLite وتجمّد التطبيق).
+    // أن تعدل حساب المالك الرئيسي أو تخفض رتبته أو تحذفه. يُسمح فقط بتحديث
+    // ملف المالك غير المُلغي/غير الخافض للرتبة إذا كان المرسل جهاز مالك شريك موثّق.
+    // ⚠️ هام جداً: الاستعلام يتم حصرياً عبر `txn` لمنع Deadlock.
     if (table == 'users') {
       try {
-        String ownDevId = '';
-        try {
-          ownDevId = requireDeviceId;
-        } catch (_) {}
         var isOwner = false;
         if (ownDevId.isNotEmpty) {
           final devRows = await txn.query(
@@ -875,7 +873,21 @@ extension ApplyRemoteOp on Repo {
           );
           if (myUsers.isNotEmpty &&
               '${myUsers.first['id']}' == op.entityId.toString()) {
-            return false; // نرفض أي كتابة خارجية فوق مستخدم المالك السيادي
+            final payloadRole = '${op.payload['role'] ?? 'admin'}'.trim();
+            final payloadActive =
+                (op.payload['active'] as num?)?.toInt() ?? 1;
+            final payloadDeleted =
+                '${op.payload['deleted_at'] ?? ''}'.trim();
+            final safeCoOwnerProfileUpdate = senderAuthorizedOwner &&
+                op.deviceId.trim().isNotEmpty &&
+                op.deviceId.trim() != ownDevId &&
+                op.opType != OpKind.delete_ &&
+                payloadRole == 'admin' &&
+                payloadActive == 1 &&
+                payloadDeleted.isEmpty;
+            if (!safeCoOwnerProfileUpdate) {
+              return false; // نرفض أي كتابة غير مخولة أو خافضة/حاذفة فوق مستخدم المالك السيادي
+            }
           }
         }
       } catch (_) {}

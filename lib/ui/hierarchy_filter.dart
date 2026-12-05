@@ -82,11 +82,14 @@ class HierarchyDropdown extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: active
                       ? Colors.white.withValues(alpha: .22)
-                      : tone.background,
+                      : tone.backgroundOf(context),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(icon,
-                    size: 16, color: active ? Colors.white : tone.foreground),
+                child: Icon(
+                  icon,
+                  size: 16,
+                  color: active ? Colors.white : tone.foregroundOf(context),
+                ),
               ),
               const SizedBox(width: 6),
               // النص مرن بعلامة حذف: المنسدلة تنكمش ولا تفيض على 360px.
@@ -324,14 +327,16 @@ class _HierarchySheetState extends State<_HierarchySheet> {
                             decoration: BoxDecoration(
                               color: selected
                                   ? o.tone.foreground
-                                  : o.tone.background,
+                                  : o.tone.backgroundOf(context),
                               shape: BoxShape.circle,
                             ),
-                            child: Icon(o.icon,
-                                size: 18,
-                                color: selected
-                                    ? Colors.white
-                                    : o.tone.foreground),
+                            child: Icon(
+                              o.icon,
+                              size: 18,
+                              color: selected
+                                  ? Colors.white
+                                  : o.tone.foregroundOf(context),
+                            ),
                           ),
                           title: Text(o.label,
                               style: const TextStyle(

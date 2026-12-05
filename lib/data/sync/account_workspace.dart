@@ -1514,10 +1514,14 @@ class AccountWorkspace {
     required String backendUrl,
     required String email,
     required String workspaceId,
+    String uid = '',
     Map<String, Object?>? extraMeta,
     bool force = false,
   }) async {
     final clean = email.trim().toLowerCase();
+    final cleanUid = uid.trim();
+    final validUid =
+        cleanUid.isNotEmpty && !cleanUid.startsWith('email:') ? cleanUid : '';
     if (clean.isEmpty || workspaceId.isEmpty || workspaceId == 'default') return;
     try {
       String targetWs = workspaceId;
@@ -1537,6 +1541,7 @@ class AccountWorkspace {
         body: jsonEncode({
           'workspaceId': targetWs,
           'email': clean,
+          if (validUid.isNotEmpty) 'owner_uid': validUid,
           if (extraMeta != null) ...extraMeta,
           'updated_at': {'.sv': 'timestamp'},
         }),
@@ -1549,6 +1554,7 @@ class AccountWorkspace {
         body: jsonEncode({
           'id': targetWs,
           'owner_email': clean,
+          if (validUid.isNotEmpty) 'owner_uid': validUid,
           if (extraMeta != null) ...extraMeta,
           'updated_at': {'.sv': 'timestamp'},
         }),
@@ -1561,6 +1567,7 @@ class AccountWorkspace {
           body: jsonEncode({
             'workspaceId': targetWs,
             'ownerEmail': clean,
+            if (validUid.isNotEmpty) 'owner_uid': validUid,
             'role': 'owner',
             if (extraMeta != null) ...extraMeta,
             'updated_at': {'.sv': 'timestamp'},
@@ -1629,6 +1636,7 @@ class AccountWorkspace {
           backendUrl: backendUrl,
           email: email,
           workspaceId: workspaceId,
+          uid: uid,
           extraMeta: extraMeta,
           force: force,
         );
@@ -1915,6 +1923,8 @@ class AccountWorkspace {
             .catchError((_) {});
       }
       return AccountLinkOutcome.migrated;
+    } on CloudJoinException {
+      rethrow;
     } catch (_) {
       return AccountLinkOutcome.failed;
     }
@@ -1935,6 +1945,20 @@ class AccountWorkspace {
     FirebaseAuthRest.primeAccountInMemory(account);
     final root = backendUrl.replaceAll(RegExp(r'/+$'), '');
     final wsUrl = '$root/workspaces/${Uri.encodeComponent(toWorkspaceId)}';
+
+    if (resolvedRole != 'member' &&
+        backendUrl.isNotEmpty &&
+        toWorkspaceId != fromWorkspaceId) {
+      final joinDevId = (await ensureDeviceId(repo)).trim();
+      final joinFp = (await ensureHardwareFingerprintHash(repo)).trim();
+      await CloudJoin.ensureSeatAvailableForDevice(
+        repo,
+        backendUrl: backendUrl,
+        workspaceId: toWorkspaceId,
+        joiningDeviceId: joinDevId,
+        joiningFingerprint: joinFp,
+      );
+    }
 
     // 1) سحب نسخة المساحة السابقة (backup.json) وكذلك فحص اللقطات (joinSnapshot.json / snapshot.json)
     //    واختيار النسخة الأغنى بالبيانات المحاسبية لضمان عدم الاكتفاء بنسخة تأسيس أولية فارغة.
@@ -2476,6 +2500,10 @@ class AccountWorkspace {
     final root = backendUrl.replaceAll(RegExp(r'/+$'), '');
     final encWs = Uri.encodeComponent(workspaceId);
 
+    final cleanUid = (await FirebaseAuthRest.savedUid(repo)).trim();
+    final validUid =
+        cleanUid.isNotEmpty && !cleanUid.startsWith('email:') ? cleanUid : '';
+
     String? matchedDeviceId;
     Map<String, dynamic>? matchedRosterEntry;
     final duplicateIds = <String>{};
@@ -2520,14 +2548,22 @@ class AccountWorkspace {
               candFp.isNotEmpty &&
               candFp == fpHash.toLowerCase();
           final sameId = candId.toUpperCase() == devId.toUpperCase();
+          final bothHaveFp = fpHash.isNotEmpty && candFp.isNotEmpty;
+          final differentHardware = bothHaveFp && !sameFp;
 
-          if (sameEmailAndPhone || sameEmail || sameFp || sameId) {
+          // لا تُدمج أجهزة عتاد مادية مختلفة رغم اشتراكها في البريد/الهاتف: لكل جهاز معرّفه وبادئته ومقعده المستقل.
+          final matchesThisPhysicalDevice = sameId ||
+              sameFp ||
+              (!differentHardware && sameEmailAndPhone);
+
+          if (matchesThisPhysicalDevice) {
             if (matchedDeviceId == null) {
               matchedDeviceId = candId;
               if (nodeName == 'roster' || matchedRosterEntry == null) {
                 matchedRosterEntry = Map<String, dynamic>.from(v);
               }
-            } else if (candId.toUpperCase() != matchedDeviceId!.toUpperCase()) {
+            } else if (candId.toUpperCase() != matchedDeviceId!.toUpperCase() &&
+                sameFp) {
               duplicateIds.add(candId);
             }
           }
@@ -2540,7 +2576,12 @@ class AccountWorkspace {
 
     if (matchedDeviceId != null && matchedDeviceId!.isNotEmpty) {
       if (matchedDeviceId != devId) {
-        duplicateIds.add(devId);
+        if (fpHash.isEmpty ||
+            '${matchedRosterEntry?['fingerprint'] ?? matchedRosterEntry?['hw_fingerprint'] ?? ''}'
+                .trim()
+                .isNotEmpty) {
+          duplicateIds.add(devId);
+        }
         devId = await adoptCanonicalDeviceId(
           repo,
           matchedDeviceId!,
@@ -2548,7 +2589,7 @@ class AccountWorkspace {
         );
       }
 
-      // تنظيف أي سجلات أجهزة مكررة سابقة لنفس البريد/الجوال
+      // تنظيف أي سجلات أجهزة مكررة سابقة لنفس العتاد المادي فقط
       for (final dupId in duplicateIds) {
         if (dupId.toUpperCase() != devId.toUpperCase()) {
           try {
@@ -2565,7 +2606,7 @@ class AccountWorkspace {
         }
       }
 
-      // تحديث حقل last_seen فقط لنفس الـ deviceId المسجل مسبقاً دون إنشاء جهاز جديد
+      // تحديث بيانات نفس الـ deviceId المسجل مسبقاً دون إنشاء جهاز جديد أو مسّ الأجهزة الأخرى لنفس المالك
       final encDev = Uri.encodeComponent(devId);
       final nameToUse = displayName.trim().isNotEmpty
           ? displayName.trim()
@@ -2579,8 +2620,16 @@ class AccountWorkspace {
             'deviceId': devId,
             'name': nameToUse,
             if (cleanEmail.isNotEmpty) 'email': cleanEmail,
+            if (isOwner && cleanEmail.isNotEmpty) 'owner_email': cleanEmail,
+            if (isOwner && validUid.isNotEmpty) 'owner_uid': validUid,
             if (phone.trim().isNotEmpty) 'phone': phone.trim(),
             if (fpHash.isNotEmpty) 'fingerprint': fpHash,
+            if (fpHash.isNotEmpty) 'hw_fingerprint': fpHash,
+            if (isOwner) 'is_owner': 1,
+            if (isOwner) 'role': 'owner',
+            if (isOwner) 'user_role': 'admin',
+            'is_paired': 1,
+            'app_product': 'almohaseb_plus',
             'last_seen': {'.sv': 'timestamp'},
             'last_seen_at': {'.sv': 'timestamp'},
           }),
@@ -2594,9 +2643,13 @@ class AccountWorkspace {
             'deviceName': nameToUse,
             'device_name': nameToUse,
             if (cleanEmail.isNotEmpty) 'email': cleanEmail,
+            if (isOwner && cleanEmail.isNotEmpty) 'owner_email': cleanEmail,
+            if (isOwner && validUid.isNotEmpty) 'owner_uid': validUid,
             if (phone.trim().isNotEmpty) 'phone': phone.trim(),
             if (fpHash.isNotEmpty) 'fingerprint': fpHash,
             if (fpHash.isNotEmpty) 'hw_fingerprint': fpHash,
+            if (isOwner) 'is_owner': 1,
+            'app_product': 'almohaseb_plus',
             'last_seen': {'.sv': 'timestamp'},
             'lastSeenAt': {'.sv': 'timestamp'},
             'last_seen_at': {'.sv': 'timestamp'},
@@ -2604,10 +2657,20 @@ class AccountWorkspace {
           timeout: const Duration(seconds: 10),
         );
       } catch (_) {}
+      if (isOwner) {
+        try {
+          await CloudJoin.reserveDevicePrefixInCloud(
+            repo,
+            backendUrl: backendUrl,
+            workspaceId: workspaceId,
+            deviceId: devId,
+          );
+        } catch (_) {}
+      }
       return devId;
     }
 
-    // تسجيل الجهاز لأول مرة مع ربطه بالبريد الإلكتروني ورقم الجوال
+    // تسجيل الجهاز لأول مرة مع ربطه بالبريد الإلكتروني ورقم الجوال وبادئة ترقيم مستقلة
     final encDev = Uri.encodeComponent(devId);
     final nameToUse =
         displayName.trim().isNotEmpty ? displayName.trim() : devId;
@@ -2620,10 +2683,18 @@ class AccountWorkspace {
           'deviceId': devId,
           'name': nameToUse,
           if (cleanEmail.isNotEmpty) 'email': cleanEmail,
+          if (isOwner && cleanEmail.isNotEmpty) 'owner_email': cleanEmail,
+          if (isOwner && validUid.isNotEmpty) 'owner_uid': validUid,
           if (phone.trim().isNotEmpty) 'phone': phone.trim(),
           if (fpHash.isNotEmpty) 'fingerprint': fpHash,
+          if (fpHash.isNotEmpty) 'hw_fingerprint': fpHash,
           'role': isOwner ? 'owner' : 'member',
-          'is_owner': isOwner,
+          'user_role': isOwner ? 'admin' : 'member',
+          'is_owner': isOwner ? 1 : 0,
+          'is_paired': 1,
+          'revoked_at': '',
+          'expelled_at': '',
+          'app_product': 'almohaseb_plus',
           'joined_at': {'.sv': 'timestamp'},
           'last_seen': {'.sv': 'timestamp'},
           'last_seen_at': {'.sv': 'timestamp'},
@@ -2638,10 +2709,13 @@ class AccountWorkspace {
           'deviceName': nameToUse,
           'device_name': nameToUse,
           if (cleanEmail.isNotEmpty) 'email': cleanEmail,
+          if (isOwner && cleanEmail.isNotEmpty) 'owner_email': cleanEmail,
+          if (isOwner && validUid.isNotEmpty) 'owner_uid': validUid,
           if (phone.trim().isNotEmpty) 'phone': phone.trim(),
           if (fpHash.isNotEmpty) 'fingerprint': fpHash,
           if (fpHash.isNotEmpty) 'hw_fingerprint': fpHash,
-          'is_owner': isOwner,
+          'is_owner': isOwner ? 1 : 0,
+          'app_product': 'almohaseb_plus',
           'linkedAt': {'.sv': 'timestamp'},
           'linked_at': {'.sv': 'timestamp'},
           'last_seen': {'.sv': 'timestamp'},
@@ -2651,6 +2725,16 @@ class AccountWorkspace {
         timeout: const Duration(seconds: 10),
       );
     } catch (_) {}
+    if (isOwner) {
+      try {
+        await CloudJoin.reserveDevicePrefixInCloud(
+          repo,
+          backendUrl: backendUrl,
+          workspaceId: workspaceId,
+          deviceId: devId,
+        );
+      } catch (_) {}
+    }
     return devId;
   }
 
@@ -3454,7 +3538,7 @@ class AccountWorkspace {
     await repo.setSetting('account.type', 'enterprise');
     await repo.setSetting('has_completed_onboarding', '1');
     await repo.setSetting('onboardingCompleted', '1');
-    await repo.setSetting('subscription.status', 'unactivated');
+    await repo.setSetting('subscription.status', 'trial');
 
     // تحديث اسم المنشأة وبريد المالك في جدول workspaces المحلي
     try {
@@ -3547,7 +3631,7 @@ class AccountWorkspace {
       displayName: displayName,
     );
 
-    // 4) تسجيل المنشأة في فايربيس باسم هذا البريد وبحالة اشتراك غير مفعل حتى يتم الترخيص
+    // 4) تسجيل المنشأة في فايربيس باسم هذا البريد وتفعيل الفترة التجريبية التلقائية (30 يوماً لجهاز واحد)
     if (backendUrl.isNotEmpty) {
       final extraMeta = <String, Object?>{
         'storeName': cleanStore,
@@ -3556,22 +3640,39 @@ class AccountWorkspace {
         if (cleanAddress.isNotEmpty) 'address': cleanAddress,
         'businessActivity': cleanActivity,
         'defaultCurrency': cleanCurrency,
-        'subscriptionStatus': 'unactivated',
+        'subscriptionStatus': 'trial',
         if (pwHash.isNotEmpty) 'password_hash': pwHash,
       };
       if (isAdditionalWorkspace) {
-        // (تدقيق بند 12) منشأة إضافية معزولة: تُسجَّل في user_workspaces فقط
+        // (تدقيق بند 12) منشأة إضافية معزولة: تُسجَّل في user_workspaces و meta.json الخاص بها
         // دون طمس المنشأة الأساسية في emails_index أو فهرس uid — فتبقى
         // المنشأة الأساسية وجهة الدخول الافتراضية للبريد نفسه.
         try {
           final regRoot = backendUrl.replaceAll(RegExp(r'/+$'), '');
+          final cleanUid = uid.trim();
+          final validUid =
+              cleanUid.isNotEmpty && !cleanUid.startsWith('email:')
+                  ? cleanUid
+                  : '';
           await _authedPatch(
             '$regRoot/workspaces/_registry/user_workspaces/${emailToKey(email)}/${Uri.encodeComponent(newWsId)}.json',
             body: jsonEncode({
               'workspaceId': newWsId,
               'ownerEmail': email,
+              if (validUid.isNotEmpty) 'owner_uid': validUid,
               'role': 'owner',
               'isAdditional': true,
+              ...extraMeta,
+              'updated_at': {'.sv': 'timestamp'},
+            }),
+            timeout: const Duration(seconds: 10),
+          );
+          await _authedPatch(
+            '$regRoot/workspaces/${Uri.encodeComponent(newWsId)}/meta.json',
+            body: jsonEncode({
+              'id': newWsId,
+              'owner_email': email.trim().toLowerCase(),
+              if (validUid.isNotEmpty) 'owner_uid': validUid,
               ...extraMeta,
               'updated_at': {'.sv': 'timestamp'},
             }),
@@ -3606,14 +3707,14 @@ class AccountWorkspace {
         await DeviceRegistry.upsertBinding(repo,
             backendUrl: backendUrl, force: true);
       } catch (_) {}
+      await repo.setSetting('cloudWorkspaceProvisioned', '1');
       try {
-        await SubscriptionGuard.initUnactivatedSubscription(
+        await SubscriptionGuard.ensureTrialStarted(
           repo,
           backendUrl: backendUrl,
           workspaceId: newWsId,
         );
       } catch (_) {}
-      await repo.setSetting('cloudWorkspaceProvisioned', '1');
       try {
         await AutoBackupService.silentWorkspaceBackup(repo, force: true);
       } catch (_) {}
@@ -3638,6 +3739,18 @@ class AccountWorkspace {
       FirebaseAuthRest.primeAccountInMemory(overrideAccount);
     }
     if (target == currentWs) return true;
+
+    if (backendUrl.isNotEmpty) {
+      final joinDevId = (await ensureDeviceId(repo)).trim();
+      final joinFp = (await ensureHardwareFingerprintHash(repo)).trim();
+      await CloudJoin.ensureSeatAvailableForDevice(
+        repo,
+        backendUrl: backendUrl,
+        workspaceId: target,
+        joiningDeviceId: joinDevId,
+        joiningFingerprint: joinFp,
+      );
+    }
 
     final stBefore = await repo.settings();
     final prevStoreName = (stBefore['businessName'] ?? '').trim();
@@ -3894,8 +4007,40 @@ class AccountWorkspace {
       ),
     );
 
-    // 4) تحديث ربط الجهاز بالمنشأة النشطة حالياً وجلب حالة اشتراكها الفعلية من السحابة فوراً
+    // 4) تحديث ربط الجهاز بالمنشأة النشطة حالياً وجلب حالة اشتراكها الفعلية وتسجيله في السجل وبادئة الترقيم فوراً
     if (backendUrl.isNotEmpty) {
+      try {
+        await syncMemberDeviceInWorkspace(
+          repo,
+          backendUrl: backendUrl,
+          workspaceId: target,
+          email: finalEmail,
+          phone: (stAfter['phone'] ?? stAfter['whatsapp'] ?? '').trim(),
+          displayName: finalDisplayName.isNotEmpty ? finalDisplayName : storeName,
+          isOwner: true,
+        );
+      } catch (_) {}
+      try {
+        await CloudJoin.ensureOwnerMembership(
+          repo,
+          backendUrl: backendUrl,
+          workspaceId: target,
+        );
+      } catch (_) {}
+      try {
+        final dbTarget = await repo.database;
+        await CloudJoin.syncRoster(
+          repo,
+          dbTarget,
+          backendUrl: backendUrl,
+          workspaceId: target,
+        );
+        await CloudJoin.reconcileRosterWithLocal(
+          repo,
+          backendUrl: backendUrl,
+          workspaceId: target,
+        );
+      } catch (_) {}
       try {
         await DeviceRegistry.upsertBinding(repo,
             backendUrl: backendUrl, force: true);

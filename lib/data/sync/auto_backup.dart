@@ -71,6 +71,45 @@ class AutoBackupService {
         if (blocked) return false;
       }
       final payload = await repo.exportAll(withImages: false, localOnly: true);
+      final dataMap = payload['data'] is Map ? payload['data'] as Map : payload;
+      var localRecords = 0;
+      for (final k in const [
+        'accounts',
+        'transactions',
+        'vouchers',
+        'items',
+        'operations',
+      ]) {
+        final v = dataMap[k];
+        if (v is List) localRecords += v.length;
+      }
+      final root = url.replaceAll(RegExp(r'/+$'), '');
+      final backupUrl = '$root/workspaces/${Uri.encodeComponent(ws)}/backup.json';
+      if (localRecords == 0) {
+        try {
+          final remoteRec = await _requestJson(backupUrl);
+          final remotePayload = remoteRec?['payload'];
+          if (remotePayload is Map) {
+            final rData = remotePayload['data'] is Map
+                ? remotePayload['data'] as Map
+                : remotePayload;
+            var remoteRecords = 0;
+            for (final k in const [
+              'accounts',
+              'transactions',
+              'vouchers',
+              'items',
+              'operations',
+            ]) {
+              final v = rData[k];
+              if (v is List) remoteRecords += v.length;
+            }
+            if (remoteRecords > 0) {
+              return false; // منع جهاز جديد غير مكتمل المزامنة من طمس نسخة السحابة الغنية
+            }
+          }
+        } catch (_) {}
+      }
       final now = DateTime.now();
       final rec = {
         'app': 'sijil',
@@ -82,9 +121,8 @@ class AutoBackupService {
             '${(jsonEncode(payload).length / 1024).toStringAsFixed(1)} KB',
         'payload': payload,
       };
-      final root = url.replaceAll(RegExp(r'/+$'), '');
       await _requestJson(
-        '$root/workspaces/${Uri.encodeComponent(ws)}/backup.json',
+        backupUrl,
         method: 'PUT',
         body: rec,
       );

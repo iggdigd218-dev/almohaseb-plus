@@ -806,11 +806,17 @@ class _PendingLogoutDialogState extends State<_PendingLogoutDialog> {
 
 // ==================== اعتماد الطلبات (مدير/وكيل) ====================
 
-/// ورقة اعتماد/رفض طلبات خروج الموظفين — للمدير والوكيل.
+/// ورقة اعتماد/رفض طلبات خروج الموظفين — لمالك المنشأة فقط.
 Future<void> showLogoutRequestsSheet(WidgetRef ref) async {
   final c0 = rootNavigatorKey.currentContext;
   if (c0 == null || !c0.mounted) return;
   final repo = ref.read(repoProvider);
+  if (!await repo.isWorkspaceOwner()) {
+    if (c0.mounted) {
+      showSnack(c0, 'اعتماد طلبات خروج الموظفين متاح لمالك المنشأة فقط', error: true);
+    }
+    return;
+  }
   final st = await repo.settings();
   final url = effectiveBackendUrl(st['cloudBackendUrl']);
   final c1 = rootNavigatorKey.currentContext;
@@ -852,12 +858,85 @@ class _LogoutRequestsSheetState extends State<_LogoutRequestsSheet> {
   void initState() {
     super.initState();
     _load = LogoutRequests.listPending(
-        backendUrl: widget.backendUrl, workspaceId: widget.workspaceId);
+      backendUrl: widget.backendUrl,
+      workspaceId: widget.workspaceId,
+      repo: widget.repo,
+    );
   }
 
   Future<List<LogoutRequestInfo>> _reload() {
     return LogoutRequests.listPending(
-        backendUrl: widget.backendUrl, workspaceId: widget.workspaceId);
+      backendUrl: widget.backendUrl,
+      workspaceId: widget.workspaceId,
+      repo: widget.repo,
+    );
+  }
+
+  Future<String> _resolveTargetDeviceId(LogoutRequestInfo r) async {
+    var targetDevId = r.deviceId.trim();
+    if (targetDevId.isNotEmpty) return targetDevId;
+    final normEmail = r.email.trim().toLowerCase();
+    final normName = r.name.trim().toLowerCase();
+
+    try {
+      final devs = await widget.repo.devices();
+      final users = await widget.repo.users();
+      final matchingUserIds = users
+          .where((u) =>
+              (normEmail.isNotEmpty &&
+                  u.email.trim().toLowerCase() == normEmail) ||
+              (normName.isNotEmpty &&
+                  u.name.trim().toLowerCase() == normName))
+          .map((u) => u.id)
+          .whereType<int>()
+          .toSet();
+      for (final d in devs) {
+        final devEmail = '${d['email'] ?? ''}'.trim().toLowerCase();
+        if (normEmail.isNotEmpty && devEmail == normEmail) {
+          targetDevId = '${d['id'] ?? ''}'.trim();
+          if (targetDevId.isNotEmpty) return targetDevId;
+        }
+        final rawUid = d['user_id'];
+        final dUid = rawUid is int ? rawUid : int.tryParse('${rawUid ?? ''}');
+        if (dUid != null && matchingUserIds.contains(dUid)) {
+          targetDevId = '${d['id'] ?? ''}'.trim();
+          if (targetDevId.isNotEmpty) return targetDevId;
+        }
+      }
+    } catch (_) {}
+
+    // البحث الاحتياطي في السحابة للأجهزة السابقة أو غير المتزامنة محلياً
+    final cleanBase = widget.backendUrl.replaceAll(RegExp(r'/+$'), '');
+    final root =
+        '$cleanBase/workspaces/${Uri.encodeComponent(widget.workspaceId)}';
+    for (final nodeName in const ['roster', 'devices', 'members']) {
+      try {
+        final node = await CloudJoin.getJson('$root/$nodeName.json');
+        if (node == null) continue;
+        for (final entry in node.entries) {
+          final v = entry.value;
+          if (v is! Map) continue;
+          final candDev =
+              '${v['deviceId'] ?? v['device_id'] ?? v['id'] ?? (nodeName == 'members' ? '' : entry.key)}'
+                  .trim();
+          if (candDev.isEmpty) continue;
+          final candEmail =
+              '${v['email'] ?? v['user_email'] ?? ''}'.trim().toLowerCase();
+          final candName =
+              '${v['name'] ?? v['deviceName'] ?? v['device_name'] ?? ''}'
+                  .trim()
+                  .toLowerCase();
+          final emailHit = normEmail.isNotEmpty && candEmail == normEmail;
+          final nameHit = normName.isNotEmpty && candName == normName;
+          final keyIsEmail =
+              normEmail.isNotEmpty && candDev.toLowerCase() == normEmail;
+          if (emailHit || nameHit || keyIsEmail) {
+            return candDev;
+          }
+        }
+      } catch (_) {}
+    }
+    return '';
   }
 
   Future<void> _resolve(LogoutRequestInfo r, bool approve) async {
@@ -870,53 +949,50 @@ class _LogoutRequestsSheetState extends State<_LogoutRequestsSheet> {
         workspaceId: widget.workspaceId,
         id: r.id,
         approve: approve,
+        repo: widget.repo,
+        deviceId: r.deviceId,
+        email: r.email,
       );
       if (approve) {
-        try {
-          var targetDevId = r.deviceId.trim();
-          if (targetDevId.isEmpty) {
-            final devs = await widget.repo.devices();
-            final users = await widget.repo.users();
-            final matchingUserIds = users
-                .where((u) =>
-                    u.email.trim().toLowerCase() ==
-                        r.email.trim().toLowerCase() ||
-                    (r.name.trim().isNotEmpty &&
-                        u.name.trim().toLowerCase() ==
-                            r.name.trim().toLowerCase()))
-                .map((u) => u.id)
-                .whereType<int>()
-                .toSet();
-            for (final d in devs) {
-              final rawUid = d['user_id'];
-              final dUid =
-                  rawUid is int ? rawUid : int.tryParse('${rawUid ?? ''}');
-              if (dUid != null && matchingUserIds.contains(dUid)) {
-                targetDevId = '${d['id'] ?? ''}'.trim();
-                break;
-              }
-            }
-          }
-          if (targetDevId.isNotEmpty) {
+        final targetDevId = await _resolveTargetDeviceId(r);
+        if (targetDevId.isNotEmpty) {
+          try {
             await CloudJoin.approveLeaveRequest(
               backendUrl: widget.backendUrl,
               workspaceId: widget.workspaceId,
               deviceId: targetDevId,
             );
+          } catch (_) {}
+          try {
             await CloudJoin.expelMemberCompletely(
               widget.repo,
               backendUrl: widget.backendUrl,
               workspaceId: widget.workspaceId,
               deviceId: targetDevId,
             );
+          } catch (_) {}
+          try {
             await CloudJoin.purgeDeviceRecordFromCloud(
               backendUrl: widget.backendUrl,
               workspaceId: widget.workspaceId,
               deviceId: targetDevId,
             );
+          } catch (_) {}
+          try {
             await widget.repo.expelDevice(targetDevId);
+          } catch (_) {}
+          try {
             await widget.repo.purgeDeviceRecord(targetDevId);
-          }
+          } catch (_) {}
+        }
+        try {
+          final db = await widget.repo.database;
+          await CloudJoin.syncRoster(
+            widget.repo,
+            db,
+            backendUrl: widget.backendUrl,
+            workspaceId: widget.workspaceId,
+          );
         } catch (_) {}
       }
       messenger.showSnackBar(SnackBar(

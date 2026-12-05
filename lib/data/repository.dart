@@ -852,27 +852,8 @@ class Repo {
   }
 
   /// هل يحق لهذا الجهاز إدارة المجموعة وأعضائها؟
-  /// نعم للمالك (المدير العام) وللوكيل (UserRole.agent) أو من يملك صلاحية manage_users.
-  Future<bool> canManageGroup() async {
-    if (await isWorkspaceOwner()) return true;
-    try {
-      final me = await currentUser();
-      if (me != null &&
-          me.active &&
-          (me.role == UserRole.agent ||
-              me.role == UserRole.admin ||
-              me.can('manage_users'))) {
-        return true;
-      }
-      final assigned = await deviceAssignedUser();
-      if (assigned != null &&
-          assigned.active &&
-          (assigned.role == UserRole.agent || assigned.can('manage_users'))) {
-        return true;
-      }
-    } catch (_) {}
-    return false;
-  }
+  /// متاح لمالك المنشأة (المدير العام) فقط — الوكيل محظور من إدارة الأجهزة والدعوات.
+  Future<bool> canManageGroup() async => await isWorkspaceOwner();
 
   /// الجهاز الذي نحن عليه الآن (سجلنا في جدول devices).
   Future<Map<String, Object?>?> ownDeviceRow() async {
@@ -4225,15 +4206,20 @@ class Repo {
     } catch (_) {}
   }
 
-  /// ترقية عضو إلى «وكيل المدير» (Deputy) — أعلى دور يُمنح لعضو، يقوم
-  /// بعمل المدير أثناء غيابه ويعتمد طلبات خروج الموظفين ويدير الأعضاء (المرحلة 5).
+  /// ترقية عضو إلى «وكيل المدير» (Deputy) — يملك الصلاحيات التشغيلية
+  /// والتقارير أثناء غياب المالك، بدون إدارة الأجهزة أو قبول الأعضاء أو الدعوات.
   Future<void> promoteToDeputy(
     String email, {
     int? userId,
     String? deviceId,
   }) async {
+    await _ensureOwnerDeviceForManagement();
     final em = email.trim().toLowerCase();
-    final fullPerms = kPerms.map((p) => p.key).toSet();
+    final fullPerms = defaultPerms(UserRole.agent)
+        .entries
+        .where((e) => e.value)
+        .map((e) => e.key)
+        .toSet();
     final full = fullPerms.join(',');
     final db = await _db;
 
@@ -5185,6 +5171,14 @@ class Repo {
     }
   }
 
+  /// يفرض أن الإجراء الإداري/السيادي (الأجهزة، الأدوار، الدعوات) يتم من جهاز المالك فقط.
+  Future<void> _ensureOwnerDeviceForManagement() async {
+    await _ensureCan('manage_users');
+    if (!(await isWorkspaceOwner())) {
+      throw StateError('إدارة الأجهزة والمجموعة متاحة لمالك المنشأة فقط.');
+    }
+  }
+
   /// Failure to verify identity never grants privileges (fail closed).
   Future<bool> can(String perm) async {
     try {
@@ -5232,8 +5226,8 @@ class Repo {
     }
     await _guardSingleAdmin(existing, effective);
 
-    // فحص الصلاحية بعد تحديد المستخدم الفعلي
-    if (!isFirstBootstrap) await _ensureCan('manage_users');
+    // فحص الصلاحية والملكية بعد تحديد المستخدم الفعلي
+    if (!isFirstBootstrap) await _ensureOwnerDeviceForManagement();
 
     // (W-1 ذرّية) صف المستخدم وعملية مزامنته وصف الصلاحيات المطابق في
     // معاملة واحدة — لا يُنشأ مستخدم بلا صلاحيات (أو بلا عملية تُبلّغ
@@ -5300,7 +5294,7 @@ class Repo {
   }
 
   Future<void> deleteUser(int id) async {
-    await _ensureCan('manage_users');
+    await _ensureOwnerDeviceForManagement();
     final db = await _db;
     final r = await db.query('users', where: 'id = ?', whereArgs: [id]);
     if (r.isNotEmpty) {
@@ -5350,7 +5344,7 @@ class Repo {
 
   /// قائمة الأجهزة المرتبطة بالـ workspace مع اسم المستخدم الموكّل لكل جهاز.
   Future<List<Map<String, Object?>>> devices() async {
-    await _ensureCan('manage_users'); // فقط المدير/من يملك إدارة المستخدمين.
+    await _ensureOwnerDeviceForManagement(); // للمالك فقط.
     final db = await _db;
     final ws = requireWorkspaceId;
     try {
@@ -5379,7 +5373,7 @@ class Repo {
   /// من devices ويحذف مستخدم الظل المرتبط به إن لم يعد أي جهاز آخر
   /// يستعمله (تنظيف الحسابات اليتيمة). للمدير فقط، ولا يُحذف جهاز نشط.
   Future<void> purgeDeviceRecord(String deviceId) async {
-    await _ensureCan('manage_users');
+    await _ensureOwnerDeviceForManagement();
     final db = await _db;
     final rows = await db.query('devices',
         where: 'id = ?', whereArgs: [deviceId], limit: 1);
@@ -5417,7 +5411,7 @@ class Repo {
 
   /// (دفعة 56) قائمة معرفات الأجهزة المطرودة — لزر «تنظيف المطرودين».
   Future<List<String>> expelledDeviceIds() async {
-    await _ensureCan('manage_users');
+    await _ensureOwnerDeviceForManagement();
     final db = await _db;
     final rows = await db.query('devices',
         columns: ['id'],
@@ -5456,7 +5450,7 @@ class Repo {
     UserRole? role,
     Set<String>? perms,
   }) async {
-    await _ensureCan('manage_users');
+    await _ensureOwnerDeviceForManagement();
     final db = await _db;
     // حظر ربط جهاز عضو بحساب مدير النظام الرئيسي
     if (assignUser && userId != null) {
@@ -5534,9 +5528,10 @@ class Repo {
     }
 
     final now = DateTime.now().toIso8601String();
-    // المدير يأخذ كل الصلاحيات دائمًا.
-    final effectivePerms =
-        role == UserRole.admin ? kPerms.map((p) => p.key).toSet() : perms;
+    // المدير يأخذ كل الصلاحيات دائمًا؛ الأعضاء (بمن فيهم الوكيل) لا يُمنحون manage_users.
+    final effectivePerms = role == UserRole.admin
+        ? kPerms.map((p) => p.key).toSet()
+        : (Set<String>.from(perms)..remove('manage_users'));
     final permStr = effectivePerms.join(',');
 
     await db.transaction((txn) async {
@@ -5715,7 +5710,7 @@ class Repo {
 
   /// تحديث اسم عضو/جهاز موحّد في جدولَي devices وusers ومزامنته.
   Future<void> renameDevice(String deviceId, String name) async {
-    await _ensureCan('manage_users');
+    await _ensureOwnerDeviceForManagement();
     final n = name.trim();
     if (n.isEmpty) return;
     if (_deviceId != null && deviceId == _deviceId) {
@@ -5771,7 +5766,7 @@ class Repo {
 
   /// إلغاء اقتران/حظر جهاز — يمنعه من المزامنة حتى يُعاد اقترانه.
   Future<void> revokeDevice(String deviceId) async {
-    await _ensureCan('manage_users');
+    await _ensureOwnerDeviceForManagement();
     final db = await _db;
     final now = DateTime.now().toIso8601String();
     int? userId;
@@ -5840,7 +5835,7 @@ class Repo {
 
   /// إعادة السماح لجهاز سبق إلغاؤه.
   Future<void> restoreDevice(String deviceId) async {
-    await _ensureCan('manage_users');
+    await _ensureOwnerDeviceForManagement();
     final db = await _db;
     final now = DateTime.now().toIso8601String();
     final protectedSecret = await SecretStore.protect(generateDeviceSecret());
@@ -5948,7 +5943,7 @@ class Repo {
 
   /// المدير يطرد جهازًا من المجموعة يدويًا.
   Future<void> expelDevice(String deviceId) async {
-    await _ensureCan('manage_users');
+    await _ensureOwnerDeviceForManagement();
     final db = await _db;
     final now = DateTime.now().toIso8601String();
     var name = '';
@@ -6103,7 +6098,7 @@ class Repo {
     String? newUserRoleForMe,
     bool handback = false,
   }) async {
-    await _ensureCan('manage_users');
+    await _ensureOwnerDeviceForManagement();
     final db = await _db;
     if (_deviceId == null) {
       throw StateError('جهازك غير مُعرَّف — أعد تشغيل التطبيق.');

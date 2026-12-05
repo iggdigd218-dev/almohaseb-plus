@@ -112,16 +112,32 @@ void main() {
       await tester.pump(const Duration(milliseconds: 60));
     }
     expect(find.text('الأقسام والفئات'), findsOneWidget,
-        reason: 'اللوح يفتح بهيكلية الأقسام والفئات');
+        reason: 'اللوح يفتح أولاً على الأقسام الرئيسية فقط');
+    expect(find.text('عام (بدون قسم)'), findsOneWidget);
+    expect(find.text('مواد غذائية'), findsNothing,
+        reason: 'الفئات لا تظهر قبل الضغط على القسم');
+
+    await tester.tap(find.text('عام (بدون قسم)'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
     expect(find.text('مواد غذائية'), findsWidgets);
+    expect(find.text('ألبان'), findsNothing,
+        reason: 'الفئات الفرعية لا تظهر قبل الضغط على الفئة');
     expect(find.byTooltip('إضافة فئة فرعية'), findsWidgets,
         reason: 'لكل فئة زر إضافة فرعية');
     expect(find.byTooltip('تعديل الاسم'), findsWidgets);
     expect(find.byTooltip('حذف الفئة'), findsWidgets);
 
+    await tester.tap(find.text('مواد غذائية').first);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    expect(find.text('ألبان'), findsWidgets);
+
     // الحذف نفسه وترقية الأبناء مغطّيان اختبارياً في
     // qa_inventory_tree_test.dart (TREE-05) بقاعدة حقيقية — هنا نتأكد
-    // فقط أن اللوح يوفر الأزرار الثلاثة لكل فئة.
+    // من التدرج الهرمي ومن وجود أزرار الإجراءات.
     await tester.tapAt(const Offset(5, 5)); // إغلاق اللوح.
     // نترك مهلة كافية لانتهاء حركة الإغلاق وأي مؤقت مرتبط بالصحيفة،
     // وإلا يفشل الاختبار بـ «A Timer is still pending».
@@ -132,7 +148,8 @@ void main() {
     await teardown(tester);
   });
 
-  testWidgets('VIEW-01 مبدّل نمط العرض يُحفظ في التفضيلات', (tester) async {
+  testWidgets('VIEW-01 مبدّل نمط العرض من قائمة الخيارات يُحفظ في التفضيلات',
+      (tester) async {
     await prepare(tester);
     await tester.runAsync(() => repo.saveItemCategory(ItemCategory(
           name: 'فئة للعرض',
@@ -141,8 +158,14 @@ void main() {
         )));
     await pumpScreen(tester);
 
-    expect(find.text('قائمة'), findsOneWidget);
-    await tester.tap(find.text('شبكة'));
+    final moreBtn = find.byTooltip('المزيد من الخيارات');
+    expect(moreBtn, findsOneWidget);
+    await tester.tap(moreBtn);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    expect(find.text('عرض شبكة'), findsOneWidget);
+    await tester.tap(find.text('عرض شبكة'));
     for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 60));
     }

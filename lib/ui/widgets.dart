@@ -488,9 +488,13 @@ void showSnack(
           displayMessage,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+          style: const TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
         ),
-        backgroundColor: error ? AppColors.red : null,
+        backgroundColor: error ? AppColors.danger : null,
         duration: Duration(milliseconds: error ? 2800 : 1400),
       ),
     );
@@ -539,67 +543,77 @@ void showProminentError(
     context: context,
     barrierDismissible: true,
     useRootNavigator: true, // فوق كل النوافذ المفتوحة.
-    builder: (ctx) => Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 28),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 26, 22, 18),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 68,
-              height: 68,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.red.withValues(alpha: .1),
-                border: Border.all(color: Colors.red.shade400, width: 4),
+    builder: (ctx) {
+      final danger = AppColors.dangerOf(ctx);
+      final isDark = Theme.of(ctx).brightness == Brightness.dark;
+      return Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 26, 22, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: danger.withValues(alpha: .12),
+                  border: Border.all(color: danger.withValues(alpha: .75), width: 4),
+                ),
+                alignment: Alignment.center,
+                child: Icon(Icons.priority_high_rounded, size: 34, color: danger),
               ),
-              alignment: Alignment.center,
-              child: Icon(Icons.priority_high_rounded,
-                  size: 34, color: Colors.red.shade600),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 17,
-                color: Colors.red.shade700,
-              ),
-            ),
-            const SizedBox(height: 10),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 260),
-              child: SingleChildScrollView(
-                child: Text(
-                  friendly,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 13.5, height: 1.7),
+              const SizedBox(height: 16),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 17,
+                  color: danger,
                 ),
               ),
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: Colors.red.shade600,
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+              const SizedBox(height: 10),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 260),
+                child: SingleChildScrollView(
+                  child: Text(
+                    friendly,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.7,
+                      color: AppColors.textOf(ctx),
+                    ),
                   ),
                 ),
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('حسناً، فهمت',
-                    style: TextStyle(fontWeight: FontWeight.w700)),
               ),
-            ),
-          ],
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: isDark ? AppColors.dDanger : AppColors.danger,
+                    foregroundColor: isDark ? AppColors.dBg : Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text(
+                    'حسناً، فهمت',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
-    ),
+      );
+    },
   );
 }
 

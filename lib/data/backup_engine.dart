@@ -205,6 +205,7 @@ class LocalBackupEntry {
   final DateTime modifiedTime;
   final int sizeBytes;
   final String workspaceId;
+  final bool isInPublicFolder;
 
   const LocalBackupEntry({
     required this.file,
@@ -213,7 +214,26 @@ class LocalBackupEntry {
     required this.modifiedTime,
     required this.sizeBytes,
     this.workspaceId = '',
+    this.isInPublicFolder = false,
   });
+
+  String get displayTypeLabel => switch (kind) {
+        'safety' => 'لقطة أمان',
+        'auto' => 'نسخة تلقائية',
+        'manual' => 'نسخة يدوية',
+        _ => 'نسخة محفوظة',
+      };
+
+  String get displayDateTime {
+    final local = modifiedTime.toLocal();
+    try {
+      return Fmt.dateTime(local);
+    } catch (_) {
+      String two(int n) => n.toString().padLeft(2, '0');
+      return '${local.year}-${two(local.month)}-${two(local.day)} '
+          '${two(local.hour)}:${two(local.minute)}';
+    }
+  }
 
   String get sizeLabel {
     if (sizeBytes <= 0) return '';
@@ -354,14 +374,94 @@ class BackupEngine {
     return cleaned.isEmpty ? 'default' : cleaned;
   }
 
+  static List<String> _candidatePublicBackupRoots() {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) {
+      return const [];
+    }
+    if (Platform.isAndroid) {
+      return const [
+        '/storage/emulated/0/Download/AlmohasebPlus_Backups',
+        '/storage/emulated/0/Documents/AlmohasebPlus_Backups',
+      ];
+    }
+    final home = (Platform.environment['USERPROFILE'] ??
+            Platform.environment['HOME'] ??
+            '')
+        .trim();
+    if (home.isEmpty) return const [];
+    return [
+      p.join(home, 'Documents', 'AlmohasebPlus_Backups'),
+    ];
+  }
+
+  /// يحاول فتح مجلد عام ظاهر للمستخدم للنسخ الاحتياطية مع احترام قيود
+  /// Scoped Storage في أندرويد الحديث، ويعيد `null` تلقائياً عند التقييد.
+  static Future<Directory?> preferredPublicBackupsDirectory({
+    String? workspaceId,
+    String? kind,
+  }) async {
+    for (final root in _candidatePublicBackupRoots()) {
+      var targetPath = root;
+      final cleanWs = workspaceId?.trim() ?? '';
+      if (cleanWs.isNotEmpty) {
+        targetPath = p.join(targetPath, _safeWsFolder(cleanWs));
+      }
+      final cleanKind = kind?.trim() ?? '';
+      if (cleanKind.isNotEmpty) {
+        targetPath = p.join(targetPath, cleanKind);
+      }
+      try {
+        final dir = Directory(targetPath);
+        await dir.create(recursive: true);
+        final probe = File(
+          p.join(
+            dir.path,
+            '.probe_${DateTime.now().microsecondsSinceEpoch}.tmp',
+          ),
+        );
+        await probe.writeAsString('ok', flush: true);
+        await probe.delete();
+        return dir;
+      } catch (_) {
+        // التقييد من نظام التشغيل (Scoped Storage) -> نجرّب المسار التالي أو التراجع الداخلي
+      }
+    }
+    return null;
+  }
+
+  /// وصف مختصر لمجلد حفظ النسخ الفعلي (عام أو داخلي احتياطي).
+  static Future<String> describeActiveBackupLocation(Repo repo) async {
+    final wsId = await repo.activeWorkspaceId();
+    final publicDir = await preferredPublicBackupsDirectory(
+      workspaceId: wsId,
+      kind: 'manual',
+    );
+    if (publicDir != null) {
+      return publicDir.path;
+    }
+    final internalDir = await backupsDirectory(
+      workspaceId: wsId,
+      kind: 'manual',
+    );
+    return '${internalDir.path} (مجلد التطبيق المحمي)';
+  }
+
   /// مجلد حفظ النسخ ولقطات الأمان المحلية (يدعم عزل المنشآت والنوع manual/auto).
   static Future<Directory> backupsDirectory({
     String? workspaceId,
     String? kind,
+    bool preferPublic = false,
   }) async {
     if (debugBackupsDirectoryOverride != null) {
       await debugBackupsDirectoryOverride!.create(recursive: true);
       return debugBackupsDirectoryOverride!;
+    }
+    if (preferPublic) {
+      final publicDir = await preferredPublicBackupsDirectory(
+        workspaceId: workspaceId,
+        kind: kind,
+      );
+      if (publicDir != null) return publicDir;
     }
     Directory base;
     try {
@@ -424,7 +524,11 @@ class BackupEngine {
   }) async {
     final wsId = await repo.activeWorkspaceId();
     final kind = isAuto ? 'auto' : 'manual';
-    final dir = await backupsDirectory(workspaceId: wsId, kind: kind);
+    final dir = await backupsDirectory(
+      workspaceId: wsId,
+      kind: kind,
+      preferPublic: true,
+    );
     final file = await createNexoraPackage(
       repo,
       outputDirectory: dir,
@@ -444,17 +548,30 @@ class BackupEngine {
     final out = <LocalBackupEntry>[];
     final seenPaths = <String>{};
 
-    Future<void> scanDir(Directory dir, String kind, {bool legacyOnly = false}) async {
+    Future<void> scanDir(
+      Directory dir,
+      String kind, {
+      bool legacyOnly = false,
+      bool isPublic = false,
+    }) async {
       if (!await dir.exists()) return;
       try {
         await for (final entity in dir.list(followLinks: false)) {
           if (entity is! File) continue;
-          final path = entity.path;
-          if (!seenPaths.add(path)) continue;
-          final name = p.basename(path);
+          final rawPath = entity.path;
+          String canonicalKey;
+          try {
+            canonicalKey = p.canonicalize(rawPath);
+          } catch (_) {
+            canonicalKey = rawPath;
+          }
+          if (!seenPaths.add(canonicalKey)) continue;
+          final name = p.basename(rawPath);
           final lower = name.toLowerCase();
-          if (!lower.endsWith('.nexora')) continue;
-          if (legacyOnly && !name.startsWith('MyAccounts_') && !name.startsWith(kSafetySnapshotBaseName)) {
+          if (!lower.endsWith('.nexora') && !lower.endsWith('.db')) continue;
+          if (legacyOnly &&
+              !name.startsWith('MyAccounts_') &&
+              !name.startsWith(kSafetySnapshotBaseName)) {
             continue;
           }
           try {
@@ -469,6 +586,7 @@ class BackupEngine {
               modifiedTime: stat.modified,
               sizeBytes: stat.size,
               workspaceId: wsId,
+              isInPublicFolder: isPublic,
             ));
           } catch (_) {}
         }
@@ -486,6 +604,19 @@ class BackupEngine {
       await scanDir(autoDir, 'auto');
       await scanDir(wsRootDir, 'safety');
       await scanDir(legacyDir, 'legacy', legacyOnly: true);
+
+      // فحص المجلدات العامة أيضاً لظهور النسخ المنقولة أو المحفوظة خارجياً
+      final wsFolder = _safeWsFolder(wsId);
+      for (final root in _candidatePublicBackupRoots()) {
+        await scanDir(Directory(p.join(root, wsFolder, 'manual')), 'manual',
+            isPublic: true);
+        await scanDir(Directory(p.join(root, wsFolder, 'auto')), 'auto',
+            isPublic: true);
+        await scanDir(Directory(p.join(root, wsFolder)), 'safety',
+            isPublic: true);
+        await scanDir(Directory(root), 'legacy',
+            legacyOnly: true, isPublic: true);
+      }
     }
 
     out.sort((a, b) => b.modifiedTime.compareTo(a.modifiedTime));
@@ -844,6 +975,106 @@ class BackupEngine {
         } catch (_) {}
         if (e is BackupRestoreException) rethrow;
         throw BackupRestoreException('تعذّر قراءة حزمة النسخة الاحتياطية: $e');
+      }
+    }
+
+    if (_hasValidSqliteHeader(rawBytes)) {
+      final tempExtractDir =
+          await Directory.systemTemp.createTemp('nexora_db_inspect_');
+      try {
+        final extractedDbFile = File(p.join(tempExtractDir.path, 'database.db'));
+        await extractedDbFile.writeAsBytes(rawBytes, flush: true);
+
+        DateTime? embeddedDbLatestTx;
+        String detectedWsId = currentWorkspaceId;
+        Database? inspectDb;
+        try {
+          inspectDb = await databaseFactory.openDatabase(
+            extractedDbFile.path,
+            options: OpenDatabaseOptions(readOnly: true),
+          );
+          final checkRows = await inspectDb.rawQuery('PRAGMA quick_check');
+          if (checkRows.isNotEmpty) {
+            final status =
+                '${checkRows.first.values.first ?? ''}'.trim().toLowerCase();
+            if (status.isNotEmpty && status != 'ok') {
+              throw BackupRestoreException(
+                'ملف قاعدة البيانات تالف (فشل فحص السلامة: $status).',
+              );
+            }
+          }
+          try {
+            final wsRows = await inspectDb.query(
+              'settings',
+              columns: ['value'],
+              where: 'key = ?',
+              whereArgs: ['sync.groupId'],
+              limit: 1,
+            );
+            if (wsRows.isNotEmpty) {
+              final v = '${wsRows.first['value'] ?? ''}'.trim();
+              if (v.isNotEmpty) detectedWsId = v;
+            }
+          } catch (_) {}
+          embeddedDbLatestTx = await Repo.latestTransactionTimeFromDb(inspectDb);
+        } catch (e) {
+          if (e is BackupRestoreException) rethrow;
+          throw BackupRestoreException(
+            'ملف قاعدة البيانات غير صالح للقراءة: $e',
+          );
+        } finally {
+          if (inspectDb != null && inspectDb.isOpen) {
+            try {
+              await inspectDb.close();
+            } catch (_) {}
+          }
+        }
+
+        if (!isFreshLocal &&
+            detectedWsId.isNotEmpty &&
+            currentWorkspaceId.isNotEmpty &&
+            currentWorkspaceId != 'default' &&
+            detectedWsId != currentWorkspaceId) {
+          throw BackupWorkspaceMismatchException(
+            backupWorkspaceId: detectedWsId,
+            currentWorkspaceId: currentWorkspaceId,
+          );
+        }
+
+        final nowIso = DateTime.now().toUtc().toIso8601String();
+        final manifest = BackupManifest(
+          app: 'Nexora',
+          version: kAppVersion,
+          workspaceId: detectedWsId,
+          createdAt: embeddedDbLatestTx?.toUtc().toIso8601String() ?? nowIso,
+          schemaVersion: AppDatabase.schemaVersion,
+          lastTransactionTime:
+              embeddedDbLatestTx?.toUtc().toIso8601String() ?? '',
+        );
+        final backupCompareTime =
+            embeddedDbLatestTx ?? manifest.createdAtDate;
+        final isOutdated = _isBackupOlder(
+          backupTime: backupCompareTime,
+          localLastTxTime: localLastTx,
+          backupHasTx: embeddedDbLatestTx != null,
+        );
+
+        return BackupInspectionResult(
+          manifest: manifest,
+          extractedDbFile: extractedDbFile,
+          tempDir: tempExtractDir,
+          localLastTransactionTime: localLastTx,
+          backupComparisonTime: backupCompareTime,
+          isOutdated: isOutdated,
+        );
+      } catch (e) {
+        try {
+          if (await tempExtractDir.exists()) {
+            await tempExtractDir.delete(recursive: true);
+          }
+        } catch (_) {}
+        if (e is BackupRestoreException) rethrow;
+        throw BackupRestoreException('تعذّر قراءة ملف قاعدة البيانات: $e');
       }
     }
 

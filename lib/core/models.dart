@@ -872,9 +872,11 @@ Map<String, bool> defaultPerms(UserRole role) {
   switch (role) {
     case UserRole.admin:
       return {for (final p in kPerms) p.key: true};
-    // الوكيل يقوم بعمل المدير أثناء غيابه: كل الصلاحيات افتراضياً.
+    // الوكيل يملك الصلاحيات التشغيلية والتقارير، دون صلاحية إدارة الأجهزة والمستخدمين (محصورة بالمالك).
     case UserRole.agent:
-      return {for (final p in kPerms) p.key: true};
+      return {
+        for (final p in kPerms) p.key: p.key != 'manage_users',
+      };
     case UserRole.accountant:
       return {
         'add_tx': true,

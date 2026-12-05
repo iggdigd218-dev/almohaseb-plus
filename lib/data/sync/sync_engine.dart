@@ -1234,7 +1234,7 @@ class SyncEngine {
   Future<void> broadcastEviction(String targetDeviceId,
       {String reason = 'revoked_by_manager'}) async {
     try {
-      if (!await repo.canManageGroup()) return;
+      if (!await repo.isWorkspaceOwner()) return;
       final st = await repo.settings();
       final url = effectiveBackendUrl(st['cloudBackendUrl']);
       if (url.isEmpty) return;

@@ -462,6 +462,10 @@ class GoogleDriveService {
     const query =
         "(name contains 'MyAccounts_' or name contains 'nexora' or name contains 'Nexora' or name contains 'backup_') and trashed = false";
 
+    var query1Succeeded = false;
+    GoogleDriveException? query1Err;
+    GoogleDriveException? query2Err;
+
     // 1. البحث في مجلد التطبيق appDataFolder
     try {
       final response = await client.get(
@@ -478,6 +482,7 @@ class GoogleDriveService {
         _ensureSuccess(response, 'استعراض النسخ الاحتياطية (appDataFolder)');
       }
       if (response.statusCode >= 200 && response.statusCode < 300) {
+        query1Succeeded = true;
         final decoded = jsonDecode(response.body);
         if (decoded is Map && decoded['files'] is List) {
           for (final raw in (decoded['files'] as List)) {
@@ -490,11 +495,11 @@ class GoogleDriveService {
           }
         }
       }
-    } on GoogleDriveException {
-      rethrow;
+    } on GoogleDriveException catch (e) {
+      query1Err = e;
     } catch (_) {}
 
-    // 2. البحث في المساحة العادية لـ Drive
+    // 2. البحث في المساحة العادية لـ Drive (فشل 403 هنا لا يُلغي نتائج appDataFolder الصالحة)
     try {
       final response = await client.get(
         _fileUri('/files', {
@@ -521,9 +526,14 @@ class GoogleDriveService {
           }
         }
       }
-    } on GoogleDriveException {
-      rethrow;
+    } on GoogleDriveException catch (e) {
+      query2Err = e;
     } catch (_) {}
+
+    if (!query1Succeeded && byId.isEmpty) {
+      final fatal = query1Err ?? query2Err;
+      if (fatal != null) throw fatal;
+    }
 
     final sorted = byId.values.toList()
       ..sort((a, b) {
@@ -538,6 +548,10 @@ class GoogleDriveService {
     http.Client client,
     Map<String, String> headers,
   ) async {
+    var query1Succeeded = false;
+    GoogleDriveException? query1Err;
+    GoogleDriveException? query2Err;
+
     // 1. البحث في مجلد التطبيق appDataFolder
     try {
       final response = await client.get(
@@ -554,6 +568,7 @@ class GoogleDriveService {
         _ensureSuccess(response, 'البحث عن النسخة الاحتياطية (appDataFolder)');
       }
       if (response.statusCode >= 200 && response.statusCode < 300) {
+        query1Succeeded = true;
         final decoded = jsonDecode(response.body);
         if (decoded is Map &&
             decoded['files'] is List &&
@@ -564,8 +579,8 @@ class GoogleDriveService {
           }
         }
       }
-    } on GoogleDriveException {
-      rethrow;
+    } on GoogleDriveException catch (e) {
+      query1Err = e;
     } catch (_) {}
 
     // 2. البحث العام في المساحة العادية للـ Drive
@@ -592,10 +607,16 @@ class GoogleDriveService {
             return _driveFileFromJson(first);
           }
         }
+        return null;
       }
-    } on GoogleDriveException {
-      rethrow;
+    } on GoogleDriveException catch (e) {
+      query2Err = e;
     } catch (_) {}
+
+    if (!query1Succeeded) {
+      final fatal = query1Err ?? query2Err;
+      if (fatal != null) throw fatal;
+    }
 
     return null;
   }
@@ -726,12 +747,15 @@ class GoogleDriveService {
             errStr.contains('permission') ||
             errStr.contains('access_token_scope_insufficient') ||
             errStr.contains('insufficientpermissions')) {
-          // محاولة طلب صلاحية Drive بشكل تفاعلي من Google
+          // محاولة طلب صلاحية Drive بشكل تفاعلي من Google وتصفية الكاش لتوليد توكن محدث
           bool granted = false;
           try {
             granted = await signIn?.requestScopes(kDriveGoogleScopes) ?? false;
           } catch (_) {}
           if (granted) {
+            try {
+              await signedIn.clearAuthCache().timeout(const Duration(seconds: 3));
+            } catch (_) {}
             headers = await signedIn.authHeaders;
             return await operation(client, headers);
           }

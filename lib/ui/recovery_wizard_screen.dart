@@ -15,6 +15,7 @@ import '../core/app_error_mapper.dart';
 import '../core/sfx.dart';
 import '../data/providers.dart';
 import '../data/sync/account_workspace.dart';
+import '../data/sync/firebase_auth_service.dart';
 import '../data/sync/recovery_wizard_logic.dart';
 import '../core/cloud_config.dart';
 
@@ -40,12 +41,14 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
   final _lastPasswordCtrl = TextEditingController();
   final _storeNameCtrl = TextEditingController();
   final _activityCtrl = TextEditingController();
+  final _contactCtrl = TextEditingController();
   final _newPasswordCtrl = TextEditingController();
   final _confirmPasswordCtrl = TextEditingController();
 
   int _step = 0;
   bool _busy = false;
   String? _error;
+  String? _infoMsg;
   String _backendUrl = '';
 
   RecoveryTargetSnapshot _target = RecoveryTargetSnapshot.missing;
@@ -66,6 +69,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
       _lastPasswordCtrl,
       _storeNameCtrl,
       _activityCtrl,
+      _contactCtrl,
       _newPasswordCtrl,
       _confirmPasswordCtrl,
     ]) {
@@ -181,7 +185,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
       lastPassword: _lastPasswordCtrl.text,
       storeName: _storeNameCtrl.text,
       activity: _activityCtrl.text,
-      contact: _target.phone,
+      contact: _contactCtrl.text,
     );
     final assessment = RecoveryScorer.assess(
       target: _target,
@@ -287,6 +291,13 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
                   duration: const Duration(milliseconds: 220),
                   child: _stepBody(theme),
                 ),
+                if (_infoMsg != null) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    _infoMsg!,
+                    style: const TextStyle(color: Colors.green, height: 1.5),
+                  ),
+                ],
                 if (_error != null) ...[
                   const SizedBox(height: 14),
                   Text(
@@ -368,13 +379,15 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
         );
 
       case 1:
+        final hasRealEmail = _target.ownerEmail.contains('@') &&
+            !AccountWorkspace.isInternalPhoneEmail(_target.ownerEmail);
         return Column(
           key: const ValueKey('step1'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text('٢) التحقق الأول', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
-            Text('المنشأة: ${_target.storeName.isEmpty ? _target.workspaceId : _target.storeName}',
+            Text('تم تحديد المنشأة بنجاح — أكمل خطوات إثبات الملكية.',
                 style: theme.textTheme.bodySmall),
             const SizedBox(height: 12),
             const Text(
@@ -392,6 +405,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
                 TextButton(
                   onPressed: _busy ? null : () => setState(() {
                         _passwordMatch = 0;
+                        _infoMsg = null;
                         _step = 2;
                       }),
                   child: const Text('لا أتذكرها'),
@@ -403,6 +417,40 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
                 ),
               ],
             ),
+            if (hasRealEmail) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        setState(() {
+                          _busy = true;
+                          _error = null;
+                          _infoMsg = null;
+                        });
+                        try {
+                          await FirebaseAuthRest.sendPasswordResetEmail(
+                              _target.ownerEmail);
+                          if (!mounted) return;
+                          setState(() {
+                            _busy = false;
+                            _infoMsg =
+                                'تم إرسال رابط إعادة تعيين كلمة المرور إلى ${_target.ownerEmail}.';
+                          });
+                          Sfx.success();
+                        } catch (e) {
+                          if (!mounted) return;
+                          setState(() {
+                            _busy = false;
+                            _error = AppErrorMapper.toUserFriendlyMessage(e);
+                          });
+                          Sfx.error();
+                        }
+                      },
+                icon: const Icon(Icons.email_outlined, size: 18),
+                label: const Text('إرسال رابط الاستعادة إلى البريد الإلكتروني'),
+              ),
+            ],
           ],
         );
 
@@ -424,6 +472,11 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
               controller: _activityCtrl,
               label: 'ما نشاط المنشأة أو عنوانها المسجل؟',
             ),
+            _field(
+              controller: _contactCtrl,
+              label: 'ما رقم الهاتف المسجل للمنشأة؟',
+              type: TextInputType.phone,
+            ),
             FilledButton(
               onPressed: _busy ? null : _submitOwnershipAnswers,
               child: Text(_busy ? 'جارٍ التقييم الذكي…' : 'تحقق'),
@@ -444,7 +497,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
             if (!_assessment.passed)
               const Text(
                 'لم تتطابق الإجابات بما يكفي لاستعادة الحساب. '
-                'يمكنك المحاولة مرة أخرى بدقة أكبر، أو التواصل مع الدعم الفني.',
+                'يلزم تأكيد كلمة مرور حالية أو سابقة أو استخدام رابط الاستعادة عبر البريد الإلكتروني أو التواصل مع الدعم الفني.',
               ),
             if (_assessment.passed && !_passwordSaved) ...[
               _field(

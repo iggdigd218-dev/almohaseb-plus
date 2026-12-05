@@ -44,11 +44,11 @@ class AppColors {
   static const dBg = Color(0xFF0F172A); // Slate-900
   static const dBg2 = Color(0xFF1E293B); // Slate-800
   static const dSurface = Color(0xFF1E293B); // Slate-800
-  static const dSurface2 = Color(0xFF334155); // Slate-700
+  static const dSurface2 = Color(0xFF263347); // Slate-750 (متباين بوضوح مع الحدود)
   static const dText = Color(0xFFF8FAFC); // Slate-50
   static const dText2 = Color(0xFFCBD5E1); // Slate-300
   static const dText3 = Color(0xFF94A3B8); // Slate-400
-  static const dBorder = Color(0xFF334155); // Slate-700
+  static const dBorder = Color(0xFF3B4C66); // حدود واضحة دون قتامة أو بهتان
 
   static const dPrimary = Color(0xFF38BDF8); // Sky-400
   static const dPrimary2 = Color(0xFF7DD3FC); // Sky-300
@@ -151,6 +151,25 @@ class AppTone {
     return AppTone('custom', 'مخصص', _pastelize(base), base);
   }
 
+  /// خلفية ناعمة متكيفة مع الوضع الفاتح والداكن دون ألوان فاقعة أو باهتة.
+  Color backgroundOf(BuildContext context) {
+    if (Theme.of(context).brightness == Brightness.dark) {
+      return Color.alphaBlend(
+        foreground.withValues(alpha: 0.18),
+        AppColors.dSurface,
+      );
+    }
+    return background;
+  }
+
+  /// لون أمامي مريح وواضح القراءة على الخلفية الداكنة والفاتحة.
+  Color foregroundOf(BuildContext context) {
+    if (Theme.of(context).brightness == Brightness.dark) {
+      return Color.lerp(foreground, Colors.white, 0.38) ?? foreground;
+    }
+    return foreground;
+  }
+
   /// يخفف اللون إلى خلفية باستيل هادئة تحافظ على هوية اللون.
   static Color _pastelize(Color c) {
     final r = (c.r * 255).round();
@@ -210,9 +229,11 @@ class AppTheme {
     final primary = dark ? AppColors.dPrimary : AppColors.primary;
     final bg = dark ? AppColors.dBg : AppColors.bg;
     final surface = dark ? AppColors.dSurface : AppColors.surface;
+    final surface2 = dark ? AppColors.dSurface2 : AppColors.surface2;
     final border = dark ? AppColors.dBorder : AppColors.border;
     final text = dark ? AppColors.dText : AppColors.text;
     final text2 = dark ? AppColors.dText2 : AppColors.text2;
+    final text3 = dark ? AppColors.dText3 : AppColors.text3;
     final danger = dark ? AppColors.dDanger : AppColors.danger;
 
     final scheme = ColorScheme.fromSeed(
@@ -220,9 +241,16 @@ class AppTheme {
       brightness: dark ? Brightness.dark : Brightness.light,
     ).copyWith(
       primary: primary,
+      onPrimary: dark ? AppColors.dBg : Colors.white,
+      primaryContainer: dark ? AppColors.dPrimarySoft : AppColors.primarySoft,
+      onPrimaryContainer: dark ? AppColors.dText : AppColors.text,
       surface: surface,
+      onSurface: text,
+      onSurfaceVariant: text2,
+      surfaceContainerHighest: surface2,
       error: danger,
       outline: border,
+      outlineVariant: border.withValues(alpha: 0.65),
     );
 
     return ThemeData(
@@ -231,6 +259,8 @@ class AppTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: bg,
       canvasColor: bg,
+      hintColor: text3,
+      dividerColor: border,
       fontFamily: uiFontFamily,
       appBarTheme: AppBarTheme(
         backgroundColor: surface,
@@ -341,7 +371,7 @@ class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: primary,
-          foregroundColor: dark ? const Color(0xFF06231F) : Colors.white,
+          foregroundColor: dark ? AppColors.dBg : Colors.white,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadius.button),
@@ -378,7 +408,7 @@ class AppTheme {
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: primary,
-        foregroundColor: dark ? const Color(0xFF06231F) : Colors.white,
+        foregroundColor: dark ? AppColors.dBg : Colors.white,
         elevation: 2,
       ),
       chipTheme: ChipThemeData(
@@ -433,15 +463,34 @@ class AppTheme {
         insetPadding:
             const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
         titleTextStyle: TextStyle(
+          fontFamily: uiFontFamily,
           color: primary,
           fontSize: 15,
           fontWeight: FontWeight.w900,
         ),
-        contentTextStyle: TextStyle(color: text2, fontSize: 12.5),
+        contentTextStyle: TextStyle(
+          fontFamily: uiFontFamily,
+          color: text2,
+          fontSize: 12.5,
+        ),
         actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-        // (PR-8) حوارات بيضاء ناصعة بحدود ناعمة متباينة — بلا أي بهتان.
+        // (PR-8) حوارات متباينة بوضوح في الفاتح والداكن — بلا أي بهتان.
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.sheet),
+          side: BorderSide(color: border, width: 1),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: surface,
+        surfaceTintColor: Colors.transparent,
+        textStyle: TextStyle(
+          fontFamily: uiFontFamily,
+          color: text,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w600,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
           side: BorderSide(color: border, width: 1),
         ),
       ),
@@ -453,6 +502,13 @@ class AppTheme {
         ),
       ),
       snackBarTheme: SnackBarThemeData(
+        backgroundColor: dark ? AppColors.dSurface2 : const Color(0xFF0F172A),
+        contentTextStyle: TextStyle(
+          fontFamily: uiFontFamily,
+          color: Colors.white,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),

@@ -25,51 +25,54 @@ Future<void> showCloudInviteDialog(BuildContext context, WidgetRef ref) async {
   // (3.70.0 — بوابة الأمان) نقطة خنق واحدة لكل مداخل إنشاء الدعوات:
   // لا رمز QR ولا PIN إلا بحساب Google موثق في جدول google_auth.
   try {
-    final isAuthorizedDeputy =
-        await repo.workspaceMode() == 'member' && await repo.canManageGroup();
-    if (!isAuthorizedDeputy) {
-      final db = await repo.database;
-      final r = await db.query('google_auth', where: 'id = 1', limit: 1);
-      bool linked =
-          r.isNotEmpty && '${r.first['google_id'] ?? ''}'.trim().isNotEmpty;
-      if (!linked) {
-        final auth = GoogleAuthService(db);
-        final silentUser = await auth.signInSilently();
-        if (silentUser != null && silentUser.id.isNotEmpty) {
-          linked = true;
-        } else {
-          final st = await repo.settings();
-          final acctEmail =
-              (st['account.email'] ?? st['email'] ?? '')
-                  .trim()
-                  .toLowerCase();
-          final acctUid =
-              (st['account.uid'] ?? FirebaseAuthRest.anonymousUid).trim();
-          if (acctEmail.isNotEmpty &&
-              (acctEmail.endsWith('@gmail.com') || acctUid.isNotEmpty)) {
-            await auth.persistAccount(
-              googleId: acctUid.isNotEmpty ? acctUid : 'email:$acctEmail',
-              email: acctEmail,
-              displayName: st['managerName'] ?? '',
-            );
-            linked = true;
-          }
-        }
+    if (!await repo.isWorkspaceOwner()) {
+      if (context.mounted) {
+        showSnack(
+          context,
+          'إنشاء رموز الدعوة وإدارة الأجهزة متاح لمالك المنشأة فقط',
+          error: true,
+        );
       }
-      if (!linked) {
-        if (context.mounted) {
-          showSnack(
-              context,
-              'بوابة الأمان: وثّق حساب Google أولاً (الإعدادات ← حساب المؤسسة) '
-              'قبل إنشاء رموز الدعوة',
-              error: true);
+      return;
+    }
+    final db = await repo.database;
+    final r = await db.query('google_auth', where: 'id = 1', limit: 1);
+    bool linked =
+        r.isNotEmpty && '${r.first['google_id'] ?? ''}'.trim().isNotEmpty;
+    if (!linked) {
+      final auth = GoogleAuthService(db);
+      final silentUser = await auth.signInSilently();
+      if (silentUser != null && silentUser.id.isNotEmpty) {
+        linked = true;
+      } else {
+        final st = await repo.settings();
+        final acctEmail =
+            (st['account.email'] ?? st['email'] ?? '').trim().toLowerCase();
+        final acctUid =
+            (st['account.uid'] ?? FirebaseAuthRest.anonymousUid).trim();
+        if (acctEmail.isNotEmpty &&
+            (acctEmail.endsWith('@gmail.com') || acctUid.isNotEmpty)) {
+          await auth.persistAccount(
+            googleId: acctUid.isNotEmpty ? acctUid : 'email:$acctEmail',
+            email: acctEmail,
+            displayName: st['managerName'] ?? '',
+          );
+          linked = true;
         }
-        return;
       }
     }
+    if (!linked) {
+      if (context.mounted) {
+        showSnack(
+            context,
+            'بوابة الأمان: وثّق حساب Google أولاً (الإعدادات ← حساب المؤسسة) '
+            'قبل إنشاء رموز الدعوة',
+            error: true);
+      }
+      return;
+    }
   } catch (_) {
-    // تعذّر الفحص محلياً (قاعدة مقفلة): لا نمنع الإدارة — تكمل الدعوة
-    // بفحوصها السحابية القائمة (الملكية + الاشتراك).
+    // تعذّر الفحص محلياً (قاعدة مقفلة): تكمل الدعوة بفحوصها السحابية (الملكية + الاشتراك).
   }
   if (!context.mounted) return;
   // (دفعة 65 — كسر حلقة التعليق) ثلاث ضمانات كانت مفقودة فكانت الشاشة
