@@ -1,0 +1,37 @@
+{
+  "version": "3.98.67+382",
+  "minSupported": "3.13.0",
+  "sha256": "7ef2c2bff517b7245602ada5c05a3595acb83460f402971597f3a7fa50b247f2",
+  "sha256Variants": {
+    "arm64": "7ef2c2bff517b7245602ada5c05a3595acb83460f402971597f3a7fa50b247f2",
+    "armv7": "a6b9db6478fbf51c5587c198733b08d4a298fc42bb91ca4e3100ce25e9c69f89"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.67-382/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.67-382/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.67-382/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.67-382/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-05T09:19:40Z",
+  "notes": "• تحسين تنظيم الحسابات وعزل مساحات العمل السحابية عن الوضع المحلي، ومنع تكرار المنشآت، وحصر إدارة الأجهزة والكتالوج بالمالك مع دعم أجهزة متعددة للمالك.\n• تحديث واجهة الشاشة الرئيسية ببطاقات وصول سريع أفقية بحد أقصى صفّين، وإبراز أيقونة الإشعارات، وضبط تباين الألوان والوضع الليلي في مختلف الشاشات.\n• تطوير شاشة إدارة المنتجات بالبحث المدمج بالباركود، قائمة خيارات منظّمة، إخفاء التقييم المالي افتراضياً، وإضافة استيراد وتصدير ومشاركة كتالوج الأصناف (JSON/CSV/PDF)."
+}
