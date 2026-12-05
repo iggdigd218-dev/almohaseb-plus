@@ -16,6 +16,7 @@ import 'package:nexora_app/core/sfx.dart';
 import 'package:nexora_app/core/theme.dart';
 import 'package:nexora_app/data/providers.dart';
 import 'package:nexora_app/data/repository.dart';
+import 'package:nexora_app/data/sync/cloud_control_service.dart';
 import 'package:nexora_app/data/sync/cloud_join.dart';
 import 'package:nexora_app/data/sync/firebase_auth_service.dart';
 import 'package:nexora_app/data/sync/sync_engine.dart';
@@ -208,9 +209,9 @@ void main() {
             container.read(googleLinkedProvider.future),
             container.read(workspaceModeProvider.future),
           ]);
+          expect(await repo.canManageGroup(), isTrue);
+          expect(await repo.isWorkspaceOwner(), isTrue);
         });
-        expect(await repo.canManageGroup(), isTrue);
-        expect(await repo.isWorkspaceOwner(), isTrue);
 
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(800, 1400);
@@ -250,8 +251,12 @@ void main() {
           expect(find.byType(GroupManagementScreen), findsOneWidget);
         } finally {
           debugDefaultBackendUrlOverride = null;
+          CloudControlService.instance.stop();
           engine.stop();
           await tester.pumpWidget(const SizedBox.shrink());
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
           await tester.pump(const Duration(seconds: 15));
           container.dispose();
           tester.view.resetPhysicalSize();
