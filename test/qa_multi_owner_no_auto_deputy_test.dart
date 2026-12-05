@@ -126,6 +126,7 @@ void main() {
     await repo.setSetting('account.email', ownerEmail);
     await repo.setSetting('account.uid', ownerUid);
     await repo.setSetting('account.type', 'enterprise');
+    await repo.setSetting('phone', '770000000');
     await repo.setSetting('cloudBackendUrl', backendUrl);
     await db.insert('google_auth', {
       'id': 1,
@@ -255,7 +256,7 @@ void main() {
           engine.stop();
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+            () => Future<void>.delayed(const Duration(milliseconds: 120)),
           );
           await tester.pump(const Duration(seconds: 15));
           container.dispose();
@@ -273,8 +274,8 @@ void main() {
       '2. الإعدادات تخفي مسارات «إدارة الأجهزة والموظفين والصلاحيات» و«تفعيل المزامنة وربط أجهزة أخرى»',
       (tester) async {
         SharedPreferences.setMockInitialValues({});
-        debugDefaultBackendUrlOverride = '';
         for (final mode in ['standalone', 'host']) {
+          debugDefaultBackendUrlOverride = '';
           late Database db;
           late Repo repo;
           late SyncEngine engine;
@@ -332,8 +333,12 @@ void main() {
             }
           } finally {
             debugDefaultBackendUrlOverride = null;
+            CloudControlService.instance.stop();
             engine.stop();
             await tester.pumpWidget(const SizedBox.shrink());
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 80)),
+            );
             await tester.pump(const Duration(seconds: 15));
             container.dispose();
             tester.view.resetPhysicalSize();
@@ -431,8 +436,12 @@ void main() {
           expect(find.text('أجهزة الأعضاء المرتبطة (1)'), findsOneWidget);
         } finally {
           debugDefaultBackendUrlOverride = null;
+          CloudControlService.instance.stop();
           engine.stop();
           await tester.pumpWidget(const SizedBox.shrink());
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 80)),
+          );
           await tester.pump(const Duration(seconds: 15));
           container.dispose();
           tester.view.resetPhysicalSize();

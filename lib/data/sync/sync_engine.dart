@@ -485,8 +485,13 @@ class SyncEngine {
     _timer ??= Timer.periodic(
       const Duration(seconds: 12),
       (_) async {
-        await processQueue();
-        await _checkDangerState();
+        if (!_started || generation != _generation) return;
+        try {
+          await processQueue();
+          await _checkDangerState();
+        } catch (_) {
+          if (_started && generation == _generation) rethrow;
+        }
       },
     );
 
@@ -494,12 +499,19 @@ class SyncEngine {
       if (!_started || generation != _generation) return;
       try {
         await _ensureCloudTransport();
+        if (!_started || generation != _generation) return;
         if (_cloudTransport != null) {
           await _periodicCloudPull();
         }
       } catch (_) {}
-      await _checkExpulsionAndAutoPurge();
-      await processQueue();
+      if (!_started || generation != _generation) return;
+      try {
+        await _checkExpulsionAndAutoPurge();
+        if (!_started || generation != _generation) return;
+        await processQueue();
+      } catch (_) {
+        if (_started && generation == _generation) rethrow;
+      }
     });
     // تفقد دوري كل 6 ساعات: هل طرأ طرد لنا، أو هناك أجهزة خاملة لنطرَدها تلقائياً.
     _maintenanceTimer ??= Timer.periodic(
