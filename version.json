@@ -1,1 +1,37 @@
-{"version": "3.98.67+382", "minSupported": "3.13.0", "sha256": "7ef2c2bff517b7245602ada5c05a3595acb83460f402971597f3a7fa50b247f2", "sha256Variants": {"arm64": "7ef2c2bff517b7245602ada5c05a3595acb83460f402971597f3a7fa50b247f2", "armv7": "a6b9db6478fbf51c5587c198733b08d4a298fc42bb91ca4e3100ce25e9c69f89", "windows": "5fc68f992a4fce9c316d93df1d5c0f4cc805cb935d2552678b51cb163f00ada0"}, "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest", "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk", "downloads": {"android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk", "androidVariants": {"arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk", "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"}, "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"}, "downloadsMirror": {"android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.67-382/Almohaseb-Plus-arm64.apk", "androidVariants": {"arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.67-382/Almohaseb-Plus-arm64.apk", "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.67-382/nexora-armv7.apk"}, "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.67-382/NexoraSetup.exe"}, "downloadsFallbackGithub": {"android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk", "androidVariants": {"arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk", "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"}, "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"}, "publishedAt": "2026-12-05T09:26:26Z", "notes": "• تحسين تنظيم الحسابات وعزل مساحات العمل السحابية عن الوضع المحلي، ومنع تكرار المنشآت، وحصر إدارة الأجهزة والكتالوج بالمالك مع دعم أجهزة متعددة للمالك.\n• تحديث واجهة الشاشة الرئيسية ببطاقات وصول سريع أفقية بحد أقصى صفّين، وإبراز أيقونة الإشعارات، وضبط تباين الألوان والوضع الليلي في مختلف الشاشات.\n• تطوير شاشة إدارة المنتجات بالبحث المدمج بالباركود، قائمة خيارات منظّمة، إخفاء التقييم المالي افتراضياً، وإضافة استيراد وتصدير ومشاركة كتالوج الأصناف (JSON/CSV/PDF).", "mirror": {"provider": "github-pages", "baseUrl": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.67-382", "reason": "github-primary"}}
+{
+  "version": "3.98.68+383",
+  "minSupported": "3.13.0",
+  "sha256": "1619bce81c6ac54ad78b2718a1179f8aca5f87b21a65165436dab4323fc2b0b0",
+  "sha256Variants": {
+    "arm64": "1619bce81c6ac54ad78b2718a1179f8aca5f87b21a65165436dab4323fc2b0b0",
+    "armv7": "312c720a948fa9a411bc078365316022db8b39cf0dca4802a9fb1568b0dd56cd"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.68-383/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.68-383/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.68-383/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.68-383/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-05T22:22:14Z",
+  "notes": "• إصلاح فتح شاشة إدارة الأجهزة للمالك من القائمة الجانبية ومنع إظهار رسالة التقييد بالوكيل خطأً.\n• دعم تعدد أجهزة المالك بنفس البريد بصفة المالك الكاملة ومنع أي تخفيض تلقائي أو يدوي للمالك إلى دور وكيل.\n• إزالة مسارات إدارة الأجهزة المكررة داخل الإعدادات والإبقاء على نقطة دخول موحّدة وآمنة للمالك فقط."
+}
