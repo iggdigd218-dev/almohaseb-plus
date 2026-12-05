@@ -67,7 +67,7 @@ class DeviceCard extends StatelessWidget {
         DateTime.now().difference(lastSeenDt) > const Duration(days: 30);
     final cloudOnline = lastSeenDt != null &&
         DateTime.now().difference(lastSeenDt) < const Duration(minutes: 5);
-    final role = isOwnerDevice
+    final role = isOwnerRow
         ? UserRole.admin
         : (userRole == null || userRole.isEmpty
             ? null
@@ -239,7 +239,7 @@ class DeviceCard extends StatelessWidget {
               const SizedBox(height: 8),
               Row(
                 children: [
-                  if (!isSelf && !isOwnerDevice && canManageMembers && onPermissions != null)
+                  if (!isSelf && !isOwnerRow && canManageMembers && onPermissions != null)
                     Expanded(
                       child: OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
@@ -307,7 +307,12 @@ class DeviceCard extends StatelessWidget {
       ));
     }
 
-    if (!expelled && !isSelf && canManageMembers && onPermissions != null) {
+    final isOwnerRow = ((data['is_owner'] as int?) ?? 0) == 1 || isOwnerDevice;
+    if (!expelled &&
+        !isSelf &&
+        !isOwnerRow &&
+        canManageMembers &&
+        onPermissions != null) {
       add('perms', Icons.verified_user_outlined, Colors.teal,
           context.tr('إدارة صلاحيات الجهاز'),
           enabled: !inactive);
@@ -317,7 +322,7 @@ class DeviceCard extends StatelessWidget {
           context.tr('تعديل اسم العضو'),
           enabled: !inactive);
     }
-    if (!expelled) {
+    if (!expelled && !isOwnerRow) {
       if (revoked) {
         add('restore', Icons.verified_user_outlined, Colors.green,
             context.tr('إعادة السماح (إلغاء الحظر)'),
@@ -327,15 +332,20 @@ class DeviceCard extends StatelessWidget {
             enabled: !isSelf);
       }
     }
-    if (!expelled && !isSelf && canManageMembers && onCloudLink != null && revoked) {
+    if (!expelled &&
+        !isSelf &&
+        !isOwnerRow &&
+        canManageMembers &&
+        onCloudLink != null &&
+        revoked) {
       add('cloudlink', Icons.cloud_sync_outlined, const Color(0xFF0EA5E9),
           context.tr('ربط العضو عبر السحابة'));
     }
-    if (!expelled && !isSelf && !isOwnerDevice) {
+    if (!expelled && !isSelf && !isOwnerRow) {
       add('expel', Icons.person_remove, Colors.red,
           context.tr('إزالة من المجموعة'));
     }
-    if (!isSelf && !isOwnerDevice && canManageMembers && onPurge != null) {
+    if (!isSelf && !isOwnerRow && canManageMembers && onPurge != null) {
       if (items.isNotEmpty) items.add(const PopupMenuDivider());
       add('purge', Icons.delete_forever, Colors.red.shade700,
           context.tr('حذف نهائي من السجل'));
@@ -440,6 +450,20 @@ Future<void> showDevicePermissionsDialog(
   WidgetRef ref,
   Map<String, Object?> device,
 ) async {
+  final repo = ref.read(repoProvider);
+  final devId = '${device['id'] ?? ''}'.trim();
+  final coOwners = await repo.coOwnerDeviceIds();
+  if (!context.mounted) return;
+  if (((device['is_owner'] as int?) ?? 0) == 1 ||
+      devId == repo.deviceId ||
+      coOwners.contains(devId)) {
+    showSnack(
+      context,
+      context.tr('لا يمكن خفض رتبة جهاز المالك أو وضعه كوكيل.'),
+      error: true,
+    );
+    return;
+  }
   final users = ref.read(usersProvider).valueOrNull ?? const <AppUser>[];
   final uid = device['user_id'] as int?;
   AppUser? current;
@@ -466,7 +490,6 @@ Future<void> showDevicePermissionsDialog(
     else
       ...defaultPerms(role).entries.where((e) => e.value).map((e) => e.key),
   };
-  final repo = ref.read(repoProvider);
   final engine = ref.read(syncEngineProvider);
 
   await showDialog<void>(

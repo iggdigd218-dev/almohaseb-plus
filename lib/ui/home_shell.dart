@@ -1368,14 +1368,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
   void _go(AppScreen s) {
     final user = ref.read(currentUserProvider).valueOrNull;
     final devRole = ref.read(deviceRoleProvider).valueOrNull?.role;
-    final canManageGroup =
-        ref.read(canManageGroupProvider).valueOrNull ?? false;
     final wsMode = ref.read(workspaceModeProvider).valueOrNull ?? 'standalone';
     final isOwnerAsync = ref.read(isOwnerProvider).valueOrNull;
     final isOwner = (wsMode == 'member') ? false : (isOwnerAsync ?? true);
-    final isDeputy = user?.role == UserRole.agent ||
-        devRole == UserRole.agent ||
-        canManageGroup;
+    final isDeputy = !isOwner &&
+        (user?.role == UserRole.agent || devRole == UserRole.agent);
     final isAdmin = isDeputy ||
         ((wsMode == 'member')
             ? false

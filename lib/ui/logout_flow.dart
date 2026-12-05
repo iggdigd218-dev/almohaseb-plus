@@ -250,6 +250,7 @@ Future<void> _adminLogout(
       devices = await repo.devices();
     } catch (_) {}
     final myDevId = repo.deviceId;
+    final coOwnerIds = await repo.coOwnerDeviceIds();
     final candidates = <_DeputyCandidate>[];
     final seenUserIds = <int>{};
     final seenEmails = <String>{};
@@ -257,7 +258,8 @@ Future<void> _adminLogout(
 
     for (final d in devices) {
       final devId = '${d['id'] ?? ''}'.trim();
-      final isDevOwner = ((d['is_owner'] ?? 0) as int) == 1;
+      final isDevOwner = ((d['is_owner'] ?? 0) as int) == 1 ||
+          coOwnerIds.contains(devId);
       final isPaired = ((d['is_paired'] as int?) ?? 0) == 1;
       final isRevoked = '${d['revoked_at'] ?? ''}'.trim().isNotEmpty ||
           '${d['expelled_at'] ?? ''}'.trim().isNotEmpty;
@@ -274,8 +276,10 @@ Future<void> _adminLogout(
           ? users.where((u) => u.id == dUid).firstOrNull
           : null;
       if (linkedUser != null && !linkedUser.active) continue;
+      if (linkedUser?.role == UserRole.admin) continue;
       final dRole =
           '${d['user_role'] ?? d['role'] ?? ''}'.trim().toLowerCase();
+      if (dRole == 'admin' || dRole == 'owner') continue;
       if (linkedUser?.role == UserRole.agent ||
           dRole == 'agent' ||
           dRole == 'proxy') {

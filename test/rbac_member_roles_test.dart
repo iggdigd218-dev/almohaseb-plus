@@ -213,7 +213,7 @@ void main() {
       expect(visibleScreens.contains(AppScreen.inventory), isTrue);
       expect(visibleScreens.contains(AppScreen.vouchers), isTrue);
 
-      // أولاً: المالك ينشئ مستخدم وكيل وجهاز عضو آخر على نفس المنشأة ثم نتحول لتمثيل جهاز الوكيل.
+      // أولاً: المالك يُمنع من تحويل جهازه الخاص إلى وكيل، ويرقّي جهاز عضو حقيقي فقط.
       final myDevId = repo.requireDeviceId;
       final now = DateTime.now().toIso8601String();
       await db.insert('devices', {
@@ -229,10 +229,36 @@ void main() {
         'updated_at': now,
       });
 
-      await repo.promoteToDeputy('', deviceId: myDevId);
+      await expectLater(
+        repo.promoteToDeputy('', deviceId: myDevId),
+        throwsA(isA<StateError>()),
+      );
+      await repo.promoteToDeputy('', deviceId: 'DEV-MEMBER-2');
 
       // محاكاة تشغيل التطبيق على جهاز الوكيل التابع (وضع عضو: is_owner = 0).
-      await db.update('devices', {'is_owner': 0}, where: 'id = ?', whereArgs: [myDevId]);
+      final agentUserId = await repo.saveUser(AppUser(
+        name: 'المدير',
+        role: UserRole.admin,
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      ));
+      expect(agentUserId, isPositive);
+      final deputyId = await repo.saveUser(AppUser(
+        name: 'وكيل المدير',
+        email: 'deputy@rbac.test',
+        role: UserRole.agent,
+        permissions: defaultPerms(UserRole.agent),
+        isMe: true,
+        createdAt: DateTime.now(),
+        updatedAt: DateTime.now(),
+      ));
+      await repo.setCurrentUser(deputyId);
+      await db.update(
+        'devices',
+        {'is_owner': 0, 'user_id': deputyId},
+        where: 'id = ?',
+        whereArgs: [myDevId],
+      );
       await db.insert(
         'sync_meta',
         {'key': 'workspaceMode', 'value': 'member'},

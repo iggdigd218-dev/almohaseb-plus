@@ -2225,14 +2225,16 @@ extension ApplyRemoteOp on Repo {
         final localSettings = await txn.query(
           'settings',
           where:
-              "key IN ('account.email', 'email', 'account.uid', 'account.lastOwnerUid')",
+              "key IN ('account.email', 'email', 'account.uid', 'account.lastOwnerUid', 'account.lastOwnerEmail')",
         );
         String localEmail = '';
         String localUid = '';
         for (final r in localSettings) {
           final k = '${r['key'] ?? ''}';
           final v = '${r['value'] ?? ''}'.trim();
-          if ((k == 'account.email' || k == 'email') &&
+          if ((k == 'account.email' ||
+                  k == 'email' ||
+                  k == 'account.lastOwnerEmail') &&
               localEmail.isEmpty &&
               v.isNotEmpty) {
             localEmail = v.toLowerCase();
@@ -2242,6 +2244,19 @@ extension ApplyRemoteOp on Repo {
             localUid = v;
           }
         }
+        final wsRows = await txn.query(
+          'workspaces',
+          columns: ['owner_email', 'owner_google_id'],
+          where: 'id = ?',
+          whereArgs: [op.workspaceId],
+          limit: 1,
+        );
+        final wsOwnerEmail = wsRows.isNotEmpty
+            ? '${wsRows.first['owner_email'] ?? ''}'.trim().toLowerCase()
+            : '';
+        final wsOwnerUid = wsRows.isNotEmpty
+            ? '${wsRows.first['owner_google_id'] ?? ''}'.trim()
+            : '';
         final modeRows = await txn.query(
           'sync_meta',
           where: "key = 'workspaceMode'",
@@ -2250,13 +2265,14 @@ extension ApplyRemoteOp on Repo {
         final localMode = modeRows.isNotEmpty
             ? '${modeRows.first['value'] ?? ''}'.trim()
             : '';
-        if (localMode != 'member') {
-          isSameOwnerAccountLocal = (incomingUid.isNotEmpty &&
-                  localUid.isNotEmpty &&
-                  incomingUid == localUid) ||
-              (incomingEmail.isNotEmpty &&
-                  localEmail.isNotEmpty &&
-                  incomingEmail == localEmail);
+        final uidMatch = incomingUid.isNotEmpty &&
+            ((localUid.isNotEmpty && incomingUid == localUid) ||
+                (wsOwnerUid.isNotEmpty && incomingUid == wsOwnerUid));
+        final emailMatch = incomingEmail.isNotEmpty &&
+            ((localEmail.isNotEmpty && incomingEmail == localEmail) ||
+                (wsOwnerEmail.isNotEmpty && incomingEmail == wsOwnerEmail));
+        if (localMode != 'member' || (wsOwnerEmail.isNotEmpty && emailMatch) || uidMatch) {
+          isSameOwnerAccountLocal = uidMatch || emailMatch;
         }
       }
 
