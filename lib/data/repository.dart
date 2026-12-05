@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -282,6 +281,10 @@ class Repo {
       if ((st0['account.type'] ?? '') == 'enterprise') {
         await checkAndAutoPromoteManager();
       }
+    } else if ((st0['account.email'] ?? st0['email'] ?? '').trim().isNotEmpty) {
+      // تعافٍ ذاتي عند الإقلاع: إذا علق جهاز المالك سابقاً في وضع member/agent
+      // مع تطابق بريده المسجّل مالكاً للمنشأة، يستعيد صفة المالك فوراً.
+      await checkAndAutoPromoteManager();
     }
 
     // 🛟 بذرة مستخدم مدير افتراضي في أول تشغيل (إذا كان جدول المستخدمين فارغًا).
@@ -592,9 +595,14 @@ class Repo {
               email.contains('@') &&
               (wsOwnerEmail.isEmpty || email.toLowerCase() == wsOwnerEmail)) ||
           (uidStr.isNotEmpty && wsOwnerUid.isNotEmpty && uidStr == wsOwnerUid);
+      final isExplicitRegisteredOwner =
+          (wsOwnerEmail.isNotEmpty &&
+                  email.isNotEmpty &&
+                  email.contains('@') &&
+                  email.toLowerCase() == wsOwnerEmail) ||
+              (wsOwnerUid.isNotEmpty && uidStr.isNotEmpty && uidStr == wsOwnerUid);
 
-      // إذا تم تخفيض هذا الجهاز رسمياً إلى «وكيل» بعد انتقال الإدارة لحساب مختلف:
-      // أما إذا كان الجهاز يحمل حساب المالك الموثق للمنشأة، فيتم مسح قفل التخفيض فوراً.
+      // إذا كان الجهاز يحمل حساب المالك الموثق للمنشأة، يُمسح أي قفل تخفيض قديم فوراً.
       final demotedMeta = await db.query(
         'sync_meta',
         where: "key = 'demotedToAgentBy'",
@@ -604,7 +612,7 @@ class Repo {
           ? '${demotedMeta.first['value'] ?? ''}'.trim()
           : '';
       if (demotedBy.isNotEmpty && demotedBy != ownId) {
-        if (isVerifiedSameOwner) {
+        if (isVerifiedSameOwner || isExplicitRegisteredOwner) {
           await db.delete('sync_meta', where: "key = 'demotedToAgentBy'");
         } else {
           return false;
@@ -645,13 +653,15 @@ class Repo {
       }
 
       // (F9-1: القاعدة السيادية) لا نعتمد على بادئات البريد النصية (cashier@/member@)؛
-      // العضو المنضم (rawMode == 'member') لا يترقى ذاتياً أبداً.
-      if (rawMode == 'member') {
+      // العضو المنضم (rawMode == 'member') لا يترقى ذاتياً أبداً — باستثناء التعافي
+      // الصريح لمالك المنشأة المسجل بـ owner_email / owner_google_id في جدول workspaces.
+      if (rawMode == 'member' && !isExplicitRegisteredOwner) {
         return false;
       }
 
-      final hasAuthenticatedOwnerEmail =
-          email.isNotEmpty && email.contains('@') && rawMode != 'member';
+      final hasAuthenticatedOwnerEmail = email.isNotEmpty &&
+          email.contains('@') &&
+          (rawMode != 'member' || isExplicitRegisteredOwner);
 
       if (!isCreator &&
           !hasAuthenticatedOwnerEmail &&
@@ -661,37 +671,9 @@ class Repo {
       }
 
       if (ownId != null) {
-        // تحويل أي مدير سابق في جدول الأجهزة إلى دور «وكيل» (agent) ليبقى المدير واحداً فقط
-        try {
-          final prevOwners = await db.query(
-            'devices',
-            columns: ['id', 'user_id'],
-            where: 'is_owner = 1 AND id != ?',
-            whereArgs: [ownId],
-          );
-          final agentPermStr = defaultPerms(UserRole.agent)
-              .entries
-              .where((e) => e.value)
-              .map((e) => e.key)
-              .join(',');
-          for (final po in prevOwners) {
-            final pUid = po['user_id'] as int?;
-            if (pUid != null) {
-              await db.update(
-                'users',
-                {
-                  'role': 'agent',
-                  'permissions': agentPermStr,
-                  'active': 1,
-                  'updated_at': now,
-                },
-                where: 'id = ? AND COALESCE(is_me, 0) = 0',
-                whereArgs: [pUid],
-              );
-            }
-          }
-        } catch (_) {}
-
+        // ملاحظة معمارية: يُمنع تحويل أي جهاز أو مستخدم آخر إلى دور «وكيل» تلقائياً؛
+        // نكتفي بضبط صف جهازنا المحلي is_owner = 1 والإبقاء على بقية الصفوف المحلية
+        // بـ is_owner = 0 (مع حفظ الأجهزة الشريكة للمالك في coOwnerDeviceIds).
         await db.update(
           'devices',
           {
@@ -704,7 +686,7 @@ class Repo {
           where: 'id = ?',
           whereArgs: [ownId],
         );
-        // (2026-09-30) حماية سيادية: المدير واحد فقط في المجموعة — لا يجوز لأي جهاز آخر أن يكون مديراً
+        // (2026-09-30) حماية سيادية: صف واحد محلي is_owner = 1 للجهاز النشط فقط.
         await db.update(
           'devices',
           {'is_owner': 0, 'updated_at': now},
@@ -854,6 +836,29 @@ class Repo {
   /// هل يحق لهذا الجهاز إدارة المجموعة وأعضائها؟
   /// متاح لمالك المنشأة (المدير العام) فقط — الوكيل محظور من إدارة الأجهزة والدعوات.
   Future<bool> canManageGroup() async => await isWorkspaceOwner();
+
+  /// قائمة معرفات أجهزة المالك الشريكة المعتمدة لنفس حساب المدير (من `coOwnerDeviceIds`).
+  Future<Set<String>> coOwnerDeviceIds() async {
+    try {
+      final db = await _db;
+      final rows = await db.query(
+        'sync_meta',
+        columns: ['value'],
+        where: "key = 'coOwnerDeviceIds'",
+        limit: 1,
+      );
+      if (rows.isEmpty) return const <String>{};
+      final raw = '${rows.first['value'] ?? ''}'.trim();
+      if (raw.isEmpty) return const <String>{};
+      return raw
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toSet();
+    } catch (_) {
+      return const <String>{};
+    }
+  }
 
   /// الجهاز الذي نحن عليه الآن (سجلنا في جدول devices).
   Future<Map<String, Object?>?> ownDeviceRow() async {
@@ -4215,22 +4220,56 @@ class Repo {
   }) async {
     await _ensureOwnerDeviceForManagement();
     final em = email.trim().toLowerCase();
+    final db = await _db;
+    final st = await settings();
+    final wsRows = await db.query(
+      'workspaces',
+      columns: ['owner_email'],
+      where: 'id = ?',
+      whereArgs: [requireWorkspaceId],
+      limit: 1,
+    );
+    final ownerEmail = ((wsRows.isNotEmpty ? wsRows.first['owner_email'] : null) ??
+            st['account.email'] ??
+            st['email'] ??
+            '')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final coOwners = await coOwnerDeviceIds();
+    final cleanDevId = (deviceId ?? '').trim();
+    if (cleanDevId.isNotEmpty) {
+      if (cleanDevId == _deviceId || coOwners.contains(cleanDevId)) {
+        throw StateError('لا يمكن وضع جهاز المدير أو أي جهاز مرتبط بحساب المدير كوكيل.');
+      }
+      final targetDev = await db.query(
+        'devices',
+        columns: ['is_owner'],
+        where: 'id = ?',
+        whereArgs: [cleanDevId],
+        limit: 1,
+      );
+      if (targetDev.isNotEmpty &&
+          ((targetDev.first['is_owner'] as num?)?.toInt() ?? 0) == 1) {
+        throw StateError('لا يمكن وضع جهاز المالك كوكيل.');
+      }
+    }
+    if (em.isNotEmpty && ownerEmail.isNotEmpty && em == ownerEmail) {
+      throw StateError('لا يمكن وضع حساب المالك كوكيل.');
+    }
     final fullPerms = defaultPerms(UserRole.agent)
         .entries
         .where((e) => e.value)
         .map((e) => e.key)
         .toSet();
     final full = fullPerms.join(',');
-    final db = await _db;
 
-    if (deviceId != null && deviceId.trim().isNotEmpty) {
-      try {
-        await setDevicePermissions(
-          deviceId.trim(),
-          UserRole.agent,
-          fullPerms,
-        );
-      } catch (_) {}
+    if (cleanDevId.isNotEmpty) {
+      await setDevicePermissions(
+        cleanDevId,
+        UserRole.agent,
+        fullPerms,
+      );
     }
 
     List<Map<String, Object?>> rows = const [];
@@ -4244,6 +4283,14 @@ class Repo {
     }
     int? resolvedUid = userId;
     if (rows.isNotEmpty) {
+      final isMeRow = ((rows.first['is_me'] as num?)?.toInt() ?? 0) == 1;
+      final roleRow = '${rows.first['role'] ?? ''}'.trim();
+      final rowEmail = '${rows.first['email'] ?? ''}'.trim().toLowerCase();
+      if (isMeRow ||
+          roleRow == UserRole.admin.code ||
+          (rowEmail.isNotEmpty && ownerEmail.isNotEmpty && rowEmail == ownerEmail)) {
+        throw StateError('لا يمكن خفض رتبة المدير العام إلى وكيل.');
+      }
       final uid = rows.first['id'] as int?;
       resolvedUid = uid ?? resolvedUid;
       // (W-1 ذرّية) الترقية وقراءة الرجوع وعملية المزامنة في معاملة
@@ -5119,7 +5166,10 @@ class Repo {
             whereArgs: [u.id],
             limit: 1);
 
-        if (u.role != UserRole.admin && otherAdmin.isEmpty) {
+        // على جهاز المالك: لا يجوز أبداً بقاء المستخدم الرئيسي (is_me=1) بدور «وكيل»،
+        // ويُلأم أي دور غير admin تلقائياً عند غياب مدير آخر.
+        if (u.role == UserRole.agent ||
+            (u.role != UserRole.admin && otherAdmin.isEmpty)) {
           final adminPerms = defaultPerms(UserRole.admin).keys.join(',');
           patch['role'] = UserRole.admin.code;
           patch['permissions'] = adminPerms;
@@ -5610,6 +5660,22 @@ class Repo {
   }) async {
     await _ensureOwnerDeviceForManagement();
     final db = await _db;
+    final cleanDevId = deviceId.trim();
+    final coOwners = await coOwnerDeviceIds();
+    if (cleanDevId == _deviceId || coOwners.contains(cleanDevId)) {
+      throw StateError('لا يمكن تغيير دور جهاز المالك أو الأجهزة المرتبطة بحساب المدير.');
+    }
+    final targetDevRow = await db.query(
+      'devices',
+      columns: ['is_owner'],
+      where: 'id = ?',
+      whereArgs: [cleanDevId],
+      limit: 1,
+    );
+    if (targetDevRow.isNotEmpty &&
+        ((targetDevRow.first['is_owner'] as num?)?.toInt() ?? 0) == 1) {
+      throw StateError('لا يمكن تغيير دور جهاز المالك أو وضعه كوكيل.');
+    }
     // حظر ربط جهاز عضو بحساب مدير النظام الرئيسي
     if (assignUser && userId != null) {
       final u = await db.query('users', where: 'id = ?', whereArgs: [userId], limit: 1);
@@ -5665,6 +5731,12 @@ class Repo {
       limit: 1,
     );
     if (dev.isEmpty) throw StateError('الجهاز غير موجود.');
+    final coOwners = await coOwnerDeviceIds();
+    if (((dev.first['is_owner'] as num?)?.toInt() ?? 0) == 1 ||
+        deviceId == _deviceId ||
+        coOwners.contains(deviceId)) {
+      throw StateError('لا يمكن خفض رتبة جهاز المالك أو وضعه كوكيل.');
+    }
     final devName = (dev.first['name'] as String?)?.trim().isNotEmpty == true
         ? (dev.first['name'] as String)
         : 'جهاز';
@@ -11004,29 +11076,8 @@ class Repo {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
 
-      // تحويل أي جهاز مدير سابق إلى دور «وكيل» (agent) ليبقى المدير واحداً فقط
-      final agentPermStr = defaultPerms(UserRole.agent)
-          .entries
-          .where((e) => e.value)
-          .map((e) => e.key)
-          .join(',');
-      for (final po in prevOwnerRows) {
-        final pUid = po['user_id'] as int?;
-        if (pUid != null) {
-          await txn.update(
-            'users',
-            {
-              'role': 'agent',
-              'permissions': agentPermStr,
-              'active': 1,
-              'updated_at': now,
-            },
-            where: 'id = ? AND COALESCE(is_me, 0) = 0',
-            whereArgs: [pUid],
-          );
-        }
-      }
-
+      // يُمنع تماماً تحويل أي جهاز أو مستخدم إلى دور «وكيل» تلقائياً؛
+      // كل أجهزة المدير تبقى مدراء شريكة دون تخفيض رتبة أي طرف.
       await txn.update(
         'devices',
         {
@@ -11039,7 +11090,7 @@ class Repo {
         where: 'id = ?',
         whereArgs: [ownId],
       );
-      // (2026-09-30) المدير واحد فقط في المجموعة: لا يجوز لأي جهاز آخر أن يكون مديراً
+      // (2026-09-30) صف واحد محلي is_owner = 1 للجهاز النشط فقط.
       await txn.update(
         'devices',
         {'is_owner': 0, 'updated_at': now},
@@ -11089,77 +11140,6 @@ class Repo {
           final prevOwnerId = prevOwnerRows.isNotEmpty
               ? '${prevOwnerRows.first['id'] ?? ''}'
               : '';
-          if (prevOwnerId.isNotEmpty && prevOwnerId != ownId) {
-            final ownerEmail =
-                (stAfter['account.email'] ?? stAfter['account.lastOwnerEmail'] ?? '')
-                    .trim()
-                    .toLowerCase();
-            final ownerUid =
-                (stAfter['account.uid'] ?? stAfter['account.lastOwnerUid'] ?? '')
-                    .trim();
-            final wsRows = await db.query(
-              'workspaces',
-              columns: ['owner_email', 'owner_google_id'],
-              where: 'id = ?',
-              whereArgs: [ws],
-              limit: 1,
-            );
-            final wsOwnerEmail = wsRows.isNotEmpty
-                ? '${wsRows.first['owner_email'] ?? ''}'.trim().toLowerCase()
-                : '';
-            final wsOwnerUid = wsRows.isNotEmpty
-                ? '${wsRows.first['owner_google_id'] ?? ''}'.trim()
-                : '';
-            final isSameRegisteredOwner = (ownerUid.isNotEmpty &&
-                    wsOwnerUid.isNotEmpty &&
-                    ownerUid == wsOwnerUid) ||
-                (ownerEmail.isNotEmpty &&
-                    wsOwnerEmail.isNotEmpty &&
-                    ownerEmail == wsOwnerEmail);
-            if (!isSameRegisteredOwner) {
-              final sigPayload =
-                  '$ws|$ownId|$prevOwnerId|$ownerEmail|$ownerUid';
-              final sigKey = utf8.encode(
-                  'nexora-sovereign-takeover-v1:$ws:$ownerEmail:$ownerUid');
-              final takeoverSig = Hmac(sha256, sigKey)
-                  .convert(utf8.encode(sigPayload))
-                  .toString();
-              // (دفعة التدقيق) توكن المصادقة الحقيقي: المستقبِلات المحصّنة
-              // لا تقبل email_takeover إلا عبر تحقق Firebase الفعلي
-              // (accounts:lookup). بقي takeover_signature للتوافق مع
-              // الأجهزة التي لم تُحدَّث بعد فقط.
-              String takeoverToken = '';
-              try {
-                takeoverToken = await FirebaseAuthRest.cloudIdToken() ?? '';
-              } catch (_) {}
-              await queueOperation(
-                entityType: EntityKind.setting,
-                entityId: 'ownershipTransfer',
-                opType: OpKind.settings,
-                payload: {
-                  'key': 'ownershipTransfer',
-                  'value': jsonEncode({
-                    'owner_device_id': ownId,
-                    'owner_user_id': _currentUserId,
-                    'previous_owner_device_id': prevOwnerId,
-                    'email_takeover': true,
-                    'owner_email': ownerEmail,
-                    'owner_uid': ownerUid,
-                    'takeover_signature': takeoverSig,
-                    'verified_claim': takeoverToken,
-                    'demote_previous_to': 'agent',
-                    'at': now,
-                  }),
-                },
-              );
-              await CloudJoin.demotePreviousOwnersInCloud(
-                this,
-                backendUrl: url,
-                workspaceId: ws,
-                currentOwnerDeviceId: ownId,
-              ).timeout(const Duration(seconds: 6));
-            }
-          }
           await CloudJoin.registerCreatorIfAbsent(
             this,
             backendUrl: url,

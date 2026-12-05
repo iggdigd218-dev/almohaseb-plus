@@ -3292,6 +3292,11 @@ class CloudJoin {
             : 0;
         final syncCursorAdvanced =
             devIdStr == ourId && localDeviceSyncMs > remoteDeviceSyncMs;
+        final staleCloudOwnerFlag = devIdStr == ourId &&
+            isTargetOwner &&
+            remoteEntry is Map &&
+            ('${remoteEntry['is_owner'] ?? 0}' != '1' ||
+                '${remoteEntry['role'] ?? ''}' != 'owner');
         final missingOrRevokedInCloud = remote == null ||
             remoteEntry is! Map ||
             '${remoteEntry['revoked_at'] ?? ''}'.isNotEmpty ||
@@ -3300,6 +3305,7 @@ class CloudJoin {
             '${remoteEntry['user_role'] ?? ''}' != '${d['user_role'] ?? ''}' ||
             '${remoteEntry['user_permissions'] ?? ''}' != '${d['user_permissions'] ?? ''}' ||
             '${remoteEntry['user_id'] ?? ''}' != '${d['user_id'] ?? ''}' ||
+            staleCloudOwnerFlag ||
             syncCursorAdvanced;
         if (!missingOrRevokedInCloud && upd.compareTo(lastPush) <= 0) continue;
         final map = _safeDeviceRow(Map<String, Object?>.from(d));
@@ -3371,6 +3377,11 @@ class CloudJoin {
           final selfUid =
               (stRoster['account.uid'] ?? stRoster['account.lastOwnerUid'] ?? '')
                   .trim();
+          if (isTargetOwner) {
+            map['is_owner'] = 1;
+            map['role'] = 'owner';
+            map['user_role'] = 'admin';
+          }
           if (selfEmail.isNotEmpty) {
             map['email'] = selfEmail;
             if (isTargetOwner) map['owner_email'] = selfEmail;
@@ -5250,7 +5261,7 @@ class CloudJoin {
             (ourUid.isNotEmpty &&
                 wsOwnerUid.isNotEmpty &&
                 ourUid == wsOwnerUid));
-    var isOwnerDevice = await repo.isWorkspaceOwner();
+    final isOwnerDevice = await repo.isWorkspaceOwner();
     final rows = await db.query('devices');
     final now = DateTime.now().toIso8601String();
     var fixed = 0;
@@ -5292,79 +5303,38 @@ class CloudJoin {
       );
     } catch (_) {}
 
-    // ══ (قاعدة المدير الواحد الفعّال — مع استثناء أجهزة نفس المالك الموثق ببريده/معرفه) ══
-    if (isOwnerDevice && ourId.isNotEmpty && !isAuthenticatedSameOwner) {
-      String cloudOwnerId = '';
-      for (final e in roster.entries) {
-        final rId = Uri.decodeComponent(e.key);
-        if (rId.isEmpty || rId == ourId) continue;
-        final d = e.value;
-        if (d is Map &&
-            active(d) &&
-            (d['is_owner'] == 1 ||
-                d['is_owner'] == true ||
-                '${d['is_owner'] ?? 0}' == '1')) {
-          cloudOwnerId = rId;
-          break;
-        }
-      }
-      final ourCloudEntry = roster[ourId];
-      final ourCloudDemoted = ourCloudEntry is Map &&
-          (ourCloudEntry['is_owner'] == 0 ||
-              '${ourCloudEntry['is_owner'] ?? 0}' == '0') &&
-          '${ourCloudEntry['user_role'] ?? ourCloudEntry['role'] ?? ''}' ==
-              'agent';
-      if (cloudOwnerId.isNotEmpty && ourCloudDemoted) {
-        try {
-          final agentPermStr = defaultPerms(UserRole.agent)
-              .entries
-              .where((e) => e.value)
-              .map((e) => e.key)
-              .join(',');
-          await db.transaction((txn) async {
-            await txn.update('devices', {'is_owner': 0, 'updated_at': now});
-            await txn.update(
-              'devices',
-              {'is_owner': 1, 'is_paired': 1, 'updated_at': now},
-              where: 'id = ?',
-              whereArgs: [cloudOwnerId],
-            );
-            await txn.insert(
-              'sync_meta',
-              {'key': 'workspaceMode', 'value': 'member'},
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
-            await txn.insert(
-              'sync_meta',
-              {'key': 'ownerDeviceId', 'value': cloudOwnerId},
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
-            await txn.insert(
-              'sync_meta',
-              {'key': 'demotedToAgentBy', 'value': cloudOwnerId},
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
-            await txn.insert(
-              'settings',
-              {'key': 'creatorDeviceId', 'value': cloudOwnerId},
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
-            await txn.update(
-              'users',
-              {
-                'role': 'agent',
-                'permissions': agentPermStr,
-                'active': 1,
-                'deleted_at': '',
-                'updated_at': now,
-              },
-              where: 'is_me = 1',
-            );
-          });
-          isOwnerDevice = false;
+    // ══ (تمكين تعدد أجهزة المالك + منع التخفيض التلقائي إلى وكيل) ══
+    // يُحظر تخفيض أي جهاز أو تحويله تلقائياً إلى دور «وكيل» (agent)؛
+    // وإذا كان الجهاز متطابقاً مع حساب المالك الموثق تتطهر أي آثار تخفيض قديمة.
+    if (isAuthenticatedSameOwner && ourId.isNotEmpty) {
+      try {
+        await db.delete('sync_meta', where: "key = 'demotedToAgentBy'");
+        if (!isOwnerDevice) {
+          await db.insert(
+            'sync_meta',
+            {'key': 'workspaceMode', 'value': 'host'},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          await db.insert(
+            'sync_meta',
+            {'key': 'ownerDeviceId', 'value': ourId},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          await db.update(
+            'devices',
+            {'is_owner': 1, 'is_paired': 1, 'revoked_at': '', 'expelled_at': '', 'updated_at': now},
+            where: 'id = ?',
+            whereArgs: [ourId],
+          );
+          await db.update(
+            'devices',
+            {'is_owner': 0, 'updated_at': now},
+            where: 'id != ?',
+            whereArgs: [ourId],
+          );
           fixed++;
-        } catch (_) {}
-      }
+        }
+      } catch (_) {}
     }
 
     // ══ (2026-09-29 — قانون شاشة إدارة المجموعة: لا أشباح في السحابة) ══

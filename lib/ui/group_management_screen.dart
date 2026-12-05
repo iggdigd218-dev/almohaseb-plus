@@ -70,11 +70,9 @@ class _State extends ConsumerState<GroupManagementScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // حارس صلاحيات: مالك المنشأة فقط (الوكيل محظور من إدارة الأجهزة والدعوات).
+    // حارس صلاحيات: مالك المنشأة فقط (الأعضاء والوكلاء محظورون من إدارة الأجهزة والدعوات).
     final isOwnerAsync = ref.watch(isOwnerProvider);
     final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
-    final user = ref.watch(currentUserProvider).valueOrNull;
-    final devRole = ref.watch(deviceRoleProvider).valueOrNull?.role;
     return isOwnerAsync.when(
       loading: () =>
           const Scaffold(body: Center(child: CircularProgressIndicator())),
@@ -89,10 +87,7 @@ class _State extends ConsumerState<GroupManagementScreen> {
         ),
       ),
       data: (isOwner) {
-        final allowed = isOwner &&
-            wsMode != 'member' &&
-            user?.role != UserRole.agent &&
-            devRole != UserRole.agent;
+        final allowed = isOwner && wsMode != 'member';
         if (!allowed) {
           return Scaffold(
             appBar: widget.embedded
@@ -288,6 +283,9 @@ class _DevicesTabState extends ConsumerState<_DevicesTab> {
   Widget build(BuildContext context) {
     final devicesAsync = ref.watch(devicesProvider);
     final usersAsync = ref.watch(usersProvider);
+    final isCurrentOwner = ref.watch(isOwnerProvider).valueOrNull ?? true;
+    final coOwnerIds =
+        ref.watch(coOwnerDeviceIdsProvider).valueOrNull ?? const <String>{};
     // (3.98.39 / الملاحظة 1) الاسم المخصّص للمالك من هوية المنشأة —
     // يظهر في بطاقة المالك ولا يرتد إلى «المدير 🫡».
     final ownerNameAsync = ref.watch(ownerDisplayNameProvider);
@@ -328,13 +326,26 @@ class _DevicesTabState extends ConsumerState<_DevicesTab> {
           builder: (ctx) {
             final own = initialOwn;
             final ownId = (own?['id'] as String?) ?? myDevId ?? hostId;
-            final amITheOwner =
-                own != null && ((own['is_owner'] ?? 0) as int) == 1;
+            final amITheOwner = isCurrentOwner ||
+                (own != null && ((own['is_owner'] ?? 0) as int) == 1) ||
+                (ownId != null && coOwnerIds.contains(ownId));
             final canManageMembers = amITheOwner;
+            bool isOwnerEntry(Map<String, Object?> d) {
+              final dId = '${d['id'] ?? ''}'.trim();
+              return ((d['is_owner'] ?? 0) as int) == 1 ||
+                  coOwnerIds.contains(dId);
+            }
+
+            final coOwnerDevices = list
+                .where((d) =>
+                    d['id'] != ownId &&
+                    isOwnerEntry(d) &&
+                    '${d['expelled_at'] ?? ''}'.trim().isEmpty)
+                .toList();
             final memberDevices = list
                 .where((d) =>
                     d['id'] != ownId &&
-                    ((d['is_owner'] ?? 0) as int) != 1 &&
+                    !isOwnerEntry(d) &&
                     '${d['expelled_at'] ?? ''}'.trim().isEmpty)
                 .toList();
 
@@ -470,6 +481,70 @@ class _DevicesTabState extends ConsumerState<_DevicesTab> {
                     ),
                   ),
                   const SizedBox(height: 14),
+
+                  if (coOwnerDevices.isNotEmpty) ...[
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            context.tr(
+                              'أجهزة المدير المرتبطة (${coOwnerDevices.length})',
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    for (final d in coOwnerDevices)
+                      DeviceCard(
+                        data: d,
+                        users: (usersAsync.valueOrNull ?? const <AppUser>[])
+                            .cast<AppUser>(),
+                        isSelf: d['id'] == ownId,
+                        isOwnerDevice: true,
+                        canManageMembers: canManageMembers,
+                        onAssign: (_) async {},
+                        onRevoke: () {},
+                        onRestore: () {},
+                        onExpel: () {},
+                        onRename: () async {
+                          final currentUnified = resolveMemberUnifiedName(
+                            deviceName: d['name'] as String?,
+                            userName: d['user_name'] as String?,
+                            isOwner: true,
+                            fallback: '',
+                          );
+                          final name = await promptDialog(
+                            context,
+                            title: 'تعديل اسم الجهاز',
+                            initial: currentUnified,
+                            label: 'اسم الجهاز',
+                          );
+                          if (name == null || name.trim().isEmpty) return;
+                          try {
+                            final trimmed = name.trim();
+                            await repo.renameDevice(
+                                d['id'] as String, trimmed);
+                            await engine.broadcastRosterChange();
+                            await engine.pushMemberDeviceName(
+                                d['id'] as String, trimmed);
+                            Sfx.success();
+                            safeBump();
+                          } catch (e) {
+                            debugPrint('renameCoOwner error: $e');
+                            Sfx.error();
+                          }
+                        },
+                      ),
+                    const SizedBox(height: 14),
+                  ],
 
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,

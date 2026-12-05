@@ -974,6 +974,19 @@ final canManageGroupProvider = FutureProvider<bool>((ref) async {
   }
 });
 
+/// قائمة معرفات الأجهزة الأخرى المسجلة لنفس حساب المدير كمالك شريك.
+final coOwnerDeviceIdsProvider = FutureProvider<Set<String>>((ref) async {
+  ref.watch(refreshProvider);
+  final repo = ref.read(repoProvider);
+  try {
+    return await repo
+        .coOwnerDeviceIds()
+        .timeout(const Duration(seconds: 6), onTimeout: () => const <String>{});
+  } catch (_) {
+    return const <String>{};
+  }
+});
+
 /// (3.70.0 — التجديد البصري) هل يوجد حساب Google موثق (جدول google_auth)؟
 /// بوابة أمان: ربط الأعضاء/رموز الدعوة وعرض «إدارة المجموعة» في الدرج.
 final googleLinkedProvider = FutureProvider<bool>((ref) async {

@@ -30,7 +30,6 @@ import 'appearance_screen.dart';
 import 'join_approval_flow.dart' show startJoinApprovalFlow;
 import 'package:url_launcher/url_launcher.dart';
 import 'logout_flow.dart' show showLogoutRequestsSheet, showSecuredLogout;
-import 'group_management_screen.dart';
 import 'support_chat_screen.dart';
 import 'gemini_assistant_sheet.dart';
 import 'widgets.dart';
@@ -912,43 +911,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             ),
                             const SizedBox(height: 12),
                           ],
-                          // مسار الترقية من الوضع المستقل: تفعيل المزامنة وربط أجهزة —
-                          // يفتح معالج إنشاء المجموعة (يصبح هذا الجهاز مضيفاً) دون أي
-                          // فقدان للبيانات المحلية القائمة.
-                          // (قانون 2026-09-19) إنشاء المجموعات لحساب المؤسسة فقط —
-                          // إعدادات الفردي محصورة ولا يظهر له هذا المسار إطلاقاً.
-                          if (wsMode == 'standalone' && !isIndividual && hasEmailLinked) ...[
-                            const SizedBox(height: 18),
-                            _Collapsible(
-                              title: 'المزامنة وربط الأجهزة',
-                              icon: Icons.hub_outlined,
-                              color: const Color(0xFF7C3AED),
-                              children: [
-                                Card(
-                                  child: ListTile(
-                                    leading: const Icon(Icons.sync_alt_rounded,
-                                        color: Color(0xFF7C3AED)),
-                                    title: const Text(
-                                        'تفعيل المزامنة وربط أجهزة أخرى'),
-                                    subtitle: const Text(
-                                      'حوّل هذا الجهاز إلى مضيف مجموعة واربط أجهزة '
-                                      'الكاشير والمحاسبين — كل بياناتك الحالية تبقى '
-                                      'كما هي وتُزامَن للأجهزة الجديدة.',
-                                      style: TextStyle(
-                                          fontSize: 11.5, height: 1.5),
-                                    ),
-                                    trailing: const Icon(Icons.chevron_left),
-                                    onTap: () => Navigator.of(context).push(
-                                      MaterialPageRoute(
-                                        builder: (_) =>
-                                            const GroupManagementScreen(),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
                           // (الزر العائم) أندرويد فقط: فقاعة الاستعلام والبيع
                           // السريع فوق التطبيقات الأخرى + بلاطة الستارة.
                           if (PlatformInfo.isAndroid) ...[
@@ -986,39 +948,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               children: [SubscriptionDetailsSection()],
                             ),
                           ],
-                          // (إدارة الموظفين) إدارة الأعضاء وطلبات الخروج — لمالك المنشأة فقط
+                          // (إدارة الموظفين) طلبات الخروج وإشعارات الأجهزة — لمالك المنشأة فقط
                           if (wsMode != 'standalone' &&
+                              wsMode != 'member' &&
                               wsOwner &&
-                              !isIndividual &&
-                              userRole != UserRole.agent) ...[
+                              !isIndividual) ...[
                             const SizedBox(height: 18),
                             _Collapsible(
                               title: 'إدارة الموظفين',
                               icon: Icons.badge_outlined,
                               color: const Color(0xFF0284C7),
                               children: [
-                                Card(
-                                  child: ListTile(
-                                    leading: const Icon(
-                                      Icons.groups_outlined,
-                                      color: Color(0xFF7C3AED),
-                                    ),
-                                    title: const Text('إدارة الأجهزة والموظفين والصلاحيات'),
-                                    subtitle: const Text(
-                                      'إدارة الأجهزة، تحديد الأدوار والصلاحيات، الحظر أو الطرد، وربط أعضاء جدد.',
-                                      style: TextStyle(
-                                          fontSize: 11.5, height: 1.5),
-                                    ),
-                                    trailing: const Icon(Icons.chevron_left),
-                                    onTap: () => Navigator.of(context).push(
-                                      MaterialPageRoute(
-                                        builder: (_) =>
-                                            const GroupManagementScreen(),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
                                 Card(
                                   child: ListTile(
                                     leading: const Icon(
