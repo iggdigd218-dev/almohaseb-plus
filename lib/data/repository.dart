@@ -5085,8 +5085,8 @@ class Repo {
     final isOwner = await isWorkspaceOwner();
     final db = await _db;
 
-    // ══ (2026-09-29) في وضع العضو: هوية المستخدم وصلاحياته تتبع ما يُعيّنه المدير للجهاز حصراً ══
-    if (mode == 'member' && !isOwner) {
+    // ══ (2026-09-29) في وضع العضو أو أي جهاز غير مالك: هوية المستخدم وصلاحياته تتبع ما يُعيّنه المدير للجهاز حصراً ══
+    if (!isOwner || mode == 'member') {
       final assigned = await deviceAssignedUser();
       if (assigned != null) {
         if (!assigned.isMe && assigned.id != null) {

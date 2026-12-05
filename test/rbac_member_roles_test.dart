@@ -233,6 +233,11 @@ void main() {
 
       // محاكاة تشغيل التطبيق على جهاز الوكيل التابع (وضع عضو: is_owner = 0).
       await db.update('devices', {'is_owner': 0}, where: 'id = ?', whereArgs: [myDevId]);
+      await db.insert(
+        'sync_meta',
+        {'key': 'workspaceMode', 'value': 'member'},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
       await repo.setSetting('workspaceMode', 'member');
 
       expect(await repo.isWorkspaceOwner(), isFalse);
