@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format.dart';
 import '../../core/sfx.dart';
+import '../../core/theme.dart';
 import '../../data/providers.dart';
 import '../../data/sync/error_localization_mapper.dart';
 import '../../data/sync/sync_diagnostics.dart';

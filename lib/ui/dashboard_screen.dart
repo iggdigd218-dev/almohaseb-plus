@@ -543,7 +543,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                clipBehavior: Clip.none,
                 children: [
                   slotWidget(topIndex),
                   if (rowCount == 2) ...[

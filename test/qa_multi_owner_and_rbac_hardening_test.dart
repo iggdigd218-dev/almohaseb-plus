@@ -6,7 +6,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:nexora_app/core/cloud_config.dart';
 import 'package:nexora_app/core/database.dart';
-import 'package:nexora_app/core/models.dart';
 import 'package:nexora_app/data/repository.dart';
 import 'package:nexora_app/data/sync/account_workspace.dart';
 import 'package:nexora_app/data/sync/apply_remote.dart';
@@ -274,7 +273,7 @@ void main() {
     final resolver = ConflictResolver();
 
     // 1) تحديث آمن لاسم المدير من جهازه الشريك DEV-OWN-2 (role=admin, active=1)
-    final safeUpdate = SyncOperation(
+    const safeUpdate = SyncOperation(
       id: 'OP-SAFE-PROF',
       deviceId: 'DEV-OWN-2',
       workspaceId: wsId,
@@ -303,7 +302,7 @@ void main() {
     expect(userAfterSafe['role'], 'admin');
 
     // 2) رفض محاولة خفض رتبة المدير حتى لو جاءت من أي جهاز
-    final demoteOp = SyncOperation(
+    const demoteOp = SyncOperation(
       id: 'OP-DEMOTE-ADMIN',
       deviceId: 'DEV-OWN-2',
       workspaceId: wsId,

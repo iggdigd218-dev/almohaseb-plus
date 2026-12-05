@@ -533,7 +533,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
         ref.read(repoProvider),
         File(path),
         engine: engine,
-        subscription: subscription,
+        sub: subscription,
       );
       bump(ref);
       if (mounted) {

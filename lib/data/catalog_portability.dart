@@ -6,8 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/accounting.dart';
 import '../core/format.dart';
 import '../core/models.dart';
 import '../core/pdf_fonts.dart';
@@ -856,14 +858,12 @@ class CatalogPortabilityService {
                     children: [
                       _pdfCell(Fmt.qty(activeItems[i].quantity)),
                       _pdfCell(
-                        Fmt.money(activeItems[i].sellPrice,
-                            activeItems[i].currency),
+                        '${Fmt.money(activeItems[i].sellPrice, _currencyDecimals(activeItems[i].currency))} ${activeItems[i].currency}',
                         bold: true,
                       ),
                       if (includeBuyPrice)
                         _pdfCell(
-                          Fmt.money(activeItems[i].buyPrice,
-                              activeItems[i].currency),
+                          '${Fmt.money(activeItems[i].buyPrice, _currencyDecimals(activeItems[i].currency))} ${activeItems[i].currency}',
                         ),
                       _pdfCell(PdfFonts.sanitize(activeItems[i].unit)),
                       _pdfCell(
@@ -890,6 +890,13 @@ class CatalogPortabilityService {
     );
 
     return doc.save();
+  }
+
+  static int _currencyDecimals(String code) {
+    for (final c in kDefaultCurrencies) {
+      if (c.code == code) return c.decimal;
+    }
+    return 2;
   }
 
   static pw.Widget _pdfCell(

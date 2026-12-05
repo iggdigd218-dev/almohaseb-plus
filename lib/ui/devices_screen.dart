@@ -145,6 +145,7 @@ class DeviceCard extends StatelessWidget {
 
     final metadataItems = <Widget>[
       _smallLabel(
+        context,
         context.tr('البصمة'),
         (data['id'] as String? ?? '').length > 10
             ? (data['id'] as String).substring(0, 10)
@@ -152,6 +153,7 @@ class DeviceCard extends StatelessWidget {
       ),
       if (lastSeen.isNotEmpty)
         _smallLabel(
+          context,
           context.tr('آخر ظهور'),
           safeParseNullableDateTime(lastSeen) == null
               ? lastSeen

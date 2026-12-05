@@ -24,6 +24,7 @@ import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
 import '../data/sync/account_workspace.dart';
+import '../data/sync/cloud_join.dart' show CloudJoinException;
 import '../data/sync/device_id.dart';
 import '../data/sync/firebase_auth_service.dart';
 import '../data/sync/subscription_guard.dart';
@@ -805,7 +806,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
       decoration: BoxDecoration(
         color: AppColors.surfaceOf(context),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.outlineOf(context)),
+        border: Border.all(color: AppColors.borderOf(context)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -820,7 +821,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                       margin: const EdgeInsets.symmetric(horizontal: 6),
                       color: i <= visualIndex
                           ? primary
-                          : AppColors.outlineOf(context),
+                          : AppColors.borderOf(context),
                     ),
                   ),
                 Column(
@@ -832,7 +833,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                           ? const Color(0xFF16A34A)
                           : (i == visualIndex
                               ? primary
-                              : AppColors.outlineOf(context)),
+                              : AppColors.borderOf(context)),
                       child: i < visualIndex
                           ? const Icon(Icons.check_rounded,
                               size: 16, color: Colors.white)
