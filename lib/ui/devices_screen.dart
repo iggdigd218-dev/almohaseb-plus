@@ -145,6 +145,7 @@ class DeviceCard extends StatelessWidget {
 
     final metadataItems = <Widget>[
       _smallLabel(
+        context,
         context.tr('البصمة'),
         (data['id'] as String? ?? '').length > 10
             ? (data['id'] as String).substring(0, 10)
@@ -152,6 +153,7 @@ class DeviceCard extends StatelessWidget {
       ),
       if (lastSeen.isNotEmpty)
         _smallLabel(
+          context,
           context.tr('آخر ظهور'),
           safeParseNullableDateTime(lastSeen) == null
               ? lastSeen
@@ -159,6 +161,7 @@ class DeviceCard extends StatelessWidget {
         ),
       if ('${data['last_sync_at'] ?? ''}'.isNotEmpty)
         _smallLabel(
+          context,
           context.tr('آخر مزامنة ☁️'),
           safeParseNullableDateTime(data['last_sync_at']) == null
               ? '${data['last_sync_at']}'
@@ -221,11 +224,11 @@ class DeviceCard extends StatelessWidget {
                 children: [
                   for (var i = 0; i < metadataItems.length; i++) ...[
                     if (i > 0)
-                      const Text(
+                      Text(
                         '•',
                         style: TextStyle(
                           fontSize: 11,
-                          color: Colors.black38,
+                          color: AppColors.text3Of(context),
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -373,10 +376,13 @@ class DeviceCard extends StatelessWidget {
         _ => Icons.devices,
       };
 
-  Widget _smallLabel(String k, String v) => RichText(
+  Widget _smallLabel(BuildContext context, String k, String v) => RichText(
         text: TextSpan(
-          style:
-              const TextStyle(fontSize: 11, color: Colors.black54, height: 1.4),
+          style: TextStyle(
+            fontSize: 11,
+            color: AppColors.text2Of(context),
+            height: 1.4,
+          ),
           children: [
             TextSpan(
               text: '$k: ',
@@ -513,7 +519,7 @@ Future<void> showDevicePermissionsDialog(
                       padding: const EdgeInsets.only(top: 8),
                       child: Text(
                         ctx.tr(
-                          '🛡️ الوكيل يقوم بعمل المدير أثناء غيابه — يملك كل الصلاحيات، ويمكنك تعديلها بدقة أدناه.',
+                          '🛡️ الوكيل يملك الصلاحيات التشغيلية والتقارير أثناء غياب المدير، بدون إدارة الأجهزة أو الدعوات (محصورة بالمالك).',
                         ),
                         style: TextStyle(
                           fontSize: 12,
@@ -529,19 +535,20 @@ Future<void> showDevicePermissionsDialog(
                   ),
                   const SizedBox(height: 4),
                   for (final p in kPerms)
-                    CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      value: perms.contains(p.key),
-                      title: Text(ctx.tr(p.label)),
-                      onChanged: (v) => setDlg(() {
-                        if (v == true) {
-                          perms.add(p.key);
-                        } else {
-                          perms.remove(p.key);
-                        }
-                      }),
-                    ),
+                    if (p.key != 'manage_users')
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: perms.contains(p.key),
+                        title: Text(ctx.tr(p.label)),
+                        onChanged: (v) => setDlg(() {
+                          if (v == true) {
+                            perms.add(p.key);
+                          } else {
+                            perms.remove(p.key);
+                          }
+                        }),
+                      ),
                 ],
               ),
             ),

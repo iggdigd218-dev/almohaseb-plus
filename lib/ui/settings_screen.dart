@@ -454,7 +454,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             _Collapsible(
                               title: 'بيانات المؤسسة',
                               icon: Icons.storefront_outlined,
-                              color: AppColors.primary,
+                              color: AppColors.primaryOf(context),
                               initiallyExpanded: true,
                               children: [
                                 for (final f in _orgFields)
@@ -681,12 +681,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 trailing: const Icon(Icons.chevron_left),
                                 onTap: () async {
                                   final repo = ref.read(repoProvider);
-                                  if (!await repo.isWorkspaceOwner() &&
-                                      !await repo.can('manage_users')) {
+                                  if (!await repo.isWorkspaceOwner()) {
                                     if (!context.mounted) return;
                                     showSnack(
                                       context,
-                                      'تعيين رمز مشرف نقطة البيع متاح للمدير فقط',
+                                      'تعيين رمز مشرف نقطة البيع متاح لمالك المنشأة فقط',
                                       error: true,
                                     );
                                     return;
@@ -918,7 +917,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           // فقدان للبيانات المحلية القائمة.
                           // (قانون 2026-09-19) إنشاء المجموعات لحساب المؤسسة فقط —
                           // إعدادات الفردي محصورة ولا يظهر له هذا المسار إطلاقاً.
-                          if (wsMode == 'standalone' && !isIndividual) ...[
+                          if (wsMode == 'standalone' && !isIndividual && hasEmailLinked) ...[
                             const SizedBox(height: 18),
                             _Collapsible(
                               title: 'المزامنة وربط الأجهزة',
@@ -954,17 +953,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           // السريع فوق التطبيقات الأخرى + بلاطة الستارة.
                           if (PlatformInfo.isAndroid) ...[
                             const SizedBox(height: 18),
-                            const _Collapsible(
+                            _Collapsible(
                               title: 'الزر العائم للبيع السريع',
                               icon: Icons.picture_in_picture_alt_rounded,
-                              color: AppColors.primary,
-                              children: [_FloatingPosSection()],
+                              color: AppColors.primaryOf(context),
+                              children: const [_FloatingPosSection()],
                             ),
                           ],
-                          // (حساب Google) هوية المؤسسة الدائمة — للمدير/المستقل فقط.
-                          // (قانون 2026-09-19) إعدادات المؤسسة لا تظهر للفردي.
+                          // (حساب Google) هوية المؤسسة الدائمة — للمدير المسجل فقط.
+                          // لا يُعرض لمستخدم الوضع المحلي غير المسجل لمنع تشتت مسارات الدخول.
                           if ((wsOwner || wsMode == 'standalone') &&
-                              !isIndividual) ...[
+                              !isIndividual &&
+                              hasEmailLinked) ...[
                             const SizedBox(height: 18),
                             const _Collapsible(
                               title: 'حساب المؤسسة (Google)',
@@ -975,9 +975,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ],
                           // (الاشتراك) تفاصيل الاشتراك: للمدير فقط — حالة الترخيص
                           // وتاريخ الانتهاء والوقت المتبقي وزر التجديد/الترقية.
-                          // (قانون 2026-09-19) إعدادات المؤسسة لا تظهر للفردي.
                           if ((wsOwner || wsMode == 'standalone') &&
-                              !isIndividual) ...[
+                              !isIndividual &&
+                              hasEmailLinked) ...[
                             const SizedBox(height: 18),
                             const _Collapsible(
                               title: 'تفاصيل الاشتراك',
@@ -986,12 +986,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               children: [SubscriptionDetailsSection()],
                             ),
                           ],
-                          // (إدارة الموظفين) إدارة الأعضاء وطلبات الخروج — للمدير والوكيل
+                          // (إدارة الموظفين) إدارة الأعضاء وطلبات الخروج — لمالك المنشأة فقط
                           if (wsMode != 'standalone' &&
-                              (canEditOrg ||
-                                  userRole == UserRole.agent ||
-                                  (ref.watch(canManageGroupProvider).valueOrNull ??
-                                      false))) ...[
+                              wsOwner &&
+                              !isIndividual &&
+                              userRole != UserRole.agent) ...[
                             const SizedBox(height: 18),
                             _Collapsible(
                               title: 'إدارة الموظفين',
@@ -2495,8 +2494,8 @@ class _FloatingPosSectionState extends State<_FloatingPosSection> {
           children: [
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              secondary: const Icon(Icons.picture_in_picture_alt_rounded,
-                  color: AppColors.primary),
+              secondary: Icon(Icons.picture_in_picture_alt_rounded,
+                  color: AppColors.primaryOf(context)),
               title: const Text(
                 'تفعيل الزر العائم للبيع السريع فوق التطبيقات',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
@@ -2507,7 +2506,9 @@ class _FloatingPosSectionState extends State<_FloatingPosSection> {
                     : 'صلاحية «الظهور فوق التطبيقات» غير ممنوحة حالياً.',
                 style: TextStyle(
                   fontSize: 11,
-                  color: _permission ? Colors.black54 : const Color(0xFFB91C1C),
+                  color: _permission
+                      ? AppColors.text2Of(context)
+                      : AppColors.dangerOf(context),
                 ),
               ),
               value: _enabled!,
@@ -2517,7 +2518,7 @@ class _FloatingPosSectionState extends State<_FloatingPosSection> {
               const SizedBox(height: 4),
               FilledButton.icon(
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primary,
+                  backgroundColor: AppColors.primaryOf(context),
                 ),
                 onPressed: _busy
                     ? null
@@ -2540,13 +2541,13 @@ class _FloatingPosSectionState extends State<_FloatingPosSection> {
               ),
             ],
             const SizedBox(height: 6),
-            const Row(
+            Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(Icons.info_outline_rounded,
-                    size: 15, color: AppColors.primary),
-                SizedBox(width: 6),
-                Expanded(
+                    size: 15, color: AppColors.primaryOf(context)),
+                const SizedBox(width: 6),
+                const Expanded(
                   child: Text(
                     'يمكنك أيضاً تفعيل واستخدام الميزة مباشرة من لوحة '
                     'الإعدادات السريعة (الستارة) أعلى هاتفك عبر بلاطة '

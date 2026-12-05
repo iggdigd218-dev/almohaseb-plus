@@ -1275,7 +1275,7 @@ async function startServer() {
       if (kind) { sql += ' AND a.kind=?'; params.push(kind); }
       if (search) { sql += ' AND a.name LIKE ?'; params.push(`%${search}%`); }
       if (targetFac && targetFac !== 'all') {
-        sql += ' AND (a.facility_id=? OR a.facility_id IS NULL OR a.facility_id="")';
+        sql += " AND (a.facility_id=? OR a.facility_id IS NULL OR a.facility_id='')";
         params.push(targetFac);
       }
       sql += ' GROUP BY a.id ORDER BY a.created_at DESC';
@@ -1366,7 +1366,7 @@ async function startServer() {
       if (type) { sql += ' AND t.type=?'; params.push(type); }
       if (account_id) { sql += ' AND t.account_id=?'; params.push(account_id); }
       if (targetFac && targetFac !== 'all') {
-        sql += ' AND (t.facility_id=? OR t.facility_id IS NULL OR t.facility_id="")';
+        sql += " AND (t.facility_id=? OR t.facility_id IS NULL OR t.facility_id='')";
         params.push(targetFac);
       }
       sql += ' ORDER BY t.date DESC, t.id DESC';
@@ -2040,7 +2040,7 @@ async function startServer() {
       let sql = `SELECT v.*, a.name as account_name FROM vouchers v LEFT JOIN accounts a ON a.id=v.account_id WHERE (v.deleted_at='' OR v.deleted_at IS NULL)`;
       const params: any[] = [];
       if (facilityId && facilityId !== 'all') {
-        sql += ` AND (v.facility_id=? OR v.facility_id IS NULL OR v.facility_id="")`;
+        sql += ` AND (v.facility_id=? OR v.facility_id IS NULL OR v.facility_id='')`;
         params.push(facilityId);
       }
       sql += ` ORDER BY v.date DESC`;

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format.dart';
 import '../../core/sfx.dart';
+import '../../core/theme.dart';
 import '../../data/providers.dart';
 import '../../data/sync/error_localization_mapper.dart';
 import '../../data/sync/sync_diagnostics.dart';
@@ -291,21 +292,24 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        const Text(
                           'تفاصيل العمليات العالقة وأسباب التعثر',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        SizedBox(height: 2),
+                        const SizedBox(height: 2),
                         Text(
                           'إفصاح كامل عن كل عملية لم تتزامن وماهيتها وسبب تعليقها بالضبط',
-                          style: TextStyle(fontSize: 11.5, color: Colors.grey),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.text3Of(context),
+                          ),
                         ),
                       ],
                     ),
@@ -347,7 +351,7 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                                 'مرتبة حسب حالة التعثر',
                                 style: TextStyle(
                                   fontSize: 11,
-                                  color: Colors.grey.shade600,
+                                  color: AppColors.text3Of(context),
                                 ),
                               ),
                             ],
@@ -404,7 +408,7 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                                             : 'جميع العمليات المحلية مسلّمة ومحدثة.',
                                         style: TextStyle(
                                           fontSize: 12,
-                                          color: Colors.grey.shade700,
+                                          color: AppColors.text2Of(context),
                                         ),
                                       ),
                                     ],
@@ -453,7 +457,9 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                                     _quarantineReasonLabel('${q['reason'] ?? ''}'),
                                     style: TextStyle(
                                       fontSize: 11.5,
-                                      color: Colors.orange.shade900,
+                                      color: isDark
+                                          ? AppColors.dAccent
+                                          : Colors.orange.shade900,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
@@ -463,7 +469,7 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                                       'المرجع الناقص: ${q['missing_parent_table']} #${q['missing_parent_id']}',
                                       style: TextStyle(
                                         fontSize: 11,
-                                        color: Colors.grey.shade700,
+                                        color: AppColors.text2Of(context),
                                       ),
                                     ),
                                   ],
@@ -579,8 +585,10 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                       label: const Text('حذف العمليات المتعارضة وفك التعليق'),
                       style: FilledButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 12),
-                        backgroundColor: Colors.amber.withValues(alpha: 0.18),
-                        foregroundColor: Colors.amber.shade900,
+                        backgroundColor: AppColors.accentSoftOf(context),
+                        foregroundColor: isDark
+                            ? AppColors.dAccent
+                            : Colors.amber.shade900,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
@@ -596,8 +604,10 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                           'مسح البيانات المحلية واستيراد نسخة السحابة كلياً'),
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 12),
-                        foregroundColor: Colors.blue.shade700,
-                        side: BorderSide(color: Colors.blue.shade300),
+                        foregroundColor: AppColors.primaryOf(context),
+                        side: BorderSide(
+                          color: AppColors.primaryOf(context).withValues(alpha: 0.5),
+                        ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
@@ -749,8 +759,10 @@ class _OperationCard extends StatelessWidget {
       _ => 'معلقة في الطابور',
     };
     final statusBadgeColor = status == 'failed'
-        ? Colors.red.shade700
-        : (status == 'syncing' ? Colors.blue.shade700 : Colors.amber.shade800);
+        ? AppColors.dangerOf(context)
+        : (status == 'syncing'
+            ? AppColors.infoOf(context)
+            : AppColors.accentOf(context));
 
     return Container(
       padding: const EdgeInsets.all(13),
@@ -819,7 +831,7 @@ class _OperationCard extends StatelessWidget {
               'وقت تسجيل العملية: ${Fmt.dateTime(date)}',
               style: TextStyle(
                 fontSize: 11,
-                color: Colors.grey.shade600,
+                color: AppColors.text3Of(context),
               ),
             ),
           ],
@@ -900,8 +912,9 @@ class _OperationCard extends StatelessWidget {
                       ? Icons.error_outline
                       : Icons.hourglass_top_outlined,
                   size: 17,
-                  color:
-                      status == 'failed' ? Colors.red : Colors.amber.shade800,
+                  color: status == 'failed'
+                      ? AppColors.dangerOf(context)
+                      : AppColors.accentOf(context),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -914,8 +927,10 @@ class _OperationCard extends StatelessWidget {
                           fontSize: 11.5,
                           fontWeight: FontWeight.w800,
                           color: status == 'failed'
-                              ? Colors.red.shade700
-                              : Colors.amber.shade900,
+                              ? AppColors.dangerOf(context)
+                              : (isDark
+                                  ? AppColors.dAccent
+                                  : Colors.amber.shade900),
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -937,7 +952,10 @@ class _OperationCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               'عدد محاولات الإرسال: $attempts',
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+              style: TextStyle(
+                fontSize: 11,
+                color: AppColors.text3Of(context),
+              ),
             ),
           ],
         ],

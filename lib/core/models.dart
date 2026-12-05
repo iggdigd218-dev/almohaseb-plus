@@ -872,9 +872,11 @@ Map<String, bool> defaultPerms(UserRole role) {
   switch (role) {
     case UserRole.admin:
       return {for (final p in kPerms) p.key: true};
-    // الوكيل يقوم بعمل المدير أثناء غيابه: كل الصلاحيات افتراضياً.
+    // الوكيل يملك الصلاحيات التشغيلية والتقارير، دون صلاحية إدارة الأجهزة والمستخدمين (محصورة بالمالك).
     case UserRole.agent:
-      return {for (final p in kPerms) p.key: true};
+      return {
+        for (final p in kPerms) p.key: p.key != 'manage_users',
+      };
     case UserRole.accountant:
       return {
         'add_tx': true,
@@ -970,9 +972,22 @@ class AppUser {
   bool get isManagerOrAgent =>
       role == UserRole.admin || role == UserRole.agent;
 
-  /// المدير والوكيل لهما كل شيء دائمًا — وحذف العمليات محصور بهما فقط.
+  /// المدير له كل الصلاحيات دائمًا — أما الوكيل فصلاحياته منضبطة ويُحظر عليه manage_users.
   bool can(String perm) {
-    if (role == UserRole.admin || role == UserRole.agent) return true;
+    if (role == UserRole.admin) return true;
+    if (role == UserRole.agent) {
+      if (perm == 'manage_users') return false;
+      if (perm == 'can_discount') {
+        return canApplyDiscount ||
+            (permissions['can_discount'] ??
+                defaultPerms(role)['can_discount'] ??
+                false);
+      }
+      if (permissions.isEmpty) {
+        return defaultPerms(role)[perm] ?? false;
+      }
+      return permissions[perm] ?? defaultPerms(role)[perm] ?? false;
+    }
     if (perm == 'delete_tx' || perm == 'can_delete_tx') return false;
     if (perm == 'can_discount') {
       return canApplyDiscount || (permissions['can_discount'] ?? false);

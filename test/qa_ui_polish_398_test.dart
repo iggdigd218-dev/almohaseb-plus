@@ -15,12 +15,16 @@ void main() {
       .toList();
 
   group('UI-POLISH — حزمة 3.98.34', () {
-    test('UI-01 لا يوجد أي FloatingActionButton في الواجهة', () {
+    test('UI-01 الزر العائم محصور بشاشة المخزون فقط دون بقية الشاشات', () {
       final offenders = uiFiles()
-          .where((f) => read(f.path).contains('FloatingActionButton'))
+          .where((f) =>
+              !f.path.endsWith('inventory_screen.dart') &&
+              read(f.path).contains('FloatingActionButton'))
           .map((f) => f.path)
           .toList();
-      expect(offenders, isEmpty, reason: 'أزرار عائمة متبقية: $offenders');
+      expect(offenders, isEmpty, reason: 'أزرار عائمة غير مصرح بها: $offenders');
+      expect(read('lib/ui/inventory_screen.dart'),
+          contains('FloatingActionButton'));
     });
 
     test('UI-02 الإعدادات قائمة صفحات بلا تبويبات أفقية', () {

@@ -8,10 +8,10 @@
 //     2) رقم هاتف المالك
 //     3) نوع النشاط التجاري
 //     4) العملة الافتراضية
-//   • بعد إكمال الحقول بنسبة 100%:
+//   • بعد إكمال الخطوات المتدرجة:
 //     إنشاء workspaceId فريد جديد، تسجيلها في فايربيس باسم البريد،
 //     إنشاء ملف SQLite جديد ونظيف كلياً (nexora_${workspaceId}.db)،
-//     وإدخاله للنظام بحالة اشتراك غير مفعل (unactivated) حتى يتم الترخيص.
+//     وتفعيل الفترة التجريبية السحابية (30 يوماً - جهاز واحد) تلقائياً.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -24,6 +24,7 @@ import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
 import '../data/sync/account_workspace.dart';
+import '../data/sync/cloud_join.dart' show CloudJoinException;
 import '../data/sync/device_id.dart';
 import '../data/sync/firebase_auth_service.dart';
 import '../data/sync/subscription_guard.dart';
@@ -68,6 +69,10 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
   bool _obscurePassword = true;
   bool _busy = false;
   String? _errorMsg;
+  late int _step;
+
+  bool get _skipAccountStep =>
+      widget.ownerUid.trim().isNotEmpty || widget.isAdditionalWorkspace;
 
   static const _dialCodes = <(String, String)>[
     ('+967', 'اليمن (+967)'),
@@ -99,6 +104,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
     super.initState();
     _emailCtrl = TextEditingController(text: widget.ownerEmail.trim());
     _passwordCtrl = TextEditingController(text: widget.initialPassword);
+    _step = _skipAccountStep ? 1 : 0;
   }
 
   @override
@@ -110,6 +116,298 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
     _activityCtrl.dispose();
     _addressCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _restoreExistingWorkspaceFlow({
+    required String targetWorkspaceId,
+    required String backendUrl,
+    FirebaseAccount? overrideAccount,
+    Map<String, dynamic>? resolutionMeta,
+    bool knownExistingInCloud = false,
+  }) async {
+    final repo = ref.read(repoProvider);
+    try {
+      ref.read(syncEngineProvider).stop();
+    } catch (_) {}
+    final restored = await AccountWorkspace.switchToExistingWorkspace(
+      repo,
+      backendUrl: backendUrl,
+      targetWorkspaceId: targetWorkspaceId,
+      overrideAccount: overrideAccount,
+      resolutionMeta: resolutionMeta,
+      knownExistingInCloud: knownExistingInCloud,
+    );
+    if (!restored) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _errorMsg =
+            'تعذّر فتح المنشأة السابقة واستعادة بياناتها. تأكد من الاتصال بالإنترنت وحاول مرة أخرى.';
+      });
+      return;
+    }
+
+    await repo.setSetting('account.type', 'enterprise');
+    await repo.setSetting(kOnboardingDoneKey, '1');
+    await repo.setSetting('onboardingCompleted', '1');
+    if (overrideAccount != null) {
+      await FirebaseAuthRest.saveSession(repo, overrideAccount);
+    }
+    try {
+      final engine = ref.read(syncEngineProvider);
+      engine.stop();
+      await engine.start();
+      await engine
+          .forceSyncNow()
+          .timeout(const Duration(seconds: 10), onTimeout: () {});
+    } catch (_) {}
+
+    ref.invalidate(googleLinkedProvider);
+    ref.invalidate(currentUserProvider);
+    ref.invalidate(deviceRoleProvider);
+    ref.invalidate(effectivePermissionsProvider);
+    ref.invalidate(canManageGroupProvider);
+    ref.invalidate(settingsProvider);
+    ref.invalidate(isOwnerProvider);
+    ref.invalidate(workspaceModeProvider);
+    ref.invalidate(subscriptionProvider);
+    bump(ref);
+
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LockGate(child: HomeShell())),
+      (route) => false,
+    );
+  }
+
+  Future<void> _nextFromStep0() async {
+    if (_busy) return;
+    setState(() => _errorMsg = null);
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      Sfx.error();
+      return;
+    }
+
+    final rawIdentifier = _emailCtrl.text.trim();
+    final email = AccountWorkspace.authEmailForIdentifier(rawIdentifier);
+    final password = _passwordCtrl.text.trim();
+
+    setState(() => _busy = true);
+    try {
+      final repo = ref.read(repoProvider);
+      final st = await repo.settings();
+      final url = effectiveBackendUrl(st['cloudBackendUrl']);
+
+      if (!widget.isAdditionalWorkspace) {
+        final localMatches = await AccountWorkspace.findLocalWorkspacesOnDevice(
+          filterEmail: email,
+        );
+        if (localMatches.isNotEmpty) {
+          final existingWs = localMatches.first.workspaceId;
+          final existingName = localMatches.first.storeName;
+          final localOk = await AccountWorkspace.verifyLocalWorkspacePassword(
+              existingWs, password);
+          FirebaseAccount? verifiedAcc;
+          bool verified = localOk == true;
+          if (!verified && password.length >= 6) {
+            try {
+              verifiedAcc = await FirebaseAuthRest.signInWithEmailPassword(
+                email: email,
+                password: password,
+              );
+              verified = verifiedAcc.idToken.isNotEmpty;
+            } catch (_) {}
+          }
+          if (!verified) {
+            if (!mounted) return;
+            setState(() {
+              _busy = false;
+              _errorMsg =
+                  'البريد الإلكتروني ($email) مسجل مسبقاً لمنشأة «$existingName» على هذا الجهاز.\nيرجى تسجيل الدخول بكلمة المرور الصحيحة أو من الشاشة الرئيسية.';
+            });
+            Sfx.error();
+            return;
+          }
+          if (!mounted) return;
+          setState(() => _busy = false);
+          final openExisting = await showDialog<bool>(
+            context: context,
+            barrierDismissible: false,
+            builder: (dctx) => AlertDialog(
+              title: const Text('البريد مسجل مسبقاً',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              content: Text(
+                'البريد الإلكتروني ($email) مرتبط بمنشأة سابقة معتمدة باسم «$existingName».\n\n'
+                'لا يُسمح بإنشاء منشآت مكررة بنفس البريد. هل ترغب بفتح منشأتك السابقة؟',
+                style: const TextStyle(fontSize: 13.5, height: 1.6),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dctx).pop(false),
+                  child: const Text('إلغاء'),
+                ),
+                FilledButton.icon(
+                  onPressed: () => Navigator.of(dctx).pop(true),
+                  icon: const Icon(Icons.login_rounded, size: 18),
+                  label: const Text('فتح المنشأة السابقة'),
+                ),
+              ],
+            ),
+          );
+          if (openExisting == true && mounted) {
+            setState(() => _busy = true);
+            await _restoreExistingWorkspaceFlow(
+              targetWorkspaceId: existingWs,
+              backendUrl: url,
+              overrideAccount: verifiedAcc,
+              knownExistingInCloud: url.isNotEmpty,
+            );
+          }
+          return;
+        }
+
+        if (url.isNotEmpty) {
+          final devId = await ensureDeviceId(repo);
+          final rawFp =
+              await SubscriptionGuard.hardwareFingerprintRaw() ?? 'fallback:$devId';
+          final hwFp = SubscriptionGuard.fingerprintHash(rawFp);
+          final preCheck = await AccountWorkspace.resolveWorkspaceInCloud(
+            backendUrl: url,
+            email: email,
+            uid: 'email:${AccountWorkspace.emailToKey(email)}',
+            deviceId: devId,
+            deviceFingerprint: hwFp,
+          ).timeout(
+            const Duration(seconds: 8),
+            onTimeout: () => const CloudWorkspaceResolution.timeout(),
+          );
+          if (!preCheck.isNetworkOrTimeoutError &&
+              preCheck.found &&
+              preCheck.workspaceId.isNotEmpty) {
+            final existingWs = preCheck.workspaceId;
+            final existingName = (preCheck.meta?['storeName'] ??
+                    preCheck.meta?['store_name'] ??
+                    existingWs)
+                .toString()
+                .trim();
+            FirebaseAccount? verifiedAcc;
+            bool verified = false;
+            if (password.length >= 6) {
+              try {
+                verifiedAcc = await FirebaseAuthRest.signInWithEmailPassword(
+                  email: email,
+                  password: password,
+                );
+                verified = verifiedAcc.idToken.isNotEmpty;
+              } catch (_) {}
+              if (!verified) {
+                final cloudVerified =
+                    await AccountWorkspace.verifyWorkspacePasswordInCloud(
+                  backendUrl: url,
+                  emailOrPhone: rawIdentifier,
+                  password: password,
+                  countryDialCode: _countryDialCode,
+                );
+                verified = cloudVerified != null &&
+                    cloudVerified.workspaceId == existingWs;
+              }
+            }
+            if (!verified) {
+              if (!mounted) return;
+              setState(() {
+                _busy = false;
+                _errorMsg =
+                    'هذا الحساب مسجل مسبقاً في السحابة لمنشأة «$existingName».\nيلزم إدخال كلمة المرور الصحيحة لفتحها أو الرجوع لتسجيل الدخول.';
+              });
+              Sfx.error();
+              return;
+            }
+            if (!mounted) return;
+            setState(() => _busy = false);
+            final confirmed = await showDialog<bool>(
+              context: context,
+              barrierDismissible: false,
+              builder: (dctx) => AlertDialog(
+                title: const Text('منشأة سابقة معتمدة',
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                content: Text(
+                  'تم العثور على منشأتك السابقة باسم «$existingName».\n\n'
+                  'هل ترغب بفتحها واستعادة بياناتها بدلاً من إنشاء منشأة جديدة؟',
+                  style: const TextStyle(fontSize: 13.5, height: 1.6),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dctx).pop(false),
+                    child: const Text('إلغاء'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: () => Navigator.of(dctx).pop(true),
+                    icon: const Icon(Icons.restore_rounded, size: 18),
+                    label: const Text('فتح المنشأة واستعادة البيانات'),
+                  ),
+                ],
+              ),
+            );
+            if (confirmed == true && mounted) {
+              setState(() => _busy = true);
+              await _restoreExistingWorkspaceFlow(
+                targetWorkspaceId: existingWs,
+                backendUrl: url,
+                overrideAccount: verifiedAcc,
+                resolutionMeta: preCheck.meta,
+                knownExistingInCloud: true,
+              );
+            }
+            return;
+          }
+        }
+      }
+
+      if (!mounted) return;
+      Sfx.tap();
+      setState(() {
+        _busy = false;
+        _step = 1;
+      });
+    } on CloudJoinException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _errorMsg = e.message;
+      });
+      Sfx.error();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _errorMsg = 'تعذّر التحقق من بيانات الحساب: $e';
+      });
+      Sfx.error();
+    }
+  }
+
+  void _nextFromStep1() {
+    if (_busy) return;
+    setState(() => _errorMsg = null);
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      Sfx.error();
+      return;
+    }
+    Sfx.tap();
+    setState(() => _step = 2);
+  }
+
+  void _goBackStep() {
+    if (_busy) return;
+    setState(() {
+      _errorMsg = null;
+      if (_step == 2) {
+        _step = 1;
+      } else if (_step == 1 && !_skipAccountStep) {
+        _step = 0;
+      }
+    });
   }
 
   Future<void> _submit() async {
@@ -144,25 +442,77 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           : 'email:${AccountWorkspace.emailToKey(email)}';
 
       FirebaseAccount? authedAccount;
-      if (password.length >= 6 && widget.ownerUid.trim().isEmpty) {
-        try {
-          authedAccount = await FirebaseAuthRest.signUpWithEmailPassword(
-            email: email,
-            password: password,
-            displayName: storeName,
-          );
-        } catch (_) {
+      bool authRejected = false;
+      String authRejectedReason = '';
+      if (widget.ownerUid.trim().isEmpty) {
+        if (password.length >= 6) {
           try {
-            authedAccount = await FirebaseAuthRest.signInWithEmailPassword(
+            authedAccount = await FirebaseAuthRest.signUpWithEmailPassword(
               email: email,
               password: password,
+              displayName: storeName,
             );
-          } catch (_) {}
+          } on StateError catch (se) {
+            final msg = se.message;
+            try {
+              authedAccount = await FirebaseAuthRest.signInWithEmailPassword(
+                email: email,
+                password: password,
+              );
+            } on StateError catch (signInErr) {
+              final sm = signInErr.message;
+              if (sm.contains('INVALID_PASSWORD') ||
+                  sm.contains('WRONG_PASSWORD') ||
+                  sm.contains('INVALID_LOGIN_CREDENTIALS') ||
+                  sm.contains('TOO_MANY_ATTEMPTS')) {
+                authRejected = true;
+                authRejectedReason =
+                    'هذا البريد الإلكتروني مسجل مسبقاً وكلمة المرور المدخلة غير صحيحة. يرجى إدخال كلمة المرور الصحيحة أو استعادة الحساب.';
+              } else if (msg.contains('EMAIL_EXISTS')) {
+                authRejectedReason = sm;
+              }
+            } catch (_) {}
+          } catch (_) {
+            try {
+              authedAccount = await FirebaseAuthRest.signInWithEmailPassword(
+                email: email,
+                password: password,
+              );
+            } catch (_) {}
+          }
+          if (authedAccount != null && authedAccount.uid.trim().isNotEmpty) {
+            effectiveUid = authedAccount.uid.trim();
+            FirebaseAuthRest.primeAccountInMemory(authedAccount);
+          }
         }
-        if (authedAccount != null && authedAccount.uid.trim().isNotEmpty) {
-          effectiveUid = authedAccount.uid.trim();
-          FirebaseAuthRest.primeAccountInMemory(authedAccount);
+      }
+
+      final bool hasVerifiedGoogleOwner = widget.ownerUid.trim().isNotEmpty &&
+          (FirebaseAuthRest.currentUid == widget.ownerUid.trim() ||
+              FirebaseAuthRest.activeAccount?.uid == widget.ownerUid.trim());
+
+      Future<bool> isOwnerCredentialVerifiedForExisting(String wsId) async {
+        if (hasVerifiedGoogleOwner) return true;
+        if (authedAccount != null && authedAccount.idToken.isNotEmpty) {
+          return true;
         }
+        final localOk =
+            await AccountWorkspace.verifyLocalWorkspacePassword(wsId, password);
+        if (localOk == true) return true;
+        if (url.isNotEmpty) {
+          final cloudVerified =
+              await AccountWorkspace.verifyWorkspacePasswordInCloud(
+            backendUrl: url,
+            emailOrPhone: rawIdentifier,
+            password: password,
+            countryDialCode: _countryDialCode,
+          );
+          if (cloudVerified != null &&
+              (wsId.isEmpty || cloudVerified.workspaceId == wsId)) {
+            return true;
+          }
+        }
+        return false;
       }
 
       if (!widget.isAdditionalWorkspace) {
@@ -172,6 +522,18 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
         if (localMatches.isNotEmpty) {
           final existingWs = localMatches.first.workspaceId;
           final existingName = localMatches.first.storeName;
+          final verified = await isOwnerCredentialVerifiedForExisting(existingWs);
+          if (!verified) {
+            if (!mounted) return;
+            setState(() {
+              _busy = false;
+              _errorMsg = authRejectedReason.isNotEmpty
+                  ? authRejectedReason
+                  : 'البريد الإلكتروني ($email) مسجل مسبقاً لمنشأة «$existingName» على هذا الجهاز.\nيرجى إدخال كلمة المرور الصحيحة لفتح المنشأة أو استخدام استعادة الحساب.';
+            });
+            Sfx.error();
+            return;
+          }
           if (!mounted) return;
           setState(() {
             _busy = false;
@@ -203,48 +565,21 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
             ),
           );
           if (openExisting == true && mounted) {
+            setState(() => _busy = true);
             try {
-              ref.read(syncEngineProvider).stop();
-            } catch (_) {}
-            final restored = await AccountWorkspace.switchToExistingWorkspace(
-              repo,
-              backendUrl: url,
-              targetWorkspaceId: existingWs,
-              overrideAccount: authedAccount,
-              knownExistingInCloud: url.isNotEmpty,
-            );
-            if (restored) {
-              await repo.setSetting('account.type', 'enterprise');
-              await repo.setSetting(kOnboardingDoneKey, '1');
-              await repo.setSetting('onboardingCompleted', '1');
-              if (authedAccount != null) {
-                await FirebaseAuthRest.saveSession(repo, authedAccount);
-              }
-              try {
-                final engine = ref.read(syncEngineProvider);
-                engine.stop();
-                await engine.start();
-                await engine
-                    .forceSyncNow()
-                    .timeout(const Duration(seconds: 10), onTimeout: () {});
-              } catch (_) {}
-              ref.invalidate(googleLinkedProvider);
-              ref.invalidate(currentUserProvider);
-              ref.invalidate(deviceRoleProvider);
-              ref.invalidate(effectivePermissionsProvider);
-              ref.invalidate(canManageGroupProvider);
-              ref.invalidate(settingsProvider);
-              ref.invalidate(isOwnerProvider);
-              ref.invalidate(workspaceModeProvider);
-              ref.invalidate(subscriptionProvider);
-              bump(ref);
-              if (!mounted) return;
-              Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-                MaterialPageRoute(
-                    builder: (_) => const LockGate(child: HomeShell())),
-                (route) => false,
+              await _restoreExistingWorkspaceFlow(
+                targetWorkspaceId: existingWs,
+                backendUrl: url,
+                overrideAccount: authedAccount,
+                knownExistingInCloud: url.isNotEmpty,
               );
-              return;
+            } on CloudJoinException catch (e) {
+              if (!mounted) return;
+              setState(() {
+                _busy = false;
+                _errorMsg = e.message;
+              });
+              Sfx.error();
             }
           }
           return;
@@ -287,6 +622,18 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                   existingWs)
               .toString()
               .trim();
+          final verified = await isOwnerCredentialVerifiedForExisting(existingWs);
+          if (!verified) {
+            if (!mounted) return;
+            setState(() {
+              _busy = false;
+              _errorMsg = authRejectedReason.isNotEmpty
+                  ? authRejectedReason
+                  : 'هذا الحساب/الرقم مسجل مسبقاً في السحابة لمنشأة «$existingName».\nيلزم إدخال كلمة المرور الصحيحة أو تسجيل الدخول بحساب Google المالك لفتح المنشأة.';
+            });
+            Sfx.error();
+            return;
+          }
           if (!mounted) return;
           final confirmed = await showDialog<bool>(
             context: context,
@@ -329,59 +676,26 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           );
 
           if (confirmed == true && mounted) {
+            setState(() => _busy = true);
             try {
-              ref.read(syncEngineProvider).stop();
-            } catch (_) {}
-            final restored = await AccountWorkspace.switchToExistingWorkspace(
-              repo,
-              backendUrl: url,
-              targetWorkspaceId: existingWs,
-              overrideAccount: authedAccount,
-              resolutionMeta: preCheck.meta,
-              knownExistingInCloud: true,
-            );
-            if (restored) {
-              await repo.setSetting('account.type', 'enterprise');
-              await repo.setSetting(kOnboardingDoneKey, '1');
-              await repo.setSetting('onboardingCompleted', '1');
-              if (authedAccount != null) {
-                await FirebaseAuthRest.saveSession(repo, authedAccount);
-              }
-              try {
-                final engine = ref.read(syncEngineProvider);
-                engine.stop();
-                await engine.start();
-                await engine
-                    .forceSyncNow()
-                    .timeout(const Duration(seconds: 10), onTimeout: () {});
-              } catch (_) {}
-              ref.invalidate(googleLinkedProvider);
-              ref.invalidate(currentUserProvider);
-              ref.invalidate(deviceRoleProvider);
-              ref.invalidate(effectivePermissionsProvider);
-              ref.invalidate(canManageGroupProvider);
-              ref.invalidate(settingsProvider);
-              ref.invalidate(isOwnerProvider);
-              ref.invalidate(workspaceModeProvider);
-              ref.invalidate(subscriptionProvider);
-              bump(ref);
+              await _restoreExistingWorkspaceFlow(
+                targetWorkspaceId: existingWs,
+                backendUrl: url,
+                overrideAccount: authedAccount,
+                resolutionMeta: preCheck.meta,
+                knownExistingInCloud: true,
+              );
+              return;
+            } on CloudJoinException catch (e) {
               if (mounted) {
-                Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-                  MaterialPageRoute(
-                      builder: (_) => const LockGate(child: HomeShell())),
-                  (route) => false,
-                );
+                setState(() {
+                  _busy = false;
+                  _errorMsg = e.message;
+                });
+                Sfx.error();
               }
               return;
             }
-            if (mounted) {
-              setState(() {
-                _busy = false;
-                _errorMsg =
-                    'تعذّر فتح المنشأة السابقة واستعادة بياناتها. تأكد من الاتصال بالإنترنت وحاول مرة أخرى.';
-              });
-            }
-            return;
           } else {
             if (mounted) {
               setState(() {
@@ -392,6 +706,14 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
             }
             return;
           }
+        } else if (authRejected) {
+          if (!mounted) return;
+          setState(() {
+            _busy = false;
+            _errorMsg = authRejectedReason;
+          });
+          Sfx.error();
+          return;
         }
       }
 
@@ -464,6 +786,547 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
     }
   }
 
+  Widget _buildStepHeader(BuildContext context) {
+    final primary = AppColors.primaryOf(context);
+    final steps = _skipAccountStep
+        ? const <({int step, String title})>[
+            (step: 1, title: 'بيانات المنشأة'),
+            (step: 2, title: 'التواصل والعملة'),
+          ]
+        : const <({int step, String title})>[
+            (step: 0, title: 'الحساب'),
+            (step: 1, title: 'بيانات المنشأة'),
+            (step: 2, title: 'التواصل والعملة'),
+          ];
+    final visualIndex =
+        _skipAccountStep ? (_step - 1).clamp(0, 1) : _step.clamp(0, 2);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceOf(context),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.borderOf(context)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              for (int i = 0; i < steps.length; i++) ...[
+                if (i > 0)
+                  Expanded(
+                    child: Container(
+                      height: 2.5,
+                      margin: const EdgeInsets.symmetric(horizontal: 6),
+                      color: i <= visualIndex
+                          ? primary
+                          : AppColors.borderOf(context),
+                    ),
+                  ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircleAvatar(
+                      radius: 14,
+                      backgroundColor: i < visualIndex
+                          ? const Color(0xFF16A34A)
+                          : (i == visualIndex
+                              ? primary
+                              : AppColors.borderOf(context)),
+                      child: i < visualIndex
+                          ? const Icon(Icons.check_rounded,
+                              size: 16, color: Colors.white)
+                          : Text(
+                              '${i + 1}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: i == visualIndex
+                                    ? Colors.white
+                                    : AppColors.text2Of(context),
+                              ),
+                            ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      steps[i].title,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: i == visualIndex
+                            ? FontWeight.w800
+                            : FontWeight.w600,
+                        color: i == visualIndex
+                            ? primary
+                            : AppColors.text2Of(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+          if (_skipAccountStep && _emailCtrl.text.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF16A34A).withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: const Color(0xFF16A34A).withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.verified_user_rounded,
+                      size: 17, color: Color(0xFF16A34A)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      widget.isAdditionalWorkspace
+                          ? 'سيتم ربط المنشأة الإضافية بالحساب: ${_emailCtrl.text.trim()}'
+                          : 'الحساب الموثق: ${_emailCtrl.text.trim()} (تم تخطي خطوة البريد تلقائياً)',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF15803D),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStep0Fields() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'الخطوة 1: بيانات الدخول والحماية',
+          style: TextStyle(
+            fontSize: 15.5,
+            fontWeight: FontWeight.w800,
+            color: AppColors.textOf(context),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'سجّل بريدك الإلكتروني أو رقم هاتفك مع كلمة مرور لاستعادة منشأتك من أي جهاز، وسيتم تفعيل تجربة سحابية مجانية لمدة 30 يوماً (جهاز واحد).',
+          style: TextStyle(
+            fontSize: 12.5,
+            height: 1.5,
+            color: AppColors.text2Of(context),
+          ),
+        ),
+        const SizedBox(height: 16),
+        TextFormField(
+          controller: _emailCtrl,
+          enabled: !_busy && widget.ownerUid.trim().isEmpty,
+          keyboardType: TextInputType.emailAddress,
+          textDirection: TextDirection.ltr,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(
+            labelText: 'البريد الإلكتروني أو رقم الهاتف *',
+            hintText: 'name@example.com أو 77xxxxxxx',
+            prefixIcon: Icon(Icons.alternate_email),
+            border: OutlineInputBorder(),
+          ),
+          validator: (v) {
+            final s = (v ?? '').trim();
+            if (s.isEmpty) {
+              return 'أدخل البريد الإلكتروني أو رقم الهاتف';
+            }
+            if (s.contains('@')) {
+              if (!s.contains('.')) {
+                return 'يرجى إدخال بريد إلكتروني صحيح';
+              }
+              return null;
+            }
+            final d = s.replaceAll(RegExp(r'[^0-9]'), '');
+            if (d.length < 7) {
+              return 'رقم الهاتف قصير — أدخل 7 أرقام على الأقل';
+            }
+            return null;
+          },
+        ),
+        const SizedBox(height: 16),
+        TextFormField(
+          controller: _passwordCtrl,
+          enabled: !_busy,
+          obscureText: _obscurePassword,
+          textDirection: TextDirection.ltr,
+          textInputAction: TextInputAction.done,
+          onFieldSubmitted: (_) => _nextFromStep0(),
+          decoration: InputDecoration(
+            labelText: 'كلمة المرور للحساب * (6 أحرف على الأقل)',
+            hintText: 'لاستعادة المنشأة والدخول من أي جهاز',
+            prefixIcon: const Icon(Icons.lock_outline_rounded),
+            border: const OutlineInputBorder(),
+            suffixIcon: IconButton(
+              onPressed: () =>
+                  setState(() => _obscurePassword = !_obscurePassword),
+              icon: Icon(
+                _obscurePassword
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+                size: 20,
+              ),
+            ),
+          ),
+          validator: (v) {
+            final s = (v ?? '').trim();
+            if (s.length < 6) {
+              return 'يرجى إدخال كلمة مرور لا تقل عن 6 أحرف لحماية حسابك ومنشأتك';
+            }
+            return null;
+          },
+        ),
+        const SizedBox(height: 24),
+        SizedBox(
+          height: 50,
+          child: FilledButton.icon(
+            onPressed: _busy ? null : _nextFromStep0,
+            icon: _busy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.arrow_forward_rounded),
+            label: Text(
+              _busy ? 'جاري التحقق من الحساب...' : 'التالي: بيانات المنشأة',
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStep1Fields() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          _skipAccountStep
+              ? 'الخطوة 1: اسم المنشأة ونوع النشاط'
+              : 'الخطوة 2: اسم المنشأة ونوع النشاط',
+          style: TextStyle(
+            fontSize: 15.5,
+            fontWeight: FontWeight.w800,
+            color: AppColors.textOf(context),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'حدد الاسم التجاري الرسمي ونوع النشاط لتهيئة الحسابات الافتراضية للمنشأة.',
+          style: TextStyle(
+            fontSize: 12.5,
+            height: 1.5,
+            color: AppColors.text2Of(context),
+          ),
+        ),
+        const SizedBox(height: 16),
+        TextFormField(
+          controller: _storeNameCtrl,
+          enabled: !_busy,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(
+            labelText: 'اسم المنشأة التجاري *',
+            hintText: 'مثال: مؤسسة النور للتجارة والتوكيلات',
+            prefixIcon: Icon(Icons.storefront_rounded),
+            border: OutlineInputBorder(),
+          ),
+          validator: (v) {
+            final s = (v ?? '').trim();
+            if (s.length < 2) {
+              return 'يرجى إدخال اسم المنشأة التجاري (إجباري)';
+            }
+            if (s == 'متجري' || s == 'منشأتي') {
+              return 'يرجى كتابة الاسم التجاري الحقيقي للمنشأة';
+            }
+            return null;
+          },
+        ),
+        const SizedBox(height: 16),
+        TextFormField(
+          controller: _activityCtrl,
+          enabled: !_busy,
+          textInputAction: TextInputAction.done,
+          decoration: const InputDecoration(
+            labelText: 'نوع النشاط التجاري *',
+            hintText: 'مثال: مواد غذائية، إلكترونيات، تجارة عامة...',
+            prefixIcon: Icon(Icons.category_rounded),
+            border: OutlineInputBorder(),
+          ),
+          validator: (v) {
+            if ((v ?? '').trim().length < 2) {
+              return 'يرجى تحديد نوع النشاط التجاري (إجباري)';
+            }
+            return null;
+          },
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final act in _suggestedActivities)
+              ActionChip(
+                label: Text(act, style: const TextStyle(fontSize: 11.5)),
+                onPressed: _busy
+                    ? null
+                    : () {
+                        setState(() => _activityCtrl.text = act);
+                      },
+              ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        Row(
+          children: [
+            if (!_skipAccountStep) ...[
+              Expanded(
+                flex: 2,
+                child: SizedBox(
+                  height: 50,
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : _goBackStep,
+                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                    label: const Text('السابق'),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              flex: 3,
+              child: SizedBox(
+                height: 50,
+                child: FilledButton.icon(
+                  onPressed: _busy ? null : _nextFromStep1,
+                  icon: const Icon(Icons.arrow_forward_rounded),
+                  label: const Text(
+                    'التالي: التواصل والعملة',
+                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStep2Fields() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          _skipAccountStep
+              ? 'الخطوة 2: رقم المالك، العملة، والعنوان'
+              : 'الخطوة 3: رقم المالك، العملة، والعنوان',
+          style: TextStyle(
+            fontSize: 15.5,
+            fontWeight: FontWeight.w800,
+            color: AppColors.textOf(context),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'أكمل رقم هاتف المالك والعملة الافتراضية لبدء الفترة التجريبية السحابية (30 يوماً — جهاز واحد).',
+          style: TextStyle(
+            fontSize: 12.5,
+            height: 1.5,
+            color: AppColors.text2Of(context),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 155,
+              child: DropdownButtonFormField<String>(
+                value: _countryDialCode,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'مفتاح الدولة *',
+                  border: OutlineInputBorder(),
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+                ),
+                items: [
+                  for (final c in _dialCodes)
+                    DropdownMenuItem(
+                      value: c.$1,
+                      child: Text(
+                        c.$2,
+                        style: const TextStyle(fontSize: 12.5),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: _busy
+                    ? null
+                    : (v) {
+                        if (v != null) {
+                          setState(() => _countryDialCode = v);
+                        }
+                      },
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextFormField(
+                controller: _phoneCtrl,
+                enabled: !_busy,
+                keyboardType: TextInputType.phone,
+                textDirection: TextDirection.ltr,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: 'رقم هاتف المالك *',
+                  hintText: '77xxxxxxx',
+                  prefixIcon: Icon(Icons.phone_iphone_rounded),
+                  border: OutlineInputBorder(),
+                ),
+                validator: (v) {
+                  final digits =
+                      (v ?? '').trim().replaceAll(RegExp(r'[^\d]'), '');
+                  if (digits.length < 7) {
+                    return 'يرجى إدخال رقم هاتف صحيح للمالك (إجباري)';
+                  }
+                  return null;
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        DropdownButtonFormField<String>(
+          value: _currency,
+          decoration: const InputDecoration(
+            labelText: 'العملة الافتراضية للمنشأة *',
+            prefixIcon: Icon(Icons.currency_exchange_rounded),
+            border: OutlineInputBorder(),
+          ),
+          items: [
+            for (final c in kDefaultCurrencies)
+              DropdownMenuItem(
+                value: c.code,
+                child: Text('${c.name} (${c.code})'),
+              ),
+          ],
+          onChanged: _busy
+              ? null
+              : (v) {
+                  if (v != null) setState(() => _currency = v);
+                },
+        ),
+        const SizedBox(height: 16),
+        TextFormField(
+          controller: _addressCtrl,
+          enabled: !_busy,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(
+            labelText: 'عنوان المنشأة (اختياري)',
+            hintText: 'المدينة - الشارع',
+            prefixIcon: Icon(Icons.location_on_outlined),
+            border: OutlineInputBorder(),
+          ),
+        ),
+        if (_skipAccountStep && !widget.isAdditionalWorkspace) ...[
+          const SizedBox(height: 16),
+          TextFormField(
+            controller: _passwordCtrl,
+            enabled: !_busy,
+            obscureText: _obscurePassword,
+            textDirection: TextDirection.ltr,
+            textInputAction: TextInputAction.done,
+            decoration: InputDecoration(
+              labelText: 'كلمة مرور احتياطية للمنشأة (اختياري)',
+              hintText: 'للدخول بالبريد أو الهاتف عند عدم توفر Google',
+              prefixIcon: const Icon(Icons.lock_outline_rounded),
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                onPressed: () =>
+                    setState(() => _obscurePassword = !_obscurePassword),
+                icon: Icon(
+                  _obscurePassword
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                  size: 20,
+                ),
+              ),
+            ),
+            validator: (v) {
+              final s = (v ?? '').trim();
+              if (s.isNotEmpty && s.length < 6) {
+                return 'كلمة المرور يجب أن تكون 6 أحرف على الأقل';
+              }
+              return null;
+            },
+          ),
+        ],
+        const SizedBox(height: 26),
+        Row(
+          children: [
+            Expanded(
+              flex: 2,
+              child: SizedBox(
+                height: 52,
+                child: OutlinedButton.icon(
+                  onPressed: _busy ? null : _goBackStep,
+                  icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                  label: const Text('السابق'),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 4,
+              child: SizedBox(
+                height: 52,
+                child: FilledButton.icon(
+                  onPressed: _busy ? null : _submit,
+                  icon: _busy
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.4,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.rocket_launch_rounded),
+                  label: Text(
+                    _busy
+                        ? 'جاري إنشاء المنشأة...'
+                        : 'إنشاء المنشأة والدخول للنظام',
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -482,7 +1345,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                       final repo = ref.read(repoProvider);
                       await performCompleteSessionPurge(ref, repo);
                     },
-              icon: const Icon(Icons.logout_rounded, size: 18, color: Colors.redAccent),
+              icon: const Icon(Icons.logout_rounded,
+                  size: 18, color: Colors.redAccent),
               label: const Text(
                 'تسجيل الخروج',
                 style: TextStyle(color: Colors.redAccent, fontSize: 12.5),
@@ -501,6 +1365,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    _buildStepHeader(context),
+                    const SizedBox(height: 16),
                     if (_errorMsg != null) ...[
                       Container(
                         padding: const EdgeInsets.all(12),
@@ -520,266 +1386,12 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                       ),
                       const SizedBox(height: 16),
                     ],
-
-                    // 0) البريد الإلكتروني للمالك (مُعبأ مسبقاً أو قابل للإدخال)
-                    TextFormField(
-                      controller: _emailCtrl,
-                      enabled: !_busy && widget.ownerUid.trim().isEmpty,
-                      keyboardType: TextInputType.emailAddress,
-                      textDirection: TextDirection.ltr,
-                      textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(
-                        labelText: 'البريد الإلكتروني أو رقم الهاتف *',
-                        hintText: 'name@example.com أو 77xxxxxxx',
-                        prefixIcon: Icon(Icons.alternate_email),
-                        border: OutlineInputBorder(),
-                      ),
-                      validator: (v) {
-                        final s = (v ?? '').trim();
-                        if (s.isEmpty) {
-                          return 'أدخل البريد الإلكتروني أو رقم الهاتف';
-                        }
-                        if (s.contains('@')) {
-                          if (!s.contains('.')) {
-                            return 'يرجى إدخال بريد إلكتروني صحيح';
-                          }
-                          return null;
-                        }
-                        final d = s.replaceAll(RegExp(r'[^0-9]'), '');
-                        if (d.length < 7) {
-                          return 'رقم الهاتف قصير — أدخل 7 أرقام على الأقل';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-
-                    // 0.1) كلمة المرور للحساب والمنشأة
-                    if (!widget.isAdditionalWorkspace) ...[
-                      TextFormField(
-                        controller: _passwordCtrl,
-                        enabled: !_busy,
-                        obscureText: _obscurePassword,
-                        textDirection: TextDirection.ltr,
-                        textInputAction: TextInputAction.next,
-                        decoration: InputDecoration(
-                          labelText: widget.ownerUid.trim().isEmpty
-                              ? 'كلمة المرور للحساب * (6 أحرف على الأقل)'
-                              : 'كلمة مرور احتياطية للمنشأة (اختياري)',
-                          hintText: 'لاستعادة المنشأة والدخول من أي جهاز',
-                          prefixIcon: const Icon(Icons.lock_outline_rounded),
-                          border: const OutlineInputBorder(),
-                          suffixIcon: IconButton(
-                            onPressed: () => setState(
-                                () => _obscurePassword = !_obscurePassword),
-                            icon: Icon(
-                              _obscurePassword
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                              size: 20,
-                            ),
-                          ),
-                        ),
-                        validator: (v) {
-                          final s = (v ?? '').trim();
-                          if (widget.ownerUid.trim().isEmpty && s.length < 6) {
-                            return 'يرجى إدخال كلمة مرور لا تقل عن 6 أحرف لحماية حسابك ومنشأتك';
-                          }
-                          if (s.isNotEmpty && s.length < 6) {
-                            return 'كلمة المرور يجب أن تكون 6 أحرف على الأقل';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-
-                    // 1) اسم المنشأة التجاري (إجباري)
-                    TextFormField(
-                      controller: _storeNameCtrl,
-                      enabled: !_busy,
-                      textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(
-                        labelText: 'اسم المنشأة التجاري *',
-                        hintText: 'مثال: مؤسسة النور للتجارة والتوكيلات',
-                        prefixIcon: Icon(Icons.storefront_rounded),
-                        border: OutlineInputBorder(),
-                      ),
-                      validator: (v) {
-                        final s = (v ?? '').trim();
-                        if (s.length < 2) {
-                          return 'يرجى إدخال اسم المنشأة التجاري (إجباري)';
-                        }
-                        if (s == 'متجري' || s == 'منشأتي') {
-                          return 'يرجى كتابة الاسم التجاري الحقيقي للمنشأة';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-
-                    // 2) رقم هاتف المالك مع مفتاح الدولة (إجباري)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          width: 155,
-                          child: DropdownButtonFormField<String>(
-                            value: _countryDialCode,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'مفتاح الدولة *',
-                              border: OutlineInputBorder(),
-                              contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 14),
-                            ),
-                            items: [
-                              for (final c in _dialCodes)
-                                DropdownMenuItem(
-                                  value: c.$1,
-                                  child: Text(
-                                    c.$2,
-                                    style: const TextStyle(fontSize: 12.5),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                            ],
-                            onChanged: _busy
-                                ? null
-                                : (v) {
-                                    if (v != null) {
-                                      setState(() => _countryDialCode = v);
-                                    }
-                                  },
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _phoneCtrl,
-                            enabled: !_busy,
-                            keyboardType: TextInputType.phone,
-                            textDirection: TextDirection.ltr,
-                            textInputAction: TextInputAction.next,
-                            decoration: const InputDecoration(
-                              labelText: 'رقم هاتف المالك *',
-                              hintText: '77xxxxxxx',
-                              prefixIcon: Icon(Icons.phone_iphone_rounded),
-                              border: OutlineInputBorder(),
-                            ),
-                            validator: (v) {
-                              final digits = (v ?? '')
-                                  .trim()
-                                  .replaceAll(RegExp(r'[^\d]'), '');
-                              if (digits.length < 7) {
-                                return 'يرجى إدخال رقم هاتف صحيح للمالك (إجباري)';
-                              }
-                              return null;
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    // 3) نوع النشاط التجاري (إجباري)
-                    TextFormField(
-                      controller: _activityCtrl,
-                      enabled: !_busy,
-                      textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(
-                        labelText: 'نوع النشاط التجاري *',
-                        hintText: 'مثال: مواد غذائية، إلكترونيات، تجارة عامة...',
-                        prefixIcon: Icon(Icons.category_rounded),
-                        border: OutlineInputBorder(),
-                      ),
-                      validator: (v) {
-                        if ((v ?? '').trim().length < 2) {
-                          return 'يرجى تحديد نوع النشاط التجاري (إجباري)';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final act in _suggestedActivities)
-                          ActionChip(
-                            label: Text(act, style: const TextStyle(fontSize: 11.5)),
-                            onPressed: _busy
-                                ? null
-                                : () {
-                                    setState(() => _activityCtrl.text = act);
-                                  },
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    // 4) العملة الافتراضية (إجباري)
-                    DropdownButtonFormField<String>(
-                      value: _currency,
-                      decoration: const InputDecoration(
-                        labelText: 'العملة الافتراضية للمنشأة *',
-                        prefixIcon: Icon(Icons.currency_exchange_rounded),
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final c in kDefaultCurrencies)
-                          DropdownMenuItem(
-                            value: c.code,
-                            child: Text('${c.name} (${c.code})'),
-                          ),
-                      ],
-                      onChanged: _busy
-                          ? null
-                          : (v) {
-                              if (v != null) setState(() => _currency = v);
-                            },
-                    ),
-                    const SizedBox(height: 16),
-
-                    // العنوان (اختياري)
-                    TextFormField(
-                      controller: _addressCtrl,
-                      enabled: !_busy,
-                      textInputAction: TextInputAction.done,
-                      decoration: const InputDecoration(
-                        labelText: 'عنوان المنشأة (اختياري)',
-                        hintText: 'المدينة - الشارع',
-                        prefixIcon: Icon(Icons.location_on_outlined),
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 26),
-
-                    SizedBox(
-                      height: 52,
-                      child: FilledButton.icon(
-                        onPressed: _busy ? null : _submit,
-                        icon: _busy
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.4,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Icon(Icons.rocket_launch_rounded),
-                        label: Text(
-                          _busy
-                              ? 'جاري إنشاء قاعدة البيانات وتسجيل المنشأة...'
-                              : 'إنشاء المنشأة والدخول للنظام',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ),
+                    if (_step == 0 && !_skipAccountStep)
+                      _buildStep0Fields()
+                    else if (_step == 1)
+                      _buildStep1Fields()
+                    else
+                      _buildStep2Fields(),
                   ],
                 ),
               ),

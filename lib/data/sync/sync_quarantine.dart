@@ -311,17 +311,24 @@ class SovereignAuthorityGuard {
     String ownerMetaId = '';
     String wsMode = '';
     String creatorId = '';
+    final coOwnerDevIds = <String>{};
     try {
       final metaRows = await txn.query(
         'sync_meta',
         columns: ['key', 'value'],
-        where: "key IN ('ownerDeviceId', 'workspaceMode')",
+        where: "key IN ('ownerDeviceId', 'workspaceMode', 'coOwnerDeviceIds')",
       );
       for (final r in metaRows) {
         final k = '${r['key'] ?? ''}'.trim();
         final v = '${r['value'] ?? ''}'.trim();
         if (k == 'ownerDeviceId') ownerMetaId = v;
         if (k == 'workspaceMode') wsMode = v;
+        if (k == 'coOwnerDeviceIds' && v.isNotEmpty) {
+          for (final id in v.split(',')) {
+            final t = id.trim();
+            if (t.isNotEmpty) coOwnerDevIds.add(t);
+          }
+        }
       }
     } catch (_) {}
     try {
@@ -336,9 +343,9 @@ class SovereignAuthorityGuard {
       }
     } catch (_) {}
 
-    final ownerDevIds = <String>{};
+    final ownerDevIds = <String>{...coOwnerDevIds};
     bool senderKnownNonOwner = false;
-    bool senderKnownOwner = false;
+    bool senderKnownOwner = coOwnerDevIds.contains(senderId);
     try {
       final devs = await txn.query(
         'devices',
@@ -346,12 +353,13 @@ class SovereignAuthorityGuard {
       );
       for (final d in devs) {
         final dId = '${d['id'] ?? ''}'.trim();
-        final isOwner = ((d['is_owner'] as num?)?.toInt() ?? 0) == 1;
-        if (isOwner && dId.isNotEmpty) {
+        final effectiveOwner = (((d['is_owner'] as num?)?.toInt() ?? 0) == 1) ||
+            coOwnerDevIds.contains(dId);
+        if (effectiveOwner && dId.isNotEmpty) {
           ownerDevIds.add(dId);
         }
         if (dId == senderId) {
-          if (isOwner) {
+          if (effectiveOwner) {
             senderKnownOwner = true;
           } else {
             senderKnownNonOwner = true;
@@ -372,14 +380,14 @@ class SovereignAuthorityGuard {
         (localId.isNotEmpty &&
             (ownerDevIds.contains(localId) || ownerMetaId == localId));
 
-    // إذا كان هذا الجهاز هو المالك أو المضيف، يُحظر أي طرف آخر غير مسجل كمالك.
+    // إذا كان هذا الجهاز هو المالك أو المضيف، يُحظر أي طرف آخر غير مسجل كمالك أو مالك شريك موثق.
     if (localIsHostOrOwner) {
       return senderId == localId ||
           ownerDevIds.contains(senderId) ||
           (ownerMetaId.isNotEmpty && senderId == ownerMetaId);
     }
 
-    // إذا كانت المنشأة تعرف مالكها مسبقاً (ownerDeviceId / creatorDeviceId / devices.is_owner=1)
+    // إذا كانت المنشأة تعرف مالكها مسبقاً (ownerDeviceId / creatorDeviceId / devices.is_owner=1 / coOwnerDeviceIds)
     if (ownerMetaId.isNotEmpty ||
         creatorId.isNotEmpty ||
         ownerDevIds.isNotEmpty) {

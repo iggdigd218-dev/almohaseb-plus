@@ -22,7 +22,6 @@ import '../core/app_version.dart';
 import '../core/cloud_config.dart';
 import '../core/device_names.dart';
 import '../core/l10n.dart';
-import '../core/security.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/google_drive_service.dart';
@@ -181,16 +180,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final String _activity = '';
   String _currency = 'YER';
   bool _busy = false;
-  List<WorkspaceInfo> _deviceWorkspaces = const [];
-  bool _loadingWorkspaces = true;
 
   @override
   void initState() {
     super.initState();
-    _loadSavedDeviceWorkspaces();
+    _cleanupGhostDatabases();
     if (!Platform.environment.containsKey('FLUTTER_TEST')) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _checkOnboardingAppUpdate();
+        if (mounted) {
+          unawaited(_checkOnboardingAppUpdate());
+          unawaited(_checkClearedMemberAutoLogout());
+        }
       });
     }
     if (widget.initialNotice != null && widget.initialNotice!.isNotEmpty) {
@@ -226,6 +226,30 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         );
       });
     }
+  }
+
+  Future<void> _checkClearedMemberAutoLogout() async {
+    try {
+      final repo = ref.read(repoProvider);
+      final accs =
+          await repo.accounts(includeArchived: true, includeDeleted: true);
+      if (accs.isNotEmpty) return;
+      final localWs = await AccountWorkspace.findLocalWorkspacesOnDevice();
+      if (localWs.isNotEmpty) return;
+      final st = await repo.settings();
+      final url = effectiveBackendUrl(st['cloudBackendUrl']);
+      if (url.isEmpty) return;
+      final cleared = await CloudJoin.detectAndFinalizeClearedMemberLogout(
+        repo,
+        backendUrl: url,
+      ).timeout(const Duration(seconds: 6), onTimeout: () => false);
+      if (cleared && mounted) {
+        showSnack(
+          context,
+          'تم تحديث حالة خروج جهازك السابق من المنشأة على الخادم.',
+        );
+      }
+    } catch (_) {}
   }
 
   Future<void> _checkOnboardingAppUpdate() async {
@@ -285,27 +309,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     } catch (_) {}
   }
 
-  Future<void> _loadSavedDeviceWorkspaces() async {
+  Future<void> _cleanupGhostDatabases() async {
     try {
-      // (Self-Healing) مسح مسودات المنشآت الوهمية الفارغة من القرص قبل
-      // عرض القائمة: أي nexora_WS-*.db بلا اسم تجاري حقيقي وبلا حسابات
-      // أو حركات تُحذف تلقائياً، فلا تبقى في القائمة إلا منشأة المالك
-      // المعتمدة الحقيقية.
-      try {
-        await AccountWorkspace.purgeGhostWorkspaceDatabasesOnDisk(
-          currentWorkspaceId: ref.read(repoProvider).requireWorkspaceId,
-        );
-      } catch (_) {}
-      final list = await AccountWorkspace.findLocalWorkspacesOnDevice();
-      if (!mounted) return;
-      setState(() {
-        _deviceWorkspaces = list;
-        _loadingWorkspaces = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _loadingWorkspaces = false);
-    }
+      await AccountWorkspace.purgeGhostWorkspaceDatabasesOnDisk(
+        currentWorkspaceId: ref.read(repoProvider).requireWorkspaceId,
+      );
+    } catch (_) {}
   }
 
   void _invalidateAllSessionProviders() {
@@ -336,164 +345,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
   }
 
-  /// بوابة أمان إلزامية قبل فتح أو حذف منشأة محفوظة على الجهاز:
-  /// تطلب بصمة الجهاز/قفل الشاشة أولاً (إن كانت متاحة)، أو كلمة مرور المنشأة.
-  Future<bool> _authenticateForSavedWorkspaceAction(
-    WorkspaceInfo ws, {
-    required String reason,
-  }) async {
-    try {
-      if (await Security.biometricsAvailable()) {
-        final ok = await Security.authenticate(reason: reason);
-        if (ok) return true;
-      }
-    } catch (e) {
-      debugPrint('biometricsAvailable/authenticate warning: $e');
-    }
-
-    if (!mounted) return false;
-    final pwCtrl = TextEditingController();
-    String? errText;
-    bool busyCheck = false;
-
-    final verified = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(reason, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                ctx.tr('المنشأة: ${ws.storeName}', 'Workspace: ${ws.storeName}'),
-                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: pwCtrl,
-                obscureText: true,
-                autofocus: true,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).passwordLabel,
-                  errorText: errText,
-                  prefixIcon: const Icon(Icons.lock_outline_rounded),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: busyCheck ? null : () => Navigator.of(dctx).pop(false),
-              child: Text(AppLocalizations.of(context).cancelBtn),
-            ),
-            FilledButton(
-              onPressed: busyCheck
-                  ? null
-                  : () async {
-                      final pw = pwCtrl.text.trim();
-                      if (pw.length < 4) {
-                        setDialogState(() {
-                          errText = ctx.tr(
-                            'يرجى إدخال كلمة المرور الصحيحة',
-                            'Please enter the correct password',
-                          );
-                        });
-                        return;
-                      }
-                      setDialogState(() {
-                        busyCheck = true;
-                        errText = null;
-                      });
-                      try {
-                        final localOk =
-                            await AccountWorkspace.verifyLocalWorkspacePassword(
-                          ws.workspaceId,
-                          pw,
-                        );
-                        if (localOk == true) {
-                          if (dctx.mounted) Navigator.of(dctx).pop(true);
-                          return;
-                        }
-                        if (localOk == false) {
-                          setDialogState(() {
-                            busyCheck = false;
-                            errText = AppLocalizations.of(context).errInvalidCredentials;
-                          });
-                          return;
-                        }
-
-                        // في حال عدم وجود بصمة كلمة مرور محلية بعد، نتحقق سحابياً
-                        final repo = ref.read(repoProvider);
-                        final st = await repo.settings();
-                        final backendUrl = effectiveBackendUrl(st['cloudBackendUrl']);
-                        final authIdentity = ws.ownerEmail.isNotEmpty
-                            ? ws.ownerEmail
-                            : ws.phone;
-                        if (ws.ownerEmail.contains('@')) {
-                          try {
-                            await FirebaseAuthRest.signInWithEmailPassword(
-                              email: ws.ownerEmail,
-                              password: pw,
-                            );
-                            if (dctx.mounted) Navigator.of(dctx).pop(true);
-                            return;
-                          } catch (_) {}
-                        }
-                        if (backendUrl.isNotEmpty && authIdentity.isNotEmpty) {
-                          final cloudMatch =
-                              await AccountWorkspace.verifyWorkspacePasswordInCloud(
-                            backendUrl: backendUrl,
-                            emailOrPhone: authIdentity,
-                            password: pw,
-                          );
-                          if (cloudMatch != null) {
-                            if (dctx.mounted) Navigator.of(dctx).pop(true);
-                            return;
-                          }
-                        }
-                        setDialogState(() {
-                          busyCheck = false;
-                          errText = AppLocalizations.of(context).errInvalidCredentials;
-                        });
-                      } catch (e) {
-                        setDialogState(() {
-                          busyCheck = false;
-                          errText = AppLocalizations.of(context).errInvalidCredentials;
-                        });
-                      }
-                    },
-              child: busyCheck
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('تأكيد'),
-            ),
-          ],
-        ),
-      ),
-    );
-    pwCtrl.dispose();
-    return verified == true;
-  }
-
-  /// فتح منشأة محفوظة مسبقاً على هذا الجهاز مباشرة بقاعدة بياناتها المعزولة.
+  /// فتح منشأة محفوظة مسبقاً على هذا الجهاز بعد التحقق من كلمة المرور.
   Future<void> _openSavedDeviceWorkspace(
     WorkspaceInfo ws, {
     bool fromInternalFlow = false,
   }) async {
     if (_busy && !fromInternalFlow) return;
     Sfx.click();
-    if (!fromInternalFlow) {
-      final authed = await _authenticateForSavedWorkspaceAction(
-        ws,
-        reason: 'تأكيد الهوية للدخول إلى المنشأة',
-      );
-      if (!authed || !mounted) return;
-    }
     setState(() => _busy = true);
     try {
       final repo = ref.read(repoProvider);
@@ -537,60 +395,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     } catch (e) {
       if (!mounted) return;
       showSnack(context, 'خطأ أثناء فتح المنشأة: $e', error: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  /// حذف منشأة محفوظة فعلياً وبشكل صريح وقاطع من السحابة ومن هذا الجهاز.
-  Future<void> _deleteSavedDeviceWorkspace(WorkspaceInfo ws) async {
-    if (_busy) return;
-    Sfx.click();
-    final authed = await _authenticateForSavedWorkspaceAction(
-      ws,
-      reason: 'تأكيد الهوية لحذف المنشأة',
-    );
-    if (!authed || !mounted) return;
-    final confirmed = await confirmDialog(
-      context,
-      title: 'حذف المنشأة نهائياً',
-      message:
-          'هل أنت متأكد من حذف منشأة «${ws.storeName}» (${ws.workspaceId}) نهائياً وبشكل قاطع من السحابة ومن هذا الجهاز؟\n\n'
-          'سيتم مسح كافة بياناتها السحابية وقاعدة بياناتها المحلية ولا يمكن التراجع عن هذا الإجراء.',
-      confirmText: 'حذف نهائياً',
-      danger: true,
-    );
-    if (confirmed != true || !mounted) return;
-
-    setState(() => _busy = true);
-    try {
-      final repo = ref.read(repoProvider);
-      final st = await repo.settings();
-      final url = effectiveBackendUrl(st['cloudBackendUrl']);
-
-      try {
-        ref.read(syncEngineProvider).stop();
-      } catch (_) {}
-
-      await AccountWorkspace.deleteWorkspaceRegistration(
-        repo,
-        backendUrl: url,
-        workspaceId: ws.workspaceId,
-        ownerEmail: ws.ownerEmail,
-        phone: ws.phone,
-        deleteLocalDbFile: true,
-      );
-
-      await _loadSavedDeviceWorkspaces();
-      if (!mounted) return;
-      Sfx.success();
-      showSnack(
-        context,
-        'تم حذف منشأة «${ws.storeName}» من السحابة ومن الجهاز نهائياً',
-      );
-    } catch (e) {
-      if (!mounted) return;
-      showSnack(context, 'تعذّر حذف المنشأة: $e', error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -796,6 +600,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             resolutionMeta: cloudRes.meta,
             knownExistingInCloud: cloudRes.found,
           );
+        } on CloudJoinException catch (e) {
+          if (!mounted) return;
+          setState(() {
+            _authError = e.message;
+            _busy = false;
+          });
+          Sfx.error();
+          return;
         } catch (e) {
           debugPrint('switchToExistingWorkspace trustedLocal warning: $e');
           restored = false;
@@ -813,20 +625,38 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           restored = outcome == AccountLinkOutcome.switched ||
               outcome == AccountLinkOutcome.migrated ||
               outcome == AccountLinkOutcome.recovered;
+        } on CloudJoinException catch (e) {
+          if (!mounted) return;
+          setState(() {
+            _authError = e.message;
+            _busy = false;
+          });
+          Sfx.error();
+          return;
         } catch (e) {
           debugPrint('linkAccountOnly warning: $e');
         }
       }
 
       if (!restored) {
-        restored = await AccountWorkspace.switchToExistingWorkspace(
-          repo,
-          backendUrl: url,
-          targetWorkspaceId: existingWsId,
-          overrideAccount: account,
-          resolutionMeta: cloudRes.meta,
-          knownExistingInCloud: cloudRes.found,
-        );
+        try {
+          restored = await AccountWorkspace.switchToExistingWorkspace(
+            repo,
+            backendUrl: url,
+            targetWorkspaceId: existingWsId,
+            overrideAccount: account,
+            resolutionMeta: cloudRes.meta,
+            knownExistingInCloud: cloudRes.found,
+          );
+        } on CloudJoinException catch (e) {
+          if (!mounted) return;
+          setState(() {
+            _authError = e.message;
+            _busy = false;
+          });
+          Sfx.error();
+          return;
+        }
       }
 
       if (restored) {
@@ -1301,165 +1131,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                // ---------- المنشآت المحفوظة على هذا الجهاز (مدمج وأنيق) ----------
-                if (!_loadingWorkspaces && _deviceWorkspaces.isNotEmpty) ...[
-                  Container(
-                    key: const ValueKey('onboarding_saved_workspaces_card'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: primary.withValues(alpha: 0.05),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: primary.withValues(alpha: 0.22),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                l10n.savedWorkspacesOnDevice,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 12.5,
-                                ),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: primary.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                '${_deviceWorkspaces.length}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: primary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        for (final ws in _deviceWorkspaces)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 5),
-                            child: Material(
-                              color: surface,
-                              borderRadius: BorderRadius.circular(10),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(10),
-                                onTap: _busy
-                                    ? null
-                                    : () => _openSavedDeviceWorkspace(ws),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 6,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: divider),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              ws.storeName,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w800,
-                                                fontSize: 12.5,
-                                              ),
-                                            ),
-                                            Text(
-                                              [
-                                                if (ws.ownerEmail.isNotEmpty)
-                                                  ws.ownerEmail,
-                                                if (ws.businessActivity
-                                                    .isNotEmpty)
-                                                  ws.businessActivity,
-                                                ws.defaultCurrency,
-                                              ].join(' • '),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 10.5,
-                                                color:
-                                                    AppColors.text2Of(context),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      SizedBox(
-                                        height: 30,
-                                        child: FilledButton.tonal(
-                                          style: FilledButton.styleFrom(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                            ),
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                          ),
-                                          onPressed: _busy
-                                              ? null
-                                              : () =>
-                                                  _openSavedDeviceWorkspace(ws),
-                                          child: Text(
-                                            l10n.enterBtn,
-                                            style:
-                                                const TextStyle(fontSize: 12),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      IconButton(
-                                        visualDensity: VisualDensity.compact,
-                                        constraints: const BoxConstraints(
-                                          minWidth: 32,
-                                          minHeight: 32,
-                                        ),
-                                        padding: EdgeInsets.zero,
-                                        tooltip:
-                                            'حذف المنشأة نهائياً من السحابة والجهاز',
-                                        icon: const Icon(
-                                          Icons.delete_forever_rounded,
-                                          color: Colors.redAccent,
-                                          size: 19,
-                                        ),
-                                        onPressed: _busy
-                                            ? null
-                                            : () =>
-                                                _deleteSavedDeviceWorkspace(ws),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-
                 // ---------- 1. صف «الدخول بدون حساب» + زر أيقونة باركود مصغر بدون نص (QR) ----------
                 Row(
                   children: [
@@ -1519,7 +1190,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 ),
                 const SizedBox(height: 14),
 
-                // ---------- 2. بطاقة تسجيل الدخول السحابي ----------
+                // ---------- 2. بطاقة تسجيل الدخول السحابي (Google هو المسار الأساسي) ----------
                 Container(
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
@@ -1551,6 +1222,81 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         ),
                         const SizedBox(height: 14),
                       ],
+                      // المسار الأساسي: المتابعة بحساب Google
+                      SizedBox(
+                        height: 48,
+                        child: FilledButton.icon(
+                          key: const ValueKey('onboarding_google_signin_btn'),
+                          onPressed: _busy
+                              ? null
+                              : () => _handleGoogleAuthFlow(isLoginFlow: true),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF1E3A5F),
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          icon: Container(
+                            width: 24,
+                            height: 24,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white,
+                            ),
+                            alignment: Alignment.center,
+                            child: const Text(
+                              'G',
+                              style: TextStyle(
+                                fontFamily: 'Roboto',
+                                color: Color(0xFF4285F4),
+                                fontWeight: FontWeight.w900,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ),
+                          label: Text(
+                            'تسجيل الدخول / إنشاء منشأة عبر ${l10n.googleAccountBtn}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      LayoutBuilder(
+                        builder: (ctx, constraints) => Row(
+                          children: [
+                            Expanded(child: Divider(color: divider)),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: (constraints.maxWidth - 36)
+                                    .clamp(80.0, 280.0),
+                              ),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 10),
+                                child: Text(
+                                  'أو بالبريد الإلكتروني وكلمة المرور',
+                                  textAlign: TextAlign.center,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.text2Of(ctx),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Expanded(child: Divider(color: divider)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
                       TextField(
                         key: const ValueKey('onboarding_email_field'),
                         controller: _emailCtrl,
@@ -1613,96 +1359,70 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       ),
                       const SizedBox(height: 10),
                       SizedBox(
-                        height: 48,
-                        child: FilledButton(
+                        height: 46,
+                        child: OutlinedButton(
                           key: const ValueKey('onboarding_login_submit_btn'),
                           onPressed: _busy ? null : () => _handleEmailLogin(),
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(color: primary, width: 1.4),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
                           child: _busy
                               ? const SizedBox(
                                   width: 22,
                                   height: 22,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2.4,
-                                    color: Colors.white,
                                   ),
                                 )
                               : Text(
                                   l10n.signInBtn,
                                   style: const TextStyle(
-                                    fontSize: 15,
+                                    fontSize: 14.5,
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      // سطر متوازن: تسجيل جديد | حساب Google
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          TextButton(
-                            key: const ValueKey('onboarding_register_new_btn'),
-                            onPressed: _busy ? null : _openCreateWorkspace,
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 6),
-                            ),
-                            child: Text(
-                              l10n.registerNewBtn,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
+                      const SizedBox(height: 10),
+                      Center(
+                        child: TextButton(
+                          key: const ValueKey('onboarding_register_new_btn'),
+                          onPressed: _busy ? null : _openCreateWorkspace,
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 6),
+                          ),
+                          child: Text(
+                            l10n.registerNewBtn,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
-                          InkWell(
-                            borderRadius: BorderRadius.circular(10),
-                            onTap: _busy
-                                ? null
-                                : () =>
-                                    _handleGoogleAuthFlow(isLoginFlow: true),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 7),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: divider),
-                                color: surface,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 22,
-                                    height: 22,
-                                    decoration: const BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: Color(0xFF4285F4),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: const Text(
-                                      'G',
-                                      style: TextStyle(
-                                        fontFamily: 'Roboto',
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    l10n.googleAccountBtn,
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: primary.withValues(alpha: 0.05),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: primary.withValues(alpha: 0.18),
                           ),
-                        ],
+                        ),
+                        child: Text(
+                          '• الاستخدام المحلي: تسجيل الحسابات والنسخ الاحتياطي دون اشتراك.\n'
+                          '• التسجيل بـ Google / البريد: تجربة تلقائية 30 يوماً (جهاز واحد) بمزايا متقدمة — وتعدد الأجهزة متاح بالباقة المدفوعة.',
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.5,
+                            color: AppColors.text2Of(context),
+                          ),
+                        ),
                       ),
                     ],
                   ),

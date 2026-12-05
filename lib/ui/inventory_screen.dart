@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -21,10 +22,14 @@ import '../core/models.dart';
 import '../core/rbac.dart';
 import '../core/pdf_fonts.dart';
 import '../core/theme.dart';
+import '../data/catalog_portability.dart';
 import '../data/pos_cart.dart';
 import '../data/providers.dart';
 import '../core/item_search.dart';
+import '../data/sync/catalog_recovery_service.dart';
+import '../data/sync/subscription_guard.dart';
 import '../data/sync/sync_activity.dart';
+import '../data/sync/sync_engine.dart';
 import 'barcode_scanner.dart';
 import 'hierarchy_filter.dart';
 import 'calculator.dart';
@@ -57,6 +62,9 @@ bool isShortageItem(Item it) =>
 
 /// مفتاح حفظ نمط العرض المفضل في جدول settings.
 const String kInventoryViewModeKey = 'inventory.viewMode';
+
+/// مفتاح حفظ حالة إظهار/طي شريط تقييم المخزون المالي (مطوي افتراضياً).
+const String kInventoryShowValuationKey = 'inventory.showValuation';
 
 // (kGeneralSectionId مُعرَّف في core/models.dart — تجميعة «عام» للفئات
 // بلا قسم، وتُستخدم في المخزون ونقطة البيع).
@@ -128,6 +136,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   int? _subId; // الفئة الفرعية المختارة (null = كل ما تحت الرئيسية)
   bool _selectionMode = false;
   bool _expiryOnly = false;
+  bool _showValuation = false;
+  bool _catalogBusy = false;
   final Set<int> _selectedItemIds = <int>{};
   StreamSubscription<int>? _syncBusSub;
 
@@ -153,13 +163,17 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     super.dispose();
   }
 
-  /// نمط العرض المفضل محفوظ في التفضيلات المحلية (settings).
+  /// التفضيلات المحلية لشاشة المخزون (نمط العرض + طي/إظهار تقييم المخزون).
   Future<void> _loadPreferredMode() async {
     try {
       final st = await ref.read(repoProvider).settings();
+      if (!mounted) return;
       final m = (st[kInventoryViewModeKey] ?? '').trim();
-      if (!mounted || (m != 'grid' && m != 'list')) return;
-      setState(() => _mode = m);
+      final showVal = (st[kInventoryShowValuationKey] ?? '').trim() == '1';
+      setState(() {
+        if (m == 'grid' || m == 'list') _mode = m;
+        _showValuation = showVal;
+      });
     } catch (_) {}
   }
 
@@ -169,6 +183,376 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     try {
       await ref.read(repoProvider).setSetting(kInventoryViewModeKey, mode);
     } catch (_) {}
+  }
+
+  Future<void> _toggleValuation() async {
+    final next = !_showValuation;
+    setState(() => _showValuation = next);
+    try {
+      await ref
+          .read(repoProvider)
+          .setSetting(kInventoryShowValuationKey, next ? '1' : '0');
+    } catch (_) {}
+  }
+
+  bool _canSeeCost() {
+    final isOwner = ref.read(isOwnerProvider).valueOrNull ?? true;
+    final mode = ref.read(workspaceModeProvider).valueOrNull ?? 'standalone';
+    final user = ref.read(currentUserProvider).valueOrNull;
+    return (mode == 'standalone' || isOwner) &&
+        (user == null ||
+            user.role == UserRole.admin ||
+            user.role == UserRole.agent);
+  }
+
+  Future<CatalogExportFormat?> _pickCatalogFormat({
+    required String title,
+    required String actionLabel,
+  }) =>
+      showModalBottomSheet<CatalogExportFormat>(
+        context: context,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (ctx) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'اختر الصيغة المناسبة لـ$actionLabel',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: AppColors.text2Of(ctx),
+                ),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: AppColors.borderOf(ctx)),
+                ),
+                leading: Icon(
+                  Icons.data_object_rounded,
+                  color: AppColors.primaryOf(ctx),
+                ),
+                title: const Text(
+                  'ملف كتالوج شامل (JSON)',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text(
+                  'يحفظ الأقسام والفئات والأصناف لإعادة الاستيراد بسهولة',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+                onTap: () => Navigator.pop(ctx, CatalogExportFormat.json),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: AppColors.borderOf(ctx)),
+                ),
+                leading: Icon(
+                  Icons.table_chart_outlined,
+                  color: AppColors.greenOf(ctx),
+                ),
+                title: const Text(
+                  'جدول بيانات (CSV / Excel)',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text(
+                  'متوافق مع Excel والجداول الإلكترونية مع دعم اللغة العربية',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+                onTap: () => Navigator.pop(ctx, CatalogExportFormat.csv),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: AppColors.borderOf(ctx)),
+                ),
+                leading: Icon(
+                  Icons.picture_as_pdf_outlined,
+                  color: AppColors.dangerOf(ctx),
+                ),
+                title: const Text(
+                  'تقرير كتالوج منسق (PDF)',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text(
+                  'قائمة جاهزة للطباعة أو الإرسال للعملاء والموردين',
+                  style: TextStyle(fontSize: 11.5),
+                ),
+                onTap: () => Navigator.pop(ctx, CatalogExportFormat.pdf),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Future<({String orgName, String printedBy})> _resolveCatalogMeta() async {
+    final repo = ref.read(repoProvider);
+    final st = await repo.settings();
+    final orgName =
+        (st['businessName'] ?? st['org.name'] ?? 'المتجر').trim();
+    final user = ref.read(currentUserProvider).valueOrNull;
+    final owner = ref.read(ownerDisplayNameProvider).valueOrNull;
+    final printedBy = (user?.name ?? owner ?? st['profile.owner_name'] ?? '')
+        .trim();
+    return (orgName: orgName, printedBy: printedBy);
+  }
+
+  Future<void> _shareCatalog() async {
+    if (_catalogBusy) return;
+    final format = await _pickCatalogFormat(
+      title: 'مشاركة كتالوج الأصناف',
+      actionLabel: 'المشاركة عبر التطبيقات',
+    );
+    if (format == null || !mounted) return;
+    setState(() => _catalogBusy = true);
+    try {
+      final meta = await _resolveCatalogMeta();
+      await CatalogPortabilityService.shareCatalogFile(
+        ref.read(repoProvider),
+        format: format,
+        includeBuyPrice: _canSeeCost(),
+        orgName: meta.orgName,
+        printedBy: meta.printedBy,
+      );
+    } catch (e) {
+      if (mounted) {
+        showSnack(context, 'تعذرت مشاركة الكتالوج: $e', error: true);
+      }
+    } finally {
+      if (mounted) setState(() => _catalogBusy = false);
+    }
+  }
+
+  Future<void> _saveCatalog({CatalogExportFormat? fixedFormat}) async {
+    if (_catalogBusy) return;
+    final format = fixedFormat ??
+        await _pickCatalogFormat(
+          title: 'حفظ كتالوج الأصناف في الجهاز',
+          actionLabel: 'الحفظ في الجهاز',
+        );
+    if (format == null || !mounted) return;
+    setState(() => _catalogBusy = true);
+    try {
+      final meta = await _resolveCatalogMeta();
+      final saved = await CatalogPortabilityService.saveCatalogToDevice(
+        ref.read(repoProvider),
+        format: format,
+        includeBuyPrice: _canSeeCost(),
+        orgName: meta.orgName,
+        printedBy: meta.printedBy,
+      );
+      if (mounted) {
+        showSnack(
+          context,
+          'تم حفظ الكتالوج بنجاح في: ${saved.path}',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showSnack(context, 'تعذر حفظ الكتالوج: $e', error: true);
+      }
+    } finally {
+      if (mounted) setState(() => _catalogBusy = false);
+    }
+  }
+
+  Future<void> _exportCatalog() async {
+    if (_catalogBusy) return;
+    final format = await _pickCatalogFormat(
+      title: 'تصدير كتالوج الأصناف',
+      actionLabel: 'التصدير والنسخ',
+    );
+    if (format == null || !mounted) return;
+    setState(() => _catalogBusy = true);
+    try {
+      final meta = await _resolveCatalogMeta();
+      final saved = await CatalogPortabilityService.saveCatalogToDevice(
+        ref.read(repoProvider),
+        format: format,
+        includeBuyPrice: _canSeeCost(),
+        orgName: meta.orgName,
+        printedBy: meta.printedBy,
+      );
+      await CatalogPortabilityService.shareCatalogFile(
+        ref.read(repoProvider),
+        format: format,
+        includeBuyPrice: _canSeeCost(),
+        orgName: meta.orgName,
+        printedBy: meta.printedBy,
+      );
+      if (mounted) {
+        showSnack(context, 'تم تصدير الكتالوج (${saved.uri.pathSegments.last})');
+      }
+    } catch (e) {
+      if (mounted) {
+        showSnack(context, 'تعذر تصدير الكتالوج: $e', error: true);
+      }
+    } finally {
+      if (mounted) setState(() => _catalogBusy = false);
+    }
+  }
+
+  Future<void> _importCatalog() async {
+    if (_catalogBusy) return;
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['json', 'csv'],
+      );
+      final path = picked?.files.single.path;
+      if (path == null || path.isEmpty || !mounted) return;
+
+      final content = await File(path).readAsString();
+      final lower = path.toLowerCase();
+      final catalog = lower.endsWith('.csv')
+          ? parsePortableCatalogCsv(content)
+          : parsePortableCatalogJson(content);
+
+      if (catalog.items.isEmpty) {
+        if (mounted) {
+          showSnack(context, 'الملف لا يحتوي على أصناف صالحة للاستيراد',
+              error: true);
+        }
+        return;
+      }
+
+      var updateExisting = false;
+      if (!mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModalState) => AlertDialog(
+            title: const Text('تأكيد استيراد الكتالوج'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'تم العثور على:\n'
+                  '• ${catalog.items.length} صنف\n'
+                  '• ${catalog.categories.length} فئة\n'
+                  '• ${catalog.sections.length} قسم',
+                ),
+                const SizedBox(height: 12),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: updateExisting,
+                  onChanged: (v) =>
+                      setModalState(() => updateExisting = v ?? false),
+                  title: const Text(
+                    'تحديث الأصناف الموجودة بنفس الباركود أو الاسم',
+                    style: TextStyle(fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('استيراد الآن'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+
+      setState(() => _catalogBusy = true);
+      final res = await CatalogPortabilityService.importCatalog(
+        ref.read(repoProvider),
+        catalog,
+        updateExistingBySku: updateExisting,
+      );
+      bump(ref);
+      if (mounted) {
+        showSnack(
+          context,
+          'تم استيراد ${res.addedItems} صنف، تحديث ${res.updatedItems}، وتجاوز ${res.skippedDuplicates} مكرر',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showSnack(
+          context,
+          'تعذر استيراد الكتالوج: ${'$e'.replaceFirst('Bad state: ', '')}',
+          error: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _catalogBusy = false);
+    }
+  }
+
+  Future<void> _restoreCatalogFromBackup() async {
+    if (_catalogBusy) return;
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.any,
+      );
+      final path = picked?.files.single.path;
+      if (path == null || path.isEmpty || !mounted) return;
+
+      final ok = await confirmDialog(
+        context,
+        title: 'استرجاع كتالوج الأصناف من نسخة احتياطية',
+        message: 'سيتم استرجاع الأقسام والفئات والأصناف المفقودة أو المحذوفة من ملف '
+            'النسخة المختارة بعد أخذ لقطة أمان تلقائية، مع الحفاظ التام على الفواتير والقيود الحالية.',
+        confirmText: 'استرجاع الكتالوج',
+      );
+      if (ok != true || !mounted) return;
+
+      setState(() => _catalogBusy = true);
+      SyncEngine? engine;
+      SubscriptionState? subscription;
+      try {
+        engine = ref.read(syncEngineProvider);
+      } catch (_) {}
+      try {
+        subscription = ref.read(subscriptionProvider).valueOrNull;
+      } catch (_) {}
+
+      final res = await CatalogRecoveryService.restoreCatalogFromBackup(
+        ref.read(repoProvider),
+        File(path),
+        engine: engine,
+        sub: subscription,
+      );
+      bump(ref);
+      if (mounted) {
+        showSnack(
+          context,
+          'تم استرجاع ${res.restoredItems} صنف و${res.restoredCategories} فئة و${res.restoredSections} قسم بنجاح',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showSnack(
+          context,
+          'تعذر استرجاع الكتالوج: ${'$e'.replaceFirst('Bad state: ', '')}',
+          error: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _catalogBusy = false);
+    }
   }
 
   void _selectSection(int? id) => setState(() {
@@ -366,6 +750,12 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       });
     }
 
+    final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? true;
+    final workspaceMode =
+        ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
+    final canManageCatalog = workspaceMode == 'standalone' || isOwner;
+    final currentRoots = categoriesAsync.valueOrNull ?? const <ItemCategory>[];
+
     return Stack(
       children: [
         Column(
@@ -374,12 +764,22 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
               mode: _mode,
               sort: _sort,
               shortagesCount: shortagesCount,
+              canManageCatalog: canManageCatalog,
               onModeChanged: _setMode,
               onSortChanged: (k) => setState(() => _sort = k),
-              onAddCategory: () => openItemCategoryForm(context, ref),
               onOpenShortages: () => openShortagesListSheet(context, ref),
-              onAddItem: () => openItemForm(context, ref,
-                  categoryId: _subId ?? _rootId, sectionId: _sectionId),
+              onShareCatalog: _shareCatalog,
+              onSaveCatalog: () => _saveCatalog(),
+              onExportCatalog: _exportCatalog,
+              onImportCatalog: canManageCatalog ? _importCatalog : null,
+              onRestoreCatalog:
+                  canManageCatalog ? _restoreCatalogFromBackup : null,
+              onManageHierarchy: () => openCategoryManager(
+                context,
+                ref,
+                currentRoots,
+                sections,
+              ),
             ),
             categoriesAsync.when(
               skipLoadingOnReload: true,
@@ -439,6 +839,21 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
               ),
             ),
           ],
+        ),
+        Positioned(
+          left: 16,
+          bottom: 16,
+          child: FloatingActionButton(
+            heroTag: 'inventory_add_item_fab',
+            tooltip: 'إضافة صنف جديد',
+            onPressed: () => openItemForm(
+              context,
+              ref,
+              categoryId: _subId ?? _rootId,
+              sectionId: _sectionId,
+            ),
+            child: const Icon(Icons.add_rounded, size: 28),
+          ),
         ),
       ],
     );
@@ -563,70 +978,143 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
         children: [
           if (canSeeValuation)
             Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 2),
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                 decoration: BoxDecoration(
                   color: AppColors.surfaceOf(context),
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: AppColors.borderOf(context)),
                 ),
-                child: Row(
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'إجمالي تكلفة المخزون (رأس المال)',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.text3Of(context),
+                    InkWell(
+                      onTap: _toggleValuation,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.analytics_outlined,
+                              size: 16,
+                              color: AppColors.infoOf(context),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            Fmt.money(totalCostValue, 0),
-                            style: const TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w900,
-                              color: AppColors.info,
+                            const SizedBox(width: 6),
+                            Text(
+                              'تقييم المخزون',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.textOf(context),
+                              ),
                             ),
-                          ),
-                        ],
+                            if (!_showValuation) ...[
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'اضغط لعرض التكلفة وقيمة البيع',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.text3Of(context),
+                                  ),
+                                ),
+                              ),
+                            ] else
+                              const Spacer(),
+                            AnimatedRotation(
+                              turns: _showValuation ? 0.5 : 0.0,
+                              duration: const Duration(milliseconds: 200),
+                              child: Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 20,
+                                color: AppColors.text2Of(context),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    Container(
-                      width: 1,
-                      height: 30,
-                      color: AppColors.borderOf(context),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'قيمة المخزون بسعر البيع',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.text3Of(context),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      child: !_showValuation
+                          ? const SizedBox.shrink()
+                          : Container(
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  top: BorderSide(
+                                    color: AppColors.borderOf(context),
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'إجمالي تكلفة المخزون (رأس المال)',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.text3Of(context),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          Fmt.money(totalCostValue, 0),
+                                          style: TextStyle(
+                                            fontSize: 14.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: AppColors.infoOf(context),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Container(
+                                    width: 1,
+                                    height: 30,
+                                    color: AppColors.borderOf(context),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'قيمة المخزون بسعر البيع',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.text3Of(context),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          Fmt.money(totalSellingValue, 0),
+                                          style: TextStyle(
+                                            fontSize: 14.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: AppColors.greenOf(context),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            Fmt.money(totalSellingValue, 0),
-                            style: const TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w900,
-                              color: AppColors.teal,
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
                   ],
                 ),
@@ -817,13 +1305,15 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                             ),
                             decoration: BoxDecoration(
                               color: _expiryOnly
-                                  ? Colors.orange.withValues(alpha: 0.18)
-                                  : Colors.orange.withValues(alpha: 0.08),
+                                  ? AppColors.accentSoftOf(context)
+                                  : AppColors.accentSoftOf(context)
+                                      .withValues(alpha: 0.65),
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(
                                 color: _expiryOnly
-                                    ? Colors.orange.shade700
-                                    : Colors.orange.withValues(alpha: 0.35),
+                                    ? AppColors.accentOf(context)
+                                    : AppColors.accentOf(context)
+                                        .withValues(alpha: 0.35),
                               ),
                             ),
                             child: Row(
@@ -832,7 +1322,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                                 Icon(
                                   Icons.event_busy_outlined,
                                   size: 13,
-                                  color: Colors.orange.shade800,
+                                  color: AppColors.accentOf(context),
                                 ),
                                 const SizedBox(width: 3),
                                 Text(
@@ -840,7 +1330,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w800,
-                                    color: Colors.orange.shade900,
+                                    color: AppColors.accentOf(context),
                                   ),
                                 ),
                               ],
@@ -877,26 +1367,48 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   }
 }
 
-/// شريط الأدوات: بحث + باركود + أيقونة قائمة النواقص + فرز + تبديل نمط العرض.
+enum _InventoryMenuAction {
+  viewList,
+  viewGrid,
+  sort,
+  shareCatalog,
+  saveCatalog,
+  exportCatalog,
+  importCatalog,
+  restoreCatalog,
+  manageHierarchy,
+}
+
+/// شريط الأدوات العلوي: بحث مدمج به ماسح الباركود + نواقص + قائمة منظمة (ثلاث نقاط).
 class _InventoryToolbar extends ConsumerStatefulWidget {
   final String mode;
   final _SortKey sort;
   final int shortagesCount;
+  final bool canManageCatalog;
   final ValueChanged<String> onModeChanged;
   final ValueChanged<_SortKey> onSortChanged;
-  final VoidCallback onAddCategory;
   final VoidCallback onOpenShortages;
-  final VoidCallback onAddItem;
+  final VoidCallback onShareCatalog;
+  final VoidCallback onSaveCatalog;
+  final VoidCallback onExportCatalog;
+  final VoidCallback? onImportCatalog;
+  final VoidCallback? onRestoreCatalog;
+  final VoidCallback onManageHierarchy;
 
   const _InventoryToolbar({
     required this.mode,
     required this.sort,
     required this.shortagesCount,
+    required this.canManageCatalog,
     required this.onModeChanged,
     required this.onSortChanged,
-    required this.onAddCategory,
     required this.onOpenShortages,
-    required this.onAddItem,
+    required this.onShareCatalog,
+    required this.onSaveCatalog,
+    required this.onExportCatalog,
+    required this.onImportCatalog,
+    required this.onRestoreCatalog,
+    required this.onManageHierarchy,
   });
 
   @override
@@ -927,6 +1439,76 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
     } catch (_) {}
   }
 
+  Future<void> _openSortPicker(BuildContext context) async {
+    final picked = await showModalBottomSheet<_SortKey>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (ctx) => ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+        children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Text(
+              'ترتيب وفرز الأصناف',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+          ),
+          for (final k in _SortKey.values)
+            ListTile(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              leading: Icon(
+                k.icon,
+                color: k == widget.sort
+                    ? AppColors.primaryOf(ctx)
+                    : AppColors.text2Of(ctx),
+              ),
+              title: Text(
+                k.label,
+                style: TextStyle(
+                  fontWeight:
+                      k == widget.sort ? FontWeight.w800 : FontWeight.w600,
+                ),
+              ),
+              trailing: k == widget.sort
+                  ? Icon(Icons.check_rounded, color: AppColors.primaryOf(ctx))
+                  : null,
+              onTap: () => Navigator.pop(ctx, k),
+            ),
+        ],
+      ),
+    );
+    if (picked != null) {
+      widget.onSortChanged(picked);
+    }
+  }
+
+  void _handleMenuAction(BuildContext context, _InventoryMenuAction action) {
+    switch (action) {
+      case _InventoryMenuAction.viewList:
+        widget.onModeChanged('list');
+      case _InventoryMenuAction.viewGrid:
+        widget.onModeChanged('grid');
+      case _InventoryMenuAction.sort:
+        _openSortPicker(context);
+      case _InventoryMenuAction.shareCatalog:
+        widget.onShareCatalog();
+      case _InventoryMenuAction.saveCatalog:
+        widget.onSaveCatalog();
+      case _InventoryMenuAction.exportCatalog:
+        widget.onExportCatalog();
+      case _InventoryMenuAction.importCatalog:
+        widget.onImportCatalog?.call();
+      case _InventoryMenuAction.restoreCatalog:
+        widget.onRestoreCatalog?.call();
+      case _InventoryMenuAction.manageHierarchy:
+        widget.onManageHierarchy();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final q = ref.watch(itemQueryProvider);
@@ -937,303 +1519,390 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
       );
     }
     final shortagesCount = widget.shortagesCount;
-    final onOpenShortages = widget.onOpenShortages;
-    final sort = widget.sort;
-    final onSortChanged = widget.onSortChanged;
-    final mode = widget.mode;
-    final onModeChanged = widget.onModeChanged;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // ترويسة زرقاء أنيقة: بحث بيضاوي أبيض + أيقونة قائمة النواقص + ماسح باركود.
-        Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topRight,
-              end: Alignment.bottomLeft,
-              colors: dark
-                  ? const [Color(0xFF0B2A5B), Color(0xFF14407E)]
-                  : [AppColors.primary2, AppColors.primary],
-            ),
-            borderRadius: const BorderRadius.vertical(
-              bottom: Radius.circular(AppRadius.sheet),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.primary.withValues(alpha: .26),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
+    final fieldBg = dark ? AppColors.dSurface2 : Colors.white;
+    final primary = AppColors.primaryOf(context);
+
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: dark
+              ? const [Color(0xFF0B2A5B), Color(0xFF14407E)]
+              : [AppColors.primary2, AppColors.primary],
+        ),
+        borderRadius: const BorderRadius.vertical(
+          bottom: Radius.circular(AppRadius.sheet),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primary.withValues(alpha: .26),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 46,
+                  child: TextField(
+                    controller: _searchCtrl,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: AppColors.textOf(context),
+                    ),
+                    textAlignVertical: TextAlignVertical.center,
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: fieldBg,
+                      hintText: 'ابحث بالاسم أو الباركود أو الفئة',
+                      hintStyle: TextStyle(
+                        color: AppColors.text3Of(context),
+                        fontSize: 13,
+                      ),
+                      contentPadding:
+                          const EdgeInsets.symmetric(horizontal: 12),
+                      prefixIcon: Icon(
+                        Icons.search_rounded,
+                        size: 20,
+                        color: AppColors.text3Of(context),
+                      ),
+                      prefixIconConstraints:
+                          const BoxConstraints(minWidth: 38, minHeight: 38),
+                      border: _pill(Colors.transparent),
+                      enabledBorder: _pill(Colors.transparent),
+                      focusedBorder: _pill(Colors.transparent),
+                      suffixIconConstraints:
+                          const BoxConstraints(minWidth: 42, minHeight: 42),
+                      suffixIcon: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (q.isNotEmpty)
+                            IconButton(
+                              tooltip: 'مسح البحث',
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 30,
+                                minHeight: 36,
+                              ),
+                              icon: Icon(
+                                Icons.clear,
+                                size: 17,
+                                color: AppColors.text3Of(context),
+                              ),
+                              onPressed: () =>
+                                  ref.read(itemQueryProvider.notifier).state = '',
+                            ),
+                          IconButton(
+                            tooltip: 'مسح الباركود',
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsetsDirectional.only(
+                              end: 6,
+                              start: 2,
+                            ),
+                            constraints: const BoxConstraints(
+                              minWidth: 36,
+                              minHeight: 36,
+                            ),
+                            icon: Icon(
+                              Icons.qr_code_scanner_rounded,
+                              size: 20,
+                              color: primary,
+                            ),
+                            onPressed: () => _scan(context),
+                          ),
+                        ],
+                      ),
+                    ),
+                    onChanged: (v) =>
+                        ref.read(itemQueryProvider.notifier).state = v,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              // أيقونة النواقص مع شارة العدد
+              SizedBox(
+                width: 44,
+                height: 44,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned.fill(
+                      child: Material(
+                        color: shortagesCount > 0
+                            ? const Color(0xFFF59E0B).withValues(alpha: 0.28)
+                            : Colors.white.withValues(alpha: .18),
+                        shape: const CircleBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: IconButton(
+                          tooltip: 'قائمة النواقص ($shortagesCount)',
+                          onPressed: widget.onOpenShortages,
+                          icon: const Icon(
+                            Icons.assignment_late_outlined,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (shortagesCount > 0)
+                      PositionedDirectional(
+                        top: -2,
+                        start: -2,
+                        child: IgnorePointer(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEF4444),
+                              borderRadius: BorderRadius.circular(99),
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: Text(
+                              '$shortagesCount',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              // قائمة الثلاث نقاط المنظمة: العرض + الفرز + خيارات الكتالوج
+              SizedBox(
+                width: 44,
+                height: 44,
+                child: Material(
+                  color: Colors.white.withValues(alpha: .18),
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: PopupMenuButton<_InventoryMenuAction>(
+                    tooltip: 'المزيد من الخيارات',
+                    onSelected: (action) => _handleMenuAction(context, action),
+                    icon: const Icon(
+                      Icons.more_vert_rounded,
+                      color: Colors.white,
+                      size: 22,
+                    ),
+                    itemBuilder: (ctx) => [
+                      PopupMenuItem<_InventoryMenuAction>(
+                        value: _InventoryMenuAction.viewList,
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.view_list_rounded,
+                              size: 19,
+                              color: widget.mode == 'list'
+                                  ? AppColors.primaryOf(ctx)
+                                  : AppColors.text2Of(ctx),
+                            ),
+                            const SizedBox(width: 10),
+                            const Expanded(child: Text('عرض قائمة')),
+                            if (widget.mode == 'list')
+                              Icon(
+                                Icons.check_rounded,
+                                size: 18,
+                                color: AppColors.primaryOf(ctx),
+                              ),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem<_InventoryMenuAction>(
+                        value: _InventoryMenuAction.viewGrid,
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.grid_view_rounded,
+                              size: 19,
+                              color: widget.mode == 'grid'
+                                  ? AppColors.primaryOf(ctx)
+                                  : AppColors.text2Of(ctx),
+                            ),
+                            const SizedBox(width: 10),
+                            const Expanded(child: Text('عرض شبكة')),
+                            if (widget.mode == 'grid')
+                              Icon(
+                                Icons.check_rounded,
+                                size: 18,
+                                color: AppColors.primaryOf(ctx),
+                              ),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem<_InventoryMenuAction>(
+                        value: _InventoryMenuAction.sort,
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.swap_vert_rounded,
+                              size: 19,
+                              color: AppColors.primaryOf(ctx),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text('فرز: ${widget.sort.label}'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuDivider(),
+                      PopupMenuItem<_InventoryMenuAction>(
+                        value: _InventoryMenuAction.shareCatalog,
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.share_outlined,
+                              size: 19,
+                              color: AppColors.infoOf(ctx),
+                            ),
+                            const SizedBox(width: 10),
+                            const Expanded(
+                              child: Text(
+                                'مشاركة الكتالوج',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem<_InventoryMenuAction>(
+                        value: _InventoryMenuAction.saveCatalog,
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.save_alt_rounded,
+                              size: 19,
+                              color: AppColors.greenOf(ctx),
+                            ),
+                            const SizedBox(width: 10),
+                            const Expanded(
+                              child: Text(
+                                'حفظ الكتالوج',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem<_InventoryMenuAction>(
+                        value: _InventoryMenuAction.exportCatalog,
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.file_download_outlined,
+                              size: 19,
+                              color: AppColors.primaryOf(ctx),
+                            ),
+                            const SizedBox(width: 10),
+                            const Expanded(
+                              child: Text(
+                                'تصدير الكتالوج',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (widget.canManageCatalog &&
+                          widget.onImportCatalog != null)
+                        PopupMenuItem<_InventoryMenuAction>(
+                          value: _InventoryMenuAction.importCatalog,
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.file_upload_outlined,
+                                size: 19,
+                                color: AppColors.accentOf(ctx),
+                              ),
+                              const SizedBox(width: 10),
+                              const Expanded(
+                                child: Text(
+                                  'استيراد كتالوج',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (widget.canManageCatalog &&
+                          widget.onRestoreCatalog != null)
+                        PopupMenuItem<_InventoryMenuAction>(
+                          value: _InventoryMenuAction.restoreCatalog,
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.restore_page_outlined,
+                                size: 19,
+                                color: AppColors.primaryOf(ctx),
+                              ),
+                              const SizedBox(width: 10),
+                              const Expanded(
+                                child: Text(
+                                  'استرجاع كتالوج الأصناف',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      const PopupMenuDivider(),
+                      PopupMenuItem<_InventoryMenuAction>(
+                        value: _InventoryMenuAction.manageHierarchy,
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.account_tree_outlined,
+                              size: 19,
+                              color: AppColors.text2Of(ctx),
+                            ),
+                            const SizedBox(width: 10),
+                            const Expanded(
+                              child: Text(
+                                'إدارة الأقسام والفئات',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),
-          child: SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 2, 12, 14),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 46,
-                      child: TextField(
-                        controller: _searchCtrl,
-                        style: const TextStyle(
-                            fontSize: 14.5, color: Color(0xFF12223A)),
-                        textAlignVertical: TextAlignVertical.center,
-                        decoration: InputDecoration(
-                          filled: true,
-                          fillColor: Colors.white,
-                          hintText: 'ابحث بالاسم أو الباركود أو الفئة',
-                          hintStyle: const TextStyle(
-                              color: Color(0xFF9AA6B8), fontSize: 13.5),
-                          contentPadding:
-                              const EdgeInsets.symmetric(horizontal: 14),
-                          prefixIcon: const Icon(Icons.search_rounded,
-                              size: 20, color: Color(0xFF9AA6B8)),
-                          prefixIconConstraints: const BoxConstraints(
-                              minWidth: 40, minHeight: 40),
-                          border: _pill(Colors.transparent),
-                          enabledBorder: _pill(Colors.transparent),
-                          focusedBorder: _pill(Colors.transparent),
-                          suffixIcon: q.isEmpty
-                              ? null
-                              : IconButton(
-                                  tooltip: 'مسح البحث',
-                                  icon: const Icon(Icons.clear,
-                                      size: 18, color: Color(0xFF9AA6B8)),
-                                  onPressed: () => ref
-                                      .read(itemQueryProvider.notifier)
-                                      .state = '',
-                                ),
-                        ),
-                        onChanged: (v) =>
-                            ref.read(itemQueryProvider.notifier).state = v,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  // أيقونة النواقص المنفصلة مع شارة العدد — تفتح قائمة النواقص المرتبة
-                  SizedBox(
-                    width: 46,
-                    height: 46,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Positioned.fill(
-                          child: Material(
-                            color: shortagesCount > 0
-                                ? const Color(0xFFF59E0B).withValues(alpha: 0.28)
-                                : Colors.white.withValues(alpha: .18),
-                            shape: const CircleBorder(),
-                            clipBehavior: Clip.antiAlias,
-                            child: IconButton(
-                              tooltip: 'قائمة النواقص ($shortagesCount)',
-                              onPressed: onOpenShortages,
-                              icon: const Icon(
-                                Icons.assignment_late_outlined,
-                                color: Colors.white,
-                                size: 21,
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (shortagesCount > 0)
-                          PositionedDirectional(
-                            top: -2,
-                            start: -2,
-                            child: IgnorePointer(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 5.5,
-                                  vertical: 1.5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFEF4444),
-                                  borderRadius: BorderRadius.circular(99),
-                                  border: Border.all(
-                                    color: Colors.white,
-                                    width: 1.5,
-                                  ),
-                                ),
-                                child: Text(
-                                  '$shortagesCount',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  // (3.98.34) بديل الزر العائم المحذوف: إضافة صنف من الشريط.
-                  SizedBox(
-                    width: 46,
-                    height: 46,
-                    child: Material(
-                      color: Colors.white.withValues(alpha: .96),
-                      shape: const CircleBorder(),
-                      clipBehavior: Clip.antiAlias,
-                      child: IconButton(
-                        tooltip: 'إضافة صنف جديد',
-                        onPressed: widget.onAddItem,
-                        icon: Icon(
-                          Icons.add_rounded,
-                          color: AppColors.primaryOf(context),
-                          size: 24,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 46,
-                    height: 46,
-                    child: Material(
-                      color: Colors.white.withValues(alpha: .18),
-                      shape: const CircleBorder(),
-                      clipBehavior: Clip.antiAlias,
-                      child: IconButton(
-                        tooltip: 'مسح الباركود',
-                        onPressed: () => _scan(context),
-                        icon: const Icon(Icons.qr_code_scanner_rounded,
-                            color: Colors.white, size: 21),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ),
-        // صفّ الفرز وأيقونة قائمة النواقص ونمط العرض يبقى على الخلفية الثلجية.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
-          child: LayoutBuilder(
-            builder: (context, box) {
-              final wide = box.maxWidth >= 380;
-              return Row(
-                children: [
-                  Expanded(
-                    child: _SortButton(
-                        sort: sort, wide: wide, onChanged: onSortChanged),
-                  ),
-                  const SizedBox(width: 8),
-                  _ViewModeToggle(
-                      mode: mode, wide: wide, onChanged: onModeChanged),
-                ],
-              );
-            },
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
 
 OutlineInputBorder _pill(Color c) => OutlineInputBorder(
       borderRadius: BorderRadius.circular(999), borderSide: BorderSide(color: c));
-
-/// زر الفرز المنسدل [⇅ فرز حسب...].
-class _SortButton extends StatelessWidget {
-  final _SortKey sort;
-  final bool wide;
-  final ValueChanged<_SortKey> onChanged;
-
-  const _SortButton(
-      {required this.sort, required this.wide, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) => ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: wide ? 210 : 150),
-        child: PopupMenuButton<_SortKey>(
-          tooltip: 'ترتيب النتائج',
-          initialValue: sort,
-          onSelected: onChanged,
-          itemBuilder: (_) => [
-            for (final k in _SortKey.values)
-              PopupMenuItem<_SortKey>(
-                value: k,
-                child: Row(
-                  children: [
-                    Icon(k.icon, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(k.label)),
-                    if (k == sort)
-                      Icon(Icons.check,
-                          size: 18, color: AppColors.primaryOf(context)),
-                  ],
-                ),
-              ),
-          ],
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-            decoration: BoxDecoration(
-              border: Border.all(color: AppColors.borderOf(context)),
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('⇅', style: TextStyle(fontWeight: FontWeight.w800)),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    wide ? 'فرز: ${sort.label}' : sort.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12.5),
-                  ),
-                ),
-                const Icon(Icons.arrow_drop_down, size: 20),
-              ],
-            ),
-          ),
-        ),
-      );
-}
-
-/// مبدّل نمط العرض (قائمة / شبكة) — أيقونات فقط على الشاشات الضيقة.
-class _ViewModeToggle extends StatelessWidget {
-  final String mode;
-  final bool wide;
-  final ValueChanged<String> onChanged;
-
-  const _ViewModeToggle(
-      {required this.mode, required this.wide, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        height: 36,
-        child: SegmentedButton<String>(
-          segments: [
-            ButtonSegment<String>(
-              value: 'list',
-              icon: const Icon(Icons.view_list_rounded, size: 18),
-              label: wide ? const Text('قائمة') : null,
-            ),
-            ButtonSegment<String>(
-              value: 'grid',
-              icon: const Icon(Icons.grid_view_rounded, size: 18),
-              label: wide ? const Text('شبكة') : null,
-            ),
-          ],
-          selected: <String>{mode},
-          showSelectedIcon: false,
-          style: SegmentedButton.styleFrom(
-            visualDensity: VisualDensity.compact,
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            textStyle: const TextStyle(fontSize: 12.5),
-          ),
-          onSelectionChanged: (s) => onChanged(s.first),
-        ),
-      );
-}
 
 /// (2026-09-22) لوح إدارة الفئات: تعديل الاسم، إضافة فئة فرعية، والحذف
 /// مع ترقية الأبناء — كان الوصول إليها من بطاقة الفئة القديمة فقط.
@@ -1843,20 +2512,28 @@ class _SubcategoryPill extends StatelessWidget {
   }
 }
 
-class _CategoryManager extends ConsumerWidget {
+class _CategoryManager extends ConsumerStatefulWidget {
   final List<ItemCategory> roots;
   final List<Section> sections;
 
   const _CategoryManager({required this.roots, required this.sections});
 
-  Future<void> _deleteCategory(
-      BuildContext context, WidgetRef ref, ItemCategory c) async {
+  @override
+  ConsumerState<_CategoryManager> createState() => _CategoryManagerState();
+}
+
+class _CategoryManagerState extends ConsumerState<_CategoryManager> {
+  bool _insideSection = false;
+  int? _selectedSectionId;
+  final List<int> _categoryStack = <int>[];
+
+  Future<void> _deleteCategory(ItemCategory c) async {
     final ok = await confirmDialog(
       context,
       title: 'حذف الفئة',
       message: c.hasChildren
           ? 'سيتم حذف «${c.name}» وترقية ${c.children.length} فئة فرعية '
-              'إلى فئات رئيسية (لا تُحذف).'
+              'إلى المستوى الأعلى (لا تُحذف).'
           : 'سيتم حذف الفئة «${c.name}» وفك ربط أصنافها بها — '
               'الأصناف نفسها لن تُحذف.',
       confirmText: 'حذف الفئة',
@@ -1865,20 +2542,19 @@ class _CategoryManager extends ConsumerWidget {
     if (ok != true || c.id == null) return;
     await ref.read(repoProvider).deleteItemCategory(c.id!);
     bump(ref);
-    if (context.mounted) {
-      Navigator.pop(context);
-      showSnack(context, 'حُذفت الفئة وبقيت الأصناف محفوظة');
-    }
+    if (!mounted) return;
+    setState(() {
+      _categoryStack.removeWhere((id) => id == c.id);
+    });
+    showSnack(context, 'حُذفت الفئة وبقيت الأصناف محفوظة');
   }
 
-  Future<void> _deleteSection(
-      BuildContext context, WidgetRef ref, Section sec) async {
-    final owned = roots.where((c) => c.sectionId == sec.id).length;
+  Future<void> _deleteSection(Section sec, int ownedCount) async {
     final ok = await confirmDialog(
       context,
       title: 'حذف القسم',
-      message: owned > 0
-          ? 'سيتم حذف القسم «${sec.name}» وجميع الفئات التابعة له ($owned فئة) نهائياً.\n'
+      message: ownedCount > 0
+          ? 'سيتم حذف القسم «${sec.name}» وجميع الفئات التابعة له ($ownedCount فئة) نهائياً.\n'
               'لن تُحذف المنتجات وسيتم فك ارتباطها.'
           : 'سيتم حذف القسم «${sec.name}».',
       confirmText: 'حذف القسم وفئاته',
@@ -1887,23 +2563,59 @@ class _CategoryManager extends ConsumerWidget {
     if (ok != true || sec.id == null) return;
     await ref.read(repoProvider).deleteSection(sec.id!);
     bump(ref);
-    if (context.mounted) {
-      Navigator.pop(context);
-      showSnack(context, 'حُذف القسم وكافة فئاته التابعة');
+    if (!mounted) return;
+    if (_insideSection && _selectedSectionId == sec.id) {
+      setState(() {
+        _insideSection = false;
+        _selectedSectionId = null;
+        _categoryStack.clear();
+      });
     }
+    showSnack(context, 'حُذف القسم وكافة فئاته التابعة');
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final roots =
+        ref.watch(itemCategoryTreeProvider).valueOrNull ?? widget.roots;
+    final sections =
+        ref.watch(sectionsProvider).valueOrNull ?? widget.sections;
+
     if (roots.isEmpty && sections.isEmpty) {
-      return const EmptyState(
-        icon: Icons.folder_off_outlined,
-        title: 'لا توجد أقسام أو فئات بعد',
-        message: 'أضف قسماً رئيسياً، ثم فئاته، ثم أصنافه.',
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+            child: Row(
+              children: [
+                const Icon(Icons.account_tree_outlined),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'الأقسام والفئات',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => openSectionForm(context, ref),
+                  icon: const Icon(Icons.add_business_outlined, size: 18),
+                  label: const Text('قسم جديد'),
+                ),
+              ],
+            ),
+          ),
+          const Expanded(
+            child: EmptyState(
+              icon: Icons.folder_off_outlined,
+              title: 'لا توجد أقسام أو فئات بعد',
+              message: 'أضف قسماً رئيسياً، ثم فئاته، ثم أصنافه.',
+            ),
+          ),
+        ],
       );
     }
+
     final activeSectionIds = sections.map((s) => s.id).toSet();
-    // تجميع الفئات حسب القسم (الفئات بلا قسم أو تابعة لقسم محذوف ⇒ مجموعة «عام»).
     final bySection = <int?, List<ItemCategory>>{};
     for (final c in roots) {
       final secId =
@@ -1912,135 +2624,387 @@ class _CategoryManager extends ConsumerWidget {
               : null;
       bySection.putIfAbsent(secId, () => <ItemCategory>[]).add(c);
     }
-    // (2026-09-24) أيقونة القسم تُرافق اسمه في ترويسة المجموعة.
-    final groups = <({int? id, String name, IconData icon})>[
-      for (final sec in sections)
-        (id: sec.id, name: sec.name, icon: IconCatalog.of(sec.effectiveIcon)),
-      if (bySection.containsKey(null))
-        (id: null, name: 'عام (بدون قسم)', icon: IconCatalog.of('category')),
-    ];
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 18),
+    // تصحيح المسار تلقائياً إذا حُذف القسم أو إحدى الفئات المفتوحة.
+    var effectiveInside = _insideSection;
+    var effectiveSecId = _selectedSectionId;
+    if (effectiveInside &&
+        effectiveSecId != null &&
+        !activeSectionIds.contains(effectiveSecId)) {
+      effectiveInside = false;
+      effectiveSecId = null;
+    }
+
+    final resolvedChain = <ItemCategory>[];
+    if (effectiveInside) {
+      for (final cid in _categoryStack) {
+        final found = findCategoryInTree(cid, roots);
+        if (found != null) {
+          resolvedChain.add(found);
+        } else {
+          break;
+        }
+      }
+    }
+
+    // المستوى 0: عرض الأقسام الرئيسية فقط.
+    if (!effectiveInside) {
+      final groups = <({
+        int? id,
+        Section? section,
+        String name,
+        IconData icon,
+        AppTone tone,
+        int catCount,
+      })>[
+        for (final sec in sections)
+          (
+            id: sec.id,
+            section: sec,
+            name: sec.name,
+            icon: IconCatalog.of(sec.effectiveIcon),
+            tone: toneOf(sec.colorHex.isNotEmpty ? sec.colorHex : ''),
+            catCount: (bySection[sec.id] ?? const []).length,
+          ),
+        if ((bySection[null] ?? const []).isNotEmpty)
+          (
+            id: null,
+            section: null,
+            name: 'عام (بدون قسم)',
+            icon: IconCatalog.of('category'),
+            tone: AppTone.sand,
+            catCount: (bySection[null] ?? const []).length,
+          ),
+      ];
+
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.account_tree_outlined,
+                  color: AppColors.primaryOf(context),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'الأقسام والفئات',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        'اضغط على أي قسم لعرض فئاته',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.text3Of(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () => openSectionForm(context, ref),
+                  icon: const Icon(Icons.add_business_outlined, size: 18),
+                  label: const Text('قسم جديد'),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(12, 2, 12, 18),
+              itemCount: groups.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              itemBuilder: (ctx, i) {
+                final g = groups[i];
+                final badgeBg = g.tone.backgroundOf(ctx);
+                final badgeFg = g.tone.foregroundOf(ctx);
+                return Card(
+                  margin: EdgeInsets.zero,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => setState(() {
+                      _insideSection = true;
+                      _selectedSectionId = g.id;
+                      _categoryStack.clear();
+                    }),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: badgeBg,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(g.icon, color: badgeFg, size: 22),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  g.name,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  g.catCount == 0
+                                      ? 'لا توجد فئات بعد — اضغط للإضافة'
+                                      : '${g.catCount} فئة رئيسية',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.text2Of(ctx),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (g.section != null) ...[
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'تعديل القسم',
+                              icon: const Icon(Icons.edit_outlined, size: 19),
+                              onPressed: () => openSectionForm(
+                                ctx,
+                                ref,
+                                section: g.section,
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'حذف القسم',
+                              icon: Icon(
+                                Icons.delete_outline,
+                                size: 19,
+                                color: AppColors.dangerOf(ctx),
+                              ),
+                              onPressed: () =>
+                                  _deleteSection(g.section!, g.catCount),
+                            ),
+                          ],
+                          Icon(
+                            Icons.chevron_left_rounded,
+                            color: AppColors.text3Of(ctx),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      );
+    }
+
+    final currentSection = effectiveSecId == null
+        ? null
+        : sections.cast<Section?>().firstWhere(
+              (s) => s?.id == effectiveSecId,
+              orElse: () => null,
+            );
+    final sectionTitle = currentSection?.name ?? 'عام (بدون قسم)';
+
+    // المستوى 2+: داخل فئة لعرض فئاتها الفرعية المتدرجة.
+    final activeCategory =
+        resolvedChain.isNotEmpty ? resolvedChain.last : null;
+    final List<ItemCategory> displayedCategories;
+    if (activeCategory != null) {
+      displayedCategories = List<ItemCategory>.from(activeCategory.children);
+    } else {
+      displayedCategories = List<ItemCategory>.from(
+        bySection[effectiveSecId] ?? const <ItemCategory>[],
+      );
+    }
+    displayedCategories.sort(
+      (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+    );
+
+    final breadcrumb = activeCategory == null
+        ? 'الأقسام › $sectionTitle'
+        : 'الأقسام › $sectionTitle › ${resolvedChain.map((e) => e.name).join(' › ')}';
+
+    return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          padding: const EdgeInsets.fromLTRB(8, 2, 12, 8),
           child: Row(
             children: [
-              const Icon(Icons.account_tree_outlined),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'الأقسام والفئات',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              IconButton(
+                tooltip: activeCategory == null ? 'رجوع للأقسام' : 'رجوع',
+                icon: const Icon(Icons.arrow_back_rounded),
+                onPressed: () {
+                  setState(() {
+                    if (_categoryStack.isNotEmpty) {
+                      _categoryStack.removeLast();
+                    } else {
+                      _insideSection = false;
+                      _selectedSectionId = null;
+                    }
+                  });
+                },
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      activeCategory?.name ?? sectionTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      breadcrumb,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.text3Of(context),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              TextButton.icon(
-                onPressed: () => openSectionForm(context, ref),
-                icon: const Icon(Icons.add_business_outlined, size: 18),
-                label: const Text('قسم'),
+              const SizedBox(width: 6),
+              FilledButton.tonalIcon(
+                onPressed: () => openItemCategoryForm(
+                  context,
+                  ref,
+                  parentId: activeCategory?.id,
+                  sectionId: effectiveSecId ?? activeCategory?.sectionId,
+                ),
+                icon: const Icon(Icons.add, size: 18),
+                label: Text(activeCategory == null ? 'فئة جديدة' : 'فرع جديد'),
               ),
             ],
           ),
         ),
-        for (final g in groups) ...[
-          // بطاقة القسم: زر سريع لإضافة فئة لهذا القسم.
-          Card(
-            margin: const EdgeInsets.only(bottom: 6),
-            color: AppColors.primarySoftOf(context).withValues(alpha: .45),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              child: Row(
-                children: [
-                  Icon(g.icon, size: 20, color: AppColors.primaryOf(context)),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      g.name,
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w800, fontSize: 14.5),
+        Expanded(
+          child: displayedCategories.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          activeCategory == null
+                              ? Icons.folder_open_outlined
+                              : Icons.subdirectory_arrow_left_rounded,
+                          size: 42,
+                          color: AppColors.text3Of(context),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          activeCategory == null
+                              ? 'لا توجد فئات في «$sectionTitle» بعد'
+                              : 'لا توجد فئات فرعية داخل «${activeCategory.name}»',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: () => openItemCategoryForm(
+                                context,
+                                ref,
+                                parentId: activeCategory?.id,
+                                sectionId: effectiveSecId ??
+                                    activeCategory?.sectionId,
+                              ),
+                              icon: const Icon(Icons.add_circle_outline, size: 18),
+                              label: Text(
+                                activeCategory == null
+                                    ? 'إضافة فئة رئيسية'
+                                    : 'إضافة فئة فرعية',
+                              ),
+                            ),
+                            if (activeCategory != null)
+                              OutlinedButton.icon(
+                                onPressed: () => openItemForm(
+                                  context,
+                                  ref,
+                                  categoryId: activeCategory.id,
+                                  sectionId: effectiveSecId ??
+                                      activeCategory.sectionId,
+                                ),
+                                icon: const Icon(Icons.add_box_outlined, size: 18),
+                                label: const Text('إضافة صنف هنا'),
+                              ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                  TextButton.icon(
-                    onPressed: () => openItemCategoryForm(context, ref,
-                        sectionId: g.id),
-                    icon: const Icon(Icons.add, size: 17),
-                    label: const Text('فئة', style: TextStyle(fontSize: 12.5)),
-                  ),
-                  if (g.id != null) ...[
-                    IconButton(
-                      tooltip: 'تعديل القسم',
-                      icon: const Icon(Icons.edit_outlined, size: 19),
-                      onPressed: () {
-                        final sec = sections.firstWhere(
-                            (x) => x.id == g.id,
-                            orElse: () => Section(
-                                id: g.id,
-                                name: g.name,
-                                createdAt: DateTime.now(),
-                                updatedAt: DateTime.now()));
-                        openSectionForm(context, ref, section: sec);
-                      },
-                    ),
-                    IconButton(
-                      tooltip: 'حذف القسم',
-                      icon: Icon(Icons.delete_outline,
-                          size: 19, color: AppColors.dangerOf(context)),
-                      onPressed: () {
-                        final sec = sections.firstWhere(
-                            (x) => x.id == g.id,
-                            orElse: () => Section(
-                                id: g.id,
-                                name: g.name,
-                                createdAt: DateTime.now(),
-                                updatedAt: DateTime.now()));
-                        _deleteSection(context, ref, sec);
-                      },
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          // فئات هذا القسم وفئاتها الفرعية المتداخلة تحتها لأي عمق شجري:
-          for (final entry in sortCategoriesHierarchically(
-            bySection[g.id] ?? const <ItemCategory>[],
-          ))
-            _CategoryManagerTile(
-              category: entry.category,
-              level: entry.depth,
-              parentName: entry.depth > 0 ? entry.pathLabel : null,
-              sectionId: g.id,
-              onAddItem: () => openItemForm(
-                context,
-                ref,
-                categoryId: entry.category.id,
-                sectionId: g.id,
-              ),
-              onEdit: () =>
-                  openItemCategoryForm(context, ref, category: entry.category),
-              onAddSub: () => openItemCategoryForm(
-                context,
-                ref,
-                parentId: entry.category.id,
-                sectionId: g.id,
-              ),
-              onMove: () => openMoveCategorySheet(
-                context,
-                ref,
-                category: entry.category,
-                sections: sections,
-                roots: roots,
-              ),
-              onDelete: () => _deleteCategory(context, ref, entry.category),
-            ),
-          if ((bySection[g.id] ?? const []).isEmpty)
-            const Padding(
-              padding: EdgeInsetsDirectional.only(start: 12, bottom: 8),
-              child: Text('لا توجد فئات في هذا القسم',
-                  style: TextStyle(fontSize: 12)),
-            ),
-        ],
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(12, 2, 12, 18),
+                  itemCount: displayedCategories.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (ctx, i) {
+                    final cat = displayedCategories[i];
+                    final catSecId = effectiveSecId ?? cat.sectionId;
+                    return _CategoryManagerTile(
+                      category: cat,
+                      isSubcategory: activeCategory != null,
+                      onOpen: cat.id == null
+                          ? null
+                          : () => setState(() => _categoryStack.add(cat.id!)),
+                      onAddItem: () => openItemForm(
+                        ctx,
+                        ref,
+                        categoryId: cat.id,
+                        sectionId: catSecId,
+                      ),
+                      onEdit: () =>
+                          openItemCategoryForm(ctx, ref, category: cat),
+                      onAddSub: () => openItemCategoryForm(
+                        ctx,
+                        ref,
+                        parentId: cat.id,
+                        sectionId: catSecId,
+                      ),
+                      onMove: () => openMoveCategorySheet(
+                        ctx,
+                        ref,
+                        category: cat,
+                        sections: sections,
+                        roots: roots,
+                      ),
+                      onDelete: () => _deleteCategory(cat),
+                    );
+                  },
+                ),
+        ),
       ],
     );
   }
@@ -2048,9 +3012,8 @@ class _CategoryManager extends ConsumerWidget {
 
 class _CategoryManagerTile extends StatelessWidget {
   final ItemCategory category;
-  final int level;
-  final String? parentName;
-  final int? sectionId;
+  final bool isSubcategory;
+  final VoidCallback? onOpen;
   final VoidCallback onAddItem;
   final VoidCallback onEdit;
   final VoidCallback onAddSub;
@@ -2059,85 +3022,135 @@ class _CategoryManagerTile extends StatelessWidget {
 
   const _CategoryManagerTile({
     required this.category,
-    required this.level,
+    required this.isSubcategory,
     required this.onAddItem,
     required this.onEdit,
     required this.onAddSub,
     required this.onMove,
     required this.onDelete,
-    this.parentName,
-    this.sectionId,
+    this.onOpen,
   });
 
   @override
   Widget build(BuildContext context) {
-    final indent = (level * 16.0).clamp(0.0, 64.0);
-    return Padding(
-      padding: EdgeInsetsDirectional.only(start: indent, bottom: 6),
-      child: Card(
-        margin: EdgeInsets.zero,
-        child: ListTile(
-          contentPadding: const EdgeInsetsDirectional.only(
-              start: 10, end: 4, top: 2, bottom: 2),
-          leading: Icon(
-            level == 0
-                ? Icons.folder_outlined
-                : Icons.subdirectory_arrow_left_rounded,
-            color: AppColors.primaryOf(context),
-          ),
-          title: Text(
-            category.name,
-            style: TextStyle(
-              fontWeight: level == 0 ? FontWeight.w800 : FontWeight.w600,
-              fontSize: level == 0 ? 14 : 13,
+    final tone = toneOf(category.colorHex.isNotEmpty ? category.colorHex : '');
+    final badgeBg = tone.backgroundOf(context);
+    final badgeFg = tone.foregroundOf(context);
+    final subLabel = category.hasChildren
+        ? '${category.children.length} فئة فرعية • اضغط للفتح'
+        : 'بدون فئات فرعية • اضغط للفتح أو إضافة فرع';
+
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: onOpen,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 10, 6),
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: badgeBg,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Icon(
+                      category.iconKey.isNotEmpty
+                          ? IconCatalog.of(category.iconKey)
+                          : (isSubcategory
+                              ? Icons.subdirectory_arrow_left_rounded
+                              : Icons.folder_outlined),
+                      color: badgeFg,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          category.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.text2Of(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_left_rounded,
+                    color: AppColors.text3Of(context),
+                  ),
+                ],
+              ),
             ),
           ),
-          subtitle: level > 0 && parentName != null
-              ? Text(
-                  parentName!.trim(),
-                  style: const TextStyle(fontSize: 11),
-                )
-              : (category.hasChildren
-                  ? Text('${category.children.length} فئة فرعية')
-                  : null),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // إضافة صنف مباشرة داخل الفئة (بلا تنقل بين الشاشات).
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: 'إضافة صنف هنا',
-                icon: const Icon(Icons.add_box_outlined, size: 19),
-                onPressed: onAddItem,
-              ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: 'إضافة فئة فرعية',
-                icon: const Icon(Icons.add_circle_outline, size: 19),
-                onPressed: onAddSub,
-              ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: 'نقل الفئة',
-                icon: const Icon(Icons.drive_file_move_outlined, size: 19),
-                onPressed: onMove,
-              ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: 'تعديل الاسم',
-                icon: const Icon(Icons.edit_outlined, size: 19),
-                onPressed: onEdit,
-              ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: 'حذف الفئة',
-                icon: Icon(Icons.delete_outline,
-                    size: 19, color: AppColors.dangerOf(context)),
-                onPressed: onDelete,
-              ),
-            ],
+          Divider(
+            height: 1,
+            color: AppColors.borderOf(context).withValues(alpha: 0.6),
           ),
-        ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'إضافة صنف هنا',
+                  icon: const Icon(Icons.add_box_outlined, size: 19),
+                  onPressed: onAddItem,
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'إضافة فئة فرعية',
+                  icon: const Icon(Icons.add_circle_outline, size: 19),
+                  onPressed: onAddSub,
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'نقل الفئة',
+                  icon: const Icon(Icons.drive_file_move_outlined, size: 19),
+                  onPressed: onMove,
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'تعديل الاسم',
+                  icon: const Icon(Icons.edit_outlined, size: 19),
+                  onPressed: onEdit,
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'حذف الفئة',
+                  icon: Icon(
+                    Icons.delete_outline,
+                    size: 19,
+                    color: AppColors.dangerOf(context),
+                  ),
+                  onPressed: onDelete,
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -2314,7 +3327,6 @@ Future<void> openMoveCategorySheet(
           );
       bump(ref);
       if (context.mounted) {
-        Navigator.pop(context); // يغلق لوح الإدارة لإعادة فتحه محدثاً أو تحديث الشاشة
         showSnack(context, 'تم نقل الفئة «${category.name}» بنجاح');
       }
     } catch (e) {
@@ -2709,10 +3721,12 @@ class _ItemTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isNeg = item.quantity < 0;
     final warn = isNeg
-        ? const Color(0xFFDC2626)
+        ? AppColors.dangerOf(context)
         : (item.out
-            ? AppColors.danger
-            : (item.low ? AppColors.amber : AppColors.green));
+            ? AppColors.dangerOf(context)
+            : (item.low
+                ? AppColors.accentOf(context)
+                : AppColors.greenOf(context)));
     final warnText = isNeg
         ? 'متوفر ${Fmt.qty(item.quantity)}'
         : (item.out ? 'نفد' : (item.low ? 'قارب النفاد' : 'متوفر'));
@@ -2796,10 +3810,9 @@ class _ItemTile extends ConsumerWidget {
                               vertical: 1.5,
                             ),
                             decoration: BoxDecoration(
-                              color: (item.isExpired
-                                      ? Colors.red
-                                      : Colors.orange)
-                                  .withValues(alpha: 0.12),
+                              color: item.isExpired
+                                  ? AppColors.dangerSoftOf(context)
+                                  : AppColors.accentSoftOf(context),
                               borderRadius: BorderRadius.circular(99),
                             ),
                             child: Text(
@@ -2810,8 +3823,8 @@ class _ItemTile extends ConsumerWidget {
                                 fontSize: 10,
                                 fontWeight: FontWeight.w800,
                                 color: item.isExpired
-                                    ? Colors.red.shade700
-                                    : Colors.orange.shade800,
+                                    ? AppColors.dangerOf(context)
+                                    : AppColors.accentOf(context),
                               ),
                             ),
                           ),
@@ -2841,12 +3854,12 @@ class _ItemTile extends ConsumerWidget {
                               _Price(
                                 label: 'شراء',
                                 value: Fmt.money(item.buyPrice, 0),
-                                color: AppColors.info,
+                                color: AppColors.infoOf(context),
                               ),
                             _Price(
                               label: 'بيع',
                               value: Fmt.money(item.sellPrice, 0),
-                              color: AppColors.teal,
+                              color: AppColors.greenOf(context),
                             ),
                           ],
                         );
@@ -2974,10 +3987,12 @@ class _ItemGridCard extends ConsumerWidget {
     final isOut = item.quantity <= 0;
     final isLow = item.minQuantity > 0 && item.quantity <= item.minQuantity;
     final status = isNeg
-        ? ('متوفر ${Fmt.qty(item.quantity)}', const Color(0xFFDC2626))
+        ? ('متوفر ${Fmt.qty(item.quantity)}', AppColors.dangerOf(context))
         : (isOut
-            ? ('نفد', AppColors.red)
-            : (isLow ? ('قليل', AppColors.amber) : ('متوفر', AppColors.green)));
+            ? ('نفد', AppColors.dangerOf(context))
+            : (isLow
+                ? ('قليل', AppColors.accentOf(context))
+                : ('متوفر', AppColors.greenOf(context))));
     final scheme = Theme.of(context).colorScheme;
     final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? true;
     final wsMode =
@@ -3028,7 +4043,8 @@ class _ItemGridCard extends ConsumerWidget {
                             decoration: BoxDecoration(
                               color: selected
                                   ? AppColors.primaryOf(context)
-                                  : Colors.white.withValues(alpha: 0.9),
+                                  : AppColors.surfaceOf(context)
+                                      .withValues(alpha: 0.92),
                               shape: BoxShape.circle,
                             ),
                             child: Icon(
@@ -3042,16 +4058,20 @@ class _ItemGridCard extends ConsumerWidget {
                             ),
                           )
                         : Material(
-                            color: Colors.white.withValues(alpha: .92),
+                            color: AppColors.surfaceOf(context)
+                                .withValues(alpha: .92),
                             shape: const CircleBorder(),
                             clipBehavior: Clip.antiAlias,
                             child: InkWell(
                               onTap: () => _itemQuickMenu(context, ref, item),
-                              child: const SizedBox(
+                              child: SizedBox(
                                 width: 25,
                                 height: 25,
-                                child: Icon(Icons.more_vert,
-                                    size: 14, color: Color(0xFF5B6B83)),
+                                child: Icon(
+                                  Icons.more_vert,
+                                  size: 14,
+                                  color: AppColors.text2Of(context),
+                                ),
                               ),
                             ),
                           ),
@@ -3121,7 +4141,7 @@ class _ItemGridCard extends ConsumerWidget {
                               fontWeight: FontWeight.w900,
                               color: isOut
                                   ? AppColors.dangerOf(context)
-                                  : AppColors.green,
+                                  : AppColors.greenOf(context),
                             ),
                           ),
                         ),
@@ -4501,7 +5521,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                               border: Border.all(
                                 color: _includeInShortages
                                     ? const Color(0xFF10B981)
-                                    : Colors.grey.shade500,
+                                    : AppColors.text3Of(context),
                                 width: 1.6,
                               ),
                             ),

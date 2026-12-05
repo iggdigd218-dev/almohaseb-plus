@@ -22,7 +22,7 @@ import '../data/sync/google_auth_service.dart';
 import '../data/sync/subscription_guard.dart';
 import '../data/sync/workspace_service.dart';
 import '../data/update_service.dart';
-import 'profile_dialog.dart';
+import 'onboarding_screen.dart' show OnboardingScreen;
 import 'update_section.dart';
 import 'widgets.dart' show showSnack;
 
@@ -63,12 +63,12 @@ Future<void> showTrialWelcomeDialog(BuildContext context) async {
             ),
             const SizedBox(height: 10),
             const Text(
-              'استمتع بكافة المزايا كاملة مجاناً لمدة شهر كامل (30 يوماً):\n'
-              '☁️ مزامنة سحابية لحظية بين أجهزتك\n'
-              '👥 ربط أجهزة الفريق وإدارة الصلاحيات\n'
-              '💾 نسخ احتياطي سحابي آمن\n\n'
-              'العدّاد يُحتسب بتوقيت الخادم — يظهر الوقت المتبقي '
-              'أعلى الشاشة الرئيسية.',
+              'استمتع بكافة المزايا المحاسبية والسحابية مجاناً لمدة شهر كامل (30 يوماً) على جهاز واحد ضمن المنشأة:\n'
+              '🏷️ التصنيفات والبحث الشامل والتقارير المتقدمة\n'
+              '🔔 الإشعارات ورسائل التنبيه للعملاء\n'
+              '💾 نسخ احتياطي سحابي آمن واسترجاع مرن\n\n'
+              'ملاحظة: ربط أجهزة إضافية وموظفين متاح عند ترقية الاشتراك.\n'
+              'العدّاد يُحتسب بتوقيت الخادم ويظهر أعلى الشاشة الرئيسية.',
               style: TextStyle(fontSize: 13.5, height: 1.7),
               textAlign: TextAlign.center,
             ),
@@ -672,8 +672,8 @@ Future<void> showFeatureUpgradeSheet(
             expired
                 ? 'انتهت فترتك التجريبية — جدّد اشتراكك لاستعادة هذه الميزة. '
                     'بياناتك المحلية محفوظة كما هي.'
-                : 'هذه الميزة للمشتركين. سجّل الدخول بحساب Google لفتحها '
-                    'مع فترة تجريبية مجانية — بياناتك تبقى على جهازك.',
+                : 'الوضع المحلي المجاني يوفّر العمل الأساسي والنسخ الاحتياطي.\n'
+                    'سجّل الدخول بالبريد / Google للحصول تلقائياً على تجربة شهر (30 يوماً) لجهاز واحد بمعظم المزايا، أو فعّل الباقة المدفوعة لربط عدة أجهزة وموظفين.',
             style: TextStyle(
                 fontSize: 12.5, height: 1.6, color: AppColors.text2Of(ctx)),
             textAlign: TextAlign.center,
@@ -686,7 +686,7 @@ Future<void> showFeatureUpgradeSheet(
             },
             icon: const Icon(Icons.rocket_launch_outlined, size: 18),
             label: Text(
-                expired ? 'تجديد الاشتراك' : 'تفعيل الفترة التجريبية'),
+                expired ? 'تجديد الاشتراك' : 'تفاصيل التجربة والترقية'),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -1339,9 +1339,12 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                           backgroundColor: const Color(0xFFDC2626),
                           padding: const EdgeInsets.symmetric(vertical: 10),
                         ),
-                        onPressed: () async {
-                          await showAccountProfileDialog(context, ref);
-                          if (mounted) setState(() {});
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const OnboardingScreen(),
+                            ),
+                          );
                         },
                         icon: const Icon(Icons.login_rounded, size: 18),
                         label: const Text(
@@ -1694,6 +1697,36 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
             ),
             const SizedBox(height: 18),
             const Divider(height: 1),
+            const SizedBox(height: 16),
+
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.bgOf(context),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.borderOf(context)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'مقارنة أوضاع الاستخدام:',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '• الاستخدام المحلي المجاني: تقييد الديون والعمليات اليومية والنسخ/الاستعادة محلياً وعلى Google Drive دون اشتراك.\n'
+                    '• التجربة التلقائية بالبريد (30 يوماً): فتح المزايا المتقدمة والنسخ السحابي لجهاز واحد ضمن المنشأة.\n'
+                    '• الباقات المدفوعة: تعدد الأجهزة، ربط الموظفين بصلاحيات محددة، والمزامنة الفورية المستمرة.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.55,
+                      color: AppColors.text2Of(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 16),
 
             const Text('✨ المزايا المفتوحة بالاشتراك:',

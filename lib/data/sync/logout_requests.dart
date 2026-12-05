@@ -49,9 +49,17 @@ class LogoutRequests {
   static String _root(String base, String ws) =>
       '${base.replaceAll(RegExp(r'/+$'), '')}/workspaces/${Uri.encodeComponent(ws)}';
 
-  static Future<String?> _ensureToken() async {
+  static Future<String?> _ensureToken({
+    Repo? repo,
+    String workspaceId = '',
+  }) async {
     var t = FirebaseAuthRest.cachedIdToken;
     if (t != null && t.isNotEmpty) return t;
+    if (repo != null && workspaceId.trim().isNotEmpty) {
+      try {
+        await FirebaseAuthRest.ensureScopedAnonymous(repo, workspaceId.trim());
+      } catch (_) {}
+    }
     try {
       t = await FirebaseAuthRest.cloudIdToken();
     } catch (_) {}
@@ -65,19 +73,49 @@ class LogoutRequests {
     return uri.replace(queryParameters: q);
   }
 
-  static Future<Map<String, dynamic>?> _getJson(String url) async {
-    var token = await _ensureToken();
-    var res = await http
-        .get(_authedUrl(url, token))
-        .timeout(const Duration(seconds: 20));
+  static Future<http.Response> _retryOnAuthError(
+    Future<http.Response> Function(String? token) send, {
+    Repo? repo,
+    String workspaceId = '',
+  }) async {
+    var token = await _ensureToken(repo: repo, workspaceId: workspaceId);
+    var res = await send(token);
     if (res.statusCode == 401 || res.statusCode == 403) {
       final fresh = await FirebaseAuthRest.forceRefreshToken();
-      if (fresh != null && fresh.isNotEmpty) {
+      if (fresh != null && fresh.isNotEmpty && fresh != token) {
         token = fresh;
-        res = await http
-            .get(_authedUrl(url, token))
-            .timeout(const Duration(seconds: 20));
+        res = await send(token);
       }
+      if ((res.statusCode == 401 || res.statusCode == 403) &&
+          repo != null &&
+          workspaceId.trim().isNotEmpty) {
+        try {
+          await FirebaseAuthRest.ensureScopedAnonymous(
+              repo, workspaceId.trim());
+          final scopedToken = await FirebaseAuthRest.cloudIdToken();
+          if (scopedToken != null && scopedToken.isNotEmpty) {
+            res = await send(scopedToken);
+          }
+        } catch (_) {}
+      }
+    }
+    return res;
+  }
+
+  static Future<Map<String, dynamic>?> _getJson(
+    String url, {
+    Repo? repo,
+    String workspaceId = '',
+  }) async {
+    final res = await _retryOnAuthError(
+      (token) =>
+          http.get(_authedUrl(url, token)).timeout(const Duration(seconds: 20)),
+      repo: repo,
+      workspaceId: workspaceId,
+    );
+    if (res.statusCode == 401 || res.statusCode == 403) {
+      throw StateError(
+          'انتهت صلاحية جلسة السحابة — أعد تسجيل الدخول أو أعد المحاولة (HTTP ${res.statusCode})');
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw StateError('HTTP ${res.statusCode}');
@@ -88,19 +126,47 @@ class LogoutRequests {
     return d is Map ? Map<String, dynamic>.from(d) : null;
   }
 
-  static Future<void> _putJson(String url, Object body) async {
-    final token = await _ensureToken();
-    final res = await http
-        .put(_authedUrl(url, token),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode(body))
-        .timeout(const Duration(seconds: 30));
+  static Future<void> _putJson(
+    String url,
+    Object body, {
+    Repo? repo,
+    String workspaceId = '',
+  }) async {
+    final encoded = jsonEncode(body);
+    final res = await _retryOnAuthError(
+      (token) => http
+          .put(_authedUrl(url, token),
+              headers: {'Content-Type': 'application/json'}, body: encoded)
+          .timeout(const Duration(seconds: 30)),
+      repo: repo,
+      workspaceId: workspaceId,
+    );
+    if (res.statusCode == 401 || res.statusCode == 403) {
+      throw StateError(
+          'تعذّر التحقق من صلاحية الجلسة (HTTP ${res.statusCode}) — أعد فتح النافذة وحاول مجدداً');
+    }
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw StateError('HTTP ${res.statusCode}');
     }
   }
 
-  /// (الموظف) إنشاء طلب خروج — يعيد معرف الطلب ويُخزّنه محلياً للمتابعة.
+  static Future<void> _delete(
+    String url, {
+    Repo? repo,
+    String workspaceId = '',
+  }) async {
+    try {
+      await _retryOnAuthError(
+        (token) => http
+            .delete(_authedUrl(url, token))
+            .timeout(const Duration(seconds: 15)),
+        repo: repo,
+        workspaceId: workspaceId,
+      );
+    } catch (_) {}
+  }
+
+  /// (الموظف) إنشاء طلب خروج — يمنع تكرار الطلبات لنفس الجهاز/البريد ويعيد معرف الطلب.
   static Future<String> create(
     Repo repo, {
     required String backendUrl,
@@ -110,54 +176,148 @@ class LogoutRequests {
   }) async {
     final em = email.trim().toLowerCase();
     if (em.isEmpty) throw StateError('لا يوجد بريد للمستخدم الحالي.');
-    final id = 'lo_${DateTime.now().millisecondsSinceEpoch}_'
+    final devId = (repo.deviceId ?? '').trim();
+    final baseListUrl =
+        '${_root(backendUrl, workspaceId)}/logout_requests.json';
+
+    String id = 'lo_${DateTime.now().millisecondsSinceEpoch}_'
         '${em.hashCode.toUnsigned(32).toRadixString(36)}';
+    try {
+      final existing = await _getJson(
+        baseListUrl,
+        repo: repo,
+        workspaceId: workspaceId,
+      );
+      if (existing != null && existing.isNotEmpty) {
+        final matched = <LogoutRequestInfo>[];
+        for (final e in existing.entries) {
+          final v = e.value;
+          if (v is! Map) continue;
+          final info = LogoutRequestInfo.fromMap(
+              e.key, Map<String, dynamic>.from(v));
+          if (!info.isPending) continue;
+          final sameDev = devId.isNotEmpty && info.deviceId.trim() == devId;
+          final sameEmail = info.email.trim().toLowerCase() == em;
+          if (sameDev || sameEmail) {
+            matched.add(info);
+          }
+        }
+        if (matched.isNotEmpty) {
+          matched.sort((a, b) => b.createdAtMs.compareTo(a.createdAtMs));
+          id = matched.first.id;
+          for (final dup in matched.skip(1)) {
+            await _delete(
+              '${_root(backendUrl, workspaceId)}/logout_requests/${Uri.encodeComponent(dup.id)}.json',
+              repo: repo,
+              workspaceId: workspaceId,
+            );
+          }
+        }
+      }
+    } catch (_) {}
+
     await _putJson(
-      '${_root(backendUrl, workspaceId)}/logout_requests/$id.json',
+      '${_root(backendUrl, workspaceId)}/logout_requests/${Uri.encodeComponent(id)}.json',
       {
         'id': id,
         'email': em,
         'name': name,
-        'deviceId': repo.deviceId,
+        'deviceId': devId,
         'status': 'pending',
+        'app_product': 'almohaseb_plus',
         'createdAt': {'.sv': 'timestamp'},
       },
+      repo: repo,
+      workspaceId: workspaceId,
     );
     await repo.setSetting('logout.requestId', id);
     return id;
   }
 
-  /// (المدير/الوكيل) قائمة الطلبات المعلقة في المساحة.
+  /// (المدير/الوكيل) قائمة الطلبات المعلقة في المساحة (مع إزالة التكرار لنفس الجهاز).
   static Future<List<LogoutRequestInfo>> listPending({
     required String backendUrl,
     required String workspaceId,
+    Repo? repo,
   }) async {
     final node = await _getJson(
-        '${_root(backendUrl, workspaceId)}/logout_requests.json');
+      '${_root(backendUrl, workspaceId)}/logout_requests.json',
+      repo: repo,
+      workspaceId: workspaceId,
+    );
     if (node == null) return const [];
-    final out = <LogoutRequestInfo>[];
+    final allPending = <LogoutRequestInfo>[];
     for (final e in node.entries) {
       final v = e.value;
       if (v is! Map) continue;
       final info =
           LogoutRequestInfo.fromMap(e.key, Map<String, dynamic>.from(v));
-      if (info.isPending) out.add(info);
+      if (info.isPending) allPending.add(info);
     }
-    out.sort((a, b) => a.createdAtMs.compareTo(b.createdAtMs));
+    allPending.sort((a, b) => b.createdAtMs.compareTo(a.createdAtMs));
+    final byIdentity = <String, LogoutRequestInfo>{};
+    for (final info in allPending) {
+      final key = info.deviceId.trim().isNotEmpty
+          ? 'dev:${info.deviceId.trim().toLowerCase()}'
+          : 'em:${info.email.trim().toLowerCase()}';
+      byIdentity.putIfAbsent(key, () => info);
+    }
+    final out = byIdentity.values.toList()
+      ..sort((a, b) => a.createdAtMs.compareTo(b.createdAtMs));
     return out;
   }
 
-  /// (المدير/الوكيل) اعتماد أو رفض طلب.
+  /// (المدير/الوكيل) اعتماد أو رفض طلب (مع تنظيف أي طلبات مكررة معلقة لنفس الجهاز).
   static Future<void> resolve({
     required String backendUrl,
     required String workspaceId,
     required String id,
     required bool approve,
+    Repo? repo,
+    String deviceId = '',
+    String email = '',
   }) async {
+    final status = approve ? 'approved' : 'rejected';
     await _putJson(
-      '${_root(backendUrl, workspaceId)}/logout_requests/$id/status.json',
-      approve ? 'approved' : 'rejected',
+      '${_root(backendUrl, workspaceId)}/logout_requests/${Uri.encodeComponent(id)}/status.json',
+      status,
+      repo: repo,
+      workspaceId: workspaceId,
     );
+
+    final targetDev = deviceId.trim().toLowerCase();
+    final targetEmail = email.trim().toLowerCase();
+    if (targetDev.isNotEmpty || targetEmail.isNotEmpty) {
+      try {
+        final node = await _getJson(
+          '${_root(backendUrl, workspaceId)}/logout_requests.json',
+          repo: repo,
+          workspaceId: workspaceId,
+        );
+        if (node != null) {
+          for (final e in node.entries) {
+            if (e.key == id) continue;
+            final v = e.value;
+            if (v is! Map) continue;
+            final info =
+                LogoutRequestInfo.fromMap(e.key, Map<String, dynamic>.from(v));
+            if (!info.isPending) continue;
+            final sameDev = targetDev.isNotEmpty &&
+                info.deviceId.trim().toLowerCase() == targetDev;
+            final sameEmail = targetEmail.isNotEmpty &&
+                info.email.trim().toLowerCase() == targetEmail;
+            if (sameDev || sameEmail) {
+              await _putJson(
+                '${_root(backendUrl, workspaceId)}/logout_requests/${Uri.encodeComponent(e.key)}/status.json',
+                status,
+                repo: repo,
+                workspaceId: workspaceId,
+              );
+            }
+          }
+        }
+      } catch (_) {}
+    }
   }
 
   /// (الموظف) حالة طلبه الحالي — تُستطلع حتى الاعتماد أو الرفض.
@@ -165,9 +325,13 @@ class LogoutRequests {
     required String backendUrl,
     required String workspaceId,
     required String id,
+    Repo? repo,
   }) async {
     final node = await _getJson(
-        '${_root(backendUrl, workspaceId)}/logout_requests/$id.json');
+      '${_root(backendUrl, workspaceId)}/logout_requests/${Uri.encodeComponent(id)}.json',
+      repo: repo,
+      workspaceId: workspaceId,
+    );
     return '${node?['status'] ?? ''}';
   }
 }

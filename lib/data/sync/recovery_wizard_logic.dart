@@ -110,10 +110,12 @@ class RecoveryScorer {
         actSim * activityWeight +
         contactSim * contactWeight;
 
-    // لا اجتياز بلا إشارة قوية واحدة على الأقل:
-    //   • كلمة مرور تطابق بصمة معتمدة، أو
-    //   • اسم منشأة مطابق تمامًا (يُثبت معرفة داخلية بالمنشأة).
-    final strongSignal = p >= 0.99 || nameSim >= 0.85;
+    // لا اجتياز بلا إثبات سرّ فعلي (كلمة مرور حالية أو سابقة موثّقة):
+    //   • تطابق تام مع كلمة المرور الحالية (p >= 0.99)، أو
+    //   • تطابق مع كلمة مرور سابقة في السجل (p >= 0.75) مع تحقق اسم المنشأة أو بيانات التواصل.
+    final strongSignal = p >= 0.99 ||
+        (p >= 0.75 &&
+            (nameSim >= 0.85 || (actSim >= 0.7 && contactSim >= 0.7)));
     if (strongSignal) {
       score = math.max(score, passThreshold + 2);
     } else {
@@ -121,9 +123,11 @@ class RecoveryScorer {
     }
 
     if (p >= 0.99) {
-      signals.add('كلمة المرور تطابق بصمة معتمدة سابقة');
+      signals.add('كلمة المرور تطابق البصمة الحالية');
+    } else if (p >= 0.75) {
+      signals.add('كلمة المرور تطابق بصمة سابقة معتمدة');
     } else if (p > 0) {
-      signals.add('كلمة المرور قريبة من بصمة معتمدة');
+      signals.add('كلمة المرور غير مطابقة');
     }
     if (nameSim >= 0.85) {
       signals.add('اسم المنشأة مطابق');
@@ -132,7 +136,9 @@ class RecoveryScorer {
     }
     if (actSim >= 0.7) signals.add('نشاط المنشأة مطابق');
     if (contactSim >= 0.7) signals.add('بيانات التواصل مطابقة');
-    if (signals.isEmpty) {
+    if (!strongSignal) {
+      signals.add('يلزم تطابق كلمة مرور حالية أو سابقة أو الاستعادة عبر البريد/الدعم');
+    } else if (signals.isEmpty) {
       signals.add('لا توجد إشارة موثوقة كافية');
     }
 

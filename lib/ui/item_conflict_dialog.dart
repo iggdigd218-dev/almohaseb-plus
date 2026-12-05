@@ -21,15 +21,16 @@ class ItemConflictBanner extends ConsumerWidget {
         if (conflicts.isEmpty) return const SizedBox.shrink();
         final c = conflicts.first;
         final extraCount = conflicts.length - 1;
+        final amber = AppColors.accentOf(context);
         return Container(
           key: const ValueKey('item_conflict_banner'),
           margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: AppColors.amber.withValues(alpha: 0.12),
+            color: AppColors.accentSoftOf(context),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: AppColors.amber.withValues(alpha: 0.55),
+              color: amber.withValues(alpha: 0.55),
               width: 1.2,
             ),
           ),
@@ -38,9 +39,9 @@ class ItemConflictBanner extends ConsumerWidget {
             children: [
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.warning_amber_rounded,
-                    color: AppColors.amber,
+                    color: amber,
                     size: 22,
                   ),
                   const SizedBox(width: 8),
@@ -48,10 +49,12 @@ class ItemConflictBanner extends ConsumerWidget {
                     child: Text(
                       'تنبيه تعارض أصناف: ${c.conflictTypeLabel}'
                       '${extraCount > 0 ? ' (+$extraCount أخرى)' : ''}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 13.5,
-                        color: AppColors.amber,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? amber
+                            : const Color(0xFFB45309),
                       ),
                     ),
                   ),
@@ -71,8 +74,10 @@ class ItemConflictBanner extends ConsumerWidget {
                       ),
                     ),
                     style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.amber.withValues(alpha: 0.22),
-                      foregroundColor: AppColors.amber,
+                      backgroundColor: amber.withValues(alpha: 0.22),
+                      foregroundColor: Theme.of(context).brightness == Brightness.dark
+                          ? amber
+                          : const Color(0xFF92400E),
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -110,7 +115,9 @@ class ItemConflictBanner extends ConsumerWidget {
                       ),
                     ),
                     style: TextButton.styleFrom(
-                      foregroundColor: AppColors.amber,
+                      foregroundColor: Theme.of(context).brightness == Brightness.dark
+                          ? amber
+                          : const Color(0xFFB45309),
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -163,9 +170,9 @@ Future<void> showAllPendingItemConflictsSheet(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.warning_amber_rounded,
-                        color: AppColors.amber,
+                        color: AppColors.accentOf(ctx),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -392,15 +399,18 @@ class _ItemConflictResolutionDialogState
     final c = widget.conflict;
     final cs = Theme.of(context).colorScheme;
 
+    final amber = AppColors.accentOf(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return AlertDialog(
       key: const ValueKey('item_conflict_resolution_dialog'),
       titlePadding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
       contentPadding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
-      title: const Row(
+      title: Row(
         children: [
-          Icon(Icons.warning_amber_rounded, color: AppColors.amber),
-          SizedBox(width: 8),
-          Expanded(
+          Icon(Icons.warning_amber_rounded, color: amber),
+          const SizedBox(width: 8),
+          const Expanded(
             child: Text(
               'معالجة تعارض الأصناف والباركود',
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
@@ -418,10 +428,10 @@ class _ItemConflictResolutionDialogState
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: AppColors.amber.withValues(alpha: 0.1),
+                  color: AppColors.accentSoftOf(context),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: AppColors.amber.withValues(alpha: 0.4),
+                    color: amber.withValues(alpha: 0.45),
                   ),
                 ),
                 child: Column(
@@ -429,10 +439,10 @@ class _ItemConflictResolutionDialogState
                   children: [
                     Text(
                       'نوع التعارض: ${c.conflictTypeLabel}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 13,
-                        color: AppColors.amber,
+                        color: isDark ? amber : const Color(0xFFB45309),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -478,7 +488,7 @@ class _ItemConflictResolutionDialogState
                 subtitle:
                     'تغيير باركود أحد الصنفين أو توليد باركود جديد تلقائياً لإنهاء الاشتراك في الباركود.',
                 icon: Icons.qr_code_2_rounded,
-                accent: AppColors.primary,
+                accent: AppColors.primaryOf(context),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -553,7 +563,7 @@ class _ItemConflictResolutionDialogState
                 subtitle:
                     'اعتبارهما صنفاً واحداً، وجمع كميتيهما وتوحيد حركات المخزون والفواتير تحت بطاقة واحدة.',
                 icon: Icons.merge_type_rounded,
-                accent: AppColors.green,
+                accent: AppColors.greenOf(context),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -592,7 +602,8 @@ class _ItemConflictResolutionDialogState
                       key: const ValueKey('conflict_action_merge_items'),
                       onPressed: _busy ? null : _handleMergeItems,
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.green,
+                        backgroundColor: AppColors.greenOf(context),
+                        foregroundColor: isDark ? AppColors.dBg : Colors.white,
                       ),
                       icon: const Icon(Icons.merge_rounded, size: 18),
                       label: const Text('دمج الصنفين في صنف واحد'),
@@ -608,7 +619,7 @@ class _ItemConflictResolutionDialogState
                 subtitle:
                     'الإبقاء على الصنفين منفصلين، وإذا بقي الباركود مشتركاً بينهما ستظهر للكاشير في نقطة البيع نافذة مصغرة فورية لاختيار الصنف المقصود عند المسح.',
                 icon: Icons.call_split_rounded,
-                accent: AppColors.amber,
+                accent: amber,
                 child: OutlinedButton.icon(
                   key: const ValueKey('conflict_action_keep_separate'),
                   onPressed: _busy ? null : _handleKeepSeparate,

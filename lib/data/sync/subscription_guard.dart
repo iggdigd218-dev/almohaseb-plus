@@ -102,6 +102,42 @@ class PlanFeatures {
     allowCloudMediaSync: false,
   );
 
+  /// الوضع المحلي المستقل (بدون تسجيل بالبريد): العمل الأساسي والنسخ الاحتياطي والاستعادة مفتوحان،
+  /// بينما المزايا المتقدمة وتعدد الأجهزة والمزامنة مقفلة حتى التسجيل (تجربة 30 يوماً) أو الاشتراك.
+  static const localStandalone = PlanFeatures(
+    canUseCategories: false,
+    canSendNotifications: false,
+    canCloudBackup: true,
+    canRestoreData: true,
+    canAdvancedSearch: false,
+    multiDeviceSync: false,
+    rolePermissions: false,
+    auditLog: false,
+    cloudSync: false,
+    multiBranch: false,
+    multiUser: false,
+    advancedInvoicing: false,
+    allowCloudMediaSync: false,
+  );
+
+  /// التجربة التلقائية لمدة 30 يوماً عند التسجيل بالبريد / Google:
+  /// معظم المزايا المتقدمة مفتوحة باستثناء تعدد الأجهزة والموظفين (جهاز واحد ضمن المنشأة).
+  static const trialSingleDevice = PlanFeatures(
+    canUseCategories: true,
+    canSendNotifications: true,
+    canCloudBackup: true,
+    canRestoreData: true,
+    canAdvancedSearch: true,
+    multiDeviceSync: false,
+    rolePermissions: true,
+    auditLog: true,
+    cloudSync: true,
+    multiBranch: false,
+    multiUser: false,
+    advancedInvoicing: true,
+    allowCloudMediaSync: false,
+  );
+
   factory PlanFeatures.fromMap(Map<String, dynamic>? m) {
     if (m == null) return allOn;
     bool b(String k, bool dflt) {
@@ -196,7 +232,7 @@ class SubscriptionState {
   /// هل الميزة المدفوعة مفتوحة الآن؟ (تجربة سارية أو اشتراك فعّال +
   /// مفتاح الميزة نفسه غير مطفأ من الخادم).
   bool featureUnlocked(bool Function(PlanFeatures) pick) {
-    if (status == 'none') return true; // لا سحابة بعد — لا قيود عرضية.
+    if (status == 'none') return pick(features); // الوضع المحلي المستقل: تطبيق قيود المزايا المحلية.
     if (expired && !isSubscribed) return false;
     return pick(features);
   }
@@ -213,6 +249,7 @@ class SubscriptionState {
     expiresAtMs: 0,
     isActive: true,
     deviceFingerprint: '',
+    features: PlanFeatures.localStandalone,
     serverNowMs: 0,
   );
 }
@@ -554,7 +591,12 @@ class SubscriptionGuard {
         (st['sync.deviceName'] ?? st['account.name'] ?? '').trim();
     final storeName = (st['businessName'] ?? '').trim();
     final phone = (st['phone'] ?? st['whatsapp'] ?? '').trim();
+    final ownerEmail =
+        (st['account.email'] ?? st['email'] ?? '').trim().toLowerCase();
     final licenseKey = generateLicenseKey(devId);
+    final trialFeatures = planType == 'enterprise'
+        ? PlanFeatures.allOn
+        : PlanFeatures.trialSingleDevice;
 
     // (1) عقدة المساحة موجودة مسبقاً؟ لا إعادة تفعيل أبداً — نعيد قراءتها.
     //     (يشمل المستخدمين القدامى الذين هُيّئت عقدتهم في إقلاع سابق أو المنشآت بحالة unactivated أو active.)
@@ -575,10 +617,8 @@ class SubscriptionGuard {
       );
     }
 
-    // منع إنشاء أي عقدة مساحة عمل جديدة في السحابة (/workspaces/{workspaceId})
-    // إلا بعد استكمال كافة حقول التسجيل الإلزامية للمنشأة أو الحساب الفردي
-    // (الاسم التجاري، رقم الهاتف، البريد، النشاط، العملة). وفي حال عدم الاكتمال،
-    // نكتفي بالمسودة المحلية دون إرسال أي طلب كتابة لفايربيس.
+    // منع بدء فترة تجريبية في الوضع المحلي غير المسجل أو قبل استكمال بيانات المنشأة:
+    // الاستخدام المحلي لا يُحتسب ضمن الفترة التجريبية إطلاقاً.
     final isExplicitTestWs =
         Platform.environment.containsKey('FLUTTER_TEST') &&
             workspaceId.trim().isNotEmpty &&
@@ -586,18 +626,7 @@ class SubscriptionGuard {
     if (existing == null &&
         !isExplicitTestWs &&
         !(await isWorkspaceCloudReady(repo))) {
-      final nowLocal = DateTime.now().millisecondsSinceEpoch;
-      return SubscriptionState(
-        status: 'trial',
-        planType: planType,
-        maxDevices: maxDevices,
-        createdAtMs: nowLocal,
-        expiresAtMs: nowLocal + kTrialDuration.inMilliseconds,
-        isActive: true,
-        deviceFingerprint: fp,
-        features: PlanFeatures.allOn,
-        serverNowMs: nowLocal,
-      );
+      return SubscriptionState.none;
     }
     // (1-ب) إصلاح عقدة نصف مكتوبة (انقطاع بين خطوتي الكتابة): created_at
     //     الخادمي موجود لكن expires_at لم يُثبَّت — نكمل الحساب من الختم
@@ -662,6 +691,7 @@ class SubscriptionGuard {
         (priorWs.isEmpty ||
             priorWs == workspaceId ||
             priorStatus != 'active')) {
+      final resumedStatus = (priorWs == workspaceId) ? priorStatus : 'trial';
       final resumed = {
         'clientName': clientName.isNotEmpty
             ? clientName
@@ -672,14 +702,21 @@ class SubscriptionGuard {
         'phone': phone.isNotEmpty
             ? phone
             : '${prior['phone'] ?? prior['whatsapp'] ?? ''}',
+        if (ownerEmail.isNotEmpty) 'owner_email': ownerEmail,
         'deviceId': devId,
         'licenseKey': licenseKey,
         'expiryDate': prior['expires_at'],
-        'status': (priorWs == workspaceId) ? priorStatus : 'trial',
+        'status': resumedStatus,
+        'plan_type': planType,
+        'max_devices': maxDevices,
         'created_at': prior['created_at'],
         'expires_at': prior['expires_at'],
         'is_active': true,
         'device_fingerprint': fp,
+        'features': (resumedStatus == 'active'
+                ? PlanFeatures.allOn
+                : trialFeatures)
+            .toMap(),
         'resumed': true,
       };
       await _putJson(wsSub, resumed);
@@ -703,6 +740,7 @@ class SubscriptionGuard {
       'clientName': clientName,
       'storeName': storeName,
       'phone': phone,
+      if (ownerEmail.isNotEmpty) 'owner_email': ownerEmail,
       'deviceId': devId,
       'licenseKey': licenseKey,
       'expiryDate': 0,
@@ -717,15 +755,18 @@ class SubscriptionGuard {
       'expires_at': 0,
       'is_active': true,
       'device_fingerprint': fp,
-      'features': PlanFeatures.allOn.toMap(),
+      'features': trialFeatures.toMap(),
     });
     final written = await _readJson(wsSub) ?? {};
-    final createdMs = _asInt(written['created_at']);
+    final rawCreated = _asInt(written['created_at']);
+    final createdMs =
+        rawCreated > 0 ? rawCreated : await serverNowMs(backendUrl);
     final expiresMs = createdMs + kTrialDuration.inMilliseconds;
     final finalRec = {
       'clientName': clientName,
       'storeName': storeName,
       'phone': phone,
+      if (ownerEmail.isNotEmpty) 'owner_email': ownerEmail,
       'deviceId': devId,
       'licenseKey': licenseKey,
       'expiryDate': expiresMs,
@@ -740,7 +781,7 @@ class SubscriptionGuard {
       'expires_at': expiresMs,
       'is_active': true,
       'device_fingerprint': fp,
-      'features': PlanFeatures.allOn.toMap(),
+      'features': trialFeatures.toMap(),
     };
     await _putJson(wsSub, finalRec);
     // فهرس البصمة العالمي — صمّام منع إعادة الاستغلال.
@@ -762,6 +803,11 @@ class SubscriptionGuard {
           'workspaceId': workspaceId,
           'device_id': devId,
           'license_key': licenseKey,
+          'store_name': storeName,
+          'client_name': clientName,
+          'phone': phone,
+          if (ownerEmail.isNotEmpty) 'owner_email': ownerEmail,
+          'status': 'trial',
           'updated_at': createdMs,
         },
       );
@@ -1031,6 +1077,10 @@ class SubscriptionGuard {
       // لا تتأثر بتلاعب ساعة الهاتف) — العدّاد يتجدد بين الفحوصات
       // بدل التجمد على قيمة آخر فحص.
       return _advanced();
+    }
+    if (!(await isWorkspaceCloudReady(repo))) {
+      _cache(SubscriptionState.none, normWs);
+      return SubscriptionState.none;
     }
     try {
       final wsSub = '${_wsRoot(backendUrl, workspaceId)}/subscription.json';
@@ -1403,13 +1453,13 @@ class SubscriptionGuard {
     );
   }
 
-  /// استنتاج المسار تلقائياً: مجموعة قائمة (مضيف أو عضو) = مؤسسة؛
-  /// العمل المنفرد = فردي.
+  /// استنتاج المسار تلقائياً: الانضمام كعضو لمجموعة أو وجود أكثر من جهاز مقترن = مؤسسة؛
+  /// المنشأة الجديدة بجهاز واحد تبدأ فردياً (تجربة 30 يوماً لجهاز واحد) وتترقى تلقائياً عند فتح كود ربط.
   static Future<String> _detectPlanType(Repo repo) async {
     try {
       final mode = await repo.workspaceMode();
-      if (mode == 'host' || mode == 'member') return 'enterprise';
-      // مضيف فعلي بأجهزة مقترنة أخرى (حتى لو تلكأ الوضع) = مؤسسة.
+      if (mode == 'member') return 'enterprise';
+      // مضيف فعلي بأجهزة مقترنة أخرى = مؤسسة.
       final db = await repo.database;
       final peers = await db.rawQuery(
           "SELECT COUNT(*) c FROM devices WHERE is_paired = 1 "
@@ -1434,6 +1484,9 @@ class SubscriptionGuard {
     if (rec == null) return; // لا عقدة بعد — ensureTrialStarted سينشئها.
     if ('${rec['plan_type'] ?? ''}' == 'enterprise') return; // مرقّاة أصلاً.
     final seats = maxDevices ?? kDefaultEnterpriseSeats;
+    final existingFeat = (rec['features'] is Map)
+        ? Map<String, Object?>.from(rec['features'] as Map)
+        : <String, Object?>{};
     await _putJson(wsSub, {
       ...rec,
       'plan_type': 'enterprise',
@@ -1441,9 +1494,13 @@ class SubscriptionGuard {
           (rec['max_devices'] is num && (rec['max_devices'] as num) > seats)
               ? rec['max_devices']
               : seats,
-      'features': (rec['features'] is Map)
-          ? rec['features']
-          : PlanFeatures.allOn.toMap(),
+      'features': {
+        ...PlanFeatures.allOn.toMap(),
+        ...existingFeat,
+        'multi_device_sync': true,
+        'multi_branch': true,
+        'multi_user': true,
+      },
     });
     debugReset(); // الفحص التالي يقرأ الخطة الجديدة فوراً.
   }

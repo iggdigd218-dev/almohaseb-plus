@@ -896,18 +896,24 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
     );
   }
 
-  Widget _doneStep() => const Column(
+  Widget _doneStep() => Column(
         children: [
-          SizedBox(height: 20),
-          Icon(Icons.check_circle, size: 64, color: Color(0xFF16A34A)),
-          SizedBox(height: 18),
-          Text('✅ تم الارتباط والمزامنة فيما بعد',
+          const SizedBox(height: 20),
+          Icon(Icons.check_circle, size: 64, color: AppColors.greenOf(context)),
+          const SizedBox(height: 18),
+          const Text('✅ تم الارتباط والمزامنة فيما بعد',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-          SizedBox(height: 8),
-          Text('تم ربط جهازك بالمجموعة بنجاح. سيتم مزامنة البيانات في الخلفية.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12.5, height: 1.6, color: Colors.black54)),
+          const SizedBox(height: 8),
+          Text(
+            'تم ربط جهازك بالمجموعة بنجاح. سيتم مزامنة البيانات في الخلفية.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.6,
+              color: AppColors.text2Of(context),
+            ),
+          ),
         ],
       );
 

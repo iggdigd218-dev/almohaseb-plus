@@ -508,7 +508,7 @@ void main() {
     expect(prefsAfter.getString(FirebaseAuthRest.prefsOwnerEmailKey), isNull);
   });
 
-  test('EMAIL-09 إنشاء منشأة جديدة يسجلها بحالة اشتراك غير مفعل (unactivated) ويعزل بياناتها', () async {
+  test('EMAIL-09 إنشاء منشأة جديدة يسجلها بتجربة سحابية 30 يوماً (جهاز واحد) ويعزل بياناتها', () async {
     final cloudDb = <String, String>{};
     final mockClient = MockClient((req) async {
       final path = req.url.path;
@@ -569,18 +569,23 @@ void main() {
       expect(st['businessName'], 'مؤسسة فجر المستقبل');
       expect(st['businessActivity'], 'تجارة عامة');
       expect(st['defaultCurrency'], 'SAR');
-      expect(st['subscription.status'], 'unactivated');
+      expect(st['subscription.status'], 'trial');
 
       // التأكد من نظافة المنشأة الجديدة وعدم تسرب بيانات المنشأة السابقة إليها
       final accountsInNew = await repo.accounts(includeArchived: true, includeDeleted: true);
       expect(accountsInNew, isEmpty);
 
-      // التأكد من تسجيل حالة الاشتراك غير المفعل في السحابة
+      // التأكد من تسجيل التجربة السحابية التلقائية (30 يوماً — جهاز واحد) في السحابة
       final subJson = cloudDb['/workspaces/$newWsId/subscription.json'];
       expect(subJson, isNotNull);
       final subMap = jsonDecode(subJson!) as Map<String, dynamic>;
-      expect(subMap['status'], 'unactivated');
-      expect(subMap['is_active'], isFalse);
+      expect(subMap['status'], 'trial');
+      expect(subMap['is_active'], isTrue);
+      expect(subMap['plan_type'], 'individual');
+      expect(subMap['max_devices'], 1);
+      final features = subMap['features'] as Map<String, dynamic>;
+      expect(features['can_use_categories'], isTrue);
+      expect(features['multi_device_sync'], isFalse);
 
       // التأكد من إدراج المنشأة في قائمة منشآت المستخدم
       final list = await AccountWorkspace.listUserWorkspaces(repo, backendUrl: url);

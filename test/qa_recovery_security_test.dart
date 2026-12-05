@@ -269,11 +269,20 @@ void main() {
       expect(a.signals, isNotEmpty);
     });
 
-    test('لا تذكر كلمة المرور لكن اسم المنشأة مطابق ⇒ اجتياز', () {
+    test('عدم تطابق كلمة المرور مع الاكتفاء باسم المنشأة فقط ⇒ مرفوض أمنياً', () {
       final a = RecoveryScorer.assess(
         target: target,
         answers: const RecoveryAnswers(storeName: 'مؤسسة النور التجارية'),
         passwordMatch: 0,
+      );
+      expect(a.passed, isFalse);
+    });
+
+    test('كلمة مرور تاريخية (0.75) + اسم المنشأة مطابق ⇒ اجتياز', () {
+      final a = RecoveryScorer.assess(
+        target: target,
+        answers: const RecoveryAnswers(storeName: 'مؤسسة النور التجارية'),
+        passwordMatch: 0.75,
       );
       expect(a.passed, isTrue);
     });

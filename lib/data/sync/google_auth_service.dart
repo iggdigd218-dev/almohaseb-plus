@@ -45,7 +45,13 @@ class GoogleAuthResult {
 const String kDriveAppDataScope =
     'https://www.googleapis.com/auth/drive.appdata';
 
-/// نطاقات المصادقة وتحديد الهوية الأساسية (سريعة وخفيفة وتفتح نافذة الحساب فوراً).
+/// نطاق ملفات التطبيق في Google Drive (`drive.file`) لتسهيل الوصول والاستعراض
+/// للملفات التي ينشئها التطبيق خارج appDataFolder دون أخطاء 403.
+const String kDriveFileScope =
+    'https://www.googleapis.com/auth/drive.file';
+
+/// نطاقات المصادقة وتحديد الهوية الأساسية (سريعة وخفيفة وتفتح نافذة الحساب فوراً
+/// ومفصولة تماماً عن حساب النسخ الاحتياطي على Drive).
 const List<String> kAuthGoogleScopes = <String>[
   'email',
   'profile',
@@ -56,6 +62,7 @@ const List<String> kDriveGoogleScopes = <String>[
   'email',
   'profile',
   kDriveAppDataScope,
+  kDriveFileScope,
 ];
 
 /// النطاقات الموحّدة للتطبيق (تشمل صلاحية النسخ السحابي لتظهر أذونات Google للموافقة عليها عند التسجيل).
@@ -63,8 +70,8 @@ const List<String> kUnifiedGoogleScopes = kDriveGoogleScopes;
 
 /// إنشاء كائن `GoogleSignIn`.
 ///
-/// يطلب النطاقات الموحدة (البريد + الملف الشخصي + مجلد بيانات التطبيق السحابي)
-/// لتظهر شاشة أذونات Google للموافقة عليها رسمياً عند التسجيل.
+/// يطلب النطاقات الأساسية للحساب (forDrive: false) أو نطاقات Drive (forDrive: true)
+/// مع بقاء هوية تسجيل الدخول منفصلة عن حساب النسخ الاحتياطي.
 GoogleSignIn? createUnifiedGoogleSignIn({bool forDrive = true}) {
   try {
     return GoogleSignIn(
@@ -85,9 +92,9 @@ class GoogleAuthService {
 
   GoogleAuthService(this.db);
 
-  /// المثال الموحّد (يعيد null على منصات لا تدعمه كويندوز/لينكس).
+  /// مثيل المصادقة بالبريد فقط — مفصول تماماً عن جلسة Drive للنسخ الاحتياطي.
   GoogleSignIn? _ensureSignIn() {
-    _googleSignIn ??= createUnifiedGoogleSignIn(forDrive: true);
+    _googleSignIn ??= createUnifiedGoogleSignIn(forDrive: false);
     return _googleSignIn;
   }
 

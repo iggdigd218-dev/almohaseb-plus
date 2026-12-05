@@ -213,7 +213,11 @@ void main() {
       expect(opsNode['.write'] as String, startsWith('auth != null'));
       expect(opsNode['.write'] as String, contains(r"workspaces/' + $ws"));
       expect(rosterNode['.read'] as String, startsWith('auth != null'));
-      expect(rosterNode['.write'] as String, startsWith('auth != null'));
+      final rosterWrite = (rosterNode['.write'] ??
+              (rosterNode[r'$devId'] as Map?)?['.write'])
+          as String?;
+      expect(rosterWrite, isNotNull);
+      expect(rosterWrite ?? '', startsWith('auth != null'));
 
       // التحقق من تأمين عقدة التحديثات السيادية /system/version_manifest بحساب المشرف فقط
       final sysNode = rulesRoot['system'] as Map;

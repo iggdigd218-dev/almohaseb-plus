@@ -288,16 +288,22 @@ class _NotificationsSheet extends ConsumerWidget {
                           final n = list[i - cloudAlerts.length];
                           final kind = (n['kind'] ?? 'info') as String;
                           final (icon, color) = switch (kind) {
-                            'error' => (Icons.error_outline, AppColors.danger),
+                            'error' => (
+                                Icons.error_outline,
+                                AppColors.dangerOf(context),
+                              ),
                             'warning' => (
                                 Icons.warning_amber_rounded,
-                                AppColors.amber
+                                AppColors.accentOf(context),
                               ),
                             'success' => (
                                 Icons.check_circle_outline,
-                                AppColors.green
+                                AppColors.greenOf(context),
                               ),
-                            _ => (Icons.info_outline, AppColors.info),
+                            _ => (
+                                Icons.info_outline,
+                                AppColors.infoOf(context),
+                              ),
                           };
                           final body = (n['body'] ?? '') as String;
                           final linked =

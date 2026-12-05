@@ -47,10 +47,15 @@ void main() {
     return repo;
   }
 
-  test('QA-B28-01 agent role has all permissions by default', () {
+  test('QA-B28-01 agent role keeps operational permissions and disables manage_users', () {
     final perms = defaultPerms(UserRole.agent);
     for (final p in kPerms) {
-      expect(perms[p.key], isTrue, reason: 'agent يجب أن يملك ${p.key}');
+      if (p.key == 'manage_users') {
+        expect(perms[p.key], isFalse,
+            reason: 'agent يجب ألا يملك صلاحية manage_users لإدارة الأجهزة والدعوات');
+      } else {
+        expect(perms[p.key], isTrue, reason: 'agent يجب أن يملك ${p.key}');
+      }
     }
     // fromCode يتعرف على agent.
     expect(UserRole.fromCode('agent'), UserRole.agent);
@@ -62,7 +67,9 @@ void main() {
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );
-    expect(u.can('manage_users'), isTrue);
+    expect(u.can('manage_users'), isFalse);
+    expect(u.can('add_tx'), isTrue);
+    expect(u.can('view_reports'), isTrue);
   });
 
   test('QA-B28-02 wipe lock: month-long cooldown', () async {

@@ -22,10 +22,12 @@ class DeviceRegistryRecord {
   final String workspaceId;
   final String role; // 'owner' | 'member'
   final String deviceId;
+  final String appProduct;
   const DeviceRegistryRecord({
     required this.workspaceId,
     required this.role,
     required this.deviceId,
+    this.appProduct = '',
   });
   bool get isOwner => role == 'owner';
 }
@@ -109,6 +111,7 @@ class DeviceRegistry {
         workspaceId: ws,
         role: role,
         deviceId: '${m['device_id'] ?? ''}',
+        appProduct: '${m['app_product'] ?? ''}'.trim(),
       );
     } catch (_) {
       return null;
@@ -167,6 +170,7 @@ class DeviceRegistry {
                 'device_id': devId,
                 if (ownerEmail.isNotEmpty) 'owner_email': ownerEmail,
                 if (storeName.isNotEmpty) 'store_name': storeName,
+                'app_product': 'almohaseb_plus',
                 'updated_at': {'.sv': 'timestamp'},
               }),
             )
@@ -209,6 +213,7 @@ class DeviceRegistry {
                 'workspaceId': workspaceId,
                 'role': 'member',
                 'device_id': devId,
+                'app_product': 'almohaseb_plus',
                 'updated_at': {'.sv': 'timestamp'},
               }),
             )

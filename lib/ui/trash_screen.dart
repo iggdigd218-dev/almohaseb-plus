@@ -11,12 +11,30 @@ import 'widgets.dart';
 class TrashScreen extends ConsumerWidget {
   const TrashScreen({super.key});
 
-  static const _labels = <String, (String, IconData, Color)>{
-    'accounts': ('الحسابات', Icons.people_alt_outlined, AppColors.teal),
-    'transactions': ('العمليات', Icons.receipt_long_outlined, AppColors.info),
-    'vouchers': ('السندات', Icons.receipt_outlined, AppColors.violet),
-    'items': ('المنتجات', Icons.inventory_2_outlined, AppColors.accent),
-  };
+  static (String, IconData, Color) _metaFor(BuildContext context, String store) =>
+      switch (store) {
+        'accounts' => (
+            'الحسابات',
+            Icons.people_alt_outlined,
+            AppColors.primaryOf(context),
+          ),
+        'transactions' => (
+            'العمليات',
+            Icons.receipt_long_outlined,
+            AppColors.infoOf(context),
+          ),
+        'vouchers' => (
+            'السندات',
+            Icons.receipt_outlined,
+            AppColors.violetOf(context),
+          ),
+        'items' => (
+            'المنتجات',
+            Icons.inventory_2_outlined,
+            AppColors.accentOf(context),
+          ),
+        _ => ('سجل', Icons.description_outlined, AppColors.primaryOf(context)),
+      };
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -91,8 +109,7 @@ class TrashScreen extends ConsumerWidget {
                 itemBuilder: (_, i) {
                   final t = items[i];
                   final store = (t['store'] ?? '') as String;
-                  final meta = _labels[store] ??
-                      ('سجل', Icons.description_outlined, AppColors.teal);
+                  final meta = _metaFor(context, store);
                   final created = DateTime.tryParse(
                     (t['created_at'] ?? '') as String? ?? '',
                   );

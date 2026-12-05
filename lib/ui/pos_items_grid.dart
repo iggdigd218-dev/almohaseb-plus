@@ -118,15 +118,16 @@ class PosItemTile extends StatelessWidget {
     // (PR-8) شارات نقية مشرقة: أخضر تفاحي نضر للمتوفر، أحمر لطيف صريح
     // للنفاد أو العجز السالب، أصفر عنبري للمنخفض.
     final statusBg = isOut
-        ? const Color(0xFFFEE2E2)
-        : (isLow ? const Color(0xFFFEF3C7) : const Color(0xFFDCFCE7));
+        ? AppColors.dangerSoftOf(context)
+        : (isLow
+            ? AppColors.accentSoftOf(context)
+            : AppColors.greenSoftOf(context));
     final statusFg = isOut
-        ? const Color(0xFFDC2626)
-        : (isLow ? const Color(0xFFB45309) : const Color(0xFF16A34A));
+        ? AppColors.dangerOf(context)
+        : (isLow ? AppColors.accentOf(context) : AppColors.greenOf(context));
 
     final scheme = Theme.of(context).colorScheme;
-    // (PR-8) الأزرق الحيوي الصافي الموحد.
-    const actionBlue = Color(0xFF2563EB);
+    final actionBlue = AppColors.primaryOf(context);
 
     return Opacity(
       opacity: enabled ? 1 : .58,
@@ -212,7 +213,7 @@ class PosItemTile extends StatelessWidget {
                                       fontSize: 11.0,
                                       color: isOut
                                           ? AppColors.dangerOf(context)
-                                          : const Color(0xFF059669),
+                                          : AppColors.greenOf(context),
                                     ),
                                   ),
                                 ),
@@ -233,7 +234,10 @@ class PosItemTile extends StatelessWidget {
                   color: enabled ? actionBlue : AppColors.text3Of(context),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(999),
-                    side: const BorderSide(color: Colors.white, width: 1.2),
+                    side: BorderSide(
+                      color: AppColors.surfaceOf(context),
+                      width: 1.2,
+                    ),
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
@@ -284,14 +288,14 @@ class PosItemTile extends StatelessWidget {
       width: double.infinity,
       height: double.infinity,
       decoration: BoxDecoration(
-        color: t.foreground.withValues(alpha: 0.13),
+        color: t.backgroundOf(context),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(13)),
       ),
       alignment: Alignment.center,
       child: Icon(
         _resolvedIcon,
         size: 32,
-        color: t.foreground,
+        color: t.foregroundOf(context),
       ),
     );
   }

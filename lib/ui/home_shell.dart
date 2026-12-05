@@ -945,7 +945,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     try {
       final repo = ref.read(repoProvider);
       if (!await SubscriptionGuard.isWorkspaceCloudReady(repo) ||
-          !await repo.canManageGroup()) {
+          !await repo.isWorkspaceOwner()) {
         _globalJoinWatcher?.stop();
         _globalJoinWatcher = null;
         _joinPollTimer?.cancel();
@@ -990,7 +990,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     if (!mounted || _joinSheetShowing) return;
     try {
       final repo = ref.read(repoProvider);
-      if (!await repo.canManageGroup()) return;
+      if (!await repo.isWorkspaceOwner()) return;
       var reqs = await CloudJoin.fetchJoinRequests(
         repo,
         backendUrl: url,
@@ -1422,7 +1422,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       showSnack(context, 'سلة المهملات مقيدة وتتطلب صلاحية الحذف', error: true);
       return;
     }
-    if (s == AppScreen.backup && !can('manage_backup')) {
+    if (s == AppScreen.backup && (wsMode == 'member' || !can('manage_backup'))) {
       showSnack(context, 'النسخ الاحتياطي متاح لمدير النظام فقط', error: true);
       return;
     }
@@ -1430,8 +1430,16 @@ class _HomeShellState extends ConsumerState<HomeShell>
       showSnack(context, 'سجل النشاط متاح لمدير النظام فقط', error: true);
       return;
     }
-    if (s == AppScreen.group && !isAdmin && !isDeputy) {
-      showSnack(context, 'إدارة الأجهزة متاحة لمدير النظام أو الوكيل فقط', error: true);
+    final googleLinked = ref.read(googleLinkedProvider).valueOrNull ?? false;
+    if (s == AppScreen.group &&
+        (!googleLinked || !isOwner || wsMode == 'member' || isDeputy)) {
+      showSnack(
+        context,
+        !googleLinked
+            ? 'يرجى تسجيل الدخول بحساب Google أو البريد أولاً للوصول إلى إدارة الأجهزة'
+            : 'إدارة الأجهزة والمجموعة متاحة لمالك المنشأة فقط',
+        error: true,
+      );
       return;
     }
 
@@ -1905,9 +1913,17 @@ class _HomeShellState extends ConsumerState<HomeShell>
                   color: Color(0xFF1E293B),
                 ),
               );
+              final googleLinkedForTitle =
+                  rref.watch(googleLinkedProvider).valueOrNull ?? false;
+              final isIndividualForTitle =
+                  (st['account.type'] ?? '') == 'individual';
+              final canSwitchWorkspaces =
+                  googleLinkedForTitle && !isIndividualForTitle;
               return InkWell(
                 borderRadius: BorderRadius.circular(10),
-                onTap: () => showWorkspaceManagerDialog(ctx, rref),
+                onTap: canSwitchWorkspaces
+                    ? () => showWorkspaceManagerDialog(ctx, rref)
+                    : null,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1988,48 +2004,49 @@ class _HomeShellState extends ConsumerState<HomeShell>
                 return const SyncArrowsIndicator();
               },
             ),
-            // رمز الإشعارات 🔔
+            // رمز الإشعارات 🔔 (حر وبارز بدون إطار مربع أو خلفية باهتة)
             Consumer(
               builder: (ctx, rref, _) {
                 final unreadLocal =
                     rref.watch(unreadCountProvider).valueOrNull ?? 0;
-                final isDark = Theme.of(ctx).brightness == Brightness.dark;
                 return ValueListenableBuilder<int>(
                   valueListenable:
                       CloudControlService.instance.unreadAlertCountNotifier,
                   builder: (ctx, unreadCloud, _) {
                     final unread = unreadLocal + unreadCloud;
-                    return _appBarSquircleAction(
-                      tooltip: 'الإشعارات',
-                      bg: isDark
-                          ? const Color(0xFF291E04)
-                          : const Color(0xFFFEF9C3),
-                      fg: const Color(0xFFB45309),
-                      border: Border.all(
-                        color: isDark
-                            ? const Color(0xFF854D0E)
-                            : const Color(0xFFFDE047),
-                        width: 1.1,
-                      ),
-                      icon: Badge(
-                        isLabelVisible: unread > 0,
-                        label: Text(
-                          '$unread',
-                          style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white),
+                    return Tooltip(
+                      message: 'الإشعارات',
+                      child: InkResponse(
+                        onTap: () => openNotifications(
+                          context,
+                          ref,
+                          onOpenEntity: openNotificationEntity,
                         ),
-                        backgroundColor: const Color(0xFFDC2626),
-                        child: GoldenBellIcon(
-                          size: 22,
-                          hasUnread: unread > 0,
+                        radius: 22,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          child: Badge(
+                            isLabelVisible: unread > 0,
+                            offset: const Offset(-4, -3),
+                            label: Text(
+                              '$unread',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white,
+                              ),
+                            ),
+                            backgroundColor: const Color(0xFFDC2626),
+                            child: GoldenBellIcon(
+                              size: 25,
+                              showSparkle: false,
+                              hasUnread: unread > 0,
+                            ),
+                          ),
                         ),
-                      ),
-                      onTap: () => openNotifications(
-                        context,
-                        ref,
-                        onOpenEntity: openNotificationEntity,
                       ),
                     );
                   },
@@ -2049,7 +2066,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
                       width: 38,
                       height: 38,
                       decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+                        color: isDark
+                            ? AppColors.dSurface2
+                            : const Color(0xFFF1F5F9),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Icon(
@@ -2398,13 +2417,17 @@ class _MarkedReceiptIcon extends StatelessWidget {
         size: 21,
       );
     }
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       width: 20,
       height: 22,
       decoration: BoxDecoration(
-        color: const Color(0xFFF1F5F9),
+        color: isDark ? AppColors.dSurface2 : const Color(0xFFF1F5F9),
         borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: const Color(0xFF38BDF8), width: 1.4),
+        border: Border.all(
+          color: isDark ? AppColors.dPrimary : const Color(0xFF38BDF8),
+          width: 1.4,
+        ),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 2.5, vertical: 3),
       child: Column(
@@ -2828,31 +2851,30 @@ class _Drawer extends ConsumerWidget {
             ? user.copyWith(
                 role: effectiveRole,
                 permissions: effectiveRole == UserRole.agent
-                    ? {for (final p in kPerms) p.key: true}
+                    ? defaultPerms(UserRole.agent)
                     : user.permissions,
               )
             : (effectiveRole == UserRole.agent
                 ? AppUser(
                     name: 'وكيل المدير',
                     role: UserRole.agent,
-                    permissions: {for (final p in kPerms) p.key: true},
+                    permissions: defaultPerms(UserRole.agent),
                     createdAt: DateTime.now(),
                     updatedAt: DateTime.now(),
                   )
                 : null));
 
-    // (3.70.0) «إدارة المجموعة» متاحة للمالك المرتبط بـ Google أو للوكيل في مجموعة نشطة.
+    // (3.70.0) «إدارة المجموعة» متاحة لمالك المنشأة المرتبط بـ Google فقط (محجوبة عن الوكيل والأعضاء).
     final stDrawer = ref.watch(settingsProvider).valueOrNull ?? const {};
     final googleLinked = ref.watch(googleLinkedProvider).valueOrNull ?? false;
     final isLocalStandalone =
         (wsMode == 'standalone' && !googleLinked) ||
             (stDrawer['account.type'] ?? '') == 'individual';
     final allowGroupInDrawer = !isLocalStandalone &&
-        (googleLinked ||
-            effectiveRole == UserRole.agent ||
-            canManageGroup ||
-            wsMode == 'host' ||
-            wsMode == 'lan');
+        isOwner &&
+        wsMode != 'member' &&
+        effectiveRole != UserRole.agent &&
+        (googleLinked || wsMode == 'host' || wsMode == 'lan');
     final items = _DrawerItems.of(
       user: effectiveUser,
       isOwner: isOwner,
@@ -3095,7 +3117,7 @@ class _Drawer extends ConsumerWidget {
                                           child: Text(
                                             wsMode == 'member'
                                                 ? 'جهاز عضو مرتبط بالمجموعة'
-                                                : 'اضغط لتسجيل الدخول بـ Google أو ربط الأعضاء',
+                                                : 'وضع محلي — اضغط لتسجيل الدخول من الملف الشخصي',
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
@@ -3436,7 +3458,7 @@ class _Drawer extends ConsumerWidget {
                   final hasUpdate = info?.hasUpdate ?? false;
                   return Material(
                     color: hasUpdate
-                        ? const Color(0xFFFEF3C7)
+                        ? AppColors.accentSoftOf(context)
                         : AppColors.surface2Of(context),
                     borderRadius: BorderRadius.circular(16),
                     child: InkWell(
@@ -3470,15 +3492,19 @@ class _Drawer extends ConsumerWidget {
                               height: 36,
                               decoration: BoxDecoration(
                                 color: hasUpdate
-                                    ? const Color(0xFFF59E0B)
-                                    : AppColors.primary.withValues(alpha: .14),
+                                    ? AppColors.accentOf(context)
+                                    : AppColors.primaryOf(context).withValues(alpha: .14),
                                 borderRadius: BorderRadius.circular(11),
                               ),
                               child: Icon(
                                 hasUpdate
                                     ? Icons.system_update_rounded
                                     : Icons.system_update_alt_rounded,
-                                color: hasUpdate ? Colors.white : AppColors.primary,
+                                color: hasUpdate
+                                    ? (Theme.of(context).brightness == Brightness.dark
+                                        ? AppColors.dBg
+                                        : Colors.white)
+                                    : AppColors.primaryOf(context),
                                 size: 20,
                               ),
                             ),
@@ -3665,11 +3691,10 @@ class DrawerItems {
         final isAccountant = user?.role == UserRole.accountant;
         bool can(String p) => isAdmin || (user?.can(p) ?? false);
 
-        // إدارة المجموعة للمنشآت (للمدير أو الوكيل) وتُحجب عن الحساب الفردي المستقل
+        // إدارة المجموعة محصورة حصراً بمالك المنشأة (Owner) وتُحجب عن الوكيل والأعضاء والحساب الفردي المستقل
         if (s == AppScreen.group) {
-          if (standalone) return false;
-          if (user?.role == UserRole.agent) return true;
-          return isAdmin && (isOwner || workspaceMode == 'host');
+          if (standalone || workspaceMode == 'member') return false;
+          return isOwner && user?.role != UserRole.agent;
         }
         // قسم العمليات والمزامنة يُفتح من أيقونة المزامنة أعلى الشاشة فقط.
         if (s == AppScreen.syncOps) return false;
