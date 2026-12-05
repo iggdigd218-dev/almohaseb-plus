@@ -92,7 +92,7 @@ enum AppScreen {
     Icons.currency_exchange,
   ),
   chat('الدردشة', Icons.forum_outlined, Icons.forum),
-  group('إدارة المجموعة', Icons.groups_outlined, Icons.groups),
+  group('إدارة الأجهزة', Icons.groups_outlined, Icons.groups),
   trash('سلة المهملات', Icons.delete_outline, Icons.delete),
   activity('سجل النشاط', Icons.history, Icons.history),
   backup('النسخ الاحتياطي', Icons.backup_outlined, Icons.backup),
@@ -202,6 +202,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
   /// الملكية/الدور/الوضع، فتظهر «إدارة المجموعة» وشاشات الأجهزة فوراً
   /// عند استلام الملكية دون إعادة تشغيل أو تسجيل خروج.
   StreamSubscription<int>? _activityBus;
+  bool _askedNotifPermissionThisSession = false;
 
   /// تجميع النبضات المتتالية بمهلة قصيرة: bump فوري مع كل نبضة كان يطلق
   /// استعلامات المزودين أثناء معاملة كتابة مفتوحة فيقفل قاعدة البيانات
@@ -367,14 +368,17 @@ class _HomeShellState extends ConsumerState<HomeShell>
     }
   }
 
-  /// يطلب إذن الإشعارات الرسمي للنظام عند الحاجة، ويوقف أي إشعار دائم في شريط النظام.
+  /// يطلب إذن الإشعارات الرسمي للنظام عند الحاجة (مرة واحدة في الجلسة)،
+  /// ويوقف أي إشعار دائم في شريط النظام.
   Future<void> _ensureGroupKeepAlive() async {
     try {
       // إيقاف الإشعار الدائم في شريط إشعارات النظام نهائياً.
       await NexKeepAlive.setEnabled(false);
-      // إذن الإشعارات (أندرويد 13+): يُطلب بنافذة النظام الرسمية ليتمكن
-      // التطبيق من إظهار إشعارات العمليات والتنبيهات والتحديثات.
-      if (!await NexKeepAlive.hasPermission(NexKeepAlive.permNotifications)) {
+      // إذن الإشعارات (أندرويد 13+): يُطلب بنافذة النظام الرسمية عند أول حاجة
+      // في الجلسة ليتمكن التطبيق من إظهار إشعارات العمليات والتنبيهات.
+      if (!_askedNotifPermissionThisSession &&
+          !await NexKeepAlive.hasPermission(NexKeepAlive.permNotifications)) {
+        _askedNotifPermissionThisSession = true;
         await NexKeepAlive.requestPermission(NexKeepAlive.permNotifications);
       }
     } catch (_) {}
@@ -603,6 +607,13 @@ class _HomeShellState extends ConsumerState<HomeShell>
     // إشعار نظام قابل للنقر + جرس داخل التطبيق، بلا إعادة تشغيل.
     SyncEngine.onPermissionsChanged = (roleLabel) {
       Sfx.pair();
+      Sfx.systemNotify(
+        title: 'تم تعديل صلاحياتك',
+        body: roleLabel.trim().isEmpty
+            ? 'قام المدير بتحديث صلاحيات حسابك — التعديل نافذ فوراً'
+            : 'دورك في المنشأة الآن: «$roleLabel» — التعديل نافذ فوراً',
+        entityType: 'sync',
+      );
       try {
         ref.invalidate(currentUserProvider);
         ref.invalidate(effectivePermissionsProvider);
@@ -719,7 +730,15 @@ class _HomeShellState extends ConsumerState<HomeShell>
       } catch (_) {}
       _showTappableNotice(title, body);
     };
-    ItemConflictHooks.onConflictDetected = (_) {
+    ItemConflictHooks.onConflictDetected = (conflict) {
+      if (conflict.isPending) {
+        Sfx.systemNotify(
+          title: conflict.notificationTitle,
+          body: conflict.notificationBody,
+          entityType: 'item_conflict',
+          entityId: conflict.key,
+        );
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         try {
@@ -730,6 +749,27 @@ class _HomeShellState extends ConsumerState<HomeShell>
         } catch (e) {
           debugPrint('ItemConflictHooks invalidate error: $e');
         }
+      });
+    };
+    ChatHooks.onRemoteNotice = (ev) {
+      if (ev.pushExternal) {
+        Sfx.systemNotify(
+          title: ev.title,
+          body: ev.body,
+          peaceful: ev.kind == 'success',
+          entityType: ev.entityType,
+          entityId: ev.entityId,
+        );
+      } else {
+        Sfx.notify();
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        try {
+          ref.invalidate(notificationsProvider);
+          ref.invalidate(unreadCountProvider);
+          bump(ref);
+        } catch (_) {}
       });
     };
   }
@@ -1129,6 +1169,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     SyncEngine.onSyncDanger = null;
     ChatHooks.onChatMessage = null;
     ChatHooks.onMemberNotice = null;
+    ChatHooks.onRemoteNotice = null;
     ItemConflictHooks.onConflictDetected = null;
     ShellNav.request.removeListener(_onShellNavRequest);
     CloudControlService.instance.deviceNameNotifier
@@ -1385,6 +1426,10 @@ class _HomeShellState extends ConsumerState<HomeShell>
       showSnack(context, 'النسخ الاحتياطي متاح لمدير النظام فقط', error: true);
       return;
     }
+    if (s == AppScreen.activity && !isAdmin) {
+      showSnack(context, 'سجل النشاط متاح لمدير النظام فقط', error: true);
+      return;
+    }
     final googleLinked = ref.read(googleLinkedProvider).valueOrNull ?? false;
     if (s == AppScreen.group &&
         (!googleLinked || !isOwner || wsMode == 'member' || isDeputy)) {
@@ -1428,7 +1473,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
         AppScreen.reports => const ReportsScreen(),
         AppScreen.inventory => const InventoryScreen(),
         AppScreen.currencies => const CurrenciesScreen(),
-        AppScreen.chat => const ChatScreen(),
+        AppScreen.chat => ChatScreen(onOpenEntity: openNotificationEntity),
         AppScreen.group => const GroupManagementScreen(embedded: true),
         AppScreen.trash => const TrashScreen(),
         AppScreen.activity => const ActivityScreen(),
@@ -3701,9 +3746,9 @@ class DrawerItems {
         }
         // العملات: صلاحية إدارة العملات.
         if (s == AppScreen.currencies) return can('manage_currencies');
-        // سجل النشاط: اطلاع تدقيقي — تقارير أو حذف.
+        // سجل النشاط: خاص بمدير النظام والوكيل فقط لمراقبة كل الأجهزة.
         if (s == AppScreen.activity) {
-          return can('view_reports') || can('delete_tx');
+          return isAdmin;
         }
         // الإعدادات: للمدير العام والوكيل فقط.
         if (s == AppScreen.settings) {

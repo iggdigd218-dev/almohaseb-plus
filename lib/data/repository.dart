@@ -4301,13 +4301,44 @@ class Repo {
 
   // ==================== سجل النشاط ====================
 
+  Future<String> _resolveActorName(DatabaseExecutor db) async {
+    try {
+      final devId = (_deviceId ?? '').trim();
+      if (devId.isNotEmpty) {
+        final devRows = await db.query(
+          'devices',
+          columns: ['name'],
+          where: 'id = ?',
+          whereArgs: [devId],
+          limit: 1,
+        );
+        if (devRows.isNotEmpty) {
+          final n = '${devRows.first['name'] ?? ''}'.trim();
+          if (n.isNotEmpty && !isPlaceholderDeviceName(n)) return n;
+        }
+      }
+      final uRows = await db.query(
+        'users',
+        columns: ['name'],
+        where: "is_me = 1 AND COALESCE(deleted_at,'') = ''",
+        limit: 1,
+      );
+      if (uRows.isNotEmpty) {
+        final n = '${uRows.first['name'] ?? ''}'.trim();
+        if (n.isNotEmpty) return n;
+      }
+    } catch (_) {}
+    return 'هذا الجهاز';
+  }
+
   Future<void> logActivity(String text, String refType, String refId) async {
     final db = await _db;
+    final actor = await _resolveActorName(db);
     await db.insert('activity', {
       'text': text,
       'ref_type': refType,
       'ref_id': refId,
-      'user_name': 'المدير',
+      'user_name': actor,
       'workspace_id': _workspaceId ?? defaultWorkspaceId,
       'created_at': DateTime.now().toIso8601String(),
     });
@@ -4319,19 +4350,146 @@ class Repo {
     String refType,
     String refId,
   ) async {
+    final actor = await _resolveActorName(txn);
     await txn.insert('activity', {
       'text': text,
       'ref_type': refType,
       'ref_id': refId,
-      'user_name': 'المدير',
+      'user_name': actor,
       'workspace_id': _workspaceId ?? defaultWorkspaceId,
       'created_at': DateTime.now().toIso8601String(),
     });
   }
 
-  Future<List<Map<String, Object?>>> recentActivity({int limit = 50}) async {
+  Future<List<Map<String, Object?>>> recentActivity({int limit = 80}) async {
     final db = await _db;
-    return db.query('activity', orderBy: 'id DESC', limit: limit);
+    final localRows = await db.query(
+      'activity',
+      orderBy: 'created_at DESC, id DESC',
+      limit: limit,
+    );
+    final merged = <Map<String, Object?>>[
+      for (final r in localRows) Map<String, Object?>.from(r),
+    ];
+
+    try {
+      final devRows = await db.query('devices', columns: ['id', 'name']);
+      final devNames = <String, String>{
+        for (final d in devRows)
+          if ('${d['id'] ?? ''}'.trim().isNotEmpty &&
+              '${d['name'] ?? ''}'.trim().isNotEmpty)
+            '${d['id']}'.trim(): '${d['name']}'.trim(),
+      };
+      final userRows = await db.query('users', columns: ['id', 'name']);
+      final userNames = <int, String>{
+        for (final u in userRows)
+          if (u['id'] is num && '${u['name'] ?? ''}'.trim().isNotEmpty)
+            (u['id'] as num).toInt(): '${u['name']}'.trim(),
+      };
+
+      final ourId = (_deviceId ?? '').trim();
+      final localKeys = <String>{
+        for (final r in localRows)
+          '${r['ref_type'] ?? ''}:${r['ref_id'] ?? ''}',
+      };
+
+      final opRows = await db.query(
+        'operations',
+        where:
+            "entity_type IN ('tx','voucher','item','account','user') AND COALESCE(device_id,'') != ''",
+        orderBy: 'timestamp DESC',
+        limit: limit * 2,
+      );
+
+      for (final o in opRows) {
+        final devId = '${o['device_id'] ?? ''}'.trim();
+        final entType = '${o['entity_type'] ?? ''}'.trim();
+        final entId = '${o['entity_id'] ?? ''}'.trim();
+        final opType = '${o['op_type'] ?? 'create'}'.trim();
+        final ts = '${o['timestamp'] ?? o['device_time'] ?? ''}'.trim();
+        if (devId == ourId && localKeys.contains('$entType:$entId')) {
+          continue;
+        }
+
+        Map<String, Object?> payload = const {};
+        try {
+          final dec = jsonDecode('${o['payload'] ?? '{}'}');
+          if (dec is Map) payload = Map<String, Object?>.from(dec);
+        } catch (_) {}
+
+        final uid = (o['user_id'] as num?)?.toInt();
+        var actor = '';
+        for (final k in const ['cashier_name', 'created_by_name', 'device_name', 'user_name']) {
+          final v = '${payload[k] ?? ''}'.trim();
+          if (v.isNotEmpty && !isPlaceholderDeviceName(v)) {
+            actor = v;
+            break;
+          }
+        }
+        if (actor.isEmpty && uid != null && (userNames[uid] ?? '').isNotEmpty) {
+          actor = userNames[uid]!;
+        }
+        if (actor.isEmpty && (devNames[devId] ?? '').isNotEmpty) {
+          actor = devNames[devId]!;
+        }
+        if (actor.isEmpty) {
+          actor = devId == ourId ? 'هذا الجهاز' : 'جهاز عضو';
+        } else if (devNames[devId] != null &&
+            devNames[devId]!.isNotEmpty &&
+            !actor.contains(devNames[devId]!)) {
+          actor = '$actor (${devNames[devId]})';
+        }
+
+        final verb = switch (opType) {
+          'delete_' => 'حذف',
+          'restore' => 'استعادة',
+          'update' => 'تعديل',
+          _ => 'إنشاء',
+        };
+        final summary = switch (entType) {
+          'tx' => () {
+              final amt = (payload['amount'] as num?)?.toDouble() ?? 0.0;
+              final cur = '${payload['currency'] ?? ''}'.trim();
+              final desc = '${payload['description'] ?? ''}'.trim();
+              final amtPart = amt > 0 ? ' ${Fmt.money(amt, 0)} $cur' : '';
+              final descPart = desc.isNotEmpty ? ' · $desc' : '';
+              return '$verb عملية$amtPart$descPart';
+            }(),
+          'voucher' => () {
+              final amt = (payload['amount'] as num?)?.toDouble() ?? 0.0;
+              final cur = '${payload['currency'] ?? ''}'.trim();
+              final note = '${payload['note'] ?? ''}'.trim();
+              return '$verb سند ${Fmt.money(amt, 0)} $cur${note.isNotEmpty ? ' · $note' : ''}';
+            }(),
+          'item' => '$verb صنف: ${payload['name'] ?? entId}',
+          'account' => '$verb حساب: ${payload['name'] ?? entId}',
+          'user' => '$verb صلاحية مستخدم: ${payload['name'] ?? entId}',
+          _ => '$verb $entType #$entId',
+        };
+
+        merged.add({
+          'id': -((o['version'] as num?)?.toInt() ?? merged.length + 1),
+          'text': summary,
+          'ref_type': entType,
+          'ref_id': entId,
+          'user_name': actor,
+          'created_at': ts,
+        });
+      }
+
+      merged.sort((a, b) {
+        final ca = '${a['created_at'] ?? ''}';
+        final cb = '${b['created_at'] ?? ''}';
+        return cb.compareTo(ca);
+      });
+    } catch (e) {
+      debugPrint('recentActivity merge error: $e');
+    }
+
+    if (merged.length > limit) {
+      return merged.sublist(0, limit);
+    }
+    return merged;
   }
 
   // ==================== السندات ====================
@@ -6801,7 +6959,7 @@ class Repo {
 
   /// يرسل رسالة في دردشة المجموعة ويزامنها فورياً لكل الأجهزة.
   /// متاحة لكل جهاز مقترن حتى بلا صلاحيات — قناة تواصل العضو مع المدير.
-  Future<int> sendGroupMessage(String body) async {
+  Future<int> sendGroupMessage(String body, {String payload = ''}) async {
     final db = await _db;
     await groupConversation();
     final now = DateTime.now().toIso8601String();
@@ -6813,7 +6971,7 @@ class Repo {
       'sender': requireDeviceId, // هوية الجهاز المرسل (تُعرض باسمه)
       'body': body.trim(),
       'kind': 'text',
-      'payload': '',
+      'payload': payload,
       'created_at': now,
     };
     // (W-1 ذرّية) الرسالة وعملية مزامنتها في معاملة واحدة — لا رسالة
@@ -6831,6 +6989,116 @@ class Repo {
       );
     });
     return id;
+  }
+
+  /// البحث السريع في العمليات والحسابات والأصناف والسندات للإشارة إليها داخل دردشة الفريق.
+  Future<List<Map<String, String>>> searchChatReferences(String query) async {
+    final db = await _db;
+    final q = query.trim();
+    final like = '%$q%';
+    final out = <Map<String, String>>[];
+
+    try {
+      final txRows = await db.rawQuery(
+        '''
+        SELECT t.id, t.type, t.amount, t.currency, t.description, t.date,
+               COALESCE(a.name, '') AS acc_name
+        FROM transactions t
+        LEFT JOIN accounts a ON a.id = t.account_id
+        WHERE COALESCE(t.deleted_at,'') = ''
+          ${q.isEmpty ? '' : "AND (t.description LIKE ? OR a.name LIKE ? OR CAST(t.id AS TEXT) LIKE ? OR CAST(t.amount AS TEXT) LIKE ?)"}
+        ORDER BY t.date DESC, t.id DESC
+        LIMIT 8
+        ''',
+        q.isEmpty ? const [] : [like, like, like, like],
+      );
+      for (final r in txRows) {
+        final opType = OpType.fromCode('${r['type'] ?? ''}');
+        final amt = (r['amount'] as num?)?.toDouble() ?? 0.0;
+        final cur = '${r['currency'] ?? ''}';
+        final acc = '${r['acc_name'] ?? ''}'.trim();
+        final desc = '${r['description'] ?? ''}'.trim();
+        out.add({
+          'ref_type': 'tx',
+          'ref_id': '${r['id']}',
+          'ref_title': '${opType.label}${acc.isNotEmpty ? ' — $acc' : ''}',
+          'ref_subtitle':
+              '${Fmt.money(amt, 0)} $cur${desc.isNotEmpty ? ' · $desc' : ''}',
+        });
+      }
+
+      final accRows = await db.query(
+        'accounts',
+        columns: ['id', 'name', 'kind', 'phone'],
+        where: q.isEmpty
+            ? "COALESCE(deleted_at,'') = ''"
+            : "COALESCE(deleted_at,'') = '' AND (name LIKE ? OR phone LIKE ?)",
+        whereArgs: q.isEmpty ? null : [like, like],
+        orderBy: 'updated_at DESC, id DESC',
+        limit: 8,
+      );
+      for (final r in accRows) {
+        final kind = AccountKind.fromCode('${r['kind'] ?? 'customer'}');
+        final phone = '${r['phone'] ?? ''}'.trim();
+        out.add({
+          'ref_type': 'account',
+          'ref_id': '${r['id']}',
+          'ref_title': '${r['name'] ?? ''}',
+          'ref_subtitle':
+              '${kind.label}${phone.isNotEmpty ? ' · $phone' : ''}',
+        });
+      }
+
+      final itemRows = await db.query(
+        'items',
+        columns: ['id', 'name', 'sku', 'quantity', 'sell_price', 'unit'],
+        where: q.isEmpty
+            ? "COALESCE(is_deleted,0) = 0 AND COALESCE(deleted_at,'') = ''"
+            : "COALESCE(is_deleted,0) = 0 AND COALESCE(deleted_at,'') = '' AND (name LIKE ? OR sku LIKE ?)",
+        whereArgs: q.isEmpty ? null : [like, like],
+        orderBy: 'updated_at DESC, id DESC',
+        limit: 8,
+      );
+      for (final r in itemRows) {
+        final qty = (r['quantity'] as num?)?.toDouble() ?? 0.0;
+        final price = (r['sell_price'] as num?)?.toDouble() ?? 0.0;
+        final unit = '${r['unit'] ?? ''}'.trim();
+        out.add({
+          'ref_type': 'item',
+          'ref_id': '${r['id']}',
+          'ref_title': '${r['name'] ?? ''}',
+          'ref_subtitle':
+              'الرصيد: ${Fmt.qty(qty)}${unit.isNotEmpty ? ' $unit' : ''} · السعر: ${Fmt.money(price, 0)}',
+        });
+      }
+
+      final vRows = await db.query(
+        'vouchers',
+        columns: ['id', 'kind', 'amount', 'currency', 'note'],
+        where: q.isEmpty
+            ? "COALESCE(deleted_at,'') = ''"
+            : "COALESCE(deleted_at,'') = '' AND (note LIKE ? OR CAST(id AS TEXT) LIKE ?)",
+        whereArgs: q.isEmpty ? null : [like, like],
+        orderBy: 'id DESC',
+        limit: 6,
+      );
+      for (final r in vRows) {
+        final kind = VoucherKind.fromCode('${r['kind'] ?? 'receipt'}');
+        final amt = (r['amount'] as num?)?.toDouble() ?? 0.0;
+        final cur = '${r['currency'] ?? ''}';
+        final note = '${r['note'] ?? ''}'.trim();
+        out.add({
+          'ref_type': 'voucher',
+          'ref_id': '${r['id']}',
+          'ref_title': '${kind.label} #${r['id']}',
+          'ref_subtitle':
+              '${Fmt.money(amt, 0)} $cur${note.isNotEmpty ? ' · $note' : ''}',
+        });
+      }
+    } catch (e) {
+      debugPrint('searchChatReferences error: $e');
+    }
+    return out;
   }
 
   /// يرسل مرفقاً (صورة/فيديو/ملف/تسجيل صوتي) في دردشة المجموعة.
@@ -10495,8 +10763,8 @@ class Repo {
 
   // ==================== الإشعارات الداخلية ====================
 
-  /// أقصى مدة للاحتفاظ بالإشعارات: 6 ساعات فقط
-  static const Duration kNotificationRetention = Duration(hours: 6);
+  /// أقصى مدة للاحتفاظ بالإشعارات داخل أيقونة الجرس: 10 أيام
+  static const Duration kNotificationRetention = Duration(days: 10);
 
   /// وقت بدء استخدام التطبيق للمستخدم/الجهاز (ISO8601).
   /// يضمن عدم ظهور أي إشعارات قديمة سابقة لأول استخدام للتطبيق للمستخدمين الجدد.
@@ -10531,7 +10799,7 @@ class Repo {
     return nowIso;
   }
 
-  /// تنظيف تلقائي فوري للإشعارات الأقدم من 6 ساعات لمنع بقائها أو تراكمها
+  /// تنظيف تلقائي للإشعارات الأقدم من 10 أيام لمنع تراكمها
   Future<void> purgeOldNotifications() async {
     try {
       final db = await _db;
@@ -10592,15 +10860,15 @@ class Repo {
   }
 
   /// آخر الإشعارات الداخلية (الأحدث أولًا).
-  /// تطبق سياسة عدم الحفظ لأكثر من 6 ساعات، وتمنع ظهور الإشعارات القديمة للمستخدم الجديد.
-  Future<List<Map<String, Object?>>> notifications({int limit = 50}) async {
+  /// تطبق سياسة الاحتفاظ لمدة 10 أيام، وتمنع ظهور الإشعارات القديمة للمستخدم الجديد.
+  Future<List<Map<String, Object?>>> notifications({int limit = 200}) async {
     await purgeOldNotifications();
     final db = await _db;
-    final cutoff6h =
+    final cutoff10d =
         DateTime.now().subtract(kNotificationRetention).toIso8601String();
     final firstUse = await ensureFirstUseAt();
     final effectiveCutoff =
-        (firstUse.compareTo(cutoff6h) > 0) ? firstUse : cutoff6h;
+        (firstUse.compareTo(cutoff10d) > 0) ? firstUse : cutoff10d;
 
     return db.query(
       'notifications',
@@ -10613,14 +10881,14 @@ class Repo {
   }
 
   /// عدد الإشعارات غير المقروءة.
-  /// تحترم مهلة الـ 6 ساعات وتحجب إشعارات ما قبل أول استخدام للمستخدمين الجدد.
+  /// تحترم مهلة الـ 10 أيام وتحجب إشعارات ما قبل أول استخدام للمستخدمين الجدد.
   Future<int> unreadNotifications() async {
     final db = await _db;
-    final cutoff6h =
+    final cutoff10d =
         DateTime.now().subtract(kNotificationRetention).toIso8601String();
     final firstUse = await ensureFirstUseAt();
     final effectiveCutoff =
-        (firstUse.compareTo(cutoff6h) > 0) ? firstUse : cutoff6h;
+        (firstUse.compareTo(cutoff10d) > 0) ? firstUse : cutoff10d;
 
     return Sqflite.firstIntValue(
           await db.rawQuery(
@@ -10635,11 +10903,11 @@ class Repo {
   /// تعليم كل الإشعارات كمقروءة.
   Future<void> markAllNotificationsSeen() async {
     final db = await _db;
-    final cutoff6h =
+    final cutoff10d =
         DateTime.now().subtract(kNotificationRetention).toIso8601String();
     final firstUse = await ensureFirstUseAt();
     final effectiveCutoff =
-        (firstUse.compareTo(cutoff6h) > 0) ? firstUse : cutoff6h;
+        (firstUse.compareTo(cutoff10d) > 0) ? firstUse : cutoff10d;
 
     await db.update('notifications', {'seen': 1},
         where:
@@ -11187,8 +11455,12 @@ class Repo {
     }
   }
 
-  /// استرجاع ملخص مختصر للأصناف المرتبطة بمجموعة عمليات (أول صنفين + «+N» للباقي).
-  Future<Map<int, String>> batchTxItemsSummary(Iterable<int> txIds) async {
+  /// استرجاع ملخص مختصر للأصناف المرتبطة بمجموعة عمليات.
+  Future<Map<int, String>> batchTxItemsSummary(
+    Iterable<int> txIds, {
+    int maxItems = 2,
+    bool withQty = false,
+  }) async {
     final ids = txIds.where((id) => id > 0).toSet().toList();
     if (ids.isEmpty) return const {};
     final result = <int, String>{};
@@ -11196,7 +11468,7 @@ class Repo {
       final db = await _db;
       final placeholders = List.filled(ids.length, '?').join(',');
       final rows = await db.rawQuery(
-        'SELECT tx_id, name FROM transaction_items '
+        'SELECT tx_id, name, quantity FROM transaction_items '
         'WHERE tx_id IN ($placeholders) ORDER BY id ASC',
         ids,
       );
@@ -11205,16 +11477,20 @@ class Repo {
         final txId = (r['tx_id'] as num?)?.toInt();
         final name = '${r['name'] ?? ''}'.trim();
         if (txId == null || name.isEmpty) continue;
-        grouped.putIfAbsent(txId, () => <String>[]).add(name);
+        final qty = (r['quantity'] as num?)?.toDouble() ?? 0.0;
+        final label = (withQty && qty > 0 && qty != 1)
+            ? '$name (×${Fmt.qty(qty)})'
+            : name;
+        grouped.putIfAbsent(txId, () => <String>[]).add(label);
       }
       for (final entry in grouped.entries) {
         final names = entry.value;
         if (names.isEmpty) continue;
-        if (names.length <= 2) {
+        if (names.length <= maxItems) {
           result[entry.key] = names.join('، ');
         } else {
-          final rest = names.length - 2;
-          result[entry.key] = '${names.take(2).join('، ')} +$rest';
+          final rest = names.length - maxItems;
+          result[entry.key] = '${names.take(maxItems).join('، ')} +$rest';
         }
       }
     } catch (e) {

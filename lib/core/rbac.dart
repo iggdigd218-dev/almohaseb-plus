@@ -97,7 +97,7 @@ EffectivePermissions deriveFromRolePerms(
         cleanRole == 'accountant' ||
         perms.contains('can_view_sales_summary') ||
         perms.contains('view_reports'),
-    canManageItems: admin || advanced || perms.contains('manage_items') || perms.contains('edit_tx'),
+    canManageItems: admin || advanced || perms.contains('manage_items'),
     isActive: true,
     isAdmin: admin,
   );
@@ -108,3 +108,19 @@ bool roleGrantsAdvancedCode(String code) =>
     code == 'owner';
 
 bool roleGrantsAdvanced(UserRole r) => roleGrantsAdvancedCode(r.code);
+
+/// عضو مقيد داخل مجموعة (ليس المالك ولا مديراً ولا وكيلاً):
+/// يُحظر عليه التعديل/الحذف المباشر على الأصناف والعمليات القائمة بعد الإنشاء،
+/// بينما تُنفَّذ الإضافات المعتمدة عبر نقطة البيع والمشتريات والموردين.
+bool isRestrictedWorkspaceMember({
+  required String workspaceMode,
+  required bool isOwner,
+  AppUser? user,
+  UserRole? deviceRole,
+}) {
+  if (workspaceMode != 'member') return false;
+  if (isOwner) return false;
+  final role = user?.role ?? deviceRole;
+  if (role == UserRole.admin || role == UserRole.agent) return false;
+  return true;
+}

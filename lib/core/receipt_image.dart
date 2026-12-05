@@ -118,7 +118,9 @@ class ReceiptData {
         balanceAfter: balanceAfter,
         orgName: (settings['businessName'] ?? settings['org.name'] ?? '').trim(),
         orgAddress: (settings['address'] ?? settings['org.address'] ?? '').trim(),
-        orgPhone: (settings['phone'] ?? '').trim(),
+        orgPhone: (settings['phone'] ?? '').trim().isNotEmpty
+            ? settings['phone']!.trim()
+            : (settings['whatsapp'] ?? '').trim(),
         sellerOrDevice: _resolveSellerOrDevice(tx.cashierName, settings),
         logoPath: (settings['logo'] ??
                 settings['logoPath'] ??
@@ -157,7 +159,9 @@ class ReceiptData {
         balanceAfter: balanceAfter,
         orgName: (settings['businessName'] ?? settings['org.name'] ?? '').trim(),
         orgAddress: (settings['address'] ?? settings['org.address'] ?? '').trim(),
-        orgPhone: (settings['phone'] ?? '').trim(),
+        orgPhone: (settings['phone'] ?? '').trim().isNotEmpty
+            ? settings['phone']!.trim()
+            : (settings['whatsapp'] ?? '').trim(),
         sellerOrDevice: _resolveSellerOrDevice(v.cashierName, settings),
         logoPath: (settings['logo'] ??
                 settings['logoPath'] ??

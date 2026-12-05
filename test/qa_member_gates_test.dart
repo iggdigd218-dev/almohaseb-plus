@@ -162,16 +162,16 @@ void main() {
         await _waitDrawer(tester);
         await _settle(tester);
         // بلا صلاحية عمليات: لا «العمليات» ولا «إدارة المنتجات» ولا
-        // «السندات» ولا «نقطة البيع» ولا «العملاء» ولا «إدارة المجموعة».
+        // «السندات» ولا «نقطة البيع» ولا «العملاء» ولا «إدارة الأجهزة».
         expect(inDrawer('العمليات'), findsNothing);
         expect(inDrawer('إدارة المنتجات'), findsNothing);
         expect(inDrawer('السندات'), findsNothing);
         expect(inDrawer('نقطة البيع (POS)'), findsNothing);
         expect(inDrawer('الحسابات'), findsNothing);
-        expect(inDrawer('إدارة المجموعة'), findsNothing);
-        // بصلاحية view_reports: التقارير وسجل النشاط ظاهران.
+        expect(inDrawer('إدارة الأجهزة'), findsNothing);
+        // بصلاحية view_reports: التقارير ظاهرة، وسجل النشاط للمدير فقط.
         expect(inDrawer('التقارير'), findsOneWidget);
-        expect(inDrawer('سجل النشاط'), findsOneWidget);
+        expect(inDrawer('سجل النشاط'), findsNothing);
       } finally {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
@@ -185,7 +185,7 @@ void main() {
     });
 
     testWidgets(
-        'GATE-02 مدير مستقل بلا جوجل: «إدارة المجموعة» مخفية — وبعد الربط تظهر',
+        'GATE-02 مدير مستقل بلا جوجل: «إدارة الأجهزة» مخفية — وبعد الربط تظهر',
         (tester) async {
       debugDefaultBackendUrlOverride = '';
       await tester.runAsync(() async {
@@ -217,9 +217,9 @@ void main() {
         await tester.tap(find.byIcon(Icons.menu).first);
         await _waitDrawer(tester);
         await _settle(tester);
-        // بلا حساب جوجل: بوابة الأمان تخفي إدارة المجموعة.
-        expect(inDrawer('إدارة المجموعة'), findsNothing,
-            reason: 'لا إدارة مجموعة قبل ربط حساب جوجل');
+        // بلا حساب جوجل: بوابة الأمان تخفي إدارة الأجهزة.
+        expect(inDrawer('إدارة الأجهزة'), findsNothing,
+            reason: 'لا إدارة أجهزة قبل ربط حساب جوجل');
         // أغلق الدرج، اربط حساب جوجل، أعد الفتح.
         await tester.tap(find.byIcon(Icons.menu).first, warnIfMissed: false);
         await _settle(tester);
@@ -241,8 +241,8 @@ void main() {
           ..invalidate(googleLinkedProvider)
           ..invalidate(drawerPhotoProvider);
         await _settle(tester);
-        expect(inDrawer('إدارة المجموعة'), findsOneWidget,
-            reason: 'بعد إنشاء/ربط حساب جوجل تظهر أيقونة إدارة المجموعة');
+        expect(inDrawer('إدارة الأجهزة'), findsOneWidget,
+            reason: 'بعد إنشاء/ربط حساب جوجل تظهر أيقونة إدارة الأجهزة');
       } finally {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();

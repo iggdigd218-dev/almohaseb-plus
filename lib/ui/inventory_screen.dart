@@ -19,6 +19,7 @@ import '../core/icon_catalog.dart';
 import '../core/l10n.dart';
 import '../core/media_paths.dart';
 import '../core/models.dart';
+import '../core/rbac.dart';
 import '../core/pdf_fonts.dart';
 import '../core/theme.dart';
 import '../data/catalog_portability.dart';
@@ -729,11 +730,16 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   @override
   Widget build(BuildContext context) {
     final categoriesAsync = ref.watch(itemCategoryTreeProvider);
-    final itemsAsync = ref.watch(itemsProvider);
+    final itemSearchQ = ref.watch(itemQueryProvider).trim();
+    final allCatalogAsync = ref.watch(itemsProvider);
+    final itemsAsync =
+        itemSearchQ.isEmpty ? allCatalogAsync : ref.watch(inventoryItemsProvider);
     final sectionsAsync = ref.watch(sectionsProvider);
     final openShortagesRequest = ref.watch(inventoryShortagesModeProvider);
     final sections = sectionsAsync.valueOrNull ?? const <Section>[];
-    final allItems = itemsAsync.valueOrNull ?? const <Item>[];
+    final allItems = allCatalogAsync.valueOrNull ??
+        itemsAsync.valueOrNull ??
+        const <Item>[];
     final shortagesCount = allItems.where(isShortageItem).length;
 
     if (openShortagesRequest) {
@@ -942,6 +948,13 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     final workspaceMode =
         ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
     final currentUser = ref.watch(currentUserProvider).valueOrNull;
+    final deviceRole = ref.watch(deviceRoleProvider).valueOrNull?.role;
+    final restrictedMember = isRestrictedWorkspaceMember(
+      workspaceMode: workspaceMode,
+      isOwner: isOwner,
+      user: currentUser,
+      deviceRole: deviceRole,
+    );
     final canSeeValuation =
         (workspaceMode == 'standalone' || isOwner) &&
         (currentUser == null ||
@@ -1243,10 +1256,11 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () => setState(() => _selectionMode = true),
+                      if (!restrictedMember) ...[
+                        const SizedBox(width: 6),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => setState(() => _selectionMode = true),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,
@@ -1273,6 +1287,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                           ),
                         ),
                       ),
+                      ],
                       if (items.any((it) =>
                               !it.isDeleted &&
                               !it.archived &&
@@ -3680,6 +3695,18 @@ class _ItemTile extends ConsumerWidget {
         ? 'متوفر ${Fmt.qty(item.quantity)}'
         : (item.out ? 'نفد' : (item.low ? 'قارب النفاد' : 'متوفر'));
 
+    final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? true;
+    final wsMode =
+        ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
+    final me = ref.watch(currentUserProvider).valueOrNull;
+    final devRole = ref.watch(deviceRoleProvider).valueOrNull?.role;
+    final canEditItems = !isRestrictedWorkspaceMember(
+      workspaceMode: wsMode,
+      isOwner: isOwner,
+      user: me,
+      deviceRole: devRole,
+    );
+
     return Card(
       margin: const EdgeInsets.only(bottom: 9),
       shape: RoundedRectangleBorder(
@@ -3692,8 +3719,10 @@ class _ItemTile extends ConsumerWidget {
         borderRadius: BorderRadius.circular(16),
         onTap: selectionMode
             ? onToggleSelect
-            : () => openItemForm(context, ref, item: item),
-        onLongPress: onToggleSelect,
+            : canEditItems
+                ? () => openItemForm(context, ref, item: item)
+                : () => _itemQuickMenu(context, ref, item),
+        onLongPress: canEditItems ? onToggleSelect : null,
         child: Padding(
           padding: const EdgeInsets.all(11),
           child: Row(
@@ -3824,68 +3853,70 @@ class _ItemTile extends ConsumerWidget {
                         color: AppColors.text3Of(context),
                       ),
                     ),
-                  const SizedBox(height: 4),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.all(3),
-                        constraints: const BoxConstraints(
-                          minWidth: 28,
-                          minHeight: 28,
-                        ),
-                        tooltip: 'نقل إلى قسم / فئة',
-                        onPressed: () => openMoveItemsSheet(
-                          context,
-                          ref,
-                          itemsToMove: <Item>[item],
-                        ),
-                        icon: Icon(
-                          Icons.drive_file_move_outlined,
-                          size: 18,
-                          color: AppColors.primaryOf(context),
-                        ),
-                      ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.all(3),
-                        constraints: const BoxConstraints(
-                          minWidth: 28,
-                          minHeight: 28,
-                        ),
-                        tooltip: 'تعديل الصنف',
-                        onPressed: () => openItemForm(context, ref, item: item),
-                        icon: Icon(Icons.edit_outlined,
-                            size: 18, color: AppColors.primaryOf(context)),
-                      ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.all(3),
-                        constraints: const BoxConstraints(
-                          minWidth: 28,
-                          minHeight: 28,
-                        ),
-                        tooltip: 'حذف الصنف',
-                        onPressed: () async {
-                          final ok = await confirmDialog(
+                  if (canEditItems) ...[
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(3),
+                          constraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
+                          ),
+                          tooltip: 'نقل إلى قسم / فئة',
+                          onPressed: () => openMoveItemsSheet(
                             context,
-                            title: 'حذف الصنف',
-                            message: 'سيُنقل «${item.name}» إلى سلة المهملات '
-                                'ويمكن استرجاعه.',
-                          );
-                          if (!ok || item.id == null) return;
-                          await ref.read(repoProvider).deleteItem(item.id!);
-                          bump(ref);
-                          if (context.mounted) {
-                            showSnack(context, 'نُقل الصنف إلى سلة المهملات');
-                          }
-                        },
-                        icon: Icon(Icons.delete_outline,
-                            size: 18, color: AppColors.dangerOf(context)),
-                      ),
-                    ],
-                  ),
+                            ref,
+                            itemsToMove: <Item>[item],
+                          ),
+                          icon: Icon(
+                            Icons.drive_file_move_outlined,
+                            size: 18,
+                            color: AppColors.primaryOf(context),
+                          ),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(3),
+                          constraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
+                          ),
+                          tooltip: 'تعديل الصنف',
+                          onPressed: () => openItemForm(context, ref, item: item),
+                          icon: Icon(Icons.edit_outlined,
+                              size: 18, color: AppColors.primaryOf(context)),
+                        ),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(3),
+                          constraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
+                          ),
+                          tooltip: 'حذف الصنف',
+                          onPressed: () async {
+                            final ok = await confirmDialog(
+                              context,
+                              title: 'حذف الصنف',
+                              message: 'سيُنقل «${item.name}» إلى سلة المهملات '
+                                  'ويمكن استرجاعه.',
+                            );
+                            if (!ok || item.id == null) return;
+                            await ref.read(repoProvider).deleteItem(item.id!);
+                            bump(ref);
+                            if (context.mounted) {
+                              showSnack(context, 'نُقل الصنف إلى سلة المهملات');
+                            }
+                          },
+                          icon: Icon(Icons.delete_outline,
+                              size: 18, color: AppColors.dangerOf(context)),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ],
@@ -3927,6 +3958,17 @@ class _ItemGridCard extends ConsumerWidget {
                 ? ('قليل', AppColors.accentOf(context))
                 : ('متوفر', AppColors.greenOf(context))));
     final scheme = Theme.of(context).colorScheme;
+    final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? true;
+    final wsMode =
+        ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
+    final me = ref.watch(currentUserProvider).valueOrNull;
+    final devRole = ref.watch(deviceRoleProvider).valueOrNull?.role;
+    final canEditItems = !isRestrictedWorkspaceMember(
+      workspaceMode: wsMode,
+      isOwner: isOwner,
+      user: me,
+      deviceRole: devRole,
+    );
 
     return Container(
       decoration: BoxDecoration(
@@ -3941,8 +3983,10 @@ class _ItemGridCard extends ConsumerWidget {
       child: InkWell(
         onTap: selectionMode
             ? onToggleSelect
-            : () => openItemForm(context, ref, item: item),
-        onLongPress: onStartSelect,
+            : canEditItems
+                ? () => openItemForm(context, ref, item: item)
+                : () => _itemQuickMenu(context, ref, item),
+        onLongPress: canEditItems ? onStartSelect : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -4094,6 +4138,16 @@ class _ItemGridCard extends ConsumerWidget {
 
 /// قائمة الخيارات السريعة لبطاقة الصنف في المخزون.
 void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
+  final isOwner = ref.read(isOwnerProvider).valueOrNull ?? true;
+  final wsMode = ref.read(workspaceModeProvider).valueOrNull ?? 'standalone';
+  final me = ref.read(currentUserProvider).valueOrNull;
+  final devRole = ref.read(deviceRoleProvider).valueOrNull?.role;
+  final canEditItems = !isRestrictedWorkspaceMember(
+    workspaceMode: wsMode,
+    isOwner: isOwner,
+    user: me,
+    deviceRole: devRole,
+  );
   showModalBottomSheet<void>(
     context: context,
     backgroundColor: Colors.transparent,
@@ -4135,24 +4189,26 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
                 ],
               ),
             ),
-            ListTile(
-              leading: Icon(Icons.edit_outlined,
-                  color: AppColors.primaryOf(ctx)),
-              title: const Text('تعديل المنتج'),
-              onTap: () {
-                Navigator.pop(ctx);
-                openItemForm(context, ref, item: item);
-              },
-            ),
-            ListTile(
-              leading: Icon(Icons.drive_file_move_outlined,
-                  color: AppColors.primaryOf(ctx)),
-              title: const Text('نقل إلى قسم / فئة'),
-              onTap: () {
-                Navigator.pop(ctx);
-                openMoveItemsSheet(context, ref, itemsToMove: <Item>[item]);
-              },
-            ),
+            if (canEditItems) ...[
+              ListTile(
+                leading: Icon(Icons.edit_outlined,
+                    color: AppColors.primaryOf(ctx)),
+                title: const Text('تعديل المنتج'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  openItemForm(context, ref, item: item);
+                },
+              ),
+              ListTile(
+                leading: Icon(Icons.drive_file_move_outlined,
+                    color: AppColors.primaryOf(ctx)),
+                title: const Text('نقل إلى قسم / فئة'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  openMoveItemsSheet(context, ref, itemsToMove: <Item>[item]);
+                },
+              ),
+            ],
             ListTile(
               leading: Icon(Icons.add_shopping_cart_outlined,
                   color: AppColors.greenOf(ctx)),
@@ -4172,36 +4228,37 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
                 );
               },
             ),
-            ListTile(
-              leading: Icon(
-                Icons.delete_outline,
-                color: AppColors.dangerOf(ctx),
-              ),
-              title: Text(
-                'حذف الصنف',
-                style: TextStyle(
+            if (canEditItems)
+              ListTile(
+                leading: Icon(
+                  Icons.delete_outline,
                   color: AppColors.dangerOf(ctx),
-                  fontWeight: FontWeight.w700,
                 ),
+                title: Text(
+                  'حذف الصنف',
+                  style: TextStyle(
+                    color: AppColors.dangerOf(ctx),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final ok = await confirmDialog(
+                    context,
+                    title: 'حذف الصنف',
+                    message: 'سيُنقل «${item.name}» إلى سلة المهملات '
+                        'ويمكن استرجاعه.',
+                    confirmText: 'حذف الصنف',
+                    danger: true,
+                  );
+                  if (!ok || item.id == null) return;
+                  await ref.read(repoProvider).deleteItem(item.id!);
+                  bump(ref);
+                  if (context.mounted) {
+                    showSnack(context, 'نُقل الصنف إلى سلة المهملات');
+                  }
+                },
               ),
-              onTap: () async {
-                Navigator.pop(ctx);
-                final ok = await confirmDialog(
-                  context,
-                  title: 'حذف الصنف',
-                  message: 'سيُنقل «${item.name}» إلى سلة المهملات '
-                      'ويمكن استرجاعه.',
-                  confirmText: 'حذف الصنف',
-                  danger: true,
-                );
-                if (!ok || item.id == null) return;
-                await ref.read(repoProvider).deleteItem(item.id!);
-                bump(ref);
-                if (context.mounted) {
-                  showSnack(context, 'نُقل الصنف إلى سلة المهملات');
-                }
-              },
-            ),
             const SizedBox(height: 8),
           ],
         ),
@@ -4539,15 +4596,35 @@ Future<void> openItemForm(
   Item? item,
   int? categoryId,
   int? sectionId,
-}) =>
-    showDialog<void>(
-      context: context,
-      builder: (_) => _ItemForm(
-        item: item,
-        presetCategoryId: categoryId,
-        presetSectionId: sectionId,
-      ),
-    ).then((_) => bump(ref));
+}) {
+  if (item != null) {
+    final isOwner = ref.read(isOwnerProvider).valueOrNull ?? true;
+    final wsMode = ref.read(workspaceModeProvider).valueOrNull ?? 'standalone';
+    final me = ref.read(currentUserProvider).valueOrNull;
+    final devRole = ref.read(deviceRoleProvider).valueOrNull?.role;
+    if (isRestrictedWorkspaceMember(
+      workspaceMode: wsMode,
+      isOwner: isOwner,
+      user: me,
+      deviceRole: devRole,
+    )) {
+      showSnack(
+        context,
+        'التعديل على الأصناف القائمة متاح للمدير فقط — أضف الكميات الجديدة عبر المشتريات',
+        error: true,
+      );
+      return Future<void>.value();
+    }
+  }
+  return showDialog<void>(
+    context: context,
+    builder: (_) => _ItemForm(
+      item: item,
+      presetCategoryId: categoryId,
+      presetSectionId: sectionId,
+    ),
+  ).then((_) => bump(ref));
+}
 
 class _ItemForm extends ConsumerStatefulWidget {
   final Item? item;
