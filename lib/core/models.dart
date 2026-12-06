@@ -1685,6 +1685,10 @@ class StockHistoryEntry {
   /// الرصيد التراكمي بعد هذه الحركة (الكمية المتبقية بعد طيّ الحركة).
   final double runningQty;
 
+  /// [true] إذا كان هذا الإدخال هو «الكمية الافتتاحية» (الصفر الافتراضي
+  /// قبل أول حركة) — يُعرض كأول سطر في الجدول دون نوع حركة ولا تغيير.
+  final bool isOpening;
+
   const StockHistoryEntry({
     required this.kind,
     required this.quantity,
@@ -1693,10 +1697,12 @@ class StockHistoryEntry {
     this.unitPrice = 0,
     this.notes = '',
     this.deviceName = '',
+    this.isOpening = false,
   });
 
   /// إشارة الحركة على الرصيد (تسوية تُحسب على المقدار المطلق).
-  double get delta => kind == StockKind.adjust ? quantity : kind.qtySign * quantity;
+  double get delta =>
+      isOpening ? 0 : (kind == StockKind.adjust ? quantity : kind.qtySign * quantity);
 
   Map<String, Object?> toMap() => {
         'kind': kind.code,
@@ -1706,6 +1712,7 @@ class StockHistoryEntry {
         'date': date.toIso8601String(),
         'device_name': deviceName,
         'running_qty': runningQty,
+        'is_opening': isOpening,
       };
 }
 
