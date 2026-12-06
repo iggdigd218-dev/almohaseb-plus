@@ -487,8 +487,8 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
         await repo.setSyncedSetting('phone', phoneVal);
         await repo.setSyncedSetting('whatsapp', phoneVal);
         await repo.setSyncedSetting('businessName', _bizNameCtrl.text.trim());
-        await repo.setSyncedSetting(
-            'businessActivity', _bizActivityCtrl.text.trim());
+        // نشاط المنشأة لا يُعدَّل من الملف الشخصي: يُحفظ عند إنشاء الحساب
+        // لأول مرة ويظل ثابتاً للعرض فقط (حقل readOnly)، فلا نعيد حفظه هنا.
         await repo.setSyncedSetting('address', _addressCtrl.text.trim());
         if ((st['defaultCurrency'] ?? '').trim().isEmpty) {
           await repo.setSetting('defaultCurrency', 'YER');
@@ -996,7 +996,9 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                 controller: _bizActivityCtrl,
                 label: 'نشاط المنشأة',
                 icon: Icons.storefront_outlined,
-                enabled: isOwner,
+                // نشاط المنشأة يُحدد عند إنشاء الحساب لأول مرة ويُحفظ كما هو —
+                // للعرض فقط وغير قابل للتعديل بعد بدء العمل لتجنب الأخطاء.
+                readOnly: true,
               ),
               const SizedBox(height: 10),
               _field(
@@ -1082,12 +1084,14 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
     TextInputType? keyboard,
     int maxLines = 1,
     bool enabled = true,
+    bool readOnly = false,
   }) {
     return TextField(
       controller: controller,
       keyboardType: keyboard,
       maxLines: maxLines,
       enabled: enabled,
+      readOnly: readOnly,
       decoration: InputDecoration(
         labelText: label,
         prefixIcon: Icon(icon, size: 20),

@@ -70,6 +70,27 @@ Future<void> openGeminiAssistantSheet(
   );
 }
 
+/// لقطة مختصرة ومهيكلة لبيانات المنشأة المالية، يستخدمها روبوت المحاسب
+/// الذكي لبناء السياق السحابي ولتوليد ردود محلية **مدركة للسؤال** ومتنوعة
+/// ومرتبطة بالبيانات الفعلية عند غياب الخدمة السحابية (بدل رد ثابت).
+class _FinanceSnapshot {
+  final int accountCount;
+  final Map<String, double> receivableByCur;
+  final Map<String, double> payableByCur;
+  final List<({String name, String cur, double bal})> debtors;
+  final List<({String name, double qty, double min})> lowStock;
+  final String summary;
+
+  _FinanceSnapshot({
+    required this.accountCount,
+    required this.receivableByCur,
+    required this.payableByCur,
+    required this.debtors,
+    required this.lowStock,
+    required this.summary,
+  });
+}
+
 class _GeminiAssistantSheet extends ConsumerStatefulWidget {
   const _GeminiAssistantSheet();
 
@@ -249,7 +270,7 @@ class _GeminiAssistantSheetState extends ConsumerState<_GeminiAssistantSheet> {
     });
   }
 
-  Future<String> _buildLocalFinancialContext(Repo repo) async {
+  Future<_FinanceSnapshot> _buildFinanceSnapshot(Repo repo) async {
     try {
       final accounts = await repo.accounts();
       final db = await repo.database;
@@ -276,7 +297,7 @@ class _GeminiAssistantSheetState extends ConsumerState<_GeminiAssistantSheet> {
       }
       debtors.sort((a, b) => b.bal.compareTo(a.bal));
 
-      final lowStock = await db.rawQuery('''
+      final lowStockRows = await db.rawQuery('''
         SELECT name, quantity, min_quantity
         FROM items
         WHERE COALESCE(is_deleted, 0) = 0 AND COALESCE(deleted_at,'') = ''
@@ -284,12 +305,13 @@ class _GeminiAssistantSheetState extends ConsumerState<_GeminiAssistantSheet> {
         ORDER BY quantity ASC
         LIMIT 8
       ''');
-
-      final lowStockStr = lowStock.isEmpty
-          ? 'لا توجد نواقص حرجة في المخزون'
-          : lowStock
-              .map((r) => '${r['name']} (المتبقي: ${r['quantity']})')
-              .join('، ');
+      final lowStock = lowStockRows
+          .map((r) => (
+                name: '${r['name'] ?? ''}'.trim(),
+                qty: (r['quantity'] as num?)?.toDouble() ?? 0.0,
+                min: (r['min_quantity'] as num?)?.toDouble() ?? 0.0,
+              ))
+          .toList();
 
       final lines = <String>['عدد الحسابات النشطة: $accCount'];
       final allCurs = <String>{...receivableByCur.keys, ...payableByCur.keys}
@@ -307,26 +329,134 @@ class _GeminiAssistantSheetState extends ConsumerState<_GeminiAssistantSheet> {
             ? 'لا توجد مديونيات مرتفعة حالياً'
             : 'أعلى الحسابات المدينة: ${debtors.take(6).map((d) => '${d.name} (${d.bal.toStringAsFixed(0)} ${d.cur})').join('، ')}',
       );
-      lines.add('أصناف أوشكت على النفاد: $lowStockStr');
-      return lines.join('\n');
+      lines.add('أصناف أوشكت على النفاد: ${lowStock.isEmpty ? 'لا توجد نواقص حرجة في المخزون' : lowStock.map((s) => '${s.name} (المتبقي: ${s.qty.toStringAsFixed(0)})').join('، ')}');
+      return _FinanceSnapshot(
+        accountCount: accCount,
+        receivableByCur: receivableByCur,
+        payableByCur: payableByCur,
+        debtors: debtors,
+        lowStock: lowStock,
+        summary: lines.join('\n'),
+      );
     } catch (_) {
-      return 'بيانات المنشأة المحلية جاهزة.';
+      return _FinanceSnapshot(
+        accountCount: 0,
+        receivableByCur: const <String, double>{},
+        payableByCur: const <String, double>{},
+        debtors: const <({String name, String cur, double bal})>[],
+        lowStock: const <({String name, double qty, double min})>[],
+        summary: 'بيانات المنشأة المحلية جاهزة.',
+      );
     }
   }
 
-  String _generateOfflineFallbackReply(String prompt, String summary) {
+  String _generateOfflineFallbackReply(String prompt, _FinanceSnapshot snap) {
     final p = prompt.toLowerCase();
-    if (p.contains('واتساب') || p.contains('رسالة') || p.contains('تذكير')) {
+
+    // ١) صياغة رسالة تحصيل/تذكير عبر واتساب — تُخصّص باسم العميل ورصيده
+    //    إن توفر، بدلاً من نص ثابت لا يتغير.
+    if (p.contains('واتساب') || p.contains('رسالة') ||
+        p.contains('تذكير') || p.contains('تحصيل')) {
+      final d = snap.debtors.isNotEmpty ? snap.debtors.first : null;
+      final nameLine = d != null ? 'عميلنا العزيز «${d.name}»' : 'عميلنا العزيز';
+      final balLine = d != null
+          ? ' (الرصيد المستحق: ${d.bal.toStringAsFixed(0)} ${d.cur})'
+          : '';
       return 'إليك صياغة رسالة تذكير احترافية ولَبِقة لإرسالها عبر واتساب:\n\n'
           '«السلام عليكم ورحمة الله وبركاته،\n'
-          'عميلنا العزيز، نود تذكيركم بلطف بالرصيد المستحق لحسابكم لدينا، شاكرين ومقدرين تعاملكم الدائم معنا. '
-          'يرجى التكرم بجدولة السداد أو التواصل معنا في حال وجود أي استفسار.\n'
+          '$nameLine$balLine، نود تذكيركم بلطف بالرصيد المستحق لحسابكم '
+          'لدينا، شاكرين ومقدرين تعاملكم الدائم معنا. يرجى التكرم بجدولة '
+          'السداد أو التواصل معنا في حال وجود أي استفسار.\n'
           'مع خالص التحية والتقدير — إدارة الحسابات»';
     }
-    return '📊 **تحليل المحاسب الذكي لبيانات منشأتك الحالية:**\n\n$summary\n\n'
-        '💡 **توصية محاسبية:**\n'
-        '• ركّز على متابعة أعلى الحسابات المدينة بجدولة دفعات أسبوعية منتظمة.\n'
-        '• راجع الأصناف التي أوشكت على النفاد لإعادة طلبها قبل توقف المبيعات.';
+
+    // إجماليات سريعة لجميع العملات.
+    double totalRecv() =>
+        snap.receivableByCur.values.fold<double>(0, (a, b) => a + b);
+    double totalPay() =>
+        snap.payableByCur.values.fold<double>(0, (a, b) => a + b);
+
+    // ٢) المركز النقدي/الصافي — يحسب من الأرصدة الفعلية لكل عملة.
+    if (p.contains('رصيد') || p.contains('نقدي') || p.contains('سيولة') ||
+        p.contains('صافي') || p.contains('المركز')) {
+      final recv = totalRecv();
+      final pay = totalPay();
+      final net = recv - pay;
+      return '💵 **المركز النقدي للمنشأة حالياً:**\n\n'
+          '• إجمالي المدين (لنا): ${recv.toStringAsFixed(0)}\n'
+          '• إجمالي الدائن (علينا): ${pay.toStringAsFixed(0)}\n'
+          '• الصافي (لنا): ${net.toStringAsFixed(0)}\n\n'
+          'المبالغ مجمّعة عبر جميع العملات النشطة. للتفاصيل الدقيقة لكل '
+          'عملة، اسأل «ما الأرصدة حسب العملة؟».';
+    }
+
+    // ٣) المدينون / الديون — يسرد أعلى العملاء المدينة بقيمهم.
+    if (p.contains('مدين') || p.contains('ديون') || p.contains('عميل') ||
+        p.contains('المدينين')) {
+      if (snap.debtors.isEmpty) {
+        return '📭 **لا توجد مديونيات مستحقّة حالياً.**\n\n'
+            'لا توجد حسابات مدينة ذات رصيد موجب، فلا يوجد مبلغ متوقع '
+            'للتحصيل في هذه اللحظة.';
+      }
+      final top = snap.debtors.take(6).map((d) =>
+          '• ${d.name}: ${d.bal.toStringAsFixed(0)} ${d.cur}')
+          .join('\n');
+      return '📋 **أعلى الحسابات المدينة (الديون المستحقّة):**\n\n$top\n\n'
+          '💡 يُنصح بمتابعتها بجدولة دفعات أسبوعية لتحسين السيولة.';
+    }
+
+    // ٤) الدائنون / الحسابات علينا.
+    if (p.contains('دائن') || p.contains('مورد') || p.contains('علينا')) {
+      if (snap.payableByCur.isEmpty) {
+        return '✅ **لا توجد ذمم دائنة مسجّلة حالياً.**\n\n'
+            'لا توجد حسابات دائنة ذات رصيد سالب، فلا توجد التزامات '
+            'مستحقة للدفع.';
+      }
+      final list = snap.payableByCur.entries
+          .map((e) => '• ${e.key}: ${e.value.toStringAsFixed(0)}')
+          .join('\n');
+      return '🧾 **الذمم الدائنة (الحسابات علينا):**\n\n$list\n\n'
+          '💡 تتبعها لتجنب تراكمات الدفع ومحافظة على علاقات الموردين.';
+    }
+
+    // ٥) المخزون / النفاد / النواقص.
+    if (p.contains('مخزون') || p.contains('نفاد') || p.contains('نواقص') ||
+        p.contains('أصناف') || p.contains('المنتج')) {
+      if (snap.lowStock.isEmpty) {
+        return '✅ **حالة المخزون سليمة.**\n\n'
+            'لا توجد أصناف وصلت إلى حد التنبيه أو نفدت، المخزون ضمن '
+            'المستويات المأمونة.';
+      }
+      final list = snap.lowStock
+          .map((s) => '• ${s.name}: المتبقي ${s.qty.toStringAsFixed(0)} '
+              '(حد التنبيه ${s.min.toStringAsFixed(0)})')
+          .join('\n');
+      return '📦 **الأصناف التي أوشكت على النفاد:**\n\n$list\n\n'
+          '💡 راجعها وأطلق طلبات شراء قبل توقف المبيعات.';
+    }
+
+    // ٦) تحليل/ملخص/تقرير/حالة — تحليل موسّع مبنيّ على البيانات الفعلية.
+    if (p.contains('تحليل') || p.contains('ملخص') || p.contains('تقرير') ||
+        p.contains('وضع') || p.contains('حالة')) {
+      return '📊 **تحليل المحاسب الذكي لبيانات منشأتك الحالية:**\n\n'
+          '• عدد الحسابات النشطة: ${snap.accountCount}\n'
+          '• إجمالي المدين (لنا): ${totalRecv().toStringAsFixed(0)}\n'
+          '• إجمالي الدائن (علينا): ${totalPay().toStringAsFixed(0)}\n'
+          '• الصافي: ${(totalRecv() - totalPay()).toStringAsFixed(0)}\n'
+          '• أصناف أوشكت على النفاد: ${snap.lowStock.length}\n\n'
+          '💡 **توصيات عملية:**\n'
+          '• ركّز على متابعة أعلى الحسابات المدينة بجدولة دفعات منتظمة.\n'
+          '• راجع الأصناف القريبة من النفاد وأطلق طلبات شراء مبكرة.\n'
+          '• راقِ الصافي النقدي لضمان تغطية الالتزامات.';
+    }
+
+    // ٧) جواب عام — لا يعيد نصاً ثابتاً بل يستخلص أبرز الأرقام.
+    return '🤖 استقبلت سؤالك: «${prompt.trim()}».\n\n'
+        'بناءً على بيانات منشأتك الحالية (عدد الحسابات: ${snap.accountCount}، '
+        'المدين: ${totalRecv().toStringAsFixed(0)}، الدائن: ${totalPay().toStringAsFixed(0)}، '
+        'نواقص المخزون: ${snap.lowStock.length})، يمكنني التوسع في أي جهة منها. '
+        'حاول مثلاً: «ما أعلى الحسابات المدينة؟»، «ما المركز النقدي؟»، '
+        'أو «ما الأصناف القريبة من النفاد؟».';
   }
 
   Future<void> _sendMessage([String? presetText]) async {
@@ -384,7 +514,7 @@ class _GeminiAssistantSheetState extends ConsumerState<_GeminiAssistantSheet> {
       }
     }
 
-    final summary = await _buildLocalFinancialContext(repo);
+    final snapshot = await _buildFinanceSnapshot(repo);
 
     String replyText = '';
     String usedModel = _selectedModel;
@@ -405,7 +535,7 @@ class _GeminiAssistantSheetState extends ConsumerState<_GeminiAssistantSheet> {
                 'role': _selectedRole,
                 'model': _selectedModel,
                 'customSystemInstruction': _customPromptCtl.text.trim(),
-                'clientContext': summary,
+                'clientContext': snapshot.summary,
               }),
             )
             .timeout(const Duration(seconds: 25));
@@ -421,7 +551,7 @@ class _GeminiAssistantSheetState extends ConsumerState<_GeminiAssistantSheet> {
     }
 
     if (replyText.isEmpty) {
-      replyText = _generateOfflineFallbackReply(text, summary);
+      replyText = _generateOfflineFallbackReply(text, snapshot);
     }
 
     if (!mounted) return;

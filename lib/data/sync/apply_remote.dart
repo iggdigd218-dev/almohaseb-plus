@@ -2083,6 +2083,29 @@ extension ApplyRemoteOp on Repo {
           final itemName =
               '${row['name'] ?? existing.firstOrNull?['name'] ?? 'صنف'}'.trim();
           if (itemName == 'صنف' || itemName.startsWith('صنف مؤقت')) return;
+          // (دمج إشعار عملية البيع) حركة البيع تُنتج عمليتَي مزامنة: عملية البيع
+          // (tx → إشعار «إيراد») وعملية تعديل الصنف (item → إشعار «تعديل صنف»)
+          // لنفس العملية. نطمس الإشعار المنفصل للصنف عندما يكون التعديل ناتجاً
+          // عن حركة بيع (`__from_stock_move` ونوعها «sale»)، ليبقى إشعار واحد
+          // واضح (الإيراد) للعملية، وتبقى التفاصيل الكاملة في سجل النشاط.
+          // التعديلات/المرتجعات المستقلة تظل مُخطرة كسابق عهدها.
+          final moveId = op.payload['__from_stock_move'];
+          if (moveId != null && moveId != '') {
+            final moveIdNum = int.tryParse('$moveId');
+            if (moveIdNum != null) {
+              final moveRows = await txn.query(
+                'stock_moves',
+                columns: ['kind'],
+                where: 'id = ?',
+                whereArgs: [moveIdNum],
+                limit: 1,
+              );
+              if (moveRows.isNotEmpty &&
+                  '${moveRows.first['kind'] ?? ''}'.trim() == 'sale') {
+                return;
+              }
+            }
+          }
           final verb = switch (op.opType) {
             OpKind.delete_ => '🗑️ حذف صنف',
             OpKind.restore => '♻️ استعادة صنف',

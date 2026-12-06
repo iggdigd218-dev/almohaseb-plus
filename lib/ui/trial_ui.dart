@@ -1783,16 +1783,30 @@ class FeatureGate extends ConsumerWidget {
     BuildContext context, {
     required String featureName,
     required String description,
+    bool localUnregistered = false,
   }) async {
     Sfx.warning();
+    // (توضيح للوضع المحلي) مستخدم الوضع المحلي المستقل (`status == 'none'`)
+    // لم يربط حسابه بالسحابة، فتكون الميزة مقفلة حتى **تفعيل** الاشتراك
+    // (تسجيل للحصول على التجربة المجانية) أو **اشتراك** مدفوع. نحافظ على
+    // مبدأ التقييد نفسه (البوابة لا تُفتح) ونوضّح السبب فقط.
+    final isLocal = localUnregistered;
     final buy = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.lock_outline,
             color: Color(0xFF7C3AED), size: 42),
-        title: Text('«$featureName» ميزة مدفوعة'),
-        content: Text('$description\n\nفعّل اشتراكك لفتحها فوراً — '
-            'بياناتك الحالية تبقى كما هي دون أي مسح.'),
+        title: Text(isLocal
+            ? '«$featureName» تتطلب تفعيل اشتراك'
+            : '«$featureName» ميزة مدفوعة'),
+        content: Text(isLocal
+            ? '$description\n\n'
+                'هذه الميزة تتطلب تفعيل الاشتراك: سجّل حسابك لتفعيل '
+                'التجربة المجانية (30 يوماً)، أو اشترك لفتحها فوراً — '
+                'بياناتك الحالية تبقى كما هي دون أي مسح.'
+            : '$description\n\n'
+                'فعّل اشتراكك لفتحها فوراً — '
+                'بياناتك الحالية تبقى كما هي دون أي مسح.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -1843,7 +1857,10 @@ class FeatureGate extends ConsumerWidget {
             child: InkWell(
               borderRadius: BorderRadius.circular(14),
               onTap: () => showLockedNotice(context,
-                  featureName: featureName, description: description),
+                  featureName: featureName,
+                  description: description,
+                  localUnregistered:
+                      SubscriptionGuard.lastState.status == 'none'),
               child: Align(
                 alignment: Alignment.topLeft,
                 child: Container(
@@ -1931,7 +1948,9 @@ Future<bool> ensureFeatureUnlocked(
   if (ok) return true;
   if (context.mounted) {
     await FeatureGate.showLockedNotice(context,
-        featureName: featureName, description: description);
+        featureName: featureName,
+        description: description,
+        localUnregistered: SubscriptionGuard.lastState.status == 'none');
   }
   return false;
 }
