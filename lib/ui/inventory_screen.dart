@@ -4685,6 +4685,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
   int? _sectionId;
   String? _image;
   String _expiryDate = '';
+  bool _isElectronicsActivity = false;
   int? _nextPlu;
   bool _includeInShortages = true;
   bool _saving = false;
@@ -4700,6 +4701,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
     _sectionId = widget.presetSectionId ?? i?.sectionId;
     _image = i?.image ?? '';
     _expiryDate = i?.expiryDate ?? '';
+    unawaited(_loadElectronicsActivityFlag());
     _includeInShortages = !(i?.excludeFromShortages ?? false);
     _name = TextEditingController(text: i?.name ?? '');
     _sku = TextEditingController(text: i?.sku ?? '');
@@ -5550,6 +5552,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
               ],
             ),
             const SizedBox(height: 8),
+            if (!_isElectronicsActivity) ...[
             // ══ حقل اختياري ومختصر لتاريخ الصلاحية (لا يثقل الأصناف بدون صلاحية) ══
             InkWell(
               borderRadius: BorderRadius.circular(10),
@@ -5627,6 +5630,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                 ),
               ),
             ),
+            ]
                   ],
                 ),
               ),
@@ -5653,7 +5657,18 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
       ),
     );
   }
+
+  Future<void> _loadElectronicsActivityFlag() async {
+    try {
+      final st = await ref.read(repoProvider).settings();
+      final act = (st['businessActivity'] ?? '').trim();
+      if (mounted) {
+        setState(() => _isElectronicsActivity = act.contains('إلكترونيات'));
+      }
+    } catch (_) {}
+  }
 }
+
 
 /// حقل مبلغ مع آلة حاسبة سريعة وفواصل آلاف تلقائية عند الحاجة.
 class _AmountField extends StatelessWidget {

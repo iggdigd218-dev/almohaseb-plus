@@ -1078,11 +1078,6 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
       final licenseKey = _licenseKey.isNotEmpty
           ? _licenseKey
           : generateLicenseKey(devId);
-      final syncOverrideFp = debugHardwareFingerprintOverride?.call();
-      final raw = syncOverrideFp ??
-          (await hardwareFingerprintRaw() ?? 'fallback:$devId');
-      final fp = SubscriptionGuard.fingerprintHash(raw);
-      final cachedWs = (cachedSt?['sync.workspaceId'] ?? '').trim();
 
       // حفظ البيانات وتسجيل الطلب في الخلفية أو تسلسلياً
       unawaited(() async {
@@ -1121,18 +1116,14 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
         } catch (_) {}
       }());
 
-      final wsForMsg =
-          (cachedWs.isNotEmpty && cachedWs != 'default') ? cachedWs : 'WS';
+      // رسالة قصيرة مطمئنة: تقتصر على البيانات الضرورية لإصدار التفعيل
+      // (اسم المنشأة + كود التفعيل الواحد). لا تُرسل بيانات تقنية مربكة
+      // (Device ID، بصمة التفعيل، معرف المنشأة، البريد، الهاتف) — فكلها
+      // مُسجلّة سلفاً في طلب التسجيل الخاطفي ولا حاجة لتكرارها للمستخدم.
       final msg =
           'مرحباً، أود طلب ترخيص وتفعيل اشتراك تطبيق المحاسب:\n'
           '🏢 اسم المنشأة: $storeName\n'
-          '👤 اسم العميل / المسؤول: $clientName\n'
-          '${email.isNotEmpty ? '📧 البريد الإلكتروني: $email\n' : ''}'
-          '📱 رقم الهاتف: $phone\n'
-          '🆔 معرف المنشأة: $wsForMsg\n'
-          '🔑 معرف الجهاز (Device ID): $devId\n'
-          '⚡ كود الترخيص: $licenseKey\n'
-          'بصمة التفعيل: $fp';
+          '⚡ كود التفعيل: $licenseKey';
 
       final ok = await launchActivationWhatsApp(msg);
       if (!ok) throw Exception('wa-launch-failed');

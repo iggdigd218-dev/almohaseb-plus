@@ -1875,17 +1875,24 @@ class _TxTile extends ConsumerWidget {
               st['account.name'] ??
               tx.cashierName)
           .trim();
+      final orgActivity = (st['businessActivity'] ?? '').trim();
+      bool isPaid = false;
+      try {
+        isPaid = (await ref.read(subscriptionProvider.future)).isSubscribed;
+      } catch (_) {}
       final built = await buildThermalInvoiceDocument(
         tx: tx,
         account: account,
         lines: items,
         orgName: orgName,
         orgPhone: orgPhone,
+        orgActivity: orgActivity,
         footer: footer,
         sellerOrDevice: sellerIdentity,
         logoPath: logoPath,
         logoBase64: logoBase64,
         stamp: stamp,
+        isPaidSubscription: isPaid,
       );
       await Printing.layoutPdf(
         onLayout: (format) async => built.bytes,
