@@ -10560,6 +10560,111 @@ class Repo {
     return rows.map(StockMove.fromMap).toList();
   }
 
+  /// سجل حركات الصنف كاملاً (للعرض في صفحة «تتبع حركات الصنف»):
+  /// يبدأ من الكمية الافتتاحية عند إنشاء الصنف، ثم يطوي كل حركة زمنياً
+  /// من الأقدم إلى الأحدث، ويُحسِب الرصيد التراكمي بعد كل حركة، ويقرن
+  /// كل حركة باسم الجهاز/المستخدم الذي نفّذها.
+  ///
+  /// الكمية الافتتاحية تُستمد من حمولة عملية الإنشاء (`op_type='create'`
+  /// لـ `entity_type='item'`)، وتُحسب التسوية على المقدار المطلق (كما في
+  /// [_applyStockMoveInTxn]) لتبقى متسقة تماماً مع منطق احتساب الرصيد.
+  Future<List<StockHistoryEntry>> stockMoveHistory(int itemId) async {
+    final db = await _db;
+    final moves = await db.query(
+      'stock_moves',
+      where: 'item_id = ?',
+      whereArgs: [itemId],
+      orderBy: 'date ASC, id ASC',
+    );
+    if (moves.isEmpty) return const [];
+
+    // 1. الكمية الافتتاحية عند إنشاء الصنف (من عملية create للصنف).
+    double openingQty = 0;
+    try {
+      final itemOps = await db.query(
+        'operations',
+        columns: ['op_type', 'payload'],
+        where: "entity_type = 'item' AND entity_id = ? AND op_type = 'create'",
+        whereArgs: ['$itemId'],
+        orderBy: 'version ASC, timestamp ASC',
+        limit: 1,
+      );
+      for (final row in itemOps) {
+        final raw = '${row['payload'] ?? ''}';
+        if (raw.isEmpty) continue;
+        try {
+          final decoded = jsonDecode(raw);
+          if (decoded is Map && decoded['quantity'] is num) {
+            openingQty = (decoded['quantity'] as num).toDouble();
+          }
+        } catch (_) {}
+        break;
+      }
+    } catch (_) {}
+
+    // 2. فهرس عمليات stockMove لتعيين device_id لكل حركة.
+    final deviceByMove = <String, String>{};
+    final moveIds = moves.map((m) => '${m['id'] ?? ''}').where((v) => v.isNotEmpty).toSet();
+    if (moveIds.isNotEmpty) {
+      final placeholders = moveIds.map((_) => '?').join(',');
+      try {
+        final opRows = await db.rawQuery(
+          "SELECT entity_id, device_id FROM operations "
+          "WHERE entity_type = 'stockMove' AND entity_id IN ($placeholders)",
+          moveIds.toList(),
+        );
+        for (final r in opRows) {
+          deviceByMove['${r['entity_id'] ?? ''}'] = '${r['device_id'] ?? ''}';
+        }
+      } catch (_) {}
+    }
+
+    // 3. فهرس أسماء الأجهزة (id → name) لتسمية كل حركة.
+    final deviceNameById = <String, String>{};
+    final devIds = deviceByMove.values.where((v) => v.isNotEmpty).toSet();
+    if (devIds.isNotEmpty) {
+      final placeholders = devIds.map((_) => '?').join(',');
+      try {
+        final devRows = await db.rawQuery(
+          "SELECT id, name FROM devices WHERE id IN ($placeholders)",
+          devIds.toList(),
+        );
+        for (final r in devRows) {
+          deviceNameById['${r['id'] ?? ''}'] = '${r['name'] ?? ''}';
+        }
+      } catch (_) {}
+    }
+
+    // 4. طيّ الحركات من الأقدم إلى الأحدث مع احتساب الرصيد التراكمي.
+    final result = <StockHistoryEntry>[];
+    var running = openingQty;
+    for (final row in moves) {
+      final m = StockMove.fromMap(row);
+      final delta = m.kind == StockKind.adjust
+          ? m.quantity - running
+          : m.kind.qtySign * m.quantity;
+      running = running + delta;
+      final devId = deviceByMove['${m.id ?? ''}'] ?? '';
+      String deviceName = '';
+      if (devId.isNotEmpty) {
+        deviceName = deviceNameById[devId] ?? devId;
+        if (isPlaceholderDeviceName(deviceName)) {
+          deviceName = devId;
+        }
+      }
+      result.add(StockHistoryEntry(
+        kind: m.kind,
+        quantity: m.quantity,
+        unitPrice: m.unitPrice,
+        notes: m.notes,
+        date: m.date,
+        deviceName: deviceName,
+        runningQty: running,
+      ));
+    }
+    return result;
+  }
+
   /// ينفّذ حركة مخزون واحدة داخل معاملة قاعدة بيانات نشطة [txn]،
   /// ويرمي [StateError] عند تجاوز الرصيد المتاح لإجبار المعاملة على التراجع (Rollback).
   Future<({int id, ({int itemId, String name, double qty, double minQty})? lowStock})>

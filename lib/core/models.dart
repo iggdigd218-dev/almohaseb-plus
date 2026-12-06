@@ -1660,6 +1660,55 @@ class StockMove {
   }
 }
 
+/// إدخال واحد في سجل حركات الصنف (للعرض في صفحة «تتبع حركات الصنف»).
+/// يُحسَب الرصيد التراكمي من الكمية الافتتاحية عبر طيّ الحركات زمنياً
+/// (من الأقدم إلى الأحدث)، ويُعرَّض اسم الجهاز الذي نفّذ كل حركة.
+class StockHistoryEntry {
+  /// نوع الحركة (شراء/بيع/تسوية/مرتجع).
+  final StockKind kind;
+
+  /// مقدار الحركة (كمية الشراء/البيع/التسوية/الإرجاع).
+  final double quantity;
+
+  /// السعر الوحدوي عند توفر الحركة (للحركات ذات سعر).
+  final double unitPrice;
+
+  /// ملاحظات الحركة إن وُجدت.
+  final String notes;
+
+  /// تاريخ تنفيذ الحركة.
+  final DateTime date;
+
+  /// اسم الجهاز (أو المستخدم) الذي نفّذ الحركة.
+  final String deviceName;
+
+  /// الرصيد التراكمي بعد هذه الحركة (الكمية المتبقية بعد طيّ الحركة).
+  final double runningQty;
+
+  const StockHistoryEntry({
+    required this.kind,
+    required this.quantity,
+    required this.date,
+    required this.runningQty,
+    this.unitPrice = 0,
+    this.notes = '',
+    this.deviceName = '',
+  });
+
+  /// إشارة الحركة على الرصيد (تسوية تُحسب على المقدار المطلق).
+  double get delta => kind == StockKind.adjust ? quantity : kind.qtySign * quantity;
+
+  Map<String, Object?> toMap() => {
+        'kind': kind.code,
+        'quantity': quantity,
+        'unit_price': unitPrice,
+        'notes': notes,
+        'date': date.toIso8601String(),
+        'device_name': deviceName,
+        'running_qty': runningQty,
+      };
+}
+
 /// تنبيه/تذكير يدوي (مرتبط بحساب عميل/مورد أو عام).
 class Reminder {
   final int? id;

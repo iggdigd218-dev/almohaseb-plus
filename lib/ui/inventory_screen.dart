@@ -34,6 +34,7 @@ import 'barcode_scanner.dart';
 import 'hierarchy_filter.dart';
 import 'calculator.dart';
 import 'item_conflict_dialog.dart';
+import 'item_stock_history.dart';
 import 'widgets.dart';
 
 /// مزود عام لتفعيل تبويب «قسم النواقص» مباشرة عند فتح شاشة المخزون.
@@ -4261,6 +4262,26 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
                   context,
                   ok ? 'أُضيف للسلة: ${item.name}' : 'الكمية المتاحة لا تكفي',
                   error: !ok,
+                );
+              },
+            ),
+            ListTile(
+              leading: Icon(Icons.history_rounded,
+                  color: AppColors.accentOf(ctx)),
+              title: const Text('تتبع حركات الصنف'),
+              subtitle: const Text('سجل كامل للكمية الافتتاحية والحركات'),
+              onTap: () {
+                Navigator.pop(ctx);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => ItemStockHistoryScreen(
+                      itemId: item.id ?? 0,
+                      itemName: item.name,
+                      currentQty: item.quantity,
+                      unit: item.unit,
+                    ),
+                  ),
                 );
               },
             ),

@@ -927,6 +927,20 @@ final stockMovesProvider = FutureProvider.family<List<StockMove>, int>((
       .timeout(const Duration(seconds: 8), onTimeout: () => const []);
 });
 
+/// سجل حركات صنف كامل (للعرض في صفحة «تتبع حركات الصنف»):
+/// حركات مرتبة من الأقدم إلى الأحدث مع الرصيد التراكمي واسم الجهاز.
+final stockMoveHistoryProvider =
+    FutureProvider.family<List<StockHistoryEntry>, int>((
+  ref,
+  itemId,
+) async {
+  ref.watch(refreshProvider);
+  return ref
+      .read(repoProvider)
+      .stockMoveHistory(itemId)
+      .timeout(const Duration(seconds: 10), onTimeout: () => const []);
+});
+
 /// قائمة الأجهزة المرتبطة (تحتاج صلاحية manage_users).
 final devicesProvider = FutureProvider<List<Map<String, Object?>>>((ref) async {
   ref.watch(refreshProvider);
