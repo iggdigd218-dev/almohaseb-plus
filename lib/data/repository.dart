@@ -10570,20 +10570,23 @@ class Repo {
   /// [_applyStockMoveInTxn]) لتبقى متسقة تماماً مع منطق احتساب الرصيد.
   Future<List<StockHistoryEntry>> stockMoveHistory(int itemId) async {
     final db = await _db;
+    // (تصحيح #3) لا تُحتسب الحركات المحذوفة (soft-deleted) في الرصيد
+    // التراكمي: حذف حركة مخزون يُعيد أثرها على الكمية الحالية للصنف
+    // (يُعكس الـ delta) فلا ينبغي أن تظهر في سجل الحركات وتُشوّه الرصيد.
     final moves = await db.query(
       'stock_moves',
-      where: 'item_id = ?',
+      where: "item_id = ? AND (deleted_at IS NULL OR deleted_at = '')",
       whereArgs: [itemId],
       orderBy: 'date ASC, id ASC',
     );
-    if (moves.isEmpty) return const [];
 
     // 1. الكمية الافتتاحية عند إنشاء الصنف (من عملية create للصنف).
     double openingQty = 0;
+    DateTime openingDate = DateTime.fromMillisecondsSinceEpoch(0);
     try {
       final itemOps = await db.query(
         'operations',
-        columns: ['op_type', 'payload'],
+        columns: ['op_type', 'payload', 'timestamp'],
         where: "entity_type = 'item' AND entity_id = ? AND op_type = 'create'",
         whereArgs: ['$itemId'],
         orderBy: 'version ASC, timestamp ASC',
@@ -10598,30 +10601,58 @@ class Repo {
             openingQty = (decoded['quantity'] as num).toDouble();
           }
         } catch (_) {}
+        final ts = safeParseNullableDateTime(
+            '${row['timestamp'] ?? ''}');
+        if (ts != null) openingDate = ts;
         break;
       }
     } catch (_) {}
 
-    // 2. فهرس عمليات stockMove لتعيين device_id لكل حركة.
-    final deviceByMove = <String, String>{};
-    final moveIds = moves.map((m) => '${m['id'] ?? ''}').where((v) => v.isNotEmpty).toSet();
+    // (تصحيح #2) فهرس عمليات stockMove لتعيين device_id و device_name
+    // لكل حركة. يُقرأ device_name مباشرةً من حمولة العملية أولاً (كما في
+    // _resolveItemCreatorName)، ثم يُستعاض عنه بالبحث في جدول devices.
+    final deviceByMove = <String, Map<String, String>>{};
+    final moveIds =
+        moves.map((m) => '${m['id'] ?? ''}').where((v) => v.isNotEmpty).toSet();
     if (moveIds.isNotEmpty) {
       final placeholders = moveIds.map((_) => '?').join(',');
       try {
         final opRows = await db.rawQuery(
-          "SELECT entity_id, device_id FROM operations "
+          "SELECT entity_id, device_id, payload FROM operations "
           "WHERE entity_type = 'stockMove' AND entity_id IN ($placeholders)",
           moveIds.toList(),
         );
         for (final r in opRows) {
-          deviceByMove['${r['entity_id'] ?? ''}'] = '${r['device_id'] ?? ''}';
+          final eid = '${r['entity_id'] ?? ''}';
+          final devId = '${r['device_id'] ?? ''}';
+          String devName = '';
+          try {
+            final raw = '${r['payload'] ?? ''}';
+            if (raw.isNotEmpty) {
+              final dec = jsonDecode(raw);
+              if (dec is Map) {
+                for (final k in const ['device_name', 'created_by_name', 'user_name']) {
+                  final v = '${dec[k] ?? ''}'.trim();
+                  if (v.isNotEmpty && !isPlaceholderDeviceName(v)) {
+                    devName = v;
+                    break;
+                  }
+                }
+              }
+            }
+          } catch (_) {}
+          deviceByMove[eid] = {'device_id': devId, 'device_name': devName};
         }
       } catch (_) {}
     }
 
-    // 3. فهرس أسماء الأجهزة (id → name) لتسمية كل حركة.
+    // 3. فهرس أسماء الأجهزة (id → name) لتسمية كل حركة (استثناء لما لم
+    // يرد اسمه في الحمولة مباشرةً).
     final deviceNameById = <String, String>{};
-    final devIds = deviceByMove.values.where((v) => v.isNotEmpty).toSet();
+    final devIds = deviceByMove.values
+        .map((v) => v['device_id'] ?? '')
+        .where((v) => v.isNotEmpty)
+        .toSet();
     if (devIds.isNotEmpty) {
       final placeholders = devIds.map((_) => '?').join(',');
       try {
@@ -10637,6 +10668,16 @@ class Repo {
 
     // 4. طيّ الحركات من الأقدم إلى الأحدث مع احتساب الرصيد التراكمي.
     final result = <StockHistoryEntry>[];
+
+    // (تصحيح #1) الكمية الافتتاحية تُدرج كأول إدخال في الجدول.
+    result.add(StockHistoryEntry(
+      kind: StockKind.adjust,
+      quantity: openingQty,
+      date: openingDate,
+      runningQty: openingQty,
+      isOpening: true,
+    ));
+
     var running = openingQty;
     for (final row in moves) {
       final m = StockMove.fromMap(row);
@@ -10644,9 +10685,10 @@ class Repo {
           ? m.quantity - running
           : m.kind.qtySign * m.quantity;
       running = running + delta;
-      final devId = deviceByMove['${m.id ?? ''}'] ?? '';
-      String deviceName = '';
-      if (devId.isNotEmpty) {
+      final entry = deviceByMove['${m.id ?? ''}'];
+      String deviceName = entry?['device_name'] ?? '';
+      final devId = entry?['device_id'] ?? '';
+      if (deviceName.isEmpty && devId.isNotEmpty) {
         deviceName = deviceNameById[devId] ?? devId;
         if (isPlaceholderDeviceName(deviceName)) {
           deviceName = devId;
@@ -10705,11 +10747,16 @@ class Repo {
         where: 'id = ?',
         whereArgs: [m.itemId],
       );
+      // (تصحيح #2) حمولة stockMove تضم اسم الجهاز المنفذ ليظهر في سجل
+      // الحركات دون الاعتماد على جدول devices المحلي فقط.
+      final moveDevName = await deviceName(this);
       await rec.record(
         entityType: EntityKind.stockMove,
         entityId: '$id',
         opType: OpKind.create,
-        payload: m.toMap()..['id'] = id,
+        payload: m.toMap()
+          ..['id'] = id
+          ..['device_name'] = moveDevName,
       );
       final updatedItemRows = await txn.query(
         'items',

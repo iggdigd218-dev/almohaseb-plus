@@ -87,9 +87,11 @@ class _HistoryBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final openingQty = entries.isEmpty
-        ? 0.0
-        : entries.first.runningQty - entries.first.delta;
+    // الكمية الافتتاحية هي أول إدخال مُدرَج صراحةً (isOpening = true)،
+    // أو الصفر إذا لم توجد حركات مسجّلة.
+    final openingQty = entries.isNotEmpty && entries.first.isOpening
+        ? entries.first.runningQty
+        : 0.0;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
@@ -223,6 +225,85 @@ class _MovementRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // (تصحيح #1) إدخال «الكمية الافتتاحية» يُعرض بشكل مميَّز: لا نوع حركة
+    // ولا تغيير، بل المقدار والرصيد التراكمي فقط.
+    if (entry.isOpening) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
+        decoration: BoxDecoration(
+          color: AppColors.primaryOf(context).withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          border: Border.all(
+              color: AppColors.primaryOf(context).withValues(alpha: 0.25)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryOf(context).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                  child: const Text(
+                    'الكمية الافتتاحية',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.black54,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    entry.date.millisecondsSinceEpoch < 1
+                        ? '—'
+                        : _formatDate(context, entry.date),
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.text3Of(context)),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'المقدار: ${Fmt.qty(entry.quantity)} $unit',
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.text2Of(context)),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppColors.borderOf(context).withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                  child: Text(
+                    'الرصيد: ${Fmt.qty(entry.runningQty)} $unit',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primaryOf(context),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
     final kind = entry.kind;
     final kindColor = switch (kind) {
       StockKind.purchase => AppColors.greenOf(context),
