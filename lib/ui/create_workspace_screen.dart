@@ -61,7 +61,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
   late final TextEditingController _passwordCtrl;
   final _storeNameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
-  final _activityCtrl = TextEditingController();
+  /// نشاط المنشأة المختار من القائمة المحددة (يُحفظ عند الإنشاء وللعرض لاحقاً).
+  String _activity = '';
   final _addressCtrl = TextEditingController();
 
   String _countryDialCode = '+967';
@@ -87,16 +88,21 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
     ('+964', 'العراق (+964)'),
   ];
 
-  static const _suggestedActivities = <String>[
+  /// قائمة اختيارات محددة لأنواع النشاط التجاري المعتمد في التطبيق.
+  /// يُختار النشاط من هذه القائمة عند إنشاء الحساب لأول مرة، ويُحفظ
+  /// ويُصبح للعرض فقط لاحقاً (غير قابل للتعديل بعد بدء العمل).
+  static const _businessActivities = <String>[
+    'مطعم / كافيه / مأكولات',
     'مواد غذائية وتموينات',
     'تجارة عامة وجملة',
     'إلكترونيات وهواتف',
     'ملابس وأحذية',
     'مواد بناء وكهرباء',
     'صيدلية ومستلزمات طبية',
-    'مطعم وكافيه',
     'قطع غيار وزيوت',
     'خدمات ومقاولات',
+    'أثاث ومستلزمات منزلية',
+    'كتب وأدوات مكتبية',
   ];
 
   @override
@@ -113,7 +119,6 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
     _passwordCtrl.dispose();
     _storeNameCtrl.dispose();
     _phoneCtrl.dispose();
-    _activityCtrl.dispose();
     _addressCtrl.dispose();
     super.dispose();
   }
@@ -428,7 +433,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
     final localDigits =
         rawPhone.startsWith('0') ? rawPhone.substring(1) : rawPhone;
     final fullPhone = '$_countryDialCode$localDigits';
-    final activity = _activityCtrl.text.trim();
+    final activity = _activity;
     final address = _addressCtrl.text.trim();
 
     setState(() => _busy = true);
@@ -1058,38 +1063,28 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           },
         ),
         const SizedBox(height: 16),
-        TextFormField(
-          controller: _activityCtrl,
-          enabled: !_busy,
-          textInputAction: TextInputAction.done,
+        DropdownButtonFormField<String>(
+          value: _activity.isEmpty ? null : _activity,
+          items: _businessActivities
+              .map((a) => DropdownMenuItem<String>(value: a, child: Text(a)))
+              .toList(),
+          onChanged: _busy
+              ? null
+              : (v) => setState(() => _activity = v ?? ''),
           decoration: const InputDecoration(
             labelText: 'نوع النشاط التجاري *',
-            hintText: 'مثال: مواد غذائية، إلكترونيات، تجارة عامة...',
+            hintText: 'اختر نشاط المنشأة',
             prefixIcon: Icon(Icons.category_rounded),
             border: OutlineInputBorder(),
           ),
+          isExpanded: true,
+          style: const TextStyle(fontSize: 14),
           validator: (v) {
-            if ((v ?? '').trim().length < 2) {
+            if ((v ?? '').trim().isEmpty) {
               return 'يرجى تحديد نوع النشاط التجاري (إجباري)';
             }
             return null;
           },
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final act in _suggestedActivities)
-              ActionChip(
-                label: Text(act, style: const TextStyle(fontSize: 11.5)),
-                onPressed: _busy
-                    ? null
-                    : () {
-                        setState(() => _activityCtrl.text = act);
-                      },
-              ),
-          ],
         ),
         const SizedBox(height: 24),
         Row(
