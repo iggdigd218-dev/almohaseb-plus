@@ -25,9 +25,7 @@ import '../core/theme.dart';
 import '../data/providers.dart';
 import '../data/sync/account_workspace.dart';
 import '../data/sync/cloud_join.dart' show CloudJoinException;
-import '../data/sync/device_id.dart';
 import '../data/sync/firebase_auth_service.dart';
-import '../data/sync/subscription_guard.dart';
 import 'home_shell.dart';
 import 'lock_gate.dart';
 import 'logout_flow.dart';
@@ -92,17 +90,12 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
   /// يُختار النشاط من هذه القائمة عند إنشاء الحساب لأول مرة، ويُحفظ
   /// ويُصبح للعرض فقط لاحقاً (غير قابل للتعديل بعد بدء العمل).
   static const _businessActivities = <String>[
-    'مطعم / كافيه / مأكولات',
-    'مواد غذائية وتموينات',
-    'تجارة عامة وجملة',
-    'إلكترونيات وهواتف',
-    'ملابس وأحذية',
-    'مواد بناء وكهرباء',
-    'صيدلية ومستلزمات طبية',
-    'قطع غيار وزيوت',
-    'خدمات ومقاولات',
-    'أثاث ومستلزمات منزلية',
-    'كتب وأدوات مكتبية',
+    'مطعم / كافيه',
+    'إلكترونيات وصيانة',
+    'سوبرماركت / بقالة',
+    'صيدلية / مستلزمات طبية',
+    'ملابس وأزياء',
+    'نشاط تجاري عام',
   ];
 
   @override
@@ -209,7 +202,6 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
         );
         if (localMatches.isNotEmpty) {
           final existingWs = localMatches.first.workspaceId;
-          final existingName = localMatches.first.storeName;
           final localOk = await AccountWorkspace.verifyLocalWorkspacePassword(
               existingWs, password);
           FirebaseAccount? verifiedAcc;
@@ -228,7 +220,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
             setState(() {
               _busy = false;
               _errorMsg =
-                  'البريد الإلكتروني ($email) مسجل مسبقاً لمنشأة «$existingName» على هذا الجهاز.\nيرجى تسجيل الدخول بكلمة المرور الصحيحة أو من الشاشة الرئيسية.';
+                  'البريد الإلكتروني ($email) مستخدم مسبقاً.\nيرجى تسجيل الدخول بكلمة المرور الصحيحة أو من الشاشة الرئيسية.';
             });
             Sfx.error();
             return;
@@ -242,7 +234,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               title: const Text('البريد مسجل مسبقاً',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               content: Text(
-                'البريد الإلكتروني ($email) مرتبط بمنشأة سابقة معتمدة باسم «$existingName».\n\n'
+                'البريد الإلكتروني ($email) مستخدم مسبقاً.\n\n'
                 'لا يُسمح بإنشاء منشآت مكررة بنفس البريد. هل ترغب بفتح منشأتك السابقة؟',
                 style: const TextStyle(fontSize: 13.5, height: 1.6),
               ),
@@ -272,16 +264,10 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
         }
 
         if (url.isNotEmpty) {
-          final devId = await ensureDeviceId(repo);
-          final rawFp =
-              await SubscriptionGuard.hardwareFingerprintRaw() ?? 'fallback:$devId';
-          final hwFp = SubscriptionGuard.fingerprintHash(rawFp);
           final preCheck = await AccountWorkspace.resolveWorkspaceInCloud(
             backendUrl: url,
             email: email,
             uid: 'email:${AccountWorkspace.emailToKey(email)}',
-            deviceId: devId,
-            deviceFingerprint: hwFp,
           ).timeout(
             const Duration(seconds: 8),
             onTimeout: () => const CloudWorkspaceResolution.timeout(),
@@ -290,11 +276,6 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               preCheck.found &&
               preCheck.workspaceId.isNotEmpty) {
             final existingWs = preCheck.workspaceId;
-            final existingName = (preCheck.meta?['storeName'] ??
-                    preCheck.meta?['store_name'] ??
-                    existingWs)
-                .toString()
-                .trim();
             FirebaseAccount? verifiedAcc;
             bool verified = false;
             if (password.length >= 6) {
@@ -322,7 +303,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               setState(() {
                 _busy = false;
                 _errorMsg =
-                    'هذا الحساب مسجل مسبقاً في السحابة لمنشأة «$existingName».\nيلزم إدخال كلمة المرور الصحيحة لفتحها أو الرجوع لتسجيل الدخول.';
+                    'هذا الحساب مستخدم مسبقاً في السحابة.\nيلزم إدخال كلمة المرور الصحيحة لفتحها أو الرجوع لتسجيل الدخول.';
               });
               Sfx.error();
               return;
@@ -337,7 +318,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                     style:
                         TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                 content: Text(
-                  'تم العثور على منشأتك السابقة باسم «$existingName».\n\n'
+                  'تم العثور على منشأة سابقة مرتبطة بهذا الحساب.\n\n'
                   'هل ترغب بفتحها واستعادة بياناتها بدلاً من إنشاء منشأة جديدة؟',
                   style: const TextStyle(fontSize: 13.5, height: 1.6),
                 ),
@@ -526,7 +507,6 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
         );
         if (localMatches.isNotEmpty) {
           final existingWs = localMatches.first.workspaceId;
-          final existingName = localMatches.first.storeName;
           final verified = await isOwnerCredentialVerifiedForExisting(existingWs);
           if (!verified) {
             if (!mounted) return;
@@ -534,7 +514,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               _busy = false;
               _errorMsg = authRejectedReason.isNotEmpty
                   ? authRejectedReason
-                  : 'البريد الإلكتروني ($email) مسجل مسبقاً لمنشأة «$existingName» على هذا الجهاز.\nيرجى إدخال كلمة المرور الصحيحة لفتح المنشأة أو استخدام استعادة الحساب.';
+                  : 'البريد الإلكتروني ($email) مستخدم مسبقاً.\nيرجى إدخال كلمة المرور الصحيحة لفتح المنشأة أو استخدام استعادة الحساب.';
             });
             Sfx.error();
             return;
@@ -543,7 +523,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           setState(() {
             _busy = false;
             _errorMsg =
-                'البريد الإلكتروني ($email) مسجل مسبقاً لمنشأة «$existingName» على هذا الجهاز.\nلا يُسمح بإنشاء حساب مكرر بنفس البريد الإلكتروني.';
+                'البريد الإلكتروني ($email) مستخدم مسبقاً.\nلا يُسمح بإنشاء حساب مكرر بنفس البريد الإلكتروني.';
           });
           final openExisting = await showDialog<bool>(
             context: context,
@@ -552,7 +532,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               title: const Text('البريد مسجل مسبقاً',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               content: Text(
-                'البريد الإلكتروني ($email) مرتبط بمنشأة سابقة معتمدة على هذا الجهاز باسم «$existingName».\n\n'
+                'البريد الإلكتروني ($email) مستخدم مسبقاً على هذا الجهاز.\n\n'
                 'لا يُسمح بتكرار الحسابات أو إنشاء منشآت مكررة بنفس البريد. هل ترغب بفتح منشأتك السابقة؟',
                 style: const TextStyle(fontSize: 13.5, height: 1.6),
               ),
@@ -592,17 +572,10 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
       }
 
       if (!widget.isAdditionalWorkspace && url.isNotEmpty) {
-        final devId = await ensureDeviceId(repo);
-        final rawFp =
-            await SubscriptionGuard.hardwareFingerprintRaw() ?? 'fallback:$devId';
-        final hwFp = SubscriptionGuard.fingerprintHash(rawFp);
-
         final preCheck = await AccountWorkspace.resolveWorkspaceInCloud(
           backendUrl: url,
           email: email,
           uid: effectiveUid,
-          deviceId: devId,
-          deviceFingerprint: hwFp,
           phone: fullPhone,
         ).timeout(
           const Duration(seconds: 10),
@@ -622,11 +595,6 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
 
         if (preCheck.found && preCheck.workspaceId.isNotEmpty) {
           final existingWs = preCheck.workspaceId;
-          final existingName = (preCheck.meta?['storeName'] ??
-                  preCheck.meta?['store_name'] ??
-                  existingWs)
-              .toString()
-              .trim();
           final verified = await isOwnerCredentialVerifiedForExisting(existingWs);
           if (!verified) {
             if (!mounted) return;
@@ -634,7 +602,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               _busy = false;
               _errorMsg = authRejectedReason.isNotEmpty
                   ? authRejectedReason
-                  : 'هذا الحساب/الرقم مسجل مسبقاً في السحابة لمنشأة «$existingName».\nيلزم إدخال كلمة المرور الصحيحة أو تسجيل الدخول بحساب Google المالك لفتح المنشأة.';
+                  : 'هذا الحساب/الرقم مستخدم مسبقاً في السحابة.\nيلزم إدخال كلمة المرور الصحيحة أو تسجيل الدخول بحساب Google المالك لفتح المنشأة.';
             });
             Sfx.error();
             return;
@@ -659,7 +627,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                 ],
               ),
               content: Text(
-                'تم العثور على منشأتك السابقة المرتبطة بهذا الجهاز/البيانات باسم «$existingName».\n\n'
+                'تم العثور على منشأة سابقة مرتبطة بهذا الحساب/الرقم.\n\n'
                 'لحماية بياناتك المالية من التشتت، هل ترغب بفتح منشأتك المعتمدة بدلاً من إنشاء مساحة فارغة جديدة؟',
                 style: const TextStyle(fontSize: 13.5, height: 1.6),
               ),
@@ -706,7 +674,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               setState(() {
                 _busy = false;
                 _errorMsg =
-                    'البريد الإلكتروني ($email) مسجل مسبقاً في السحابة لمنشأة «$existingName».\nلا يُسمح بإنشاء منشآت مكررة بنفس البريد الإلكتروني.';
+                    'البريد الإلكتروني ($email) مستخدم مسبقاً في السحابة.\nلا يُسمح بإنشاء منشآت مكررة بنفس البريد الإلكتروني.';
               });
             }
             return;

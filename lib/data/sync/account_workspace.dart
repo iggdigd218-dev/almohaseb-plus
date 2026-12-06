@@ -3416,10 +3416,8 @@ class AccountWorkspace {
       return w.workspaceId.isNotEmpty && w.workspaceId != 'default';
     }).toList();
     if (!isAdditionalWorkspace && nonDraftLocalEmailMatches.isNotEmpty) {
-      final existingName = nonDraftLocalEmailMatches.first.storeName;
       throw StateError(
-        'البريد الإلكتروني ($email) مسجل مسبقاً لمنشأة قائمة'
-        '${existingName.isNotEmpty ? ' باسم «$existingName»' : ''} — '
+        'البريد الإلكتروني ($email) مستخدم مسبقاً — '
         'يُمنع إنشاء أكثر من منشأة بنفس البريد الإلكتروني.',
       );
     }
@@ -3434,15 +3432,8 @@ class AccountWorkspace {
           cloudRes.workspaceId.isNotEmpty &&
           cloudRes.workspaceId != 'default' &&
           !(isDraftPrev && cloudRes.workspaceId == prevWsId)) {
-        final existingName = (cloudRes.meta?['storeName'] ??
-                cloudRes.meta?['store_name'] ??
-                cloudRes.meta?['businessName'] ??
-                '')
-            .toString()
-            .trim();
         throw StateError(
-          'البريد الإلكتروني ($email) مسجل مسبقاً لمنشأة قائمة في السحابة'
-          '${existingName.isNotEmpty ? ' باسم «$existingName»' : ''} — '
+          'البريد الإلكتروني ($email) مستخدم مسبقاً في السحابة — '
           'يُمنع إنشاء منشأة جديدة ببريد مسجل سابقاً. يمكنك تسجيل الدخول لفتح منشأتك.',
         );
       }
@@ -3459,7 +3450,7 @@ class AccountWorkspace {
       );
       if (existingPhoneWs.isNotEmpty) {
         throw StateError(
-          'رقم الهاتف المدخل مسجل مسبقاً لمنشأة أخرى ($existingPhoneWs) — يُمنع تكرار رقم الهاتف في منشأتين.',
+          'رقم الهاتف المدخل مستخدم مسبقاً — يُمنع تكرار رقم الهاتف في أكثر من منشأة.',
         );
       }
     }

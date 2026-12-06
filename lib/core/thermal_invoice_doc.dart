@@ -127,11 +127,13 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
   required String orgPhone,
   required String footer,
   String orgAddress = '',
+  String orgActivity = '',
   String sellerOrDevice = '',
   String logoPath = '',
   String logoBase64 = '',
   String? currencySymbol,
   bool stamp = false,
+  bool isPaidSubscription = false,
 }) async {
   // (بند 2) تحميل الخط العربي قبل إنشاء المستند — مرة واحدة ومخبّأة.
   final fonts = await PdfFonts.load();
@@ -139,6 +141,7 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
   // تطهير كافة الحقول النصية من محارف التحكم وعلامات الاتجاه غير المرئية
   final cleanOrgName = PdfFonts.sanitize(orgName.trim());
   final cleanOrgAddress = PdfFonts.sanitize(orgAddress.trim());
+  final cleanOrgActivity = PdfFonts.sanitize(orgActivity.trim());
   final cleanOrgPhone = PdfFonts.sanitize(orgPhone.trim());
   final cleanRef = PdfFonts.sanitize(
     tx.reference
@@ -228,6 +231,16 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                               fontWeight: pw.FontWeight.bold,
                             ),
                           ),
+                        if (cleanOrgActivity.isNotEmpty)
+                          pw.Text(
+                            cleanOrgActivity,
+                            style: pw.TextStyle(
+                              fontSize: 7.5,
+                              font: fonts.bold,
+                              fontWeight: pw.FontWeight.normal,
+                            ),
+                            textAlign: pw.TextAlign.right,
+                          ),
                         if (cleanOrgAddress.isNotEmpty)
                           pw.Text(
                             cleanOrgAddress,
@@ -243,7 +256,21 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                     child: pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.center,
                       children: [
-                        buildThermalArrowLogo(size: 28),
+                        pw.Container(
+                          width: 34,
+                          height: 34,
+                          decoration: pw.BoxDecoration(
+                            shape: pw.BoxShape.circle,
+                            color: PdfColors.white,
+                            border: pw.Border.all(
+                              color: PdfColors.black,
+                              width: 0.8,
+                            ),
+                          ),
+                          child: pw.Center(
+                            child: buildThermalArrowLogo(size: 24),
+                          ),
+                        ),
                         pw.SizedBox(height: 2),
                         pw.Text(
                           'المحاسب',
@@ -254,14 +281,15 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                             fontWeight: pw.FontWeight.bold,
                           ),
                         ),
-                        pw.Directionality(
-                          textDirection: pw.TextDirection.ltr,
-                          child: pw.Text(
-                            '+967774190040',
-                            textAlign: pw.TextAlign.center,
-                            style: const pw.TextStyle(fontSize: 7.0),
+                        if (!isPaidSubscription)
+                          pw.Directionality(
+                            textDirection: pw.TextDirection.ltr,
+                            child: pw.Text(
+                              '+967774190040',
+                              textAlign: pw.TextAlign.center,
+                              style: const pw.TextStyle(fontSize: 7.0),
+                            ),
                           ),
-                        ),
                         pw.Text(
                           'اليمن/صنعاء',
                           textAlign: pw.TextAlign.center,
@@ -566,11 +594,13 @@ Future<Uint8List> buildThermalInvoicePdf({
   required String orgPhone,
   required String footer,
   String orgAddress = '',
+  String orgActivity = '',
   String sellerOrDevice = '',
   String logoPath = '',
   String logoBase64 = '',
   String? currencySymbol,
   bool stamp = false,
+  bool isPaidSubscription = false,
 }) async =>
     (await buildThermalInvoiceDocument(
       tx: tx,
@@ -580,10 +610,12 @@ Future<Uint8List> buildThermalInvoicePdf({
       orgPhone: orgPhone,
       footer: footer,
       orgAddress: orgAddress,
+      orgActivity: orgActivity,
       sellerOrDevice: sellerOrDevice,
       logoPath: logoPath,
       logoBase64: logoBase64,
       currencySymbol: currencySymbol,
       stamp: stamp,
+      isPaidSubscription: isPaidSubscription,
     ))
         .bytes;

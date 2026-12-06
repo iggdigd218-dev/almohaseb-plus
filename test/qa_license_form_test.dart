@@ -404,7 +404,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(launchedMessages, hasLength(1));
-      expect(launchedMessages.first, contains('owner@example.com'));
+      // (تبسيط رسالة واتساب) الرسالة تقتصر على بيانات التفعيل الأساسية:
+      // اسم المنشأة + كود التفعيل الواحد (لا تُرسل البريد أو بيانات تقنية).
+      expect(launchedMessages.first, contains('NX-QA01-TEST-1234'));
       expect(launchedMessages.first, contains('مؤسسة النور التجارية'));
 
       await tester.pumpWidget(const SizedBox.shrink());
