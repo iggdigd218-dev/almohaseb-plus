@@ -866,4 +866,12 @@ void main() {
       }
     },
   );
+
+  test('StockKind.signForCode يوحّد إشارة حركات المخزون بدقة', () {
+    expect(StockKind.signForCode('purchase'), 1);
+    expect(StockKind.signForCode('return'), 1);
+    expect(StockKind.signForCode('returnIn'), 1);
+    expect(StockKind.signForCode('sale'), -1);
+    expect(StockKind.signForCode('unknown_legacy'), -1);
+  });
 }

@@ -3471,15 +3471,31 @@ class _Drawer extends ConsumerWidget {
                           context: context,
                           isScrollControlled: true,
                           backgroundColor: Colors.transparent,
-                          builder: (_) => DraggableScrollableSheet(
-                            initialChildSize: .7,
-                            minChildSize: .4,
-                            maxChildSize: .9,
-                            builder: (c, s) => SingleChildScrollView(
-                              controller: s,
-                              child: const Padding(
-                                padding: EdgeInsets.all(16),
-                                child: UpdateSection(),
+                          builder: (sheetCtx) => ScaffoldMessenger(
+                            child: Scaffold(
+                              backgroundColor: Colors.transparent,
+                              body: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => Navigator.pop(sheetCtx),
+                                child: Align(
+                                  alignment: Alignment.bottomCenter,
+                                  child: GestureDetector(
+                                    onTap: () {},
+                                    child: DraggableScrollableSheet(
+                                      initialChildSize: .58,
+                                      minChildSize: .36,
+                                      maxChildSize: .88,
+                                      expand: false,
+                                      builder: (c, s) => SingleChildScrollView(
+                                        controller: s,
+                                        child: const Padding(
+                                          padding: EdgeInsets.all(16),
+                                          child: UpdateSection(),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),

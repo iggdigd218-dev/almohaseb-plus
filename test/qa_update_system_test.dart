@@ -336,7 +336,7 @@ void main() {
   });
 
   group('UpdateInstaller — الروابط المباشرة القصيرة والتثبيت المباشر', () {
-    test('يوفر روابط تحميل قصيرة بسطر واحد للأندرويد والويندوز', () {
+    test('يوفر روابط تحميل قصيرة بسطر واحد واحتياطي GitHub للأندرويد والويندوز', () {
       expect(
         UpdateInstaller.shortDirectUrlFor(forWindows: false),
         startsWith('https://iggdigd218-dev.github.io/'),
@@ -344,6 +344,14 @@ void main() {
       expect(
         UpdateInstaller.shortDirectUrlFor(forWindows: true),
         endsWith('/NexoraSetup.exe'),
+      );
+      expect(
+        UpdateInstaller.githubFallbackUrlFor(forWindows: false),
+        contains('/releases/download/latest/'),
+      );
+      expect(
+        UpdateInstaller.githubFallbackUrlFor(forWindows: true),
+        endsWith('/releases/download/latest/NexoraSetup.exe'),
       );
     });
 
