@@ -973,22 +973,46 @@ class SyncEngine {
     // تطبيق نسخ قديمة تصل من سحب سحابي كامل.
     try {
       await db.transaction((txn) async {
-        await txn.rawDelete('''
-          DELETE FROM operations
-          WHERE synced = 1 AND timestamp < ?
-            AND entity_type <> 'message'
-            AND EXISTS (
-              SELECT 1 FROM operations n
-              WHERE n.entity_type = operations.entity_type
-                AND n.entity_id = operations.entity_id
-                AND n.version > operations.version
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM sync_queue q
-              WHERE q.operation_id = operations.id
-                AND q.status IN ('pending', 'syncing')
-            )
-        ''', [cutoff]);
+        try {
+          await txn.rawDelete('''
+            DELETE FROM operations
+            WHERE synced = 1 AND timestamp < ?
+              AND entity_type <> 'message'
+              AND EXISTS (
+                SELECT 1 FROM operations n
+                WHERE n.entity_type = operations.entity_type
+                  AND n.entity_id = operations.entity_id
+                  AND COALESCE(n.is_pre_snapshot, 0) = COALESCE(operations.is_pre_snapshot, 0)
+                  AND n.version > operations.version
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM sync_queue q
+                WHERE q.operation_id = operations.id
+                  AND q.status IN ('pending', 'syncing')
+              )
+          ''', [cutoff]);
+        } on DatabaseException catch (e) {
+          if ('$e'.contains('is_pre_snapshot')) {
+            await txn.rawDelete('''
+              DELETE FROM operations
+              WHERE synced = 1 AND timestamp < ?
+                AND entity_type <> 'message'
+                AND EXISTS (
+                  SELECT 1 FROM operations n
+                  WHERE n.entity_type = operations.entity_type
+                    AND n.entity_id = operations.entity_id
+                    AND n.version > operations.version
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM sync_queue q
+                  WHERE q.operation_id = operations.id
+                    AND q.status IN ('pending', 'syncing')
+                )
+            ''', [cutoff]);
+          } else {
+            rethrow;
+          }
+        }
         // صفوف الطابور التاريخية (synced) الأقدم من فترة الاحتفاظ.
         await txn.rawDelete(
           "DELETE FROM sync_queue WHERE status = 'synced' AND updated_at < ?",

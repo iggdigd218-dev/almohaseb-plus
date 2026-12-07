@@ -3,18 +3,22 @@
 // يضمن التحقق الدوري الصارم من تطابق الحسابات والأصناف والأقسام بين جميع الأجهزة
 // المرتبطة بمساحة العمل، وإظهار تحذير صريح وبارز في مؤشر المزامنة عند أي تفاوت.
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-
-import '../repository.dart';
 import 'package:sqflite/sqflite.dart';
+
+import '../../core/database.dart';
+import '../../core/models.dart';
+import '../repository.dart';
 import 'apply_remote.dart';
 import 'cloud_firebase_transport.dart';
 import 'cloud_join.dart';
 import 'conflict_resolver.dart';
 import 'firebase_auth_service.dart';
+import 'snapshot_apply.dart';
 import 'sync_activity.dart';
 import 'sync_diagnostics.dart';
 
@@ -242,10 +246,13 @@ class CatalogSyncGuard {
                 sha256.convert(utf8.encode(jsonEncode(snap))).toString();
             if (snapHash != _lastSnapshotHash) {
               final snapPayload = {
+                'schemaVersion': AppDatabase.schemaVersion,
                 'createdAt': DateTime.now().toIso8601String(),
                 'hostDeviceId': ourId,
-                'compacted_through_ts':
-                    DateTime.now().millisecondsSinceEpoch,
+                'compacted_through_ts': nowMs,
+                'serverWatermarkMs': {'.sv': 'timestamp'},
+                'checksum': SnapshotApply.computeSnapshotChecksum(snap),
+                'counts': SnapshotApply.computeTableCounts(snap),
                 'data': snap,
               };
               await http
@@ -372,14 +379,62 @@ class CatalogSyncGuard {
     }
   }
 
+  static Map<String, Object?>? _extractSnapMap(Map<dynamic, dynamic>? rec) {
+    if (rec == null) return null;
+    if (rec['payload'] is Map && (rec['payload'] as Map)['data'] is Map) {
+      return Map<String, Object?>.from((rec['payload'] as Map)['data'] as Map);
+    }
+    if (rec['data'] is Map) {
+      return Map<String, Object?>.from(rec['data'] as Map);
+    }
+    if (rec['accounts'] != null ||
+        rec['items'] != null ||
+        rec['transactions'] != null) {
+      return Map<String, Object?>.from(rec);
+    }
+    return null;
+  }
+
+  static int _snapshotFreshnessMs(Map<dynamic, dynamic>? rec) {
+    if (rec == null) return 0;
+    final wm = CloudJoin.extractSnapshotWatermarkMs(rec);
+    if (wm > 0) return wm;
+    return CloudJoin.parseSyncMs(rec['createdAt']);
+  }
+
+  static int _rowTimestampMs(Map<dynamic, dynamic> row, {int fallbackMs = 0}) {
+    for (final raw in [row['updated_at'], row['deleted_at'], row['created_at']]) {
+      final dt = safeParseNullableDateTime(raw);
+      if (dt != null && dt.millisecondsSinceEpoch > 0) {
+        return dt.millisecondsSinceEpoch;
+      }
+      final parsed = CloudJoin.parseSyncMs(raw);
+      if (parsed > 0) return parsed;
+    }
+    return fallbackMs;
+  }
+
+  static bool _isDeletedValue(Object? deletedAt) {
+    if (deletedAt == null) return false;
+    final s = '$deletedAt'.trim().toLowerCase();
+    return s.isNotEmpty && s != 'null';
+  }
+
   /// فحص وترميم أي حسابات أو أصناف مؤقتة (قيد المزامنة) أو مفقودة ناتجة عن وصول فواتير قبل أصل الحساب
   /// أو غياب الجهاز لأيام وتعرّض سجل العمليات للضغط الدوري (compacted_through_ts).
+  /// يعمل حصرياً على أجهزة الأعضاء وبأولوية اللقطة الأحدث الموثّقة دون طمس التعديلات المحلية الأحدث أو إحياء المحذوفات.
   static Future<int> healStubEntities({
     required Repo repo,
     required String backendUrl,
     required String workspaceId,
     bool forceCatalogCheck = false,
   }) async {
+    // حماية سيادية: المالك والوضع الفردي لا يستوردان أو يعدلان كتالوجاتهما من لقطات السحابة.
+    final mode = await repo.workspaceMode();
+    if (mode != 'member' || await repo.isWorkspaceOwner()) {
+      return 0;
+    }
+
     final db = await repo.database;
     final stubAccounts = await db.query(
       'accounts',
@@ -408,8 +463,9 @@ class CatalogSyncGuard {
         ) ??
         0;
 
-    // فحص ما إذا كان الجهاز عائداً بعد غياب طويل وتم ضغط العمليات الأقدم من مؤشره
+    // فحص ما إذا كان الجهاز عائداً بعد غياب طويل وتم ضغط العمليات الأقدم من مؤشره الفعلي
     int localCursor = 0;
+    int barrierMs = 0;
     int lastCheckedCompactedTs = 0;
     try {
       final curRows = await db.query(
@@ -419,7 +475,16 @@ class CatalogSyncGuard {
         limit: 1,
       );
       if (curRows.isNotEmpty) {
-        localCursor = int.tryParse('${curRows.first['value'] ?? '0'}') ?? 0;
+        localCursor = CloudJoin.parseSyncMs(curRows.first['value']);
+      }
+      final barRows = await db.query(
+        'sync_meta',
+        where: 'key = ?',
+        whereArgs: ['atomic_sync_barrier:$workspaceId'],
+        limit: 1,
+      );
+      if (barRows.isNotEmpty) {
+        barrierMs = CloudJoin.parseSyncMs(barRows.first['value']);
       }
       final chkRows = await db.query(
         'sync_meta',
@@ -428,10 +493,11 @@ class CatalogSyncGuard {
         limit: 1,
       );
       if (chkRows.isNotEmpty) {
-        lastCheckedCompactedTs =
-            int.tryParse('${chkRows.first['value'] ?? '0'}') ?? 0;
+        lastCheckedCompactedTs = CloudJoin.parseSyncMs(chkRows.first['value']);
       }
     } catch (_) {}
+
+    final effectiveCursor = math.max(localCursor, barrierMs);
 
     if (!forceCatalogCheck &&
         stubAccounts.isEmpty &&
@@ -445,38 +511,75 @@ class CatalogSyncGuard {
 
     final root =
         '${backendUrl.replaceAll(RegExp(r'/+$'), '')}/workspaces/${Uri.encodeComponent(workspaceId)}';
-    Map<String, dynamic>? snapData;
-    var remoteCompactedTs = 0;
-    for (final snapName in const [
-      'snapshot.json',
-      'joinSnapshot.json',
-      'backup.json'
-    ]) {
+
+    Map<String, dynamic>? joinRec;
+    Map<String, dynamic>? liveRec;
+    try {
+      joinRec = await CloudJoin.getJson('$root/joinSnapshot.json');
+    } catch (_) {}
+    try {
+      liveRec = await CloudJoin.getJson('$root/snapshot.json');
+    } catch (_) {}
+
+    final joinData = _extractSnapMap(joinRec);
+    final liveData = _extractSnapMap(liveRec);
+
+    Map<String, dynamic>? chosenRec;
+    Map<String, Object?>? snapData;
+    if (joinData != null && joinData.isNotEmpty && liveData != null && liveData.isNotEmpty) {
+      final joinTs = _snapshotFreshnessMs(joinRec);
+      final liveTs = _snapshotFreshnessMs(liveRec);
+      if (liveTs > joinTs) {
+        chosenRec = liveRec;
+        snapData = liveData;
+      } else {
+        chosenRec = joinRec;
+        snapData = joinData;
+      }
+    } else if (joinData != null && joinData.isNotEmpty) {
+      chosenRec = joinRec;
+      snapData = joinData;
+    } else if (liveData != null && liveData.isNotEmpty) {
+      chosenRec = liveRec;
+      snapData = liveData;
+    } else {
       try {
-        final rec = await CloudJoin.getJson('$root/$snapName');
-        if (rec != null) {
-          remoteCompactedTs =
-              (rec['compacted_through_ts'] as num?)?.toInt() ?? 0;
-          if (rec['payload'] is Map &&
-              (rec['payload'] as Map)['data'] is Map) {
-            snapData = Map<String, dynamic>.from(
-                (rec['payload'] as Map)['data'] as Map);
-            break;
-          } else if (rec['data'] is Map) {
-            snapData = Map<String, dynamic>.from(rec['data'] as Map);
-            break;
-          } else if (rec['accounts'] != null || rec['items'] != null) {
-            snapData = Map<String, dynamic>.from(rec);
-            break;
-          }
+        final backupRec = await CloudJoin.getJson('$root/backup.json');
+        final backupData = _extractSnapMap(backupRec);
+        if (backupData != null && backupData.isNotEmpty) {
+          chosenRec = backupRec;
+          snapData = backupData;
         }
       } catch (_) {}
     }
 
-    if (snapData == null || snapData.isEmpty) return 0;
+    if (snapData == null || snapData.isEmpty || chosenRec == null) return 0;
 
+    // التحقق من تكامل اللقطة بالبصمة وعدد الصفوف متى وُجدت قبل لمس أي بيانات محلية
+    final expectedChecksum = '${chosenRec['checksum'] ?? ''}'.trim();
+    final expectedCounts = chosenRec['counts'] is Map
+        ? {
+            for (final e in (chosenRec['counts'] as Map).entries)
+              if (e.value is num) '${e.key}': (e.value as num).toInt(),
+          }
+        : null;
+    if (expectedChecksum.isNotEmpty ||
+        (expectedCounts != null && expectedCounts.isNotEmpty)) {
+      try {
+        SnapshotApply.verifySnapshotIntegrity(
+          snapData,
+          expectedChecksum: expectedChecksum,
+          expectedCounts: expectedCounts,
+        );
+      } catch (e) {
+        debugPrint('CatalogSyncGuard: snapshot integrity failed: $e');
+        return 0;
+      }
+    }
+
+    final remoteCompactedTs = _snapshotFreshnessMs(chosenRec);
     final isCompactedGap = remoteCompactedTs > 0 &&
-        (localCursor == 0 || localCursor < remoteCompactedTs) &&
+        (effectiveCursor == 0 || effectiveCursor < remoteCompactedTs) &&
         remoteCompactedTs > lastCheckedCompactedTs;
 
     if (!forceCatalogCheck &&
@@ -486,210 +589,417 @@ class CatalogSyncGuard {
         stubSections.isEmpty &&
         stubCategories.isEmpty &&
         totalAccounts > 1) {
+      if (remoteCompactedTs > 0 &&
+          effectiveCursor >= remoteCompactedTs &&
+          remoteCompactedTs > lastCheckedCompactedTs) {
+        try {
+          await db.insert(
+            'sync_meta',
+            {
+              'key': 'healedCompactedTs:$workspaceId',
+              'value': '$remoteCompactedTs',
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        } catch (_) {}
+      }
       return 0;
     }
 
     var healed = 0;
     final nowIso = DateTime.now().toIso8601String();
 
-    // 1. ترميم الأقسام
-    if (snapData['sections'] is List) {
-      final secList = (snapData['sections'] as List).whereType<Map>();
-      final tableInfo = await db.rawQuery('PRAGMA table_info(sections)');
-      final validCols = {for (final col in tableInfo) col['name'] as String};
-      for (final s in secList) {
-        final sMap = <String, Object?>{};
-        s.forEach((k, v) {
-          if (validCols.contains(k.toString())) sMap[k.toString()] = v as Object?;
-        });
-        final sid = sMap['id'];
-        if (sid == null) continue;
-        final ex = await db.query('sections',
-            where: 'id = ?', whereArgs: [sid], limit: 1);
-        if (ex.isEmpty) {
-          await db.insert('sections', sMap,
-              conflictAlgorithm: ConflictAlgorithm.replace);
-          healed++;
-        } else if ('${ex.first['name'] ?? ''}'.contains('قسم مؤقت') ||
-            (forceCatalogCheck && '${ex.first['name'] ?? ''}' != '${sMap['name'] ?? ''}')) {
-          await db.update('sections', sMap, where: 'id = ?', whereArgs: [sid]);
-          healed++;
-        }
-      }
-    }
-
-    // 2. ترميم الفئات
-    if (snapData['item_categories'] is List) {
-      final catList = (snapData['item_categories'] as List).whereType<Map>();
-      final tableInfo = await db.rawQuery('PRAGMA table_info(item_categories)');
-      final validCols = {for (final col in tableInfo) col['name'] as String};
-      for (final c in catList) {
-        final cMap = <String, Object?>{};
-        c.forEach((k, v) {
-          if (validCols.contains(k.toString())) cMap[k.toString()] = v as Object?;
-        });
-        final cid = cMap['id'];
-        if (cid == null) continue;
-        final ex = await db.query('item_categories',
-            where: 'id = ?', whereArgs: [cid], limit: 1);
-        if (ex.isEmpty) {
-          await db.insert('item_categories', cMap,
-              conflictAlgorithm: ConflictAlgorithm.replace);
-          healed++;
-        } else if ('${ex.first['name'] ?? ''}'.contains('تصنيف مؤقت') ||
-            (forceCatalogCheck && '${ex.first['name'] ?? ''}' != '${cMap['name'] ?? ''}')) {
-          await db.update('item_categories', cMap,
-              where: 'id = ?', whereArgs: [cid]);
-          healed++;
-        }
-      }
-    }
-
-    // 3. ترميم الحسابات والعملاء
-    if (snapData['accounts'] is List) {
-      final accList = (snapData['accounts'] as List).whereType<Map>();
-      final tableInfo = await db.rawQuery('PRAGMA table_info(accounts)');
-      final validCols = {for (final col in tableInfo) col['name'] as String};
-
-      for (final a in accList) {
-        final aMap = <String, Object?>{};
-        a.forEach((k, v) {
-          if (validCols.contains(k.toString())) aMap[k.toString()] = v as Object?;
-        });
-        final aid = aMap['id'];
-        if (aid == null) continue;
-
-        final ex = await db.query('accounts',
-            where: 'id = ?', whereArgs: [aid], limit: 1);
-        if (ex.isEmpty) {
-          aMap['updated_at'] = nowIso;
-          await db.insert('accounts', aMap,
-              conflictAlgorithm: ConflictAlgorithm.replace);
-          healed++;
-        } else {
-          final curName = '${ex.first['name'] ?? ''}';
-          if (curName.contains('حساب مؤقت') ||
-              curName.contains('قيد المزامنة') ||
-              (forceCatalogCheck && curName != '${aMap['name'] ?? ''}')) {
-            aMap['updated_at'] = nowIso;
-            await db.update('accounts', aMap,
-                where: 'id = ?', whereArgs: [aid]);
-            healed++;
+    await db.transaction((txn) async {
+      // جمع الكيانات التي لها عمليات محلية معلقة حتى لا نطمس عملاً لم يُرفع بعد
+      final pendingKeys = <String>{};
+      try {
+        final pendingRows = await txn.rawQuery('''
+          SELECT o.entity_type, o.entity_id
+          FROM operations o
+          INNER JOIN sync_queue q ON q.operation_id = o.id
+          WHERE q.status IN ('pending', 'syncing')
+        ''');
+        for (final r in pendingRows) {
+          final et = '${r['entity_type'] ?? ''}'.trim();
+          final eid = '${r['entity_id'] ?? ''}'.trim();
+          if (et.isNotEmpty && eid.isNotEmpty) {
+            pendingKeys.add('$et:$eid');
           }
         }
+      } catch (_) {}
+
+      // جمع عمليات الحذف النشطة (بعد آخر لقطة) لمنع إحياء أي سجل محذوف
+      final postSnapDeletes = <String, int>{};
+      try {
+        List<Map<String, Object?>> delRows;
+        try {
+          delRows = await txn.query(
+            'operations',
+            columns: ['entity_type', 'entity_id', 'timestamp', 'server_time'],
+            where:
+                "COALESCE(is_pre_snapshot, 0) = 0 AND op_type IN ('delete', 'delete_')",
+          );
+        } on DatabaseException catch (e) {
+          if ('$e'.contains('is_pre_snapshot')) {
+            delRows = await txn.query(
+              'operations',
+              columns: ['entity_type', 'entity_id', 'timestamp', 'server_time'],
+              where: "op_type IN ('delete', 'delete_')",
+            );
+          } else {
+            rethrow;
+          }
+        }
+        for (final r in delRows) {
+          final et = '${r['entity_type'] ?? ''}'.trim();
+          final eid = '${r['entity_id'] ?? ''}'.trim();
+          if (et.isEmpty || eid.isEmpty) continue;
+          final ms = math.max(
+            CloudJoin.parseSyncMs(r['server_time']),
+            safeParseNullableDateTime(r['timestamp'])?.millisecondsSinceEpoch ??
+                0,
+          );
+          final key = '$et:$eid';
+          final prev = postSnapDeletes[key] ?? 0;
+          if (ms >= prev) postSnapDeletes[key] = ms;
+        }
+      } catch (_) {}
+
+      bool wasDeletedAfter(String entityType, Object? id, int snapEntityMs) {
+        final eid = '${id ?? ''}'.trim();
+        if (eid.isEmpty) return false;
+        final delMs = postSnapDeletes['$entityType:$eid'];
+        if (delMs == null) return false;
+        return snapEntityMs <= 0 || delMs == 0 || delMs >= snapEntityMs;
       }
-    }
 
-    // 4. ترميم الأصناف
-    if (snapData['items'] is List) {
-      final itemList = (snapData['items'] as List).whereType<Map>();
-      final tableInfo = await db.rawQuery('PRAGMA table_info(items)');
-      final validCols = {for (final col in tableInfo) col['name'] as String};
-
-      for (final itm in itemList) {
-        final itmMap = <String, Object?>{};
-        itm.forEach((k, v) {
-          if (validCols.contains(k.toString())) itmMap[k.toString()] = v as Object?;
-        });
-        final itmId = (itmMap['id'] as num?)?.toInt() ??
-            int.tryParse('${itmMap['id'] ?? ''}') ??
-            0;
-        if (itmId <= 0 || isKnownAutoSplitItemId(itmId)) continue;
-
-        final isSnapDeleted = ((itmMap['is_deleted'] as num?)?.toInt() ?? 0) == 1 ||
-            (itmMap['deleted_at'] != null &&
-                '${itmMap['deleted_at']}'.trim().isNotEmpty &&
-                '${itmMap['deleted_at']}'.trim().toLowerCase() != 'null');
-
-        final ex = await db.query('items',
-            where: 'id = ?', whereArgs: [itmId], limit: 1);
-        if (ex.isEmpty) {
-          if (isSnapDeleted) continue;
-          await db.insert('items', itmMap,
-              conflictAlgorithm: ConflictAlgorithm.replace);
-          healed++;
-        } else {
-          if (isSnapDeleted) {
-            final curDel = ((ex.first['is_deleted'] as num?)?.toInt() ?? 0) == 1;
-            if (!curDel) {
-              await db.update(
-                'items',
-                {
-                  'is_deleted': 1,
-                  'is_active': 0,
-                  'deleted_at': '${itmMap['deleted_at'] ?? nowIso}',
-                },
-                where: 'id = ?',
-                whereArgs: [itmId],
-              );
+      // 1. ترميم الأقسام
+      if (snapData!['sections'] is List) {
+        final secList = (snapData['sections'] as List).whereType<Map>();
+        final tableInfo = await txn.rawQuery('PRAGMA table_info(sections)');
+        final validCols = {for (final col in tableInfo) col['name'] as String};
+        for (final s in secList) {
+          final sMap = <String, Object?>{};
+          s.forEach((k, v) {
+            if (validCols.contains(k.toString())) {
+              sMap[k.toString()] = v as Object?;
+            }
+          });
+          final sid = sMap['id'];
+          if (sid == null || pendingKeys.contains('section:$sid')) continue;
+          final rowSnapMs =
+              _rowTimestampMs(sMap, fallbackMs: remoteCompactedTs);
+          final isSnapDeleted = _isDeletedValue(sMap['deleted_at']);
+          final ex = await txn.query('sections',
+              where: 'id = ?', whereArgs: [sid], limit: 1);
+          if (ex.isEmpty) {
+            if (isSnapDeleted || wasDeletedAfter('section', sid, rowSnapMs)) {
+              continue;
+            }
+            final ins = await txn.insert('sections', sMap,
+                conflictAlgorithm: ConflictAlgorithm.ignore);
+            if (ins > 0) healed++;
+          } else {
+            final curName = '${ex.first['name'] ?? ''}';
+            final isStub = curName.contains('قسم مؤقت');
+            final isLocalDeleted = _isDeletedValue(ex.first['deleted_at']);
+            final localMs = _rowTimestampMs(ex.first);
+            final localNewer =
+                localMs > 0 && rowSnapMs > 0 && localMs >= rowSnapMs;
+            if (!isLocalDeleted &&
+                (isStub ||
+                    (forceCatalogCheck &&
+                        !isSnapDeleted &&
+                        !localNewer &&
+                        curName != '${sMap['name'] ?? ''}'))) {
+              final patchMap = Map<String, Object?>.from(sMap);
+              if (!isStub) {
+                patchMap.remove('deleted_at');
+              }
+              await txn.update('sections', patchMap,
+                  where: 'id = ?', whereArgs: [sid]);
               healed++;
             }
+          }
+        }
+      }
+
+      // 2. ترميم الفئات
+      if (snapData['item_categories'] is List) {
+        final catList = (snapData['item_categories'] as List).whereType<Map>();
+        final tableInfo =
+            await txn.rawQuery('PRAGMA table_info(item_categories)');
+        final validCols = {for (final col in tableInfo) col['name'] as String};
+        for (final c in catList) {
+          final cMap = <String, Object?>{};
+          c.forEach((k, v) {
+            if (validCols.contains(k.toString())) {
+              cMap[k.toString()] = v as Object?;
+            }
+          });
+          final cid = cMap['id'];
+          if (cid == null || pendingKeys.contains('itemCategory:$cid')) {
             continue;
           }
-          final curName = '${ex.first['name'] ?? ''}';
-          if (curName.contains('صنف مؤقت') ||
-              (forceCatalogCheck &&
-                  (curName != '${itmMap['name'] ?? ''}' ||
-                      '${ex.first['sku'] ?? ''}' != '${itmMap['sku'] ?? ''}'))) {
-            final patchMap = Map<String, Object?>.from(itmMap);
-            if (!curName.contains('صنف مؤقت')) {
-              // الحفاظ على الكمية المحلية الحالية للصنف الموجود
-              patchMap.remove('quantity');
+          final rowSnapMs =
+              _rowTimestampMs(cMap, fallbackMs: remoteCompactedTs);
+          final isSnapDeleted = _isDeletedValue(cMap['deleted_at']);
+          final ex = await txn.query('item_categories',
+              where: 'id = ?', whereArgs: [cid], limit: 1);
+          if (ex.isEmpty) {
+            if (isSnapDeleted ||
+                wasDeletedAfter('itemCategory', cid, rowSnapMs)) {
+              continue;
             }
-            await db.update('items', patchMap,
-                where: 'id = ?', whereArgs: [itmId]);
-            healed++;
+            final ins = await txn.insert('item_categories', cMap,
+                conflictAlgorithm: ConflictAlgorithm.ignore);
+            if (ins > 0) healed++;
+          } else {
+            final curName = '${ex.first['name'] ?? ''}';
+            final isStub = curName.contains('تصنيف مؤقت');
+            final isLocalDeleted = _isDeletedValue(ex.first['deleted_at']);
+            final localMs = _rowTimestampMs(ex.first);
+            final localNewer =
+                localMs > 0 && rowSnapMs > 0 && localMs >= rowSnapMs;
+            if (!isLocalDeleted &&
+                (isStub ||
+                    (forceCatalogCheck &&
+                        !isSnapDeleted &&
+                        !localNewer &&
+                        curName != '${cMap['name'] ?? ''}'))) {
+              final patchMap = Map<String, Object?>.from(cMap);
+              if (!isStub) {
+                patchMap.remove('deleted_at');
+              }
+              await txn.update('item_categories', patchMap,
+                  where: 'id = ?', whereArgs: [cid]);
+              healed++;
+            }
           }
         }
       }
-    }
 
-    // 5. إذا كان الجهاز عائداً بعد غياب طويل وتجاوزت اللقطة مؤشره المحلي (isCompactedGap)،
-    // نُرمّم الفواتير وبنودها والسندات وحركات المخزون المفقودة من اللقطة دون المساس بالموجود.
-    if (isCompactedGap) {
-      for (final table in const [
-        'transactions',
-        'transaction_items',
-        'vouchers',
-        'stock_moves',
-      ]) {
-        if (snapData[table] is List) {
-          try {
-            final rows = (snapData[table] as List).whereType<Map>();
-            final tableInfo = await db.rawQuery('PRAGMA table_info($table)');
-            final validCols = {
-              for (final col in tableInfo) col['name'] as String
-            };
-            for (final r in rows) {
-              final rMap = <String, Object?>{};
-              r.forEach((k, v) {
-                if (validCols.contains(k.toString())) {
-                  rMap[k.toString()] = v as Object?;
-                }
-              });
-              final rid = rMap['id'];
-              if (rid == null) continue;
-              final inserted = await db.insert(
-                table,
-                rMap,
-                conflictAlgorithm: ConflictAlgorithm.ignore,
-              );
-              if (inserted > 0) healed++;
+      // 3. ترميم الحسابات والعملاء
+      if (snapData['accounts'] is List) {
+        final accList = (snapData['accounts'] as List).whereType<Map>();
+        final tableInfo = await txn.rawQuery('PRAGMA table_info(accounts)');
+        final validCols = {for (final col in tableInfo) col['name'] as String};
+
+        for (final a in accList) {
+          final aMap = <String, Object?>{};
+          a.forEach((k, v) {
+            if (validCols.contains(k.toString())) {
+              aMap[k.toString()] = v as Object?;
             }
-          } catch (_) {}
+          });
+          final aid = aMap['id'];
+          if (aid == null || pendingKeys.contains('account:$aid')) continue;
+
+          final rowSnapMs =
+              _rowTimestampMs(aMap, fallbackMs: remoteCompactedTs);
+          final isSnapDeleted = _isDeletedValue(aMap['deleted_at']);
+          final ex = await txn.query('accounts',
+              where: 'id = ?', whereArgs: [aid], limit: 1);
+          if (ex.isEmpty) {
+            if (isSnapDeleted || wasDeletedAfter('account', aid, rowSnapMs)) {
+              continue;
+            }
+            aMap['updated_at'] = '${aMap['updated_at'] ?? ''}'.trim().isNotEmpty
+                ? aMap['updated_at']
+                : nowIso;
+            final ins = await txn.insert('accounts', aMap,
+                conflictAlgorithm: ConflictAlgorithm.ignore);
+            if (ins > 0) healed++;
+          } else {
+            final curName = '${ex.first['name'] ?? ''}';
+            final isStub = curName.contains('حساب مؤقت') ||
+                curName.contains('قيد المزامنة');
+            final isLocalDeleted = _isDeletedValue(ex.first['deleted_at']);
+            final localMs = _rowTimestampMs(ex.first);
+            final localNewer =
+                localMs > 0 && rowSnapMs > 0 && localMs >= rowSnapMs;
+            if (!isLocalDeleted &&
+                (isStub ||
+                    (forceCatalogCheck &&
+                        !isSnapDeleted &&
+                        !localNewer &&
+                        curName != '${aMap['name'] ?? ''}'))) {
+              final patchMap = Map<String, Object?>.from(aMap);
+              patchMap['updated_at'] =
+                  '${patchMap['updated_at'] ?? ''}'.trim().isNotEmpty
+                      ? patchMap['updated_at']
+                      : nowIso;
+              if (!isStub) {
+                patchMap.remove('deleted_at');
+                patchMap.remove('deleted_by');
+              }
+              await txn.update('accounts', patchMap,
+                  where: 'id = ?', whereArgs: [aid]);
+              healed++;
+            }
+          }
         }
       }
-      try {
-        await db.insert(
-          'sync_meta',
-          {
-            'key': 'healedCompactedTs:$workspaceId',
-            'value': '$remoteCompactedTs',
-          },
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      } catch (_) {}
-    }
+
+      // 4. ترميم الأصناف (دون مساس بالكمية الحية للأصناف القائمة أو التعديلات الأحدث)
+      if (snapData['items'] is List) {
+        final itemList = (snapData['items'] as List).whereType<Map>();
+        final tableInfo = await txn.rawQuery('PRAGMA table_info(items)');
+        final validCols = {for (final col in tableInfo) col['name'] as String};
+
+        for (final itm in itemList) {
+          final itmMap = <String, Object?>{};
+          itm.forEach((k, v) {
+            if (validCols.contains(k.toString())) {
+              itmMap[k.toString()] = v as Object?;
+            }
+          });
+          final itmId = (itmMap['id'] as num?)?.toInt() ??
+              int.tryParse('${itmMap['id'] ?? ''}') ??
+              0;
+          if (itmId <= 0 ||
+              isKnownAutoSplitItemId(itmId) ||
+              pendingKeys.contains('item:$itmId')) {
+            continue;
+          }
+
+          final isSnapDeleted =
+              ((itmMap['is_deleted'] as num?)?.toInt() ?? 0) == 1 ||
+                  _isDeletedValue(itmMap['deleted_at']);
+          final rowSnapMs =
+              _rowTimestampMs(itmMap, fallbackMs: remoteCompactedTs);
+
+          final ex = await txn.query('items',
+              where: 'id = ?', whereArgs: [itmId], limit: 1);
+          if (ex.isEmpty) {
+            if (isSnapDeleted || wasDeletedAfter('item', itmId, rowSnapMs)) {
+              continue;
+            }
+            final ins = await txn.insert('items', itmMap,
+                conflictAlgorithm: ConflictAlgorithm.ignore);
+            if (ins > 0) healed++;
+          } else {
+            final curName = '${ex.first['name'] ?? ''}';
+            final isStub = curName.contains('صنف مؤقت');
+            final isLocalDeleted =
+                ((ex.first['is_deleted'] as num?)?.toInt() ?? 0) == 1 ||
+                    _isDeletedValue(ex.first['deleted_at']);
+            final localMs = _rowTimestampMs(ex.first);
+            final localNewer =
+                localMs > 0 && rowSnapMs > 0 && localMs >= rowSnapMs;
+
+            if (isSnapDeleted) {
+              if (!isLocalDeleted && (isStub || !localNewer)) {
+                await txn.update(
+                  'items',
+                  {
+                    'is_deleted': 1,
+                    'is_active': 0,
+                    'deleted_at': _isDeletedValue(itmMap['deleted_at'])
+                        ? '${itmMap['deleted_at']}'
+                        : nowIso,
+                  },
+                  where: 'id = ?',
+                  whereArgs: [itmId],
+                );
+                healed++;
+              }
+              continue;
+            }
+            if (!isLocalDeleted &&
+                (isStub ||
+                    (forceCatalogCheck &&
+                        !localNewer &&
+                        (curName != '${itmMap['name'] ?? ''}' ||
+                            '${ex.first['sku'] ?? ''}' !=
+                                '${itmMap['sku'] ?? ''}')))) {
+              final patchMap = Map<String, Object?>.from(itmMap);
+              if (!isStub) {
+                // الحفاظ الصارم على الكمية وحالة الحذف المحلية للصنف القائم
+                patchMap.remove('quantity');
+                patchMap.remove('is_deleted');
+                patchMap.remove('is_active');
+                patchMap.remove('deleted_at');
+              }
+              await txn.update('items', patchMap,
+                  where: 'id = ?', whereArgs: [itmId]);
+              healed++;
+            }
+          }
+        }
+      }
+
+      // 5. إذا كان الجهاز عائداً بعد غياب طويل وتجاوزت اللقطة مؤشره المحلي (isCompactedGap)،
+      // نُرمّم الفواتير وبنودها والسندات وحركات المخزون المفقودة من اللقطة دون المساس بالموجود أو إحياء المحذوف.
+      if (isCompactedGap) {
+        const tableEntityKind = <String, String>{
+          'transactions': 'tx',
+          'vouchers': 'voucher',
+          'stock_moves': 'stockMove',
+        };
+        for (final table in const [
+          'transactions',
+          'transaction_items',
+          'vouchers',
+          'stock_moves',
+        ]) {
+          if (snapData[table] is List) {
+            try {
+              final rows = (snapData[table] as List).whereType<Map>();
+              final tableInfo = await txn.rawQuery('PRAGMA table_info($table)');
+              final validCols = {
+                for (final col in tableInfo) col['name'] as String
+              };
+              final et = tableEntityKind[table];
+              for (final r in rows) {
+                final rMap = <String, Object?>{};
+                r.forEach((k, v) {
+                  if (validCols.contains(k.toString())) {
+                    rMap[k.toString()] = v as Object?;
+                  }
+                });
+                final rid = rMap['id'];
+                if (rid == null) continue;
+                if (table == 'transaction_items') {
+                  final txId = rMap['tx_id'];
+                  if (pendingKeys.contains('tx:$txId') ||
+                      wasDeletedAfter('tx', txId, remoteCompactedTs)) {
+                    continue;
+                  }
+                } else if (et != null) {
+                  final rowSnapMs =
+                      _rowTimestampMs(rMap, fallbackMs: remoteCompactedTs);
+                  if (pendingKeys.contains('$et:$rid') ||
+                      wasDeletedAfter(et, rid, rowSnapMs)) {
+                    continue;
+                  }
+                }
+                final inserted = await txn.insert(
+                  table,
+                  rMap,
+                  conflictAlgorithm: ConflictAlgorithm.ignore,
+                );
+                if (inserted > 0) healed++;
+              }
+            } catch (_) {}
+          }
+        }
+      }
+
+      if (remoteCompactedTs > 0 &&
+          (isCompactedGap || effectiveCursor >= remoteCompactedTs)) {
+        try {
+          await txn.insert(
+            'sync_meta',
+            {
+              'key': 'healedCompactedTs:$workspaceId',
+              'value': '$remoteCompactedTs',
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        } catch (_) {}
+      }
+    });
 
     if (healed > 0) {
       try {

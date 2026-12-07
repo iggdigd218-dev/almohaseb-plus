@@ -11165,43 +11165,91 @@ class Repo {
     final root =
         '${url.replaceAll(RegExp(r'/+$'), '')}/workspaces/${Uri.encodeComponent(ws)}';
 
+    Map<String, Object?>? extractSnapData(Map<String, Object?>? rec) {
+      if (rec == null) return null;
+      if (rec['payload'] is Map && (rec['payload'] as Map)['data'] is Map) {
+        return Map<String, Object?>.from((rec['payload'] as Map)['data'] as Map);
+      }
+      if (rec['data'] is Map) {
+        return Map<String, Object?>.from(rec['data'] as Map);
+      }
+      if (rec['accounts'] != null ||
+          rec['items'] != null ||
+          rec['transactions'] != null) {
+        return Map<String, Object?>.from(rec);
+      }
+      return null;
+    }
+
+    bool snapHasContent(Map<String, Object?>? data) =>
+        data != null &&
+        ((data['accounts'] is List && (data['accounts'] as List).isNotEmpty) ||
+            (data['items'] is List && (data['items'] as List).isNotEmpty) ||
+            (data['transactions'] is List &&
+                (data['transactions'] as List).isNotEmpty) ||
+            (data['currencies'] is List &&
+                (data['currencies'] as List).isNotEmpty) ||
+            (data['workspaces'] is List &&
+                (data['workspaces'] as List).isNotEmpty));
+
+    int snapFreshnessMs(Map<String, Object?>? rec) {
+      if (rec == null) return 0;
+      final wm = CloudJoin.extractSnapshotWatermarkMs(rec);
+      if (wm > 0) return wm;
+      return CloudJoin.parseSyncMs(rec['createdAt']);
+    }
+
+    Map<String, Object?>? joinRec;
+    Map<String, Object?>? liveRec;
+    try {
+      joinRec = await CloudJoin.getJson('$root/joinSnapshot.json');
+    } catch (_) {}
+    try {
+      liveRec = await CloudJoin.getJson('$root/snapshot.json');
+    } catch (_) {}
+
+    final joinData = extractSnapData(joinRec);
+    final liveData = extractSnapData(liveRec);
+    final joinValid = snapHasContent(joinData);
+    final liveValid = snapHasContent(liveData);
+
+    Map<String, Object?>? snapRec;
     Map<String, Object?>? snap;
+    if (joinValid && liveValid) {
+      final joinTs = snapFreshnessMs(joinRec);
+      final liveTs = snapFreshnessMs(liveRec);
+      if (liveTs > joinTs) {
+        snapRec = liveRec;
+        snap = liveData;
+      } else {
+        snapRec = joinRec;
+        snap = joinData;
+      }
+    } else if (joinValid) {
+      snapRec = joinRec;
+      snap = joinData;
+    } else if (liveValid) {
+      snapRec = liveRec;
+      snap = liveData;
+    }
+
     var snapshotCompactedTs = 0;
     var snapChecksum = '';
     Map<String, int>? snapCounts;
-    try {
-      var snapRec = await CloudJoin.getJson('$root/joinSnapshot.json');
-      snapRec ??= await CloudJoin.getJson('$root/snapshot.json');
-      if (snapRec != null) {
-        snapshotCompactedTs = CloudJoin.extractSnapshotWatermarkMs(snapRec);
-        snapChecksum = '${snapRec['checksum'] ?? ''}'.trim();
-        if (snapRec['counts'] is Map) {
-          snapCounts = {
-            for (final e in (snapRec['counts'] as Map).entries)
-              if (e.value is num) '${e.key}': (e.value as num).toInt(),
-          };
-        }
-        if (snapRec['data'] is Map) {
-          snap = Map<String, Object?>.from(snapRec['data'] as Map);
-        } else if (snapRec['accounts'] != null ||
-            snapRec['items'] != null ||
-            snapRec['transactions'] != null) {
-          snap = Map<String, Object?>.from(snapRec);
-        }
+    if (snapRec != null && snap != null) {
+      snapshotCompactedTs = snapFreshnessMs(snapRec);
+      snapChecksum = '${snapRec['checksum'] ?? ''}'.trim();
+      if (snapRec['counts'] is Map) {
+        snapCounts = {
+          for (final e in (snapRec['counts'] as Map).entries)
+            if (e.value is num) '${e.key}': (e.value as num).toInt(),
+        };
       }
-    } catch (_) {}
+    }
 
-    final hasValidContent = snap != null &&
-        ((snap['accounts'] is List && (snap['accounts'] as List).isNotEmpty) ||
-            (snap['items'] is List && (snap['items'] as List).isNotEmpty) ||
-            (snap['transactions'] is List &&
-                (snap['transactions'] as List).isNotEmpty) ||
-            (snap['currencies'] is List &&
-                (snap['currencies'] as List).isNotEmpty) ||
-            (snap['workspaces'] is List &&
-                (snap['workspaces'] as List).isNotEmpty));
+    final hasValidContent = snapHasContent(snap);
 
-    if (!hasValidContent) {
+    if (!hasValidContent || snap == null) {
       // حظر صارم: لا نمسح أي جدول محلي إذا فشل التنزيل أو كانت اللقطة السحابية فارغة.
       throw StateError(
         'تعذر تنزيل نسخة المنشأة السحابية (joinSnapshot) أو أنها غير متوفرة حالياً. لم يتم مسح أي بيانات محلية حفاظاً على سلامة سجلاتك.',
@@ -11232,17 +11280,28 @@ class Repo {
 
     db = await _db;
     await db.delete('sync_queue');
-    // حظر مسح جدول operations لمنع إعادة تطبيق السجل التاريخي السابق للّقطة.
+    // حظر مسح جدول operations لمنع إعادة تطبيق السجل التاريخي السابق للّقطة،
+    // مع وسْمها كـ is_pre_snapshot = 1 لعزلها عن مرجعية المخزون والتعارضات اللاحقة.
+    await AppDatabase.ensureOperationsPreSnapshotColumn(db);
     try {
       await db.update(
         'operations',
-        {'synced': 1, 'is_synced': 1},
-        where: 'synced = 0 OR is_synced = 0',
+        {'synced': 1, 'is_synced': 1, 'is_pre_snapshot': 1},
+        where:
+            'synced = 0 OR is_synced = 0 OR COALESCE(is_pre_snapshot, 0) = 0',
       );
     } catch (_) {
       try {
-        await db.update('operations', {'synced': 1}, where: 'synced = 0');
-      } catch (_) {}
+        await db.update(
+          'operations',
+          {'synced': 1, 'is_pre_snapshot': 1},
+          where: 'synced = 0 OR COALESCE(is_pre_snapshot, 0) = 0',
+        );
+      } catch (_) {
+        try {
+          await db.update('operations', {'synced': 1}, where: 'synced = 0');
+        } catch (_) {}
+      }
     }
 
     var existingBarrierMs = 0;
@@ -11300,6 +11359,14 @@ class Repo {
         'sync_meta',
         {
           'key': 'atomic_sync_barrier:$ws',
+          'value': '$effectiveBarrierMs',
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await db.insert(
+        'sync_meta',
+        {
+          'key': 'healedCompactedTs:$ws',
           'value': '$effectiveBarrierMs',
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
