@@ -1180,7 +1180,6 @@ class CloudFirebaseTransport implements SyncTransport {
         lastCursorMs == 0) {
       try {
         await ApplyRemoteOp.healCorruptedItemCatalog(db);
-        await ApplyRemoteOp.reconcileInventoryQuantities(db);
       } catch (_) {}
     }
 
