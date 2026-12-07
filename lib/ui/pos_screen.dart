@@ -767,7 +767,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
     if (_tabController.index == 1) {
       return Scaffold(
         appBar: AppBar(
-          backgroundColor: const Color(0xFF2563EB),
+          backgroundColor: AppColors.primaryOf(context),
           foregroundColor: Colors.white,
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
@@ -2149,10 +2149,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
                 padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.inventory_2_outlined,
                       size: 19,
-                      color: Color(0xFF2563EB),
+                      color: AppColors.primaryOf(context),
                     ),
                     const SizedBox(width: 6),
                     Text(
@@ -2172,8 +2172,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
                         _searchQuery = '';
                         _searchCtrl.clear();
                       }),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
                             horizontal: 4, vertical: 2),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -2183,14 +2183,14 @@ class _PosScreenState extends ConsumerState<PosScreen>
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w800,
-                                color: Color(0xFF2563EB),
+                                color: AppColors.primaryOf(context),
                               ),
                             ),
-                            SizedBox(width: 3),
+                            const SizedBox(width: 3),
                             Icon(
                               Icons.arrow_forward_rounded,
                               size: 14,
-                              color: Color(0xFF2563EB),
+                              color: AppColors.primaryOf(context),
                             ),
                           ],
                         ),
@@ -2590,10 +2590,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
     final hasCartItems = _cart.isNotEmpty;
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF2563EB),
+        color: AppColors.primaryOf(context),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF2563EB).withValues(alpha: .16),
+            color: AppColors.primaryOf(context).withValues(alpha: .16),
             blurRadius: 6,
             offset: const Offset(0, 2),
           ),
@@ -2617,12 +2617,12 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   onPressed: () => _openMainDrawer(context),
                 ),
                 const SizedBox(width: 2),
-                Expanded(
+                const Expanded(
                   child: Text(
                     'المبيعات',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: Colors.white,
                       fontSize: 15,
                       fontWeight: FontWeight.w900,
@@ -2838,34 +2838,36 @@ class _PosScreenState extends ConsumerState<PosScreen>
                         ),
                       ),
                     ],
-                    const PopupMenuDivider(),
-                    const PopupMenuItem<String>(
-                      value: 'home',
-                      child: ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.home_outlined),
-                        title: Text('الرئيسية'),
+                    if (!isRestaurant) ...[
+                      const PopupMenuDivider(),
+                      const PopupMenuItem<String>(
+                        value: 'home',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.home_outlined),
+                          title: Text('الرئيسية'),
+                        ),
                       ),
-                    ),
-                    const PopupMenuItem<String>(
-                      value: 'user_guide',
-                      child: ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.help_outline_rounded),
-                        title: Text('التعليمات'),
+                      const PopupMenuItem<String>(
+                        value: 'user_guide',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.help_outline_rounded),
+                          title: Text('التعليمات'),
+                        ),
                       ),
-                    ),
-                    const PopupMenuItem<String>(
-                      value: 'tech_support',
-                      child: ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.support_agent_rounded),
-                        title: Text('الدعم الفني'),
+                      const PopupMenuItem<String>(
+                        value: 'tech_support',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.support_agent_rounded),
+                          title: Text('الدعم الفني'),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ],
@@ -3128,7 +3130,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
           enabledBorder: _searchBorder(
             dark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
           ),
-          focusedBorder: _searchBorder(const Color(0xFF2563EB)),
+          focusedBorder: _searchBorder(AppColors.primaryOf(context)),
           suffixIcon: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -3400,10 +3402,11 @@ class _PosScreenState extends ConsumerState<PosScreen>
             Text('ترتيب الأصناف',
                 style: Theme.of(ctx).textTheme.titleLarge),
             const SizedBox(height: 8),
-            for (final e in const [
+            for (final e in <(int, String, IconData)>[
               (0, 'بالاسم', Icons.sort_by_alpha),
               (1, 'الأعلى سعراً', Icons.trending_up),
-              (2, 'الأكثر توفراً', Icons.inventory_2_outlined),
+              if (!ref.read(isRestaurantActivityProvider))
+                (2, 'الأكثر توفراً', Icons.inventory_2_outlined),
             ])
               ListTile(
                 leading: Icon(e.$3),
@@ -3467,10 +3470,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.receipt_long_outlined,
                     size: 19,
-                    color: Color(0xFF2563EB),
+                    color: AppColors.primaryOf(context),
                   ),
                   const SizedBox(width: 6),
                   Column(
@@ -5259,15 +5262,15 @@ class _PosHistoryTabState extends ConsumerState<_PosHistoryTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Row(
+              Row(
                 children: [
                   Icon(
                     Icons.assignment_return_rounded,
-                    color: Color(0xFF2563EB),
+                    color: AppColors.primaryOf(context),
                     size: 20,
                   ),
-                  SizedBox(width: 6),
-                  Expanded(
+                  const SizedBox(width: 6),
+                  const Expanded(
                     child: Text(
                       'البحث عن فاتورة لإرجاع صنف أو إرجاع الفاتورة بالكامل',
                       style: TextStyle(
@@ -6178,7 +6181,7 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
                   ),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF2563EB),
+                      backgroundColor: AppColors.primaryOf(context),
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 18,
@@ -6421,7 +6424,11 @@ class _PosSalesSummarySheetState extends ConsumerState<_PosSalesSummarySheet> {
         (_data['cashByCurrency'] as Map<String, double>?) ?? const {};
     final creditByCur =
         (_data['creditByCurrency'] as Map<String, double>?) ?? const {};
-    final profitByCur = isOwner
+    final isRestaurant = ref.watch(isRestaurantActivityProvider);
+    final accountingMode = ref.watch(restaurantAccountingModeProvider);
+    final showProfit = isOwner && (!isRestaurant || accountingMode);
+    final showCategoryBreakdown = !isRestaurant || accountingMode;
+    final profitByCur = showProfit
         ? ((_data['profitByCurrency'] as Map<String, double>?) ?? const {})
         : const <String, double>{};
     final currencies = {
@@ -6657,7 +6664,7 @@ class _PosSalesSummarySheetState extends ConsumerState<_PosSalesSummarySheet> {
                         ),
                       ),
                     ],
-                    if (availableCategories.isNotEmpty) ...[
+                    if (showCategoryBreakdown && availableCategories.isNotEmpty) ...[
                       const SizedBox(width: 8),
                       DropdownButtonHideUnderline(
                         child: DropdownButton<int?>(
@@ -6895,7 +6902,7 @@ class _PosSalesSummarySheetState extends ConsumerState<_PosSalesSummarySheet> {
                         )
                       else ...[
                         // بطاقة إجمالي / صافي الأرباح — حصرية لمدير المنشأة فقط ومخفية تماماً عن الأعضاء
-                        if (isOwner && currencies.isNotEmpty)
+                        if (showProfit && currencies.isNotEmpty)
                           Container(
                             margin: const EdgeInsets.only(bottom: 12),
                             padding: const EdgeInsets.all(14),
@@ -7130,14 +7137,15 @@ class _PosSalesSummarySheetState extends ConsumerState<_PosSalesSummarySheet> {
                                         l10n.tr('حسب القسم (%)', 'By Section (%)'),
                                         Icons.storefront_outlined
                                       ),
-                                      (
-                                        'category',
-                                        l10n.tr(
-                                          'حسب الفئة (%)',
-                                          'By Category (%)',
+                                      if (showCategoryBreakdown)
+                                        (
+                                          'category',
+                                          l10n.tr(
+                                            'حسب الفئة (%)',
+                                            'By Category (%)',
+                                          ),
+                                          Icons.category_outlined
                                         ),
-                                        Icons.category_outlined
-                                      ),
                                       (
                                         'item',
                                         l10n.tr('حسب الصنف (%)', 'By Product (%)'),
@@ -7172,16 +7180,19 @@ class _PosSalesSummarySheetState extends ConsumerState<_PosSalesSummarySheet> {
                                 ),
                               ),
                               const SizedBox(height: 12),
-                              if (_breakdownTab == 'timeline')
+                              if (_breakdownTab == 'timeline' ||
+                                  (!showCategoryBreakdown &&
+                                      _breakdownTab == 'category'))
                                 _buildTimelineChart(
                                   context,
                                   timeline,
                                   l10n,
-                                  isOwner: isOwner,
+                                  isOwner: showProfit,
                                 )
                               else if (_breakdownTab == 'section')
                                 _buildPercentageList(context, bySection, l10n)
-                              else if (_breakdownTab == 'category')
+                              else if (showCategoryBreakdown &&
+                                  _breakdownTab == 'category')
                                 _buildPercentageList(context, byCategory, l10n)
                               else if (_breakdownTab == 'item')
                                 _buildPercentageList(context, byItem, l10n)

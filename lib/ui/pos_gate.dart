@@ -502,10 +502,10 @@ class PosSectionsStrip extends StatelessWidget {
           child: Row(
             children: [
               // (PR-8) رأس حيوي صافٍ — بلا أي كحلي قاتم.
-              const Icon(
+              Icon(
                 Icons.folder_outlined,
                 size: 17,
-                color: Color(0xFF2563EB),
+                color: AppColors.primaryOf(context),
               ),
               const SizedBox(width: 6),
               Text(
@@ -520,8 +520,8 @@ class PosSectionsStrip extends StatelessWidget {
               InkWell(
                 borderRadius: BorderRadius.circular(8),
                 onTap: onShowAll ?? () => onSelect(null),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -530,14 +530,14 @@ class PosSectionsStrip extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
-                          color: Color(0xFF2563EB),
+                          color: AppColors.primaryOf(context),
                         ),
                       ),
-                      SizedBox(width: 3),
+                      const SizedBox(width: 3),
                       Icon(
                         Icons.arrow_forward_rounded,
                         size: 13,
-                        color: Color(0xFF2563EB),
+                        color: AppColors.primaryOf(context),
                       ),
                     ],
                   ),

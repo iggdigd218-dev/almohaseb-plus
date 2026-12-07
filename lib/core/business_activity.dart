@@ -1,5 +1,15 @@
 import 'package:flutter/material.dart';
 
+/// الهوية البصرية الرسمية لنشاط «مأكولات» (مطعم / كافيه).
+const String kRestaurantLabel = 'مأكولات';
+const Color kRestaurantPrimary = Color(0xFFD95D1E);
+const Color kRestaurantPrimaryDark = Color(0xFFB44712);
+const Color kRestaurantPrimarySoft = Color(0xFFFFF3EC);
+const Color kRestaurantText = Color(0xFF18181B);
+const Color kRestaurantTextSecondary = Color(0xFF64748B);
+const Color kRestaurantBorder = Color(0xFFE5E7EB);
+const Color kRestaurantBorderSubtle = Color(0xFFF1F5F9);
+
 /// الكلمات المفتاحية التي تحدّد أنشطة المطاعم والكافيهات والمأكولات والمشروبات.
 const List<String> kRestaurantActivityKeywords = <String>[
   'مطعم',

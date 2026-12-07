@@ -141,7 +141,6 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
   // تطهير كافة الحقول النصية من محارف التحكم وعلامات الاتجاه غير المرئية
   final cleanOrgName = PdfFonts.sanitize(orgName.trim());
   final cleanOrgAddress = PdfFonts.sanitize(orgAddress.trim());
-  final cleanOrgActivity = PdfFonts.sanitize(orgActivity.trim());
   final cleanOrgPhone = PdfFonts.sanitize(orgPhone.trim());
   final cleanRef = PdfFonts.sanitize(
     tx.reference
@@ -212,11 +211,11 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
           child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
             children: [
-              // 1) ترويسة الفاتورة الحرارية: شعار وهوية النظام في المنتصف، وبيانات المنشأة موزعة على الجوانب
+              // 1) ترويسة الفاتورة الحرارية: شعار وهوية النظام في المنتصف، وبيانات المنشأة موزعة بتوازن على الجانبين (بدون عرض نوع النشاط التجاري)
               pw.Row(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  // الجانب الأيمن: اسم المنشأة وعنوانها
+                  // الجانب الأيمن: اسم المنشأة وعنوانها أسفله مباشرة
                   pw.Expanded(
                     flex: 3,
                     child: pw.Column(
@@ -225,27 +224,21 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                         if (cleanOrgName.isNotEmpty)
                           pw.Text(
                             cleanOrgName,
+                            textAlign: pw.TextAlign.right,
                             style: pw.TextStyle(
                               fontSize: 9.5,
                               font: fonts.bold,
                               fontWeight: pw.FontWeight.bold,
                             ),
                           ),
-                        if (cleanOrgActivity.isNotEmpty)
-                          pw.Text(
-                            cleanOrgActivity,
-                            style: pw.TextStyle(
-                              fontSize: 7.5,
-                              font: fonts.bold,
-                              fontWeight: pw.FontWeight.normal,
-                            ),
-                            textAlign: pw.TextAlign.right,
-                          ),
-                        if (cleanOrgAddress.isNotEmpty)
+                        if (cleanOrgAddress.isNotEmpty) ...[
+                          pw.SizedBox(height: 1.5),
                           pw.Text(
                             cleanOrgAddress,
+                            textAlign: pw.TextAlign.right,
                             style: const pw.TextStyle(fontSize: 7.5),
                           ),
+                        ],
                       ],
                     ),
                   ),
@@ -299,7 +292,7 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                     ),
                   ),
                   pw.SizedBox(width: 4),
-                  // الجانب الأيسر: هاتف المنشأة والتاريخ
+                  // الجانب الأيسر: هاتف المنشأة والتاريخ بمحاذاتين متوازنتين إلى اليسار
                   pw.Expanded(
                     flex: 3,
                     child: pw.Column(
@@ -310,12 +303,14 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                             textDirection: pw.TextDirection.ltr,
                             child: pw.Text(
                               cleanOrgPhone,
+                              textAlign: pw.TextAlign.left,
                               style: pw.TextStyle(
                                 fontSize: 8,
                                 font: fonts.bold,
                               ),
                             ),
                           ),
+                        if (cleanOrgPhone.isNotEmpty) pw.SizedBox(height: 1.5),
                         pw.Text(
                           dateStr,
                           textAlign: pw.TextAlign.left,
@@ -543,16 +538,20 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
               // 5) التذييل النظيف (بدون رقم هاتف مكرر وبدون عبارة الشكر)
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: pw.CrossAxisAlignment.center,
                 children: [
-                  if (cleanSeller.isNotEmpty)
+                  if (cleanSeller.isNotEmpty) ...[
                     pw.Text(
                       'الموظف: $cleanSeller',
+                      textAlign: pw.TextAlign.right,
                       style: pw.TextStyle(
                         fontSize: 8,
                         font: fonts.bold,
                         fontWeight: pw.FontWeight.bold,
                       ),
                     ),
+                    pw.SizedBox(width: 8),
+                  ],
                   pw.Expanded(
                     child: pw.Text(
                       cleanFooter,

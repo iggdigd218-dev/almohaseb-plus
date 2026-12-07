@@ -90,7 +90,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
   /// يُختار النشاط من هذه القائمة عند إنشاء الحساب لأول مرة، ويُحفظ
   /// ويُصبح للعرض فقط لاحقاً (غير قابل للتعديل بعد بدء العمل).
   static const _businessActivities = <String>[
-    'مطعم / كافيه',
+    'مأكولات (مطعم / كافيه)',
     'إلكترونيات وصيانة',
     'سوبرماركت / بقالة',
     'صيدلية / مستلزمات طبية',
@@ -1033,20 +1033,63 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
         const SizedBox(height: 16),
         DropdownButtonFormField<String>(
           value: _activity.isEmpty ? null : _activity,
+          dropdownColor: AppColors.surfaceOf(context),
+          iconEnabledColor: AppColors.textOf(context),
+          selectedItemBuilder: (ctx) => _businessActivities
+              .map(
+                (a) => Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    a,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: uiFontFamily,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textOf(ctx),
+                    ),
+                  ),
+                ),
+              )
+              .toList(),
           items: _businessActivities
-              .map((a) => DropdownMenuItem<String>(value: a, child: Text(a)))
+              .map(
+                (a) => DropdownMenuItem<String>(
+                  value: a,
+                  child: Text(
+                    a,
+                    style: TextStyle(
+                      fontFamily: uiFontFamily,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textOf(context),
+                    ),
+                  ),
+                ),
+              )
               .toList(),
           onChanged: _busy
               ? null
               : (v) => setState(() => _activity = v ?? ''),
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: 'نوع النشاط التجاري *',
             hintText: 'اختر نشاط المنشأة',
-            prefixIcon: Icon(Icons.category_rounded),
-            border: OutlineInputBorder(),
+            hintStyle: TextStyle(
+              fontFamily: uiFontFamily,
+              fontSize: 13.5,
+              color: AppColors.text2Of(context),
+            ),
+            prefixIcon: const Icon(Icons.category_rounded),
+            border: const OutlineInputBorder(),
           ),
           isExpanded: true,
-          style: const TextStyle(fontSize: 14),
+          style: TextStyle(
+            fontFamily: uiFontFamily,
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textOf(context),
+          ),
           validator: (v) {
             if ((v ?? '').trim().isEmpty) {
               return 'يرجى تحديد نوع النشاط التجاري (إجباري)';
@@ -1123,6 +1166,30 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               child: DropdownButtonFormField<String>(
                 value: _countryDialCode,
                 isExpanded: true,
+                dropdownColor: AppColors.surfaceOf(context),
+                iconEnabledColor: AppColors.textOf(context),
+                style: TextStyle(
+                  fontFamily: uiFontFamily,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textOf(context),
+                ),
+                selectedItemBuilder: (ctx) => [
+                  for (final c in _dialCodes)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        c.$2,
+                        style: TextStyle(
+                          fontFamily: uiFontFamily,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textOf(ctx),
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
                 decoration: const InputDecoration(
                   labelText: 'مفتاح الدولة *',
                   border: OutlineInputBorder(),
@@ -1135,7 +1202,12 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                       value: c.$1,
                       child: Text(
                         c.$2,
-                        style: const TextStyle(fontSize: 12.5),
+                        style: TextStyle(
+                          fontFamily: uiFontFamily,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textOf(context),
+                        ),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -1178,6 +1250,32 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
         const SizedBox(height: 16),
         DropdownButtonFormField<String>(
           value: _currency,
+          isExpanded: true,
+          dropdownColor: AppColors.surfaceOf(context),
+          iconEnabledColor: AppColors.textOf(context),
+          style: TextStyle(
+            fontFamily: uiFontFamily,
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textOf(context),
+          ),
+          selectedItemBuilder: (ctx) => [
+            for (final c in kDefaultCurrencies)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  '${c.name} (${c.code})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: uiFontFamily,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textOf(ctx),
+                  ),
+                ),
+              ),
+          ],
           decoration: const InputDecoration(
             labelText: 'العملة الافتراضية للمنشأة *',
             prefixIcon: Icon(Icons.currency_exchange_rounded),
@@ -1187,7 +1285,15 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
             for (final c in kDefaultCurrencies)
               DropdownMenuItem(
                 value: c.code,
-                child: Text('${c.name} (${c.code})'),
+                child: Text(
+                  '${c.name} (${c.code})',
+                  style: TextStyle(
+                    fontFamily: uiFontFamily,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textOf(context),
+                  ),
+                ),
               ),
           ],
           onChanged: _busy

@@ -408,8 +408,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     required List<_Tile> activeTiles,
     required int pendingReminders,
     bool compact = false,
+    bool showAddTile = true,
   }) {
-    final totalItems = activeTiles.length + 1;
+    final totalItems = activeTiles.length + (showAddTile ? 1 : 0);
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxW = constraints.maxWidth.isFinite && constraints.maxWidth > 0
@@ -434,7 +435,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           if (slotIndex >= totalItems) {
             return SizedBox(width: tileW, height: tileH);
           }
-          if (slotIndex == activeTiles.length) {
+          if (showAddTile && slotIndex == activeTiles.length) {
             return SizedBox(
               width: tileW,
               height: tileH,

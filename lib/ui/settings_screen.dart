@@ -558,9 +558,43 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           _Collapsible(
                             title: 'المبيعات والسندات',
                             icon: Icons.receipt_long_outlined,
-                            color: const Color(0xFF0EA5E9),
+                            color: isRestaurant
+                                ? AppColors.primaryOf(context)
+                                : const Color(0xFF0EA5E9),
                             initiallyExpanded: true,
                             children: [
+                              if (isRestaurant && canEditOrg) ...[
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  secondary: Icon(
+                                    Icons.account_balance_wallet_outlined,
+                                    color: AppColors.primaryOf(context),
+                                  ),
+                                  title: const Text('تفعيل وضع المحاسبة'),
+                                  subtitle: const Text(
+                                    'إظهار القوائم والدفاتر المحاسبية والتقارير التفصيلية وسندات القبض والصرف بجانب نقطة البيع (مخفي افتراضياً لنشاط المأكولات)',
+                                  ),
+                                  value: (st[kRestaurantAccountingModeKey] ?? '0') == '1',
+                                  onChanged: (v) async {
+                                    await ref
+                                        .read(repoProvider)
+                                        .setSyncedSetting(
+                                          kRestaurantAccountingModeKey,
+                                          v ? '1' : '0',
+                                        );
+                                    bump(ref);
+                                    if (context.mounted) {
+                                      showSnack(
+                                        context,
+                                        v
+                                            ? 'تم تفعيل وضع المحاسبة وإظهار القوائم المحاسبية'
+                                            : 'تم إخفاء وضع المحاسبة والعودة لوضع نقطة البيع',
+                                      );
+                                    }
+                                  },
+                                ),
+                                const Divider(height: 1),
+                              ],
                               ListTile(
                                 contentPadding: EdgeInsets.zero,
                                 leading: const Icon(Icons.swap_horiz),

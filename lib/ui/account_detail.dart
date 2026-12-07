@@ -1876,6 +1876,9 @@ class _TxTile extends ConsumerWidget {
               tx.cashierName)
           .trim();
       final orgActivity = (st['businessActivity'] ?? '').trim();
+      final orgAddress =
+          (st['address'] ?? st['businessAddress'] ?? st['orgAddress'] ?? '')
+              .trim();
       bool isPaid = false;
       try {
         isPaid = (await ref.read(subscriptionProvider.future)).isSubscribed;
@@ -1886,6 +1889,7 @@ class _TxTile extends ConsumerWidget {
         lines: items,
         orgName: orgName,
         orgPhone: orgPhone,
+        orgAddress: orgAddress,
         orgActivity: orgActivity,
         footer: footer,
         sellerOrDevice: sellerIdentity,
@@ -2041,18 +2045,19 @@ class _TxTile extends ConsumerWidget {
                 ),
                 onTap: () => Navigator.pop(sheetCtx, 'share'),
               ),
-              ListTile(
-                leading: const Icon(Icons.image_outlined),
-                title: Text(
-                  sheetCtx.tr('معاينة صورة السند'),
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+              if (ref.read(restaurantAccountingModeProvider))
+                ListTile(
+                  leading: const Icon(Icons.image_outlined),
+                  title: Text(
+                    sheetCtx.tr('معاينة صورة السند'),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    sheetCtx.tr('معاينة سند العملية وإعادة توليده أو مشاركته'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  onTap: () => Navigator.pop(sheetCtx, 'image'),
                 ),
-                subtitle: Text(
-                  sheetCtx.tr('معاينة سند العملية وإعادة توليده أو مشاركته'),
-                  style: const TextStyle(fontSize: 12),
-                ),
-                onTap: () => Navigator.pop(sheetCtx, 'image'),
-              ),
               ListTile(
                 leading: const Icon(Icons.print_outlined),
                 title: Text(

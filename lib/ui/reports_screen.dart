@@ -78,9 +78,22 @@ class ReportTable {
 class ReportsScreen extends ConsumerWidget {
   const ReportsScreen({super.key});
 
+  static const List<ReportTab> _restaurantSimpleTabs = <ReportTab>[
+    ReportTab.summary,
+    ReportTab.detail,
+    ReportTab.period,
+    ReportTab.currency,
+  ];
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tab = ref.watch(reportTabProvider);
+    final rawTab = ref.watch(reportTabProvider);
+    final isRestaurant = ref.watch(isRestaurantActivityProvider);
+    final accountingMode = ref.watch(restaurantAccountingModeProvider);
+    final restaurantSimple = isRestaurant && !accountingMode;
+    final tab = (restaurantSimple && !_restaurantSimpleTabs.contains(rawTab))
+        ? ReportTab.summary
+        : rawTab;
     final data = ref.watch(reportDataProvider);
 
     return Column(
@@ -101,8 +114,19 @@ class ReportsScreen extends ConsumerWidget {
               final currencies = ref.watch(currenciesProvider).valueOrNull ??
                   kDefaultCurrencies;
               final unit = ref.watch(periodUnitProvider);
-              final selectedCard = ref.watch(reportSelectedCardProvider);
-              final baseTable = buildReport(tab, d, currencies, unit);
+              final rawSelectedCard = ref.watch(reportSelectedCardProvider);
+              final selectedCard = (restaurantSimple &&
+                      rawSelectedCard != null &&
+                      rawSelectedCard != ReportSummaryCard.sales)
+                  ? null
+                  : rawSelectedCard;
+              final baseTable = buildReport(
+                tab,
+                d,
+                currencies,
+                unit,
+                restaurantSimple: restaurantSimple,
+              );
               final effectiveTable =
                   (tab == ReportTab.summary && selectedCard != null)
                       ? buildCardDetailTable(
@@ -233,7 +257,11 @@ class _ScopeBar extends ConsumerWidget {
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
-                      children: ReportTab.values.map((t) {
+                      children: ((rref.watch(isRestaurantActivityProvider) &&
+                                  !rref.watch(restaurantAccountingModeProvider))
+                              ? ReportsScreen._restaurantSimpleTabs
+                              : ReportTab.values)
+                          .map((t) {
                         final selected = tab == t;
                         return ChoiceChip(
                           selected: selected,
@@ -769,8 +797,9 @@ ReportTable buildReport(
   ReportTab tab,
   ReportData d,
   List<CurrencyDef> currencies,
-  PeriodUnit unit,
-) {
+  PeriodUnit unit, {
+  bool restaurantSimple = false,
+}) {
   String sym(String code) => currencies
       .firstWhere(
         (c) => c.code == code,
@@ -846,6 +875,43 @@ ReportTable buildReport(
         }
       }
       tSales = tSales.clamp(0.0, double.infinity);
+      if (restaurantSimple) {
+        final byCur = <String, List<double>>{}; // [مبيعات, مرتجعات, عدد الفواتير]
+        for (final t in d.txs) {
+          final isRet = t.description.trim().startsWith('مرتجع ') ||
+              t.category == 'مرتجع مبيعات' ||
+              t.notes.contains('[ORIG_TX:');
+          final isSale = !isRet &&
+              (t.type == OpType.revenue ||
+                  (t.type == OpType.debit &&
+                      t.accountKind != AccountKind.supplier));
+          if (!isSale && !isRet) continue;
+          final e = byCur.putIfAbsent(t.currency, () => [0, 0, 0]);
+          if (isSale) {
+            e[0] += t.amount;
+            e[2] += 1;
+          } else {
+            e[1] += t.amount;
+          }
+        }
+        return ReportTable(
+          headers: const ['العملة', 'المبيعات', 'المرتجعات', 'صافي المبيعات', 'عدد الفواتير'],
+          rows: byCur.entries
+              .map(
+                (e) => [
+                  '${cname(e.key)} (${sym(e.key)})',
+                  Fmt.money(e.value[0]),
+                  Fmt.money(e.value[1]),
+                  Fmt.money((e.value[0] - e.value[1]).clamp(0.0, double.infinity)),
+                  '${e.value[2].toInt()}',
+                ],
+              )
+              .toList(),
+          summary: [
+            ('إجمالي المبيعات', Fmt.money(tSales)),
+          ],
+        );
+      }
       // (المتطلب 4-ب) 4 بطاقات إحصائية فقط (عدد العمليات مدمج كعنصر فرعي داخل إجمالي المبيعات).
       return ReportTable(
         headers: const ['العملة', 'مستحق لنا', 'مستحق علينا', 'الصافي'],
@@ -1134,6 +1200,9 @@ class _ReportView extends ConsumerWidget {
   });
 
   Widget _buildInteractiveSummaryGrid(BuildContext context, WidgetRef ref) {
+    final isRestaurant = ref.watch(isRestaurantActivityProvider);
+    final accountingMode = ref.watch(restaurantAccountingModeProvider);
+    final restaurantSimple = isRestaurant && !accountingMode;
     final map = {for (final e in table.summary) e.$1: e.$2};
     final salesVal = map['إجمالي المبيعات'] ?? '0';
     final owedToUsVal = map['إجمالي المستحق لنا'] ?? '0';
@@ -1145,6 +1214,45 @@ class _ReportView extends ConsumerWidget {
       final cur = ref.read(reportSelectedCardProvider);
       ref.read(reportSelectedCardProvider.notifier).state =
           cur == c ? null : c;
+    }
+
+    if (restaurantSimple) {
+      final returnsCount = data.txs.where((t) {
+        final d = t.description.trim();
+        return d.startsWith('مرتجع ') ||
+            t.category == 'مرتجع مبيعات' ||
+            t.notes.contains('[ORIG_TX:');
+      }).length;
+      return Row(
+        children: [
+          Expanded(
+            child: _InteractiveReportCard(
+              cardKey: const ValueKey('report_card_sales'),
+              title: context.tr(ReportSummaryCard.sales.label),
+              value: salesVal,
+              subBadge: context.tr('عدد الفواتير: $txCount'),
+              icon: Icons.point_of_sale_rounded,
+              color: AppColors.primaryOf(context),
+              selected: selectedCard == ReportSummaryCard.sales,
+              onTap: () => toggle(ReportSummaryCard.sales),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _InteractiveReportCard(
+              cardKey: const ValueKey('report_card_returns'),
+              title: context.tr('المرتجعات والطلبات'),
+              value: '$txCount',
+              subBadge: context.tr('المرتجعات: $returnsCount'),
+              icon: Icons.receipt_long_rounded,
+              color: const Color(0xFF059669),
+              selected: false,
+              onTap: () => ref.read(reportTabProvider.notifier).state =
+                  ReportTab.detail,
+            ),
+          ),
+        ],
+      );
     }
 
     return Column(

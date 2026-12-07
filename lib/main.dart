@@ -171,6 +171,7 @@ class NexoraApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final activeThemeMode = ref.watch(themeModeProvider);
     final activeLocale = ref.watch(appLocaleProvider);
+    final isRestaurant = ref.watch(isRestaurantActivityProvider);
     final isEn = activeLocale.languageCode.toLowerCase().startsWith('en');
     return MaterialApp(
       navigatorKey: rootNavigatorKey,
@@ -186,11 +187,11 @@ class NexoraApp extends ConsumerWidget {
           PointerDeviceKind.trackpad,
         },
       ),
-      theme: AppTheme.light(),
+      theme: isRestaurant ? AppTheme.restaurantLight() : AppTheme.light(),
       // إذا كان الوضع النهاري مفعّلاً، نعزله تماماً عن إعدادات الجهاز الليلية
       darkTheme: activeThemeMode == ThemeMode.light
-          ? AppTheme.light()
-          : AppTheme.dark(),
+          ? (isRestaurant ? AppTheme.restaurantLight() : AppTheme.light())
+          : (isRestaurant ? AppTheme.restaurantDark() : AppTheme.dark()),
       themeMode: activeThemeMode,
       locale: activeLocale,
       supportedLocales: AppLocalizations.supportedLocales,

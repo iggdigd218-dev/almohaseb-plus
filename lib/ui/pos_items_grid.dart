@@ -491,7 +491,7 @@ class RestaurantPosItemsGrid extends StatelessWidget {
                                   height: 1.22,
                                   color: dark
                                       ? Colors.white
-                                      : const Color(0xFF0F172A),
+                                      : kRestaurantText,
                                 ),
                               ),
                               const SizedBox(height: 6),
@@ -503,8 +503,8 @@ class RestaurantPosItemsGrid extends StatelessWidget {
                                     fontWeight: FontWeight.w800,
                                     fontSize: cross >= 5 ? 12.0 : 11.5,
                                     color: dark
-                                        ? const Color(0xFF93C5FD)
-                                        : const Color(0xFF1D4ED8),
+                                        ? const Color(0xFFFDBA74)
+                                        : kRestaurantPrimaryDark,
                                   ),
                                 ),
                               ),
