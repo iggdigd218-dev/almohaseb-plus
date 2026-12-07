@@ -19,8 +19,10 @@ import 'package:nexora_app/core/database.dart';
 import 'package:nexora_app/data/repository.dart';
 import 'package:nexora_app/data/sync/account_workspace.dart';
 import 'package:nexora_app/data/sync/firebase_auth_service.dart';
+import 'package:nexora_app/data/sync/snapshot_apply.dart';
 import 'package:nexora_app/data/sync/subscription_guard.dart';
 import 'package:nexora_app/data/sync/workspace_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -34,6 +36,7 @@ void main() {
       uid: 'Uabc123XYZ', email: 'boss@example.com', displayName: 'المدير');
 
   setUp(() async {
+    SharedPreferences.setMockInitialValues({});
     debugForceLegacyWorkspaceId = false;
     debugDefaultBackendUrlOverride = url;
     tmp = await Directory.systemTemp.createTemp('nexora_account_');
@@ -274,5 +277,446 @@ void main() {
     expect(generated.length, 11);
     await db2.close();
     await tmp2.delete(recursive: true);
+  });
+
+  MockClient fakeCloudWithChildren(Map<String, Object?> store) =>
+      MockClient((req) async {
+        final p = req.url.path;
+        if (req.method == 'PUT') {
+          store[p] = jsonDecode(req.body);
+          return http.Response.bytes(utf8.encode(req.body), 200);
+        }
+        if (req.method == 'PATCH') {
+          final incoming = jsonDecode(req.body);
+          final current = store[p];
+          if (incoming is Map && current is Map) {
+            current.addAll(incoming);
+          } else {
+            store[p] = incoming;
+          }
+          return http.Response.bytes(utf8.encode(jsonEncode(store[p])), 200);
+        }
+        if (req.method == 'DELETE') {
+          store.remove(p);
+          return http.Response.bytes(utf8.encode('null'), 200);
+        }
+        final direct = store[p];
+        if (direct != null) {
+          return http.Response.bytes(
+            utf8.encode(jsonEncode(direct)),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        final prefix = p.replaceAll('.json', '');
+        final startAt = int.tryParse(req.url.queryParameters['startAt'] ?? '');
+        final children = <String, Object?>{};
+        for (final e in store.entries) {
+          if (e.key.startsWith('$prefix/')) {
+            final childKey = Uri.decodeComponent(
+              e.key.substring(prefix.length + 1).replaceAll('.json', ''),
+            );
+            final val = e.value;
+            if (startAt != null && val is Map) {
+              final st = (val['server_time'] as num?)?.toInt() ?? 0;
+              if (st < startAt) continue;
+            }
+            children[childKey] = val;
+          }
+        }
+        return http.Response.bytes(
+          utf8.encode(jsonEncode(children.isNotEmpty ? children : null)),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+
+  test(
+      'ACCT-05 فصل pulledWatermarkMs حسب المصدر الفعلي ورفض اللقطة المزورة عند التبديل',
+      () async {
+    const targetWs = 'WS-SRC-WATERMARK';
+    final emailKey = AccountWorkspace.emailToKey(account.email);
+    final nowIso = DateTime.now().toIso8601String();
+    final oldIso =
+        DateTime.now().subtract(const Duration(days: 2)).toIso8601String();
+
+    final joinData = <String, Object?>{
+      'accounts': [
+        {
+          'id': 11,
+          'workspace_id': targetWs,
+          'name': 'عميل لقطة الانضمام الأقدم',
+          'kind': 'customer',
+          'phone': '',
+          'notify_channel': 'none',
+          'archived': 0,
+          'deleted_at': '',
+          'created_at': oldIso,
+          'updated_at': oldIso,
+        },
+      ],
+    };
+    final liveSnapData = <String, Object?>{
+      'accounts': [
+        {
+          'id': 11,
+          'workspace_id': targetWs,
+          'name': 'عميل اللقطة الحية الأحدث',
+          'kind': 'customer',
+          'phone': '',
+          'notify_channel': 'none',
+          'archived': 0,
+          'deleted_at': '',
+          'created_at': oldIso,
+          'updated_at': nowIso,
+        },
+      ],
+    };
+
+    // 1) عند وجود snapshot.json مزورة البصمة و joinSnapshot.json سليمة:
+    //    تُرفض المزورة كلياً (بياناتها وخطها الزمني) وتُعتمد joinSnapshot.json بعلامتها الزمنية.
+    final store1 = <String, Object?>{
+      '/workspaces/_registry/emails_index/$emailKey.json': {
+        'workspaceId': targetWs,
+        'email': account.email,
+      },
+      '/workspaces/$targetWs/meta.json': {
+        'id': targetWs,
+        'owner_email': account.email,
+        'storeName': 'متجر المصادر',
+      },
+      '/workspaces/$targetWs/joinSnapshot.json': {
+        'serverWatermarkMs': 1765000100000,
+        'checksum': SnapshotApply.computeSnapshotChecksum(joinData),
+        'counts': SnapshotApply.computeTableCounts(joinData),
+        'data': joinData,
+      },
+      '/workspaces/$targetWs/snapshot.json': {
+        'serverWatermarkMs': 1765000900000,
+        'checksum': 'tampered-checksum',
+        'counts': SnapshotApply.computeTableCounts(liveSnapData),
+        'data': liveSnapData,
+      },
+    };
+
+    final outcome1 = await http.runWithClient(
+      () => AccountWorkspace.linkAccountOnly(
+        repo,
+        backendUrl: url,
+        account: account,
+      ),
+      () => fakeCloudWithChildren(store1),
+    );
+    expect(outcome1, AccountLinkOutcome.switched);
+    expect(repo.requireWorkspaceId, targetWs);
+    expect(
+      (await repo.accounts()).any((a) => a.name == 'عميل لقطة الانضمام الأقدم'),
+      isTrue,
+    );
+    final bar1 = (await db.query(
+      'sync_meta',
+      where: 'key = ?',
+      whereArgs: ['atomic_sync_barrier:$targetWs'],
+    ))
+        .single;
+    expect(bar1['value'], '1765000100000',
+        reason: 'ممنوع وراثة الخط الزمني من اللقطة المرفوضة');
+    final healed1 = (await db.query(
+      'sync_meta',
+      where: 'key = ?',
+      whereArgs: ['healedCompactedTs:$targetWs'],
+    ))
+        .single;
+    expect(healed1['value'], '1765000100000');
+
+    // 2) عند وجود backup.json أغنى بياناتاً من joinSnapshot.json الأقدم:
+    //    تُختار backup.json ويُصفَّر pulledWatermarkMs (لا تسرب من joinSnapshot.json)
+    //    فتُسحب العملية اللاحقة لـ backup حتى لو كان طابعها قبل طابع joinSnapshot.
+    const targetWs2 = 'WS-BACKUP-NOWM';
+    await repo.bindWorkspaceId('WS-FRESH-LOCAL');
+    final store2 = <String, Object?>{
+      '/workspaces/_registry/emails_index/$emailKey.json': {
+        'workspaceId': targetWs2,
+        'email': account.email,
+      },
+      '/workspaces/$targetWs2/meta.json': {
+        'id': targetWs2,
+        'owner_email': account.email,
+        'storeName': 'متجر النسخة الاحتياطية',
+      },
+      '/workspaces/$targetWs2/joinSnapshot.json': {
+        'serverWatermarkMs': 1765000500000,
+        'checksum': SnapshotApply.computeSnapshotChecksum(joinData),
+        'counts': SnapshotApply.computeTableCounts(joinData),
+        'data': joinData,
+      },
+      '/workspaces/$targetWs2/backup.json': {
+        'payload': {
+          'app': 'nexora',
+          'format': 'nexora-backup',
+          'db_version': 1,
+          'created_at': oldIso,
+          'workspace_mode': 'host',
+          'data': {
+            'accounts': [
+              {
+                'id': 21,
+                'workspace_id': targetWs2,
+                'name': 'عميل النسخة 1',
+                'kind': 'customer',
+                'phone': '',
+                'notify_channel': 'none',
+                'archived': 0,
+                'deleted_at': '',
+                'created_at': oldIso,
+                'updated_at': oldIso,
+              },
+              {
+                'id': 22,
+                'workspace_id': targetWs2,
+                'name': 'عميل النسخة 2',
+                'kind': 'customer',
+                'phone': '',
+                'notify_channel': 'none',
+                'archived': 0,
+                'deleted_at': '',
+                'created_at': oldIso,
+                'updated_at': oldIso,
+              },
+            ],
+          },
+        },
+      },
+      '/workspaces/$targetWs2/operations/OP-AFTER-BKP.json': {
+        'id': 'OP-AFTER-BKP',
+        'device_id': 'PEER-DEV-9',
+        'workspace_id': targetWs2,
+        'entity_type': 'account',
+        'entity_id': '23',
+        'op_type': 'create',
+        'version': 1,
+        'parent_op_id': '',
+        'payload': {
+          'id': 23,
+          'workspace_id': targetWs2,
+          'name': 'عميل من العمليات بعد النسخة',
+          'kind': 'customer',
+          'created_at': nowIso,
+          'updated_at': nowIso,
+        },
+        'device_time': nowIso,
+        'timestamp': nowIso,
+        'server_time': 1765000400000,
+      },
+    };
+
+    final outcome2 = await http.runWithClient(
+      () => AccountWorkspace.linkAccountOnly(
+        repo,
+        backendUrl: url,
+        account: account,
+      ),
+      () => fakeCloudWithChildren(store2),
+    );
+    expect(outcome2, AccountLinkOutcome.switched);
+    final accNames2 = (await repo.accounts()).map((a) => a.name).toSet();
+    expect(accNames2, contains('عميل النسخة 1'));
+    expect(accNames2, contains('عميل النسخة 2'));
+    expect(accNames2, contains('عميل من العمليات بعد النسخة'),
+        reason: 'تصفير pulledWatermarkMs مع backup.json يمنع فجوة العمليات');
+    expect(
+      await db.query(
+        'sync_meta',
+        where: 'key = ?',
+        whereArgs: ['atomic_sync_barrier:$targetWs2'],
+      ),
+      isEmpty,
+      reason: 'backup.json لا تزرع حاجز مزامنة من لقطة أخرى',
+    );
+  });
+
+  test(
+      'ACCT-06 عودة عضو سابق: عزل القاعدة السابقة للعضو ومنع فشل الاستيراد أو وراثة حاجز متضخم',
+      () async {
+    const memberWs = 'WS-RETURNING-MEM';
+    const memberAcc = FirebaseAccount(
+      uid: 'UID-MEM-77',
+      email: 'cashier.return@example.com',
+      displayName: 'كاشير عائد',
+      idToken: 'TOK-MEM-77',
+    );
+    final memberEmailKey = AccountWorkspace.emailToKey(memberAcc.email);
+    final nowIso = DateTime.now().toIso8601String();
+
+    // تهيئة بقايا قاعدة محلية سابقة للعضو على المساحة المستهدفة:
+    // - workspaceMode = member و selfRevoked = 1
+    // - حاجز مزامنة متضخم جداً (9999999999999) + سجل operations لاحق للقطة
+    // - صف جهاز is_owner = 0 ومستخدم كاشير محظور من importAll
+    await repo.bindWorkspaceId(memberWs);
+    await db.insert(
+      'sync_meta',
+      {'key': 'workspaceMode', 'value': 'standalone'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await db.insert(
+      'sync_meta',
+      {'key': 'selfRevoked', 'value': '1'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await db.insert(
+      'sync_meta',
+      {'key': 'atomic_sync_barrier:$memberWs', 'value': '9999999999999'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await db.insert(
+      'sync_meta',
+      {'key': 'snapshotThroughTs:$memberWs', 'value': '9999999999999'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await db.insert(
+      'sync_meta',
+      {'key': 'last_synced_cursor:$memberWs', 'value': '9999999999999'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await db.insert(
+      'sync_meta',
+      {'key': 'healedCompactedTs:$memberWs', 'value': '9999999999999'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await db.update(
+      'devices',
+      {'is_owner': 0, 'revoked_at': nowIso},
+      where: 'id = ?',
+      whereArgs: [repo.requireDeviceId],
+    );
+    await db.insert('users', {
+      'id': 41,
+      'workspace_id': memberWs,
+      'name': 'كاشير قديم',
+      'role': 'cashier',
+      'permissions': '',
+      'email': memberAcc.email,
+      'is_me': 1,
+      'active': 1,
+      'created_at': nowIso,
+      'updated_at': nowIso,
+    });
+    await db.insert('operations', {
+      'id': 'OP-POST-SNAP-MEM',
+      'device_id': 'DEV-OWNER-1',
+      'workspace_id': memberWs,
+      'entity_type': 'account',
+      'entity_id': '302',
+      'op_type': 'create',
+      'payload': '{"id":302,"name":"عميل بعد اللقطة"}',
+      'version': 1,
+      'parent_op_id': '',
+      'device_time': nowIso,
+      'timestamp': nowIso,
+      'server_time': 1765000600000,
+      'synced': 1,
+      'is_synced': 1,
+    });
+
+    final snapData = <String, Object?>{
+      'accounts': [
+        {
+          'id': 301,
+          'workspace_id': memberWs,
+          'name': 'عميل اللقطة السحابية',
+          'kind': 'customer',
+          'phone': '',
+          'notify_channel': 'none',
+          'archived': 0,
+          'deleted_at': '',
+          'created_at': nowIso,
+          'updated_at': nowIso,
+        },
+      ],
+    };
+
+    final store = <String, Object?>{
+      '/workspaces/_registry/user_workspaces/$memberEmailKey.json': {
+        memberWs: {
+          'workspaceId': memberWs,
+          'role': 'member',
+          'role_code': 'cashier',
+          'storeName': 'متجر العضو العائد',
+        },
+      },
+      '/workspaces/$memberWs/meta.json': {
+        'id': memberWs,
+        'owner_email': 'true.owner@example.com',
+        'storeName': 'متجر العضو العائد',
+      },
+      '/workspaces/$memberWs/snapshot.json': {
+        'serverWatermarkMs': 1765000300000,
+        'checksum': SnapshotApply.computeSnapshotChecksum(snapData),
+        'counts': SnapshotApply.computeTableCounts(snapData),
+        'data': snapData,
+      },
+      '/workspaces/$memberWs/operations/OP-POST-SNAP-MEM.json': {
+        'id': 'OP-POST-SNAP-MEM',
+        'device_id': 'DEV-OWNER-1',
+        'workspace_id': memberWs,
+        'entity_type': 'account',
+        'entity_id': '302',
+        'op_type': 'create',
+        'version': 1,
+        'parent_op_id': '',
+        'payload': {
+          'id': 302,
+          'workspace_id': memberWs,
+          'name': 'عميل بعد اللقطة',
+          'kind': 'customer',
+          'created_at': nowIso,
+          'updated_at': nowIso,
+        },
+        'device_time': nowIso,
+        'timestamp': nowIso,
+        'server_time': 1765000600000,
+      },
+    };
+
+    FirebaseAuthRest.primeAccountInMemory(memberAcc);
+    final outcome = await http.runWithClient(
+      () => AccountWorkspace.linkAccountOnly(
+        repo,
+        backendUrl: url,
+        account: memberAcc,
+        forceIsolateNewUser: true,
+      ),
+      () => fakeCloudWithChildren(store),
+    );
+
+    expect(outcome, AccountLinkOutcome.switched,
+        reason: 'عودة العضو يجب ألا تفشل داخل importAll بسبب بقايا جلسة العضوية');
+    expect(await repo.workspaceMode(), 'member');
+
+    final accNames = (await repo.accounts()).map((a) => a.name).toSet();
+    expect(accNames, contains('عميل اللقطة السحابية'));
+    expect(accNames, contains('عميل بعد اللقطة'),
+        reason: 'الحاجز المتضخم وسجل operations القديم للعضو لا يجوز أن يسببا فجوة سحب');
+
+    final barRow = (await db.query(
+      'sync_meta',
+      where: 'key = ?',
+      whereArgs: ['atomic_sync_barrier:$memberWs'],
+    ))
+        .single;
+    expect(barRow['value'], '1765000300000',
+        reason: 'يجب ضبط الحاجز من اللقطة السحابية وحدها لا من القاعدة السابقة للعضو');
+
+    expect(
+      await db.query(
+        'sync_meta',
+        where: 'key = ?',
+        whereArgs: ['selfRevoked'],
+      ),
+      isEmpty,
+    );
+    // عدم ترقية العضو لمالك أو الكتابة فوق meta.json في السحابة
+    final metaAfter = store['/workspaces/$memberWs/meta.json'] as Map;
+    expect(metaAfter['owner_email'], 'true.owner@example.com');
   });
 }

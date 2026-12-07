@@ -27,6 +27,7 @@ import 'cloud_firebase_transport.dart';
 import 'cloud_join.dart';
 import 'recovery_packet.dart';
 import 'recovery_wizard_logic.dart';
+import 'snapshot_apply.dart';
 import 'workspace_recovery.dart';
 import 'device_id.dart';
 import 'device_registry.dart';
@@ -1852,9 +1853,11 @@ class AccountWorkspace {
               ownerUid: account.uid,
               displayName: account.displayName,
             );
-            await _afterLink(repo, backendUrl, account, remoteWs)
-                .timeout(const Duration(seconds: 8), onTimeout: () {})
-                .catchError((_) {});
+            if (resolvedRole != 'member') {
+              await _afterLink(repo, backendUrl, account, remoteWs)
+                  .timeout(const Duration(seconds: 8), onTimeout: () {})
+                  .catchError((_) {});
+            }
           }
           // ⚠️ حاسم: طالما وُجدت مساحة سابقة (remoteWs) لهذا البريد/الحساب،
           // يُمنع منعاً باتاً المتابعة لربط المساحة المحلية الفارغة (localWs)
@@ -1961,17 +1964,32 @@ class AccountWorkspace {
     }
 
     // 1) سحب نسخة المساحة السابقة (backup.json) وكذلك فحص اللقطات (joinSnapshot.json / snapshot.json)
-    //    واختيار النسخة الأغنى بالبيانات المحاسبية لضمان عدم الاكتفاء بنسخة تأسيس أولية فارغة.
-    Map<String, Object?>? backupPulled;
+    //    مع ضبط مصدر كل نسخة والتحقق من تكامل اللقطات وفصل pulledWatermarkMs بدقة لكل مصدر:
+    //    - عند اختيار backup.json يظل pulledWatermarkMs = 0 دائماً (بلا تسرب من لقطة مرفوضة).
+    //    - عند اختيار snapshot.json أو joinSnapshot.json يُؤخذ pulledWatermarkMs من اللقطة المختارة وحدها.
+    _PulledWorkspaceCandidate? backupCandidate;
     try {
-      backupPulled = await AutoBackupService.pullWorkspaceBackup(repo,
+      final backupPulled = await AutoBackupService.pullWorkspaceBackup(repo,
           backendUrl: backendUrl, workspaceId: toWorkspaceId);
+      if (backupPulled != null) {
+        final bCount = _countPayloadRecords(backupPulled);
+        final bFreshness = CloudJoin.parseSyncMs(
+          backupPulled['created_at'] ?? backupPulled['updatedAt'],
+        );
+        backupCandidate = _PulledWorkspaceCandidate(
+          sourceName: 'backup.json',
+          payload: backupPulled,
+          recordCount: bCount,
+          watermarkMs: 0,
+          freshnessMs: bFreshness,
+          isAtomicSnapshot: false,
+        );
+      }
     } catch (_) {
-      backupPulled = null;
+      backupCandidate = null;
     }
 
-    Map<String, Object?>? snapPulled;
-    var pulledWatermarkMs = 0;
+    _PulledWorkspaceCandidate? bestSnap;
     for (final snapName in const ['joinSnapshot.json', 'snapshot.json']) {
       try {
         final snapRes = await _authedGet(
@@ -1983,24 +2001,93 @@ class AccountWorkspace {
             snapRes.body.trim() != 'null') {
           final snapDecoded = jsonDecode(utf8.decode(snapRes.bodyBytes));
           if (snapDecoded is Map) {
-            final wm = CloudJoin.extractSnapshotWatermarkMs(snapDecoded);
-            final dataMap = snapDecoded['data'] is Map
-                ? snapDecoded['data']
-                : ((snapDecoded['accounts'] != null ||
-                        snapDecoded['settings'] != null)
-                    ? snapDecoded
-                    : null);
-            if (dataMap is Map && dataMap.isNotEmpty) {
-              final candidate = <String, Object?>{
+            final payloadEnvelope = snapDecoded['payload'] is Map
+                ? snapDecoded['payload'] as Map
+                : null;
+            final rawDataMap = payloadEnvelope?['data'] is Map
+                ? payloadEnvelope!['data']
+                : (snapDecoded['data'] is Map
+                    ? snapDecoded['data']
+                    : ((snapDecoded['accounts'] != null ||
+                            snapDecoded['items'] != null ||
+                            snapDecoded['transactions'] != null ||
+                            snapDecoded['settings'] != null)
+                        ? snapDecoded
+                        : null));
+            if (rawDataMap is Map && rawDataMap.isNotEmpty) {
+              final dataMap = Map<String, Object?>.from(rawDataMap);
+              final expectedChecksum =
+                  '${snapDecoded['checksum'] ?? payloadEnvelope?['checksum'] ?? ''}'
+                      .trim();
+              final countsRaw =
+                  snapDecoded['counts'] ?? payloadEnvelope?['counts'];
+              final expectedCounts = countsRaw is Map
+                  ? <String, int>{
+                      for (final e in countsRaw.entries)
+                        if (e.value is num)
+                          '${e.key}': (e.value as num).toInt(),
+                    }
+                  : null;
+              if (expectedChecksum.isNotEmpty ||
+                  (expectedCounts != null && expectedCounts.isNotEmpty)) {
+                try {
+                  SnapshotApply.verifySnapshotIntegrity(
+                    dataMap,
+                    expectedChecksum: expectedChecksum,
+                    expectedCounts: expectedCounts,
+                  );
+                } catch (_) {
+                  // رفض أي لقطة تالفة أو متلاعب ببصمتها وعدم اعتماد بياناتها أو خطها الزمني.
+                  continue;
+                }
+              }
+
+              var wm = CloudJoin.extractSnapshotWatermarkMs(snapDecoded);
+              if (wm == 0 && payloadEnvelope != null) {
+                wm = CloudJoin.extractSnapshotWatermarkMs(payloadEnvelope);
+              }
+              final freshness = wm > 0
+                  ? wm
+                  : CloudJoin.parseSyncMs(
+                      snapDecoded['createdAt'] ??
+                          snapDecoded['created_at'] ??
+                          payloadEnvelope?['created_at'],
+                    );
+              final candidatePayload = <String, Object?>{
                 'format': 'nexora-backup',
-                'data': Map<String, Object?>.from(dataMap),
+                'data': dataMap,
               };
-              if (_countPayloadRecords(candidate) >
-                  _countPayloadRecords(snapPulled)) {
-                snapPulled = candidate;
-                if (wm > pulledWatermarkMs) pulledWatermarkMs = wm;
-              } else if (pulledWatermarkMs == 0 && wm > 0) {
-                pulledWatermarkMs = wm;
+              final cand = _PulledWorkspaceCandidate(
+                sourceName: snapName,
+                payload: candidatePayload,
+                recordCount: _countPayloadRecords(candidatePayload),
+                watermarkMs: wm,
+                freshnessMs: freshness,
+                isAtomicSnapshot: true,
+              );
+
+              if (bestSnap == null) {
+                bestSnap = cand;
+              } else if (cand.recordCount > 0 && bestSnap.recordCount == 0) {
+                bestSnap = cand;
+              } else if (cand.recordCount == 0 && bestSnap.recordCount > 0) {
+                // الاحتفاظ باللقطة غير الفارغة
+              } else if (cand.freshnessMs > 0 && bestSnap.freshnessMs > 0) {
+                if (cand.freshnessMs > bestSnap.freshnessMs ||
+                    (cand.freshnessMs == bestSnap.freshnessMs &&
+                        (cand.recordCount > bestSnap.recordCount ||
+                            (cand.recordCount == bestSnap.recordCount &&
+                                cand.sourceName == 'snapshot.json' &&
+                                bestSnap.sourceName != 'snapshot.json')))) {
+                  bestSnap = cand;
+                }
+              } else if (cand.recordCount > bestSnap.recordCount ||
+                  (cand.recordCount == bestSnap.recordCount &&
+                      (cand.watermarkMs > bestSnap.watermarkMs ||
+                          (cand.watermarkMs == bestSnap.watermarkMs &&
+                              cand.sourceName == 'snapshot.json' &&
+                              bestSnap.sourceName != 'snapshot.json')))) {
+                bestSnap = cand;
               }
             }
           }
@@ -2008,27 +2095,47 @@ class AccountWorkspace {
       } catch (_) {}
     }
 
-    Map<String, Object?>? pulled = backupPulled;
-    if (snapPulled != null) {
-      if (pulled == null ||
-          _countPayloadRecords(snapPulled) > _countPayloadRecords(pulled)) {
-        // دمج إعدادات backupPulled داخل snapPulled إن كانت اللقطة لا تحتوي على بعض الإعدادات
-        if (pulled != null &&
-            pulled['data'] is Map &&
-            snapPulled['data'] is Map) {
-          final bData = pulled['data'] as Map;
-          final sData = Map<String, Object?>.from(snapPulled['data'] as Map);
-          if (sData['settings'] == null && bData['settings'] != null) {
-            sData['settings'] = bData['settings'];
-          }
-          pulled = {
-            'format': 'nexora-backup',
-            'data': sData,
-          };
-        } else {
-          pulled = snapPulled;
-        }
+    _PulledWorkspaceCandidate? chosenCandidate;
+    if (backupCandidate == null) {
+      chosenCandidate = bestSnap;
+    } else if (bestSnap == null) {
+      chosenCandidate = backupCandidate;
+    } else if (backupCandidate.recordCount == 0 && bestSnap.recordCount > 0) {
+      chosenCandidate = bestSnap;
+    } else if (bestSnap.recordCount == 0 && backupCandidate.recordCount > 0) {
+      chosenCandidate = backupCandidate;
+    } else if (bestSnap.recordCount > backupCandidate.recordCount) {
+      chosenCandidate = bestSnap;
+    } else if (bestSnap.recordCount == backupCandidate.recordCount) {
+      chosenCandidate =
+          bestSnap.watermarkMs > 0 ? bestSnap : backupCandidate;
+    } else {
+      // backup.json تحتوي سجلات أكثر: تُختار مع إبقاء pulledWatermarkMs = 0 دائماً
+      // منعاً لتسرب حاجز اللقطة الأقدم أو المقارنة بساعة جهاز محلي غير متزامنة.
+      chosenCandidate = backupCandidate;
+    }
+
+    Map<String, Object?>? pulled = chosenCandidate?.payload;
+    var pulledWatermarkMs =
+        (chosenCandidate != null && chosenCandidate.isAtomicSnapshot)
+            ? chosenCandidate.watermarkMs
+            : 0;
+    if (chosenCandidate != null &&
+        chosenCandidate.isAtomicSnapshot &&
+        backupCandidate != null &&
+        backupCandidate.payload['data'] is Map &&
+        pulled != null &&
+        pulled['data'] is Map) {
+      // دمج إعدادات backup.json داخل اللقطة المختارة إن افتقدت الإعدادات، مع إبقاء pulledWatermarkMs من اللقطة نفسها.
+      final bData = backupCandidate.payload['data'] as Map;
+      final sData = Map<String, Object?>.from(pulled['data'] as Map);
+      if (sData['settings'] == null && bData['settings'] != null) {
+        sData['settings'] = bData['settings'];
       }
+      pulled = {
+        'format': 'nexora-backup',
+        'data': sData,
+      };
     }
 
     // قراءة meta.json و subscription.json للمساحة السابقة (لاسترجاع اسم المنشأة والعنوان والهاتف والعملة).
@@ -2183,18 +2290,100 @@ class AccountWorkspace {
         await AppDatabase.instance.openForWorkspace(toWorkspaceId);
       }
       final db = await repo.database;
+      var priorTargetMode = '';
+      var priorSelfRevoked = false;
+      try {
+        final metaRows = await db.query(
+          'sync_meta',
+          columns: ['key', 'value'],
+          where: "key IN ('workspaceMode', 'selfRevoked')",
+        );
+        for (final r in metaRows) {
+          final k = '${r['key'] ?? ''}'.trim();
+          final v = '${r['value'] ?? ''}'.trim().toLowerCase();
+          if (k == 'workspaceMode') priorTargetMode = v;
+          if (k == 'selfRevoked' && v == '1') priorSelfRevoked = true;
+        }
+      } catch (_) {}
+      final isPriorMemberOrRevokedDb =
+          priorTargetMode == 'member' || priorSelfRevoked;
+      final effectiveHasExistingLocal =
+          hasExistingLocalTargetDb && !isPriorMemberOrRevokedDb;
+
       final pulledRecordsCount = _countPayloadRecords(pulled);
       final shouldImportPulled = pulled != null &&
           (repo.hasCustomDatabaseProvider ||
-              !hasExistingLocalTargetDb ||
+              !effectiveHasExistingLocal ||
               pulledRecordsCount >= existingLocalRecordsCount);
 
       if (shouldImportPulled) {
+        final preserveOps =
+            pulledWatermarkMs > 0 && !isPriorMemberOrRevokedDb;
         await FactoryReset.wipeAccountingTables(
           db,
-          preserveOperations:
-              fromWorkspaceId == toWorkspaceId || pulledWatermarkMs > 0,
+          preserveOperations: preserveOps,
         );
+        if (preserveOps && pulledWatermarkMs > 0) {
+          try {
+            await db.delete(
+              'operations',
+              where: 'workspace_id = ? AND server_time > ?',
+              whereArgs: [toWorkspaceId, pulledWatermarkMs],
+            );
+          } catch (_) {}
+        }
+        // فصل تام عن أي قاعدة محلية سابقة للعضو: مسح الحواجز والمؤشرات وقيود العضو القديمة
+        // قبل الاستيراد لمنع BackupImportException أو وراثة حاجز مزامنة قديم متضخم.
+        try {
+          await db.delete(
+            'sync_meta',
+            where: 'key IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            whereArgs: [
+              'atomic_sync_barrier:$toWorkspaceId',
+              'atomic_sync_barrier',
+              'snapshotThroughTs:$toWorkspaceId',
+              'snapshotThroughTs',
+              'last_synced_cursor:$toWorkspaceId',
+              'last_synced_cursor_key:$toWorkspaceId',
+              'last_synced_cursor',
+              'lastCloudTs:$toWorkspaceId',
+              'healedCompactedTs:$toWorkspaceId',
+              'selfRevoked',
+              'demotedToAgentBy',
+            ],
+          );
+        } catch (_) {}
+        try {
+          await db.delete(
+            'sync_quarantine',
+            where: 'workspace_id = ?',
+            whereArgs: [toWorkspaceId],
+          );
+        } catch (_) {}
+        try {
+          await db.insert(
+            'sync_meta',
+            {'key': 'workspaceMode', 'value': 'standalone'},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          await db.delete('user_permissions');
+          await db.delete('users');
+          // تأمين صف الجهاز المحلي مؤقتاً أثناء الاستيراد لمنع رفض importAll بسبب بقايا is_owner=0 أو الطرد في جلسة سابقة.
+          final ourDevId = repo.requireDeviceId;
+          if (ourDevId.isNotEmpty) {
+            await db.update(
+              'devices',
+              {
+                'is_owner': 1,
+                'is_paired': 1,
+                'revoked_at': '',
+                'expelled_at': '',
+              },
+              where: 'id = ?',
+              whereArgs: [ourDevId],
+            );
+          }
+        } catch (_) {}
       }
 
       // 4) ترحيل المساحة ثم استيراد بياناتها (مع السماح باختلاف بصمة الجهاز بعد إعادة التثبيت).
@@ -2240,25 +2429,27 @@ class AccountWorkspace {
             'account.name', ['owner_name', 'clientName', 'client_name']);
       }
 
-      // تثبيت حاجز المزامنة الذري إذا استُوردت لقطة ذات خط أساس زمني؛
-      // يمنع إعادة سحب وتطبيق الأرشيف التاريخي القديم (منع تضاعف المخزون ورأس المال).
-      var existingBarrierMs = 0;
-      try {
-        final bRows = await db.query(
-          'sync_meta',
-          columns: ['value'],
-          where: 'key = ?',
-          whereArgs: ['atomic_sync_barrier:$toWorkspaceId'],
-          limit: 1,
-        );
-        if (bRows.isNotEmpty) {
-          existingBarrierMs = CloudJoin.parseSyncMs(bRows.first['value']);
-        }
-      } catch (_) {}
-      final effectiveBarrierMs =
-          (shouldImportPulled && pulledWatermarkMs > existingBarrierMs)
-              ? pulledWatermarkMs
-              : existingBarrierMs;
+      // تثبيت حاجز المزامنة الذري حصرياً من المصدر السحابي المستورد (دون وراثة من قاعدة سابقة للعضو)؛
+      // وعند عدم استيراد بيانات سحابية (إعادة استخدام قاعدة مالك محلية قائمة) يُحفظ حاجزها الحالي كما هو.
+      final int effectiveBarrierMs;
+      if (shouldImportPulled) {
+        effectiveBarrierMs = pulledWatermarkMs;
+      } else {
+        var existingBarrierMs = 0;
+        try {
+          final bRows = await db.query(
+            'sync_meta',
+            columns: ['value'],
+            where: 'key = ?',
+            whereArgs: ['atomic_sync_barrier:$toWorkspaceId'],
+            limit: 1,
+          );
+          if (bRows.isNotEmpty) {
+            existingBarrierMs = CloudJoin.parseSyncMs(bRows.first['value']);
+          }
+        } catch (_) {}
+        effectiveBarrierMs = existingBarrierMs;
+      }
 
       if (effectiveBarrierMs > 0) {
         try {
@@ -2294,23 +2485,62 @@ class AccountWorkspace {
             },
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
+          if (shouldImportPulled) {
+            await db.insert(
+              'sync_meta',
+              {
+                'key': 'healedCompactedTs:$toWorkspaceId',
+                'value': '$effectiveBarrierMs',
+              },
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          }
         } catch (_) {}
-      } else {
-        // مساحة سحابية أولية بدون لقطة معتمدة: نصفر المؤشر لسحب عملياتها من البداية
+      } else if (shouldImportPulled) {
+        // مساحة سحابية بدون لقطة ذات خط أساس (مثل backup.json): تصفير الحواجز والمؤشرات لسحب العمليات من البداية
         try {
           await db.delete(
             'sync_meta',
-            where: 'key IN (?, ?, ?)',
+            where: 'key IN (?, ?, ?, ?, ?, ?, ?, ?, ?)',
             whereArgs: [
+              'atomic_sync_barrier:$toWorkspaceId',
+              'atomic_sync_barrier',
+              'snapshotThroughTs:$toWorkspaceId',
+              'snapshotThroughTs',
               'last_synced_cursor:$toWorkspaceId',
+              'last_synced_cursor_key:$toWorkspaceId',
               'last_synced_cursor',
               'lastCloudTs:$toWorkspaceId',
+              'healedCompactedTs:$toWorkspaceId',
             ],
           );
         } catch (_) {}
       }
 
-      // سحب العمليات اللاحقة لخط الأساس (أو الكل إذا لم تكن هناك لقطة ذات حاجز)
+      // تثبيت وضع العضوية/الملكية قبل السحب حتى تعمل قواعد الحماية والمسؤوليات بدقة أثناء Pull/Roster.
+      final targetWsMode = resolvedRole == 'member' ? 'member' : 'host';
+      try {
+        await db.insert(
+          'sync_meta',
+          {'key': 'workspaceMode', 'value': targetWsMode},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        final ourDevId = repo.requireDeviceId;
+        if (resolvedRole == 'member' && ourDevId.isNotEmpty) {
+          await db.update(
+            'devices',
+            {'is_owner': 0},
+            where: 'id = ?',
+            whereArgs: [ourDevId],
+          );
+        }
+      } catch (_) {}
+      if (resolvedRole != 'member') {
+        await repo.checkAndAutoPromoteManager();
+        await repo.restoreManagerOwnership(syncToCloud: false);
+      }
+
+      // سحب العمليات اللاحقة لخط الأساس (أو الكل إذا استُوردت نسخة بلا حاجز)
       try {
         await CloudFirebaseTransport(
           repo: repo,
@@ -2320,8 +2550,8 @@ class AccountWorkspace {
           idTokenProvider: () => FirebaseAuthRest.cloudIdToken(),
         )
             .pull(
-              forceFullSync: effectiveBarrierMs == 0,
-              resetCursor: effectiveBarrierMs == 0,
+              forceFullSync: shouldImportPulled && effectiveBarrierMs == 0,
+              resetCursor: shouldImportPulled && effectiveBarrierMs == 0,
             )
             .timeout(const Duration(seconds: 25));
       } catch (_) {}
@@ -2336,8 +2566,7 @@ class AccountWorkspace {
         ).timeout(const Duration(seconds: 8));
       } catch (_) {}
 
-      // 5) هوية سحابية مستقلة مقترنة بالمساحة الجديدة، مع تثبيت وضع العضوية قبل حفظ الجلسة.
-      final targetWsMode = resolvedRole == 'member' ? 'member' : 'host';
+      // 5) هوية سحابية مستقلة مقترنة بالمساحة الجديدة، مع تثبيت وضع العضوية والصلاحيات.
       try {
         await db.insert(
           'sync_meta',
@@ -2425,6 +2654,17 @@ class AccountWorkspace {
     }
     try {
       await repo.importAll(backupData, allowCrossFingerprint: true);
+      final origMode = '${backupData['workspace_mode'] ?? ''}'.trim();
+      if (origMode.isNotEmpty) {
+        try {
+          final db = await repo.database;
+          await db.insert(
+            'sync_meta',
+            {'key': 'workspaceMode', 'value': origMode},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        } catch (_) {}
+      }
       return AccountLinkOutcome.switchRestored;
     } catch (e) {
       debugPrint('AccountWorkspace: تعذّر استرجاع النسخة: $e');
@@ -2744,6 +2984,7 @@ class AccountWorkspace {
   /// كافة حقول التسجيل الإلزامية (الاسم التجاري، الهاتف، البريد، النشاط، العملة).
   static Future<void> _afterLink(Repo repo, String backendUrl,
       FirebaseAccount account, String workspaceId) async {
+    if (await repo.workspaceMode() == 'member') return;
     final previousUid = FirebaseAuthRest.anonymousUid;
     await FirebaseAuthRest.saveSession(repo, account);
     final st = await repo.settings();
@@ -4142,4 +4383,22 @@ class AccountWorkspace {
       deleteDbFile: deleteLocalDbFile,
     );
   }
+}
+
+class _PulledWorkspaceCandidate {
+  const _PulledWorkspaceCandidate({
+    required this.sourceName,
+    required this.payload,
+    required this.recordCount,
+    required this.watermarkMs,
+    required this.freshnessMs,
+    required this.isAtomicSnapshot,
+  });
+
+  final String sourceName;
+  final Map<String, Object?> payload;
+  final int recordCount;
+  final int watermarkMs;
+  final int freshnessMs;
+  final bool isAtomicSnapshot;
 }

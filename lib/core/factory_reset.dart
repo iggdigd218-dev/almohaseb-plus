@@ -59,16 +59,26 @@ class FactoryReset {
     var wiped = 0;
     for (final table in kAccountingTables) {
       if (preserveOperations && table == 'operations') {
+        await AppDatabase.ensureOperationsPreSnapshotColumn(db);
         try {
           await db.update(
             'operations',
-            {'synced': 1, 'is_synced': 1},
-            where: 'synced = 0 OR is_synced = 0',
+            {'synced': 1, 'is_synced': 1, 'is_pre_snapshot': 1},
+            where:
+                'synced = 0 OR is_synced = 0 OR COALESCE(is_pre_snapshot, 0) = 0',
           );
         } catch (_) {
           try {
-            await db.update('operations', {'synced': 1}, where: 'synced = 0');
-          } catch (_) {}
+            await db.update(
+              'operations',
+              {'synced': 1, 'is_pre_snapshot': 1},
+              where: 'synced = 0 OR COALESCE(is_pre_snapshot, 0) = 0',
+            );
+          } catch (_) {
+            try {
+              await db.update('operations', {'synced': 1}, where: 'synced = 0');
+            } catch (_) {}
+          }
         }
         continue;
       }

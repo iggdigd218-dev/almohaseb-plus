@@ -898,11 +898,25 @@ extension ApplyRemoteOp on Repo {
 
     final existing = await txn.query(table,
         where: '$primaryKey = ?', whereArgs: [op.entityId], limit: 1);
-    final latest = await txn.query('operations',
-        where: 'entity_type = ? AND entity_id = ?',
-        whereArgs: [op.entityType.name, op.entityId],
-        orderBy: 'version DESC, timestamp DESC',
-        limit: 1);
+    List<Map<String, Object?>> latest;
+    try {
+      latest = await txn.query('operations',
+          where:
+              'entity_type = ? AND entity_id = ? AND COALESCE(is_pre_snapshot, 0) = 0',
+          whereArgs: [op.entityType.name, op.entityId],
+          orderBy: 'version DESC, timestamp DESC',
+          limit: 1);
+    } on DatabaseException catch (e) {
+      if ('$e'.contains('is_pre_snapshot')) {
+        latest = await txn.query('operations',
+            where: 'entity_type = ? AND entity_id = ?',
+            whereArgs: [op.entityType.name, op.entityId],
+            orderBy: 'version DESC, timestamp DESC',
+            limit: 1);
+      } else {
+        rethrow;
+      }
+    }
     final localLatest =
         latest.isEmpty ? null : SyncOperation.fromMap(latest.first);
 
@@ -2738,9 +2752,45 @@ extension ApplyRemoteOp on Repo {
   }) async {
     var fixed = 0;
     try {
+      int parseSyncMs(Object? v) {
+        if (v is int && v > 0) return v;
+        if (v is num && v > 0) return v.toInt();
+        if (v is String) {
+          final s = v.trim();
+          if (s.isEmpty) return 0;
+          final asInt = int.tryParse(s);
+          if (asInt != null && asInt > 0) return asInt;
+          final dt = safeParseNullableDateTime(s);
+          if (dt != null && dt.millisecondsSinceEpoch > 0) {
+            return dt.millisecondsSinceEpoch;
+          }
+        }
+        return 0;
+      }
+
+      final barrierByWs = <String, int>{};
+      try {
+        final metaRows = await db.query(
+          'sync_meta',
+          columns: ['key', 'value'],
+          where:
+              "key LIKE 'atomic_sync_barrier:%' OR key LIKE 'snapshotThroughTs:%'",
+        );
+        for (final mr in metaRows) {
+          final k = '${mr['key'] ?? ''}'.trim();
+          final colon = k.indexOf(':');
+          if (colon <= 0 || colon >= k.length - 1) continue;
+          final wsKey = k.substring(colon + 1).trim();
+          final ms = parseSyncMs(mr['value']);
+          if (wsKey.isNotEmpty && ms > (barrierByWs[wsKey] ?? 0)) {
+            barrierByWs[wsKey] = ms;
+          }
+        }
+      } catch (_) {}
+
       final itemRows = await db.query(
         'items',
-        columns: ['id', 'quantity', 'updated_at'],
+        columns: ['id', 'workspace_id', 'quantity', 'updated_at'],
         where:
             "(is_deleted = 0 OR is_deleted IS NULL) AND (deleted_at IS NULL OR deleted_at = '')",
       );
@@ -2751,18 +2801,39 @@ extension ApplyRemoteOp on Repo {
         final itemId = itemRow['id'] as int?;
         if (itemId == null) continue;
         final currentQty = (itemRow['quantity'] as num?)?.toDouble() ?? 0.0;
+        final itemWs = '${itemRow['workspace_id'] ?? 'default'}'.trim();
+        final barrierMs = barrierByWs[itemWs] ??
+            barrierByWs['default'] ??
+            (barrierByWs.length == 1 ? barrierByWs.values.first : 0);
 
-        // 1. سجل عمليات الصنف: الكمية الافتتاحية عند الإنشاء وآخر كمية مرفوعة صريحة
+        // 1. سجل عمليات الصنف: الكمية الافتتاحية الصريحة عند الإنشاء وآخر كمية صريحة معدّلة
+        // (باستثناء عمليات ما قبل اللقطة is_pre_snapshot = 1، وبلا استنتاج وهمي من __stock_move_delta).
         double? initialCreateQty;
-        double? latestOpQty;
+        double? latestExplicitQty;
         try {
-          final itemOps = await db.query(
-            'operations',
-            columns: ['op_type', 'payload', 'version'],
-            where: "entity_type = 'item' AND entity_id = ?",
-            whereArgs: ['$itemId'],
-            orderBy: 'version ASC, timestamp ASC',
-          );
+          List<Map<String, Object?>> itemOps;
+          try {
+            itemOps = await db.query(
+              'operations',
+              columns: ['op_type', 'payload', 'version'],
+              where:
+                  "entity_type = 'item' AND entity_id = ? AND COALESCE(is_pre_snapshot, 0) = 0",
+              whereArgs: ['$itemId'],
+              orderBy: 'version ASC, timestamp ASC',
+            );
+          } on DatabaseException catch (e) {
+            if ('$e'.contains('is_pre_snapshot')) {
+              itemOps = await db.query(
+                'operations',
+                columns: ['op_type', 'payload', 'version'],
+                where: "entity_type = 'item' AND entity_id = ?",
+                whereArgs: ['$itemId'],
+                orderBy: 'version ASC, timestamp ASC',
+              );
+            } else {
+              rethrow;
+            }
+          }
           for (final opRow in itemOps) {
             final opType = '${opRow['op_type'] ?? ''}';
             final rawPayload = '${opRow['payload'] ?? ''}';
@@ -2776,14 +2847,13 @@ extension ApplyRemoteOp on Repo {
                         decoded['__from_stock_move_delete'] != null;
                 if (opType == 'create' && initialCreateQty == null) {
                   initialCreateQty = q;
-                } else if (initialCreateQty == null &&
-                    isCompanionMoveOp &&
-                    decoded['__stock_move_delta'] is num) {
-                  final d = (decoded['__stock_move_delta'] as num).toDouble();
-                  initialCreateQty = q - d;
                 }
-                if (!isCompanionMoveOp) {
-                  latestOpQty = q;
+                final isExplicitQtyEdit = opType == 'create' ||
+                    decoded['__qty_changed'] == 1 ||
+                    decoded['__qty_changed'] == true ||
+                    decoded['__reconciled'] == true;
+                if (!isCompanionMoveOp && isExplicitQtyEdit) {
+                  latestExplicitQty = q;
                 }
               }
             }
@@ -2791,6 +2861,8 @@ extension ApplyRemoteOp on Repo {
         } catch (_) {}
 
         // 2. حركات المخزون الفعلية: طيّ زمني + مجموعا البيع والإرجاع للتغطية
+        // إذا كان الجهاز يعمل انطلاقاً من لقطة ذرية (barrierMs > 0) ولم يُنشأ الصنف بعدها،
+        // تُستبعد الحركات السابقة للحاجز لأن رصيد اللقطة يشملها أصلاً.
         final moves = await db.query(
           'stock_moves',
           columns: ['kind', 'quantity', 'date', 'created_at'],
@@ -2804,19 +2876,26 @@ extension ApplyRemoteOp on Repo {
         var running = initialCreateQty ?? 0.0;
         var moveSalesSum = 0.0;
         var moveReturnsSum = 0.0;
+        final requirePostBarrierMoves =
+            barrierMs > 0 && initialCreateQty == null;
         for (final m in moves) {
           final k = '${m['kind'] ?? 'sale'}'.trim();
           final mq = (m['quantity'] as num?)?.toDouble() ?? 0.0;
+          final moveDt = safeParseNullableDateTime(m['created_at']) ??
+              safeParseNullableDateTime(m['date']);
+          final moveMs = moveDt?.millisecondsSinceEpoch ??
+              parseSyncMs(m['created_at']);
+          if (requirePostBarrierMoves && moveMs <= barrierMs) {
+            continue;
+          }
           if (k == 'adjust') {
             running = mq;
             hasAdjust = true;
             // الجرد المطلق (adjust) يطوي كل ما سبقه؛ نحتسب فقط المبيعات والمرتجعات اللاحقة له
             moveSalesSum = 0.0;
             moveReturnsSum = 0.0;
-            final adjDt = safeParseNullableDateTime(m['created_at']) ??
-                safeParseNullableDateTime(m['date']);
-            if (adjDt != null && adjDt.millisecondsSinceEpoch > lastAdjustMs) {
-              lastAdjustMs = adjDt.millisecondsSinceEpoch;
+            if (moveMs > lastAdjustMs) {
+              lastAdjustMs = moveMs;
             }
           } else if (k == 'purchase' || k == 'return' || k == 'returnIn') {
             running += mq;
@@ -2902,11 +2981,12 @@ extension ApplyRemoteOp on Repo {
           if ((currentQty - target).abs() > 0.0001) {
             reconciledQty = target;
           }
-        } else if (initialCreateQty == null &&
-            latestOpQty != null &&
+        } else if (barrierMs == 0 &&
+            initialCreateQty == null &&
+            latestExplicitQty != null &&
             (txSold + txReturned) <= 0.0001 &&
-            (currentQty - latestOpQty).abs() > 0.0001) {
-          reconciledQty = latestOpQty;
+            (currentQty - latestExplicitQty).abs() > 0.0001) {
+          reconciledQty = latestExplicitQty;
         }
 
         if (reconciledQty != null &&

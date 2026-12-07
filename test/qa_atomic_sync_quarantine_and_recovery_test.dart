@@ -11,6 +11,7 @@ import 'package:nexora_app/data/backup_engine.dart';
 import 'package:nexora_app/data/repository.dart';
 import 'package:nexora_app/data/sync/apply_remote.dart';
 import 'package:nexora_app/data/sync/catalog_recovery_service.dart';
+import 'package:nexora_app/data/sync/catalog_sync_guard.dart';
 import 'package:nexora_app/data/sync/cloud_firebase_transport.dart';
 import 'package:nexora_app/data/sync/cloud_join.dart';
 import 'package:nexora_app/data/sync/conflict_resolver.dart';
@@ -761,5 +762,859 @@ void main() {
     // الكمية النهائية = 10 (اللقطة النظيفة) + 5 (الحركة الشرعية اللاحقة فقط) = 15 (وليس 35!)
     final item7 = (await dbB.query('items', where: 'id = 7')).single;
     expect((item7['quantity'] as num).toDouble(), 15.0);
+  });
+
+  test(
+      'BARRIER-02: عزل operations السابقة للقطة (is_pre_snapshot) يمنع تلوث reconcileInventoryQuantities وحجب التحديثات مع بقاء عدم التكرار',
+      () async {
+    const ws = 'WS-PRE-SNAP-ISO';
+    await repoB.bindWorkspaceId(ws);
+    final oldTs = now.subtract(const Duration(days: 2)).toIso8601String();
+
+    // عمليات سابقة للانضمام/الانفصال (إحداها متزامنة والأخرى معلقة) لصنف يحمل نفس المعرّف 7
+    // بكمية قديمة (99) وإصدار مرتفع (5) — لا يجوز أن تطغى على لقطة المنشأة بعد الانضمام.
+    await dbB.insert('operations', {
+      'id': 'pre-snap-item-7-create',
+      'device_id': repoB.requireDeviceId,
+      'workspace_id': ws,
+      'entity_type': 'item',
+      'entity_id': '7',
+      'op_type': 'create',
+      'payload': '{"id":7,"name":"صنف قديم قبل الانفصال","quantity":99.0}',
+      'version': 1,
+      'parent_op_id': '',
+      'device_time': oldTs,
+      'timestamp': oldTs,
+      'synced': 1,
+      'is_synced': 1,
+    });
+    await dbB.insert('operations', {
+      'id': 'pre-snap-item-7-upd',
+      'device_id': repoB.requireDeviceId,
+      'workspace_id': ws,
+      'entity_type': 'item',
+      'entity_id': '7',
+      'op_type': 'update',
+      'payload': '{"id":7,"name":"صنف قديم معدل","quantity":88.0}',
+      'version': 5,
+      'parent_op_id': '',
+      'device_time': oldTs,
+      'timestamp': oldTs,
+      'synced': 0,
+      'is_synced': 0,
+    });
+
+    final snap = <String, Object?>{
+      'workspaces': [
+        {'id': ws, 'name': 'متجر البداية النظيفة'}
+      ],
+      'items': [
+        {
+          'id': 7,
+          'workspace_id': ws,
+          'name': 'سماعة الملك',
+          'buy_price': 1000.0,
+          'sell_price': 1500.0,
+          'quantity': 10.0,
+          'created_at': now.toIso8601String(),
+          'updated_at': now.toIso8601String(),
+        }
+      ],
+      'stock_moves': [
+        {
+          'id': 501,
+          'workspace_id': ws,
+          'item_id': 7,
+          'kind': 'sale',
+          'quantity': 2.0,
+          'unit_price': 1500.0,
+          'date': now.toIso8601String(),
+          'created_at': now.toIso8601String(),
+        }
+      ],
+    };
+
+    await SnapshotApply.applySnapshot(
+      () async => dbB,
+      repoB.requireDeviceId,
+      snap,
+      serverWatermarkMs: 1765000500000,
+    );
+
+    // 1) كلا السجلين بقي محفوظاً وموسوماً كـ synced=1 و is_pre_snapshot=1 (بما فيها السجل السابق synced=1)
+    final preOps = await dbB.query('operations', orderBy: 'version ASC');
+    expect(preOps, hasLength(2));
+    for (final r in preOps) {
+      expect(r['synced'], 1);
+      expect(r['is_synced'], 1);
+      expect(r['is_pre_snapshot'], 1);
+    }
+
+    // 2) مصالحة المخزون تتجاهل عمليات ما قبل اللقطة ولا تعيد الكمية من 10 إلى 99 أو 88 أو 97
+    final fixed = await ApplyRemoteOp.reconcileInventoryQuantities(dbB);
+    expect(fixed, 0);
+    final itemAfterReconcile =
+        (await dbB.query('items', where: 'id = 7')).single;
+    expect((itemAfterReconcile['quantity'] as num).toDouble(), 10.0);
+
+    // 3) عملية مكررة بنفس معرف ما قبل اللقطة لا تزال مرفوضة بفضل Idempotency
+    final replayOldOk = await dbB.transaction((txn) => repoB.applyRemoteOperation(
+          txn,
+          SyncOperation(
+            id: 'pre-snap-item-7-create',
+            deviceId: 'DEV-HOST',
+            workspaceId: ws,
+            userId: 1,
+            entityType: EntityKind.item,
+            entityId: '7',
+            opType: OpKind.create,
+            version: 1,
+            parentOpId: '',
+            payload: {'id': 7, 'name': 'إعادة مرفوضة', 'quantity': 99.0},
+            deviceTime: oldTs,
+            timestamp: oldTs,
+          ),
+          ConflictResolver(),
+        ));
+    expect(replayOldOk, isFalse);
+
+    // 4) تحديث شرعي لاحق بعد اللقطة بإصدار أقل (version: 1) لا يُحجب بإصدار ما قبل اللقطة (version: 5)
+    final postSnapTs = now.add(const Duration(minutes: 5)).toIso8601String();
+    final postSnapOk = await dbB.transaction((txn) => repoB.applyRemoteOperation(
+          txn,
+          SyncOperation(
+            id: 'post-snap-item-7-upd',
+            deviceId: 'DEV-HOST',
+            workspaceId: ws,
+            userId: 1,
+            entityType: EntityKind.item,
+            entityId: '7',
+            opType: OpKind.update,
+            version: 1,
+            parentOpId: '',
+            payload: {
+              'id': 7,
+              'workspace_id': ws,
+              'name': 'سماعة الملك — محدثة',
+              'quantity': 12.0,
+              'updated_at': postSnapTs,
+            },
+            deviceTime: postSnapTs,
+            timestamp: postSnapTs,
+          ),
+          ConflictResolver(),
+        ));
+    expect(postSnapOk, isTrue);
+    final itemAfterUpdate = (await dbB.query('items', where: 'id = 7')).single;
+    expect(itemAfterUpdate['name'], 'سماعة الملك — محدثة');
+    expect((itemAfterUpdate['quantity'] as num).toDouble(), 12.0);
+  });
+
+  test(
+      'GUARD-01: CatalogSyncGuard.healStubEntities لا يعدّل كتالوج أو كميات جهاز المالك أو المستقل نهائياً',
+      () async {
+    const ws = 'WS-GUARD-OWNER';
+    await repoA.bindWorkspaceId(ws);
+    await dbA.insert(
+      'sync_meta',
+      {'key': 'workspaceMode', 'value': 'host'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await dbA.update(
+      'devices',
+      {'is_owner': 1},
+      where: 'id = ?',
+      whereArgs: [repoA.requireDeviceId],
+    );
+    await dbA.insert('items', {
+      'id': 10,
+      'workspace_id': ws,
+      'name': 'صنف المدير الأصلي',
+      'buy_price': 100.0,
+      'sell_price': 150.0,
+      'quantity': 25.0,
+      'created_at': now.toIso8601String(),
+      'updated_at': now.toIso8601String(),
+    });
+
+    final staleData = <String, Object?>{
+      'workspaces': [
+        {'id': ws, 'name': 'منشأة المالك'}
+      ],
+      'items': [
+        {
+          'id': 10,
+          'workspace_id': ws,
+          'name': 'صنف قديم ملوث',
+          'buy_price': 100.0,
+          'sell_price': 150.0,
+          'quantity': 999.0,
+          'created_at': now.subtract(const Duration(days: 5)).toIso8601String(),
+          'updated_at': now.add(const Duration(days: 5)).toIso8601String(),
+        },
+        {
+          'id': 99,
+          'workspace_id': ws,
+          'name': 'صنف محذوف لدى المالك',
+          'buy_price': 10.0,
+          'sell_price': 20.0,
+          'quantity': 5.0,
+          'created_at': now.toIso8601String(),
+          'updated_at': now.toIso8601String(),
+        },
+      ],
+    };
+
+    final cloud = _AtomicMockCloud();
+    cloud.store['/workspaces/$ws/snapshot.json'] = {
+      'serverWatermarkMs': 1765000900000,
+      'checksum': SnapshotApply.computeSnapshotChecksum(staleData),
+      'counts': SnapshotApply.computeTableCounts(staleData),
+      'data': staleData,
+    };
+
+    final healed = await http.runWithClient(
+      () => CatalogSyncGuard.healStubEntities(
+        repo: repoA,
+        backendUrl: url,
+        workspaceId: ws,
+        forceCatalogCheck: true,
+      ),
+      cloud.client,
+    );
+
+    expect(healed, 0);
+    final item10 = (await dbA.query('items', where: 'id = 10')).single;
+    expect(item10['name'], 'صنف المدير الأصلي');
+    expect((item10['quantity'] as num).toDouble(), 25.0);
+    expect(await dbA.query('items', where: 'id = 99'), isEmpty);
+  });
+
+  test(
+      'GUARD-02: healStubEntities يختار اللقطة الأحدث، يرفض البصمة المزوّرة، ويحمي التعديلات المعلقة والأحدث والكمية الحية والمحذوفات',
+      () async {
+    const ws = 'WS-GUARD-MEM';
+    await repoB.bindWorkspaceId(ws);
+    await dbB.insert(
+      'sync_meta',
+      {'key': 'workspaceMode', 'value': 'member'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await dbB.update(
+      'devices',
+      {'is_owner': 0},
+      where: 'id = ?',
+      whereArgs: [repoB.requireDeviceId],
+    );
+    const barrierMs = 1765000100000;
+    await dbB.insert(
+      'sync_meta',
+      {'key': 'atomic_sync_barrier:$ws', 'value': '$barrierMs'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+
+    final olderIso = now.subtract(const Duration(hours: 2)).toIso8601String();
+    final snapIso = now.toIso8601String();
+    final newerIso = now.add(const Duration(hours: 2)).toIso8601String();
+
+    await dbB.insert('accounts', {
+      'id': 1,
+      'workspace_id': ws,
+      'name': 'الصندوق الرئيسي',
+      'kind': 'cash',
+      'created_at': snapIso,
+      'updated_at': snapIso,
+    });
+    await dbB.insert('accounts', {
+      'id': 2,
+      'workspace_id': ws,
+      'name': 'عميل آجل',
+      'kind': 'customer',
+      'created_at': snapIso,
+      'updated_at': snapIso,
+    });
+    // صنف 11: اسم قديم متأخر زمنياً وكمية حية = 3 -> يُرمّم اسمه مع الحفاظ على quantity = 3
+    await dbB.insert('items', {
+      'id': 11,
+      'workspace_id': ws,
+      'name': 'اسم قديم',
+      'sku': 'OLD-11',
+      'buy_price': 100.0,
+      'sell_price': 150.0,
+      'quantity': 3.0,
+      'created_at': olderIso,
+      'updated_at': olderIso,
+    });
+    // صنف 12: تعديل محلي أحدث من اللقطة -> لا يُطمس
+    await dbB.insert('items', {
+      'id': 12,
+      'workspace_id': ws,
+      'name': 'صنف معدل محلياً',
+      'sku': 'NEW-12',
+      'buy_price': 100.0,
+      'sell_price': 150.0,
+      'quantity': 8.0,
+      'created_at': snapIso,
+      'updated_at': newerIso,
+    });
+    // صنف 13: له عملية محلية معلقة في sync_queue -> لا يُمس
+    await dbB.insert('items', {
+      'id': 13,
+      'workspace_id': ws,
+      'name': 'تعديل محلي معلق',
+      'sku': 'PEND-13',
+      'buy_price': 100.0,
+      'sell_price': 150.0,
+      'quantity': 6.0,
+      'created_at': olderIso,
+      'updated_at': olderIso,
+    });
+    await dbB.insert('operations', {
+      'id': 'pending-item-13',
+      'device_id': repoB.requireDeviceId,
+      'workspace_id': ws,
+      'entity_type': 'item',
+      'entity_id': '13',
+      'op_type': 'update',
+      'payload': '{"id":13,"name":"تعديل محلي معلق"}',
+      'version': 1,
+      'parent_op_id': '',
+      'device_time': snapIso,
+      'timestamp': snapIso,
+      'synced': 0,
+      'is_synced': 0,
+    });
+    await dbB.insert('sync_queue', {
+      'operation_id': 'pending-item-13',
+      'status': 'pending',
+      'created_at': snapIso,
+      'updated_at': snapIso,
+    });
+    // عملية فاتورة معلقة غير مرتبطة بالأصناف: يجب ألا تعيق ترميم الصنف 11
+    await dbB.insert('operations', {
+      'id': 'pending-tx-900',
+      'device_id': repoB.requireDeviceId,
+      'workspace_id': ws,
+      'entity_type': 'tx',
+      'entity_id': '900',
+      'op_type': 'create',
+      'payload': '{"id":900}',
+      'version': 1,
+      'parent_op_id': '',
+      'device_time': snapIso,
+      'timestamp': snapIso,
+      'synced': 0,
+      'is_synced': 0,
+    });
+    await dbB.insert('sync_queue', {
+      'operation_id': 'pending-tx-900',
+      'status': 'pending',
+      'created_at': snapIso,
+      'updated_at': snapIso,
+    });
+    // حذف صنف 14 وحركة مخزون 850 بعد اللقطة -> يُحظر إحياؤهما
+    await dbB.insert('operations', {
+      'id': 'del-item-14',
+      'device_id': repoB.requireDeviceId,
+      'workspace_id': ws,
+      'entity_type': 'item',
+      'entity_id': '14',
+      'op_type': 'delete',
+      'payload': '{"id":14}',
+      'version': 1,
+      'parent_op_id': '',
+      'device_time': newerIso,
+      'timestamp': newerIso,
+      'server_time': 1765000400000,
+      'synced': 1,
+      'is_synced': 1,
+      'is_pre_snapshot': 0,
+    });
+    await dbB.insert('operations', {
+      'id': 'del-sm-850',
+      'device_id': repoB.requireDeviceId,
+      'workspace_id': ws,
+      'entity_type': 'stockMove',
+      'entity_id': '850',
+      'op_type': 'delete',
+      'payload': '{"id":850}',
+      'version': 1,
+      'parent_op_id': '',
+      'device_time': newerIso,
+      'timestamp': newerIso,
+      'server_time': 1765000400000,
+      'synced': 1,
+      'is_synced': 1,
+      'is_pre_snapshot': 0,
+    });
+
+    final staleJoinData = <String, Object?>{
+      'items': [
+        {
+          'id': 11,
+          'workspace_id': ws,
+          'name': 'من لقطة انضمام أقدم',
+          'sku': 'JOIN-OLD',
+          'buy_price': 100.0,
+          'sell_price': 150.0,
+          'quantity': 90.0,
+          'created_at': olderIso,
+          'updated_at': snapIso,
+        },
+      ],
+    };
+    final freshSnapData = <String, Object?>{
+      'items': [
+        {
+          'id': 11,
+          'workspace_id': ws,
+          'name': 'سماعة الملك المحدثة',
+          'sku': 'KING-11',
+          'buy_price': 100.0,
+          'sell_price': 150.0,
+          'quantity': 50.0,
+          'created_at': olderIso,
+          'updated_at': snapIso,
+        },
+        {
+          'id': 12,
+          'workspace_id': ws,
+          'name': 'اسم قديم من السحابة',
+          'sku': 'OLD-12',
+          'buy_price': 100.0,
+          'sell_price': 150.0,
+          'quantity': 70.0,
+          'created_at': olderIso,
+          'updated_at': snapIso,
+        },
+        {
+          'id': 13,
+          'workspace_id': ws,
+          'name': 'تجاوز معلق مرفوض',
+          'sku': 'BAD-13',
+          'buy_price': 100.0,
+          'sell_price': 150.0,
+          'quantity': 77.0,
+          'created_at': olderIso,
+          'updated_at': snapIso,
+        },
+        {
+          'id': 14,
+          'workspace_id': ws,
+          'name': 'صنف محذوف لا يعود',
+          'sku': 'DEL-14',
+          'buy_price': 10.0,
+          'sell_price': 20.0,
+          'quantity': 5.0,
+          'created_at': olderIso,
+          'updated_at': snapIso,
+        },
+        {
+          'id': 15,
+          'workspace_id': ws,
+          'name': 'صنف مفقود شرعي',
+          'sku': 'ADD-15',
+          'buy_price': 200.0,
+          'sell_price': 250.0,
+          'quantity': 4.0,
+          'created_at': snapIso,
+          'updated_at': snapIso,
+        },
+      ],
+      'stock_moves': [
+        {
+          'id': 850,
+          'workspace_id': ws,
+          'item_id': 11,
+          'kind': 'sale',
+          'quantity': 2.0,
+          'unit_price': 150.0,
+          'date': snapIso,
+          'created_at': snapIso,
+        },
+      ],
+    };
+
+    final cloud = _AtomicMockCloud();
+    cloud.store['/workspaces/$ws/joinSnapshot.json'] = {
+      'serverWatermarkMs': 1765000200000,
+      'checksum': SnapshotApply.computeSnapshotChecksum(staleJoinData),
+      'counts': SnapshotApply.computeTableCounts(staleJoinData),
+      'data': staleJoinData,
+    };
+    // 1) بصمة مزورة -> يرفض الترميم كلياً ولا يلمس القاعدة المحلية
+    cloud.store['/workspaces/$ws/snapshot.json'] = {
+      'serverWatermarkMs': 1765000300000,
+      'checksum': 'deadbeef0000',
+      'counts': SnapshotApply.computeTableCounts(freshSnapData),
+      'data': freshSnapData,
+    };
+    final tamperedHealed = await http.runWithClient(
+      () => CatalogSyncGuard.healStubEntities(
+        repo: repoB,
+        backendUrl: url,
+        workspaceId: ws,
+        forceCatalogCheck: true,
+      ),
+      cloud.client,
+    );
+    expect(tamperedHealed, 0);
+    expect(await dbB.query('items', where: 'id = 15'), isEmpty);
+
+    // 2) بصمة سليمة -> يختار snapshot.json الأحدث، يرمم 11 ويدرج 15، ويحمي 12 و13 و14 و850
+    cloud.store['/workspaces/$ws/snapshot.json'] = {
+      'serverWatermarkMs': 1765000300000,
+      'checksum': SnapshotApply.computeSnapshotChecksum(freshSnapData),
+      'counts': SnapshotApply.computeTableCounts(freshSnapData),
+      'data': freshSnapData,
+    };
+    final healed = await http.runWithClient(
+      () => CatalogSyncGuard.healStubEntities(
+        repo: repoB,
+        backendUrl: url,
+        workspaceId: ws,
+        forceCatalogCheck: true,
+      ),
+      cloud.client,
+    );
+
+    expect(healed, greaterThanOrEqualTo(2));
+    final i11 = (await dbB.query('items', where: 'id = 11')).single;
+    expect(i11['name'], 'سماعة الملك المحدثة');
+    expect((i11['quantity'] as num).toDouble(), 3.0);
+
+    final i12 = (await dbB.query('items', where: 'id = 12')).single;
+    expect(i12['name'], 'صنف معدل محلياً');
+    expect((i12['quantity'] as num).toDouble(), 8.0);
+
+    final i13 = (await dbB.query('items', where: 'id = 13')).single;
+    expect(i13['name'], 'تعديل محلي معلق');
+    expect((i13['quantity'] as num).toDouble(), 6.0);
+
+    expect(await dbB.query('items', where: 'id = 14'), isEmpty);
+    expect(await dbB.query('items', where: 'id = 15'), hasLength(1));
+    expect(await dbB.query('stock_moves', where: 'id = 850'), isEmpty);
+
+    final healedTsRow = (await dbB.query(
+      'sync_meta',
+      where: 'key = ?',
+      whereArgs: ['healedCompactedTs:$ws'],
+    ))
+        .single;
+    expect(healedTsRow['value'], '1765000300000');
+  });
+
+  test(
+      'GUARD-03: wipeLocalAndImportCloudSnapshot يختار اللقطة الأحدث بين snapshot.json و joinSnapshot.json ويثبّت healedCompactedTs',
+      () async {
+    const ws = 'WS-WIPE-FRESH';
+    await repoB.bindWorkspaceId(ws);
+    await repoB.setSetting('cloudBackendUrl', url);
+    await dbB.insert(
+      'sync_meta',
+      {'key': 'workspaceMode', 'value': 'member'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await dbB.update(
+      'devices',
+      {'is_owner': 0},
+      where: 'id = ?',
+      whereArgs: [repoB.requireDeviceId],
+    );
+
+    final oldJoin = <String, Object?>{
+      'workspaces': [
+        {'id': ws, 'name': 'منشأة محدثة'}
+      ],
+      'items': [
+        {
+          'id': 21,
+          'workspace_id': ws,
+          'name': 'صنف قديم',
+          'buy_price': 100.0,
+          'sell_price': 150.0,
+          'quantity': 5.0,
+          'created_at': now.toIso8601String(),
+          'updated_at': now.toIso8601String(),
+        },
+      ],
+    };
+    final freshLive = <String, Object?>{
+      'workspaces': [
+        {'id': ws, 'name': 'منشأة محدثة'}
+      ],
+      'items': [
+        {
+          'id': 21,
+          'workspace_id': ws,
+          'name': 'صنف اللقطة الأحدث',
+          'buy_price': 100.0,
+          'sell_price': 150.0,
+          'quantity': 18.0,
+          'created_at': now.toIso8601String(),
+          'updated_at': now.toIso8601String(),
+        },
+      ],
+    };
+
+    final cloud = _AtomicMockCloud();
+    cloud.store['/workspaces/$ws/joinSnapshot.json'] = {
+      'serverWatermarkMs': 1765000200000,
+      'checksum': SnapshotApply.computeSnapshotChecksum(oldJoin),
+      'counts': SnapshotApply.computeTableCounts(oldJoin),
+      'data': oldJoin,
+    };
+    cloud.store['/workspaces/$ws/snapshot.json'] = {
+      'serverWatermarkMs': 1765000500000,
+      'checksum': SnapshotApply.computeSnapshotChecksum(freshLive),
+      'counts': SnapshotApply.computeTableCounts(freshLive),
+      'data': freshLive,
+    };
+
+    final ok = await http.runWithClient(
+      () => repoB.wipeLocalAndImportCloudSnapshot(),
+      cloud.client,
+    );
+
+    expect(ok, isTrue);
+    final i21 = (await dbB.query('items', where: 'id = 21')).single;
+    expect(i21['name'], 'صنف اللقطة الأحدث');
+    expect((i21['quantity'] as num).toDouble(), 18.0);
+
+    final barrierRow = (await dbB.query(
+      'sync_meta',
+      where: 'key = ?',
+      whereArgs: ['atomic_sync_barrier:$ws'],
+    ))
+        .single;
+    expect(barrierRow['value'], '1765000500000');
+
+    final healedRow = (await dbB.query(
+      'sync_meta',
+      where: 'key = ?',
+      whereArgs: ['healedCompactedTs:$ws'],
+    ))
+        .single;
+    expect(healedRow['value'], '1765000500000');
+  });
+
+  test(
+      'RECON-01: منع التصفير أو الخصم المزدوج (-3) عند تقليم السجل أو وجود جرد ما قبل اللقطة أو تعديل غير كمي',
+      () async {
+    // 1) سيناريو تقليم عمليات الإنشاء القديمة (barrierMs == 0):
+    // وجود حركة بيع قديمة + عملية مرافقة (__from_stock_move) + تعديل اسم غير كمي (__qty_changed = 0)
+    const wsOwner = 'WS-RECON-PRUNED';
+    await repoA.bindWorkspaceId(wsOwner);
+    final oldIso = now.subtract(const Duration(days: 20)).toIso8601String();
+    final recentIso = now.toIso8601String();
+
+    await dbA.insert('items', {
+      'id': 301,
+      'workspace_id': wsOwner,
+      'name': 'سماعة الملك',
+      'buy_price': 1000.0,
+      'sell_price': 1500.0,
+      'quantity': 1.0,
+      'created_at': oldIso,
+      'updated_at': recentIso,
+    });
+    for (var m = 1; m <= 4; m++) {
+      await dbA.insert('stock_moves', {
+        'id': 900 + m,
+        'workspace_id': wsOwner,
+        'item_id': 301,
+        'kind': 'sale',
+        'quantity': 1.0,
+        'unit_price': 1500.0,
+        'date': oldIso,
+        'created_at': oldIso,
+      });
+    }
+    // عملية مرافقة لحركة البيع الرابعة (q = 1, delta = -1 -> q - d = 2)
+    // يجب ألا يُفترض أنها الرصيد الافتتاحي 2 ثم يُخصم منها 4 حركات لتصبح -2/-3!
+    await dbA.insert('operations', {
+      'id': 'op-companion-301',
+      'device_id': repoA.requireDeviceId,
+      'workspace_id': wsOwner,
+      'entity_type': 'item',
+      'entity_id': '301',
+      'op_type': 'update',
+      'payload':
+          '{"id":301,"quantity":1.0,"__from_stock_move":904,"__stock_move_delta":-1.0}',
+      'version': 4,
+      'parent_op_id': '',
+      'device_time': recentIso,
+      'timestamp': recentIso,
+      'synced': 1,
+      'is_synced': 1,
+    });
+    // تعديل وصفي بدون تغيير الكمية يحمل كمية قديمة 10
+    await dbA.insert('operations', {
+      'id': 'op-meta-301',
+      'device_id': repoA.requireDeviceId,
+      'workspace_id': wsOwner,
+      'entity_type': 'item',
+      'entity_id': '301',
+      'op_type': 'update',
+      'payload': '{"id":301,"name":"سماعة الملك PRO","quantity":10.0,"__qty_changed":0}',
+      'version': 5,
+      'parent_op_id': '',
+      'device_time': recentIso,
+      'timestamp': recentIso,
+      'synced': 1,
+      'is_synced': 1,
+    });
+
+    final fixedA = await ApplyRemoteOp.reconcileInventoryQuantities(dbA);
+    expect(fixedA, 0);
+    final item301 = (await dbA.query('items', where: 'id = 301')).single;
+    expect((item301['quantity'] as num).toDouble(), 1.0);
+
+    // 2) سيناريو جهاز عضو منضم بلقطة ذرية تحتوي حركات وجرداً تاريخياً قبل الحاجز
+    const wsMem = 'WS-RECON-BARRIER';
+    const barrierMs = 1765000500000;
+    final preSnapIso =
+        DateTime.fromMillisecondsSinceEpoch(barrierMs - 60000).toIso8601String();
+    final snap = <String, Object?>{
+      'workspaces': [
+        {'id': wsMem, 'name': 'متجر الحاجز'}
+      ],
+      'items': [
+        {
+          'id': 302,
+          'workspace_id': wsMem,
+          'name': 'سماعة الملك',
+          'buy_price': 1000.0,
+          'sell_price': 1500.0,
+          'quantity': 1.0,
+          'created_at': preSnapIso,
+          'updated_at': preSnapIso,
+        },
+      ],
+      'stock_moves': [
+        {
+          'id': 910,
+          'workspace_id': wsMem,
+          'item_id': 302,
+          'kind': 'adjust',
+          'quantity': 10.0,
+          'unit_price': 0.0,
+          'date': preSnapIso,
+          'created_at': preSnapIso,
+        },
+        {
+          'id': 911,
+          'workspace_id': wsMem,
+          'item_id': 302,
+          'kind': 'sale',
+          'quantity': 13.0,
+          'unit_price': 1500.0,
+          'date': preSnapIso,
+          'created_at': preSnapIso,
+        },
+      ],
+    };
+
+    await repoB.bindWorkspaceId(wsMem);
+    await SnapshotApply.applySnapshot(
+      () async => dbB,
+      repoB.requireDeviceId,
+      snap,
+      serverWatermarkMs: barrierMs,
+    );
+
+    final fixedB = await ApplyRemoteOp.reconcileInventoryQuantities(dbB);
+    expect(fixedB, 0);
+    final item302 = (await dbB.query('items', where: 'id = 302')).single;
+    expect((item302['quantity'] as num).toDouble(), 1.0);
+  });
+
+  test(
+      'RECON-02: السحب التلقائي pull() لا يعيد حساب الكميات صامتاً، مع بقاء الصيانة اليدوية تعمل بدقة',
+      () async {
+    const ws = 'WS-PULL-SAFE';
+    await repoA.bindWorkspaceId(ws);
+    final itemId = await repoA.saveItem(Item(
+      name: 'صنف محمي عند السحب',
+      buyPrice: 100,
+      sellPrice: 150,
+      quantity: 5.0,
+      createdAt: now,
+      updatedAt: now,
+    ));
+
+    // إدراج فاتورة قديمة بلا حركة مخزون؛ في السابق كان pull() يشغّل reconcileInventoryQuantities
+    // ويعدّل الكمية تلقائياً لمجرد سحب أي عملية أخرى!
+    final txIso = now.toIso8601String();
+    await dbA.insert('transactions', {
+      'id': 995501,
+      'workspace_id': ws,
+      'type': 'revenue',
+      'amount': 300.0,
+      'currency': 'YER',
+      'status': 'done',
+      'sync_state': 'synced',
+      'reference': 'LEG-PULL-1',
+      'date': txIso,
+      'created_at': txIso,
+      'updated_at': txIso,
+    });
+    await dbA.insert('transaction_items', {
+      'tx_id': 995501,
+      'workspace_id': ws,
+      'item_id': itemId,
+      'name': 'صنف محمي عند السحب',
+      'unit': 'حبة',
+      'quantity': 2.0,
+      'unit_price': 150.0,
+      'total': 300.0,
+    });
+
+    final cloud = _AtomicMockCloud();
+    cloud.store['/workspaces/$ws/operations/OP-UNRELATED-ACC.json'] = {
+      'id': 'OP-UNRELATED-ACC',
+      'device_id': 'DEV-PEER',
+      'workspace_id': ws,
+      'entity_type': 'account',
+      'entity_id': '701',
+      'op_type': 'create',
+      'version': 1,
+      'parent_op_id': '',
+      'payload': {
+        'id': 701,
+        'workspace_id': ws,
+        'name': 'عميل سحابي عادي',
+        'kind': 'customer',
+        'created_at': txIso,
+        'updated_at': txIso,
+      },
+      'device_time': txIso,
+      'timestamp': txIso,
+      'server_time': 1765000800000,
+    };
+
+    final transport = CloudFirebaseTransport(
+      repo: repoA,
+      dbProvider: () async => dbA,
+      backendUrl: url,
+      workspaceId: ws,
+    );
+    final pulled = await http.runWithClient(
+      () => transport.pull(resolver: ConflictResolver(), forceFullSync: true),
+      cloud.client,
+    );
+    expect(pulled, 1);
+
+    // أثناء السحب العادي يجب ألا تتغير كمية الصنف تلقائياً
+    final itemAfterPull =
+        (await dbA.query('items', where: 'id = ?', whereArgs: [itemId])).single;
+    expect((itemAfterPull['quantity'] as num).toDouble(), 5.0);
+
+    // أما الصيانة اليدوية الصريحة فتظل تعمل بدقة وتصلح الرصيد إلى 3.0
+    final fixedManual = await repoA.reconcileInventory(pushToCloud: false);
+    expect(fixedManual, 1);
+    final itemAfterManual =
+        (await dbA.query('items', where: 'id = ?', whereArgs: [itemId])).single;
+    expect((itemAfterManual['quantity'] as num).toDouble(), 3.0);
   });
 }

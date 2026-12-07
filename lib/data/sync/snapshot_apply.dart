@@ -275,22 +275,32 @@ class SnapshotApply {
       for (final t in clearTables) {
         await txn.delete(t);
       }
-      // وسم أي عمليات سابقة في operations كمُزامَنة بدلاً من مسحها،
-      // لحماية عدم تكرار التطبيق السحابي ومنع إعادة الرفع فوق اللقطة النظيفة.
+      // وسم أي عمليات سابقة في operations كمُزامَنة ومفصولة ما قبل اللقطة (is_pre_snapshot = 1)
+      // بدلاً من مسحها: لحماية عدم تكرار التطبيق السحابي ومنع إعادة الرفع فوق اللقطة النظيفة،
+      // وعزلها تماماً عن مرجعية reconcileInventoryQuantities وحسم التعارضات بعد اللقطة.
+      await AppDatabase.ensureOperationsPreSnapshotColumn(txn);
       try {
         await txn.update(
           'operations',
-          {'synced': 1, 'is_synced': 1},
-          where: 'synced = 0 OR is_synced = 0',
+          {'synced': 1, 'is_synced': 1, 'is_pre_snapshot': 1},
+          where: 'synced = 0 OR is_synced = 0 OR COALESCE(is_pre_snapshot, 0) = 0',
         );
       } catch (_) {
         try {
           await txn.update(
             'operations',
-            {'synced': 1},
-            where: 'synced = 0',
+            {'synced': 1, 'is_pre_snapshot': 1},
+            where: 'synced = 0 OR COALESCE(is_pre_snapshot, 0) = 0',
           );
-        } catch (_) {}
+        } catch (_) {
+          try {
+            await txn.update(
+              'operations',
+              {'synced': 1},
+              where: 'synced = 0',
+            );
+          } catch (_) {}
+        }
       }
       try {
         await SyncQuarantineStore.ensureTable(txn);

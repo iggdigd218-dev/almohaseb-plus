@@ -996,6 +996,12 @@ class AppDatabase {
       );
       // عمود is_synced للمزامنة التراكمية الذكية (Delta-Sync)
       await _addColumn(db, 'operations', 'is_synced', 'INTEGER NOT NULL DEFAULT 0');
+      await _addColumn(
+        db,
+        'operations',
+        'is_pre_snapshot',
+        'INTEGER NOT NULL DEFAULT 0',
+      );
       try {
         await db.execute(
           'UPDATE operations SET is_synced = synced WHERE is_synced = 0 AND synced = 1',
@@ -1327,7 +1333,8 @@ class AppDatabase {
         server_time  TEXT DEFAULT '',
         timestamp    TEXT NOT NULL,
         synced       INTEGER NOT NULL DEFAULT 0,
-        is_synced    INTEGER NOT NULL DEFAULT 0
+        is_synced    INTEGER NOT NULL DEFAULT 0,
+        is_pre_snapshot INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_ops_entity    ON operations(entity_type, entity_id);
       CREATE INDEX IF NOT EXISTS idx_ops_time      ON operations(timestamp);
@@ -1551,9 +1558,16 @@ class AppDatabase {
           parent_op_id TEXT DEFAULT '', payload TEXT NOT NULL,
           device_time TEXT NOT NULL, server_time TEXT DEFAULT '',
           timestamp TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0,
-          is_synced INTEGER NOT NULL DEFAULT 0
+          is_synced INTEGER NOT NULL DEFAULT 0,
+          is_pre_snapshot INTEGER NOT NULL DEFAULT 0
         )''');
     await _addColumn(db, 'operations', 'is_synced', 'INTEGER NOT NULL DEFAULT 0');
+    await _addColumn(
+      db,
+      'operations',
+      'is_pre_snapshot',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
     await _tryCreateTable(db, 'sync_queue', '''
         CREATE TABLE IF NOT EXISTS sync_queue (
           id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL,
@@ -2516,6 +2530,12 @@ class AppDatabase {
     try {
       await migrateToV31(db);
     } catch (_) {}
+    await _addColumn(
+      db,
+      'operations',
+      'is_pre_snapshot',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
     await _healCatalogDates(db);
     try {
       await ApplyRemoteOp.healCorruptedItemCatalog(db);
@@ -2880,7 +2900,8 @@ class AppDatabase {
         parent_op_id TEXT DEFAULT '', payload TEXT NOT NULL,
         device_time TEXT NOT NULL, server_time TEXT DEFAULT '',
         timestamp TEXT NOT NULL, synced INTEGER NOT NULL DEFAULT 0,
-        is_synced INTEGER NOT NULL DEFAULT 0
+        is_synced INTEGER NOT NULL DEFAULT 0,
+        is_pre_snapshot INTEGER NOT NULL DEFAULT 0
       )''';
     const ddlSyncQ = '''CREATE TABLE IF NOT EXISTS sync_queue (
         id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL,
@@ -2915,9 +2936,29 @@ class AppDatabase {
         'ALTER TABLE operations ADD COLUMN is_synced INTEGER NOT NULL DEFAULT 0',
       );
     }
+    if (!cols.any((c) => c['name'] == 'is_pre_snapshot')) {
+      await ex.execute(
+        'ALTER TABLE operations ADD COLUMN is_pre_snapshot INTEGER NOT NULL DEFAULT 0',
+      );
+    }
     await ex.execute(ddlSyncQ);
     try {
       await ex.execute(ddlQuarantine);
+    } catch (_) {}
+  }
+
+  /// تعافٍ ذاتي لعمود `is_pre_snapshot` على أي منفّذ (`Database` أو `Transaction`)
+  /// لعزل سجلات `operations` السابقة لتطبيق اللقطة الذرية دون حذفها.
+  static Future<void> ensureOperationsPreSnapshotColumn(
+    DatabaseExecutor ex,
+  ) async {
+    try {
+      final cols = await ex.rawQuery('PRAGMA table_info(operations)');
+      if (cols.isNotEmpty && !cols.any((c) => c['name'] == 'is_pre_snapshot')) {
+        await ex.execute(
+          'ALTER TABLE operations ADD COLUMN is_pre_snapshot INTEGER NOT NULL DEFAULT 0',
+        );
+      }
     } catch (_) {}
   }
 }
