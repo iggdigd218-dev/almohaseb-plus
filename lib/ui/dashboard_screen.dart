@@ -361,6 +361,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     separatorBuilder: (_, __) => const Divider(height: 1),
                     itemBuilder: (_, i) {
                       final tile = available[i];
+                      final isRestaurant =
+                          ref.read(isRestaurantActivityProvider);
+                      final sub = tile.id == 'inventory' && isRestaurant
+                          ? 'الأصناف والأقسام والأسعار'
+                          : tile.subtitle;
                       return ListTile(
                         leading: Container(
                           width: 40,
@@ -378,7 +383,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                         subtitle: Text(
-                          tile.subtitle,
+                          sub,
                           style: const TextStyle(fontSize: 12),
                         ),
                         trailing: const Icon(Icons.add_circle_outline_rounded),

@@ -1,0 +1,106 @@
+import 'package:flutter/material.dart';
+
+/// الكلمات المفتاحية التي تحدّد أنشطة المطاعم والكافيهات والمأكولات والمشروبات.
+const List<String> kRestaurantActivityKeywords = <String>[
+  'مطعم',
+  'مطاعم',
+  'كافيه',
+  'كافي',
+  'مقهى',
+  'مقاهي',
+  'مأكولات',
+  'ماكولات',
+  'مشروبات',
+  'حلويات',
+  'مخبز',
+  'مخابز',
+  'كافتيريا',
+  'شاورما',
+  'بروست',
+  'بيتزا',
+  'برجر',
+  'عصائر',
+  'restaurant',
+  'cafe',
+  'coffee',
+  'bakery',
+  'food',
+];
+
+/// يعيد `true` فقط إذا كان النشاط التجاري المصنّف للمؤسسة ينتمي لقطاع
+/// المطاعم والكافيهات والمأكولات والمشروبات.
+///
+/// جميع الأنشطة التجارية الأخرى تبقى `false` تماماً لتحافظ على الواجهة
+/// التجارية والمنطق المخزني الكامل دون أي تغيير.
+bool isRestaurantBusinessActivity(String? raw) {
+  final normalized = (raw ?? '')
+      .trim()
+      .toLowerCase()
+      .replaceAll('أ', 'ا')
+      .replaceAll('إ', 'ا')
+      .replaceAll('آ', 'ا')
+      .replaceAll('ة', 'ه')
+      .replaceAll('ى', 'ي');
+  if (normalized.isEmpty) return false;
+  for (final kw in kRestaurantActivityKeywords) {
+    final normKw = kw
+        .toLowerCase()
+        .replaceAll('أ', 'ا')
+        .replaceAll('إ', 'ا')
+        .replaceAll('آ', 'ا')
+        .replaceAll('ة', 'ه')
+        .replaceAll('ى', 'ي');
+    if (normalized.contains(normKw)) return true;
+  }
+  return false;
+}
+
+/// لوحة الألوان الناعمة المتعددة داخل القسم الواحد لشبكة المطاعم والكافيهات.
+///
+/// كل لون مصمم بوضوح عالٍ أمام النص الداكن على خلفية بيضاء `#FFFFFF`،
+/// ومع ذلك يُطبَّق بنظام الشطرنج المتناوب بحيث يكون جميع الجيران الأربعة
+/// المباشرين (أعلى/أسفل/يمين/يسار) لأي مربع ملون باللون الأبيض الصافي.
+const List<Color> kRestaurantLightTilePalette = <Color>[
+  Color(0xFFE0F2FE), // أزرق سماوي ناعم
+  Color(0xFFFEF3C7), // كهرماني دافئ
+  Color(0xFFDCFCE7), // أخضر نعناعي
+  Color(0xFFFCE7F3), // وردي باستيل
+  Color(0xFFEDE9FE), // بنفسجي فاتح
+  Color(0xFFFFEDD5), // خوخي مشرق
+  Color(0xFFCCFBF1), // فيروزي هادئ
+];
+
+const List<Color> kRestaurantDarkTilePalette = <Color>[
+  Color(0xFF1E3A5F),
+  Color(0xFF422C13),
+  Color(0xFF173B28),
+  Color(0xFF441C31),
+  Color(0xFF2D2250),
+  Color(0xFF452414),
+  Color(0xFF143C38),
+];
+
+/// يعيد لون خلية الشطرنج لمربع في شبكة نقطة بيع المطاعم والكافيهات:
+/// - إذا كان `(row + col)` زوجياً => أبيض ناصع `#FFFFFF` (أو داكن نظيف ليلاً).
+/// - إذا كان `(row + col)` فردياً => لون ناعم من لوحة متعددة الألوان،
+///   وبذلك يستحيل أن يتجاور لونان عمودياً أو أفقياً في أي موضع بالشبكة!
+Color posRestaurantCheckerboardCellColor({
+  required int index,
+  required int columns,
+  required int seed,
+  required bool isDark,
+}) {
+  final safeCols = columns < 1 ? 1 : columns;
+  final row = index ~/ safeCols;
+  final col = index % safeCols;
+  if ((row + col).isEven) {
+    return isDark ? const Color(0xFF111827) : Colors.white;
+  }
+  final palette = isDark
+      ? kRestaurantDarkTilePalette
+      : kRestaurantLightTilePalette;
+  // توزيع غير رتيب داخل القسم الواحد مع ضمان تنوع الألوان بين الصفوف والأعمدة
+  final slot = ((row * 3 + col + (seed.abs() % palette.length)) %
+      palette.length);
+  return palette[slot];
+}

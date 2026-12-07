@@ -228,6 +228,115 @@ class PosSectionsGate extends ConsumerWidget {
   }
 }
 
+/// شريط أقسام مدمج ومختصر لقالب المطاعم والكافيهات (الأقسام فقط بدون فئات أو عدادات).
+class RestaurantSectionsStrip extends StatelessWidget {
+  const RestaurantSectionsStrip({
+    super.key,
+    required this.sections,
+    required this.selectedId,
+    required this.hasGeneralItems,
+    required this.onSelect,
+  });
+
+  final List<Section> sections;
+  final int? selectedId;
+  final bool hasGeneralItems;
+  final void Function(int? sectionId) onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final borderColor =
+        dark ? AppColors.borderOf(context) : const Color(0xFFE2E8F0);
+    return Container(
+      height: 44,
+      decoration: BoxDecoration(
+        color: dark ? AppColors.surfaceOf(context) : Colors.white,
+        border: Border(bottom: BorderSide(color: borderColor, width: 1)),
+      ),
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        children: [
+          _RestaurantSecTab(
+            label: 'الكل',
+            active: selectedId == null,
+            onTap: () => onSelect(null),
+          ),
+          for (final s in sections)
+            _RestaurantSecTab(
+              label: s.name,
+              active: selectedId == s.id,
+              onTap: () => onSelect(s.id),
+            ),
+          if (hasGeneralItems)
+            _RestaurantSecTab(
+              label: 'عام',
+              active: selectedId == kGeneralSectionId,
+              onTap: () => onSelect(kGeneralSectionId),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RestaurantSecTab extends StatelessWidget {
+  const _RestaurantSecTab({
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final primary = AppColors.primaryOf(context);
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 6),
+      child: Material(
+        color: active
+            ? primary
+            : (dark ? AppColors.surface2Of(context) : const Color(0xFFF8FAFC)),
+        borderRadius: BorderRadius.circular(8),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: active
+                    ? primary
+                    : (dark
+                        ? AppColors.borderOf(context)
+                        : const Color(0xFFE2E8F0)),
+              ),
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: active ? Colors.white : AppColors.textOf(context),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// شريط القسم النشط: اسم القسم + تنقّل سريع للقسم المجاور + زر طي/فتح اللوحة المنسدلة.
 class PosSectionBar extends StatelessWidget {
   const PosSectionBar({

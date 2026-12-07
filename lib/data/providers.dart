@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/accounting.dart';
+import '../core/business_activity.dart';
 import '../core/device_names.dart';
 import '../core/format.dart';
 import '../core/item_conflict.dart';
@@ -48,6 +49,12 @@ final settingsProvider = FutureProvider<Map<String, String>>((ref) async {
       .read(repoProvider)
       .settings()
       .timeout(const Duration(seconds: 8), onTimeout: () => <String, String>{});
+});
+
+/// هل النشاط التجاري الحالي ينتمي لقالب المطاعم والكافيهات والمأكولات؟
+final isRestaurantActivityProvider = Provider<bool>((ref) {
+  final st = ref.watch(settingsProvider).valueOrNull;
+  return isRestaurantBusinessActivity(st?['businessActivity']);
 });
 
 /// وضع السمة (الافتراضي: النهاري الثابت غير المتأثر بإعدادات الجهاز).

@@ -28,6 +28,7 @@ import 'package:nexora_app/ui/profile_dialog.dart';
 import 'package:nexora_app/ui/trial_ui.dart';
 import 'package:nexora_app/data/sync/subscription_guard.dart';
 import 'package:nexora_app/core/rbac.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 class _TestPosRepo extends Repo {
@@ -198,8 +199,9 @@ void main() {
   // 2. إعادة هيكلة قسم المبيعات وشبكة الأصناف (POS Workflow & Responsive Grid)
   // =========================================================================
   group('POS — بوابة الأقسام وشبكة الأصناف المتجاوبة', () {
-    testWidgets('POS-01 شاشة المبيعات تفتح افتراضياً وقائمة الأقسام مطوية مع إمكانية فتحها',
+    testWidgets('POS-01 شاشة المبيعات تفتح افتراضياً في وضع عدم عرض الأصناف ثم تعرض الأقسام عند التحويل',
         (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
       final testRepo = _TestPosRepo(databaseProvider: () async => db);
       final posContainer = ProviderContainer(overrides: [
         repoProvider.overrideWithValue(testRepo),
@@ -237,7 +239,15 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      // قائمة الأقسام مطوية افتراضياً لتوفير مساحة لشبكة الأصناف
+      // الوضع الافتراضي: وضع عدم عرض الأصناف (الشاشة نظيفة وقائمة الأقسام مخفية)
+      expect(find.byKey(const ValueKey('pos_toggle_show_items_btn')), findsOneWidget);
+      expect(find.byType(PosSectionsGate), findsNothing);
+      expect(find.text('كل الأقسام'), findsNothing);
+
+      // التحويل إلى «وضع عرض الأصناف» يظهر شريط الأقسام مطوياً مع إمكانية فتحه
+      await tester.tap(find.byKey(const ValueKey('pos_toggle_show_items_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(find.byType(PosSectionsGate), findsNothing);
       expect(find.text('كل الأقسام'), findsWidgets);
 
