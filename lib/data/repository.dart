@@ -5931,7 +5931,7 @@ class Repo {
           );
         } catch (_) {}
       }
-      await setSyncedSetting('account.name', n);
+      await setSetting('account.name', n);
     } catch (_) {}
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -10561,10 +10561,8 @@ class Repo {
                 );
               }
               recordedInMoves = q;
-            } else if (k == 'purchase' || k == 'return' || k == 'returnIn') {
-              recordedInMoves += q;
-            } else if (k == 'sale') {
-              recordedInMoves -= q;
+            } else {
+              recordedInMoves += StockKind.signForCode(k) * q;
             }
           }
         } catch (e) {

@@ -1154,6 +1154,19 @@ enum StockKind {
         StockKind.sale => -1,
         StockKind.adjust => 1,
       };
+
+  /// إشارة الحركة الكمية من رمزها النصي في قاعدة البيانات والمزامنة (مصدر موحد):
+  /// purchase / return / returnIn => +1، وما عداها (sale أو غير معروف) => -1.
+  /// ملاحظة: حركة adjust (الجرد المطلق) تُفحص صراحةً قبل استدعاء هذه الدالة.
+  static int signForCode(String code) {
+    final normalized = code.trim();
+    if (normalized == purchase.code ||
+        normalized == ret.code ||
+        normalized == 'returnIn') {
+      return 1;
+    }
+    return -1;
+  }
 }
 
 /// فئة/قسم أصناف داخل المخزون.

@@ -321,7 +321,7 @@ class _OneClickUpdateDialogState extends State<_OneClickUpdateDialog> {
   }
 }
 
-/// قسم "التحديثات" داخل شاشة الإعدادات.
+/// قسم "التحديثات" داخل شاشة الإعدادات أو نافذة التحديث المنبثقة.
 class UpdateSection extends ConsumerWidget {
   const UpdateSection({super.key});
 
@@ -332,7 +332,7 @@ class UpdateSection extends ConsumerWidget {
   ) async {
     await Clipboard.setData(ClipboardData(text: url));
     if (context.mounted) {
-      showSnack(context, 'تم نسخ $label (رابط مباشر قصير بسطر واحد)');
+      showSnack(context, 'تم نسخ $label');
     }
   }
 
@@ -341,19 +341,55 @@ class UpdateSection extends ConsumerWidget {
     String text,
     String fallbackUrl,
   ) async {
+    if (PlatformInfo.isWindows) {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (context.mounted) {
+        showSnack(context, 'تم نسخ روابط التطبيق للمشاركة');
+      }
+      return;
+    }
     try {
-      await Share.share(text);
+      final res = await Share.share(text);
+      if (res.status == ShareResultStatus.unavailable) {
+        await Clipboard.setData(ClipboardData(text: fallbackUrl));
+        if (context.mounted) {
+          showSnack(context, 'تم نسخ الرابط المباشر إلى الحافظة');
+        }
+      }
     } catch (_) {
       await Clipboard.setData(ClipboardData(text: fallbackUrl));
       if (context.mounted) {
-        showSnack(context, 'تم نسخ الرابط القصير إلى الحافظة');
+        showSnack(context, 'تم نسخ الرابط المباشر إلى الحافظة');
       }
+    }
+  }
+
+  Future<void> _downloadWindows(BuildContext context, UpdateInfo? info) async {
+    if (context.mounted) {
+      showSnack(context, 'جارٍ فتح رابط تنزيل نسخة الويندوز…');
+    }
+    final fallback = (PlatformInfo.isWindows &&
+            info?.downloadUrl != null &&
+            info!.downloadUrl!.trim().isNotEmpty)
+        ? info.downloadUrl!.trim()
+        : UpdateInstaller.kGithubWindowsUrl;
+    final ok = await UpdateInstaller.launchDirectBrowserDownload(
+      UpdateInstaller.kShortWindowsUrl,
+      fallbackUrl: fallback,
+    );
+    if (!ok && context.mounted) {
+      showSnack(
+        context,
+        'تعذّر فتح المتصفح — يمكنك نسخ رابط الويندوز من القائمة ومشاركته.',
+        error: true,
+      );
     }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(updateCheckProvider);
+    final info = async.valueOrNull;
     const androidShortUrl = UpdateInstaller.kShortAndroidArm64Url;
     const windowsShortUrl = UpdateInstaller.kShortWindowsUrl;
 
@@ -363,7 +399,91 @@ class UpdateSection extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const SectionTitle('التحديثات'),
+            Row(
+              children: [
+                const Expanded(child: SectionTitle('التحديثات')),
+                PopupMenuButton<String>(
+                  tooltip: 'روابط التحميل والمشاركة',
+                  icon: Icon(
+                    Icons.more_vert_rounded,
+                    color: AppColors.text2Of(context),
+                  ),
+                  onSelected: (value) async {
+                    switch (value) {
+                      case 'download_windows':
+                        await _downloadWindows(context, info);
+                        break;
+                      case 'copy_android':
+                        await _copyShortLink(
+                          context,
+                          androidShortUrl,
+                          'رابط نسخة الأندرويد',
+                        );
+                        break;
+                      case 'copy_windows':
+                        await _copyShortLink(
+                          context,
+                          windowsShortUrl,
+                          'رابط نسخة الويندوز',
+                        );
+                        break;
+                      case 'share_all':
+                        await _shareShortLink(
+                          context,
+                          'تحميل تطبيق المحاسب (رابط مباشر قصير):\n'
+                          '📱 للأندرويد:\n$androidShortUrl\n\n'
+                          '🖥️ للكمبيوتر (ويندوز):\n$windowsShortUrl',
+                          androidShortUrl,
+                        );
+                        break;
+                    }
+                  },
+                  itemBuilder: (ctx) => const [
+                    PopupMenuItem(
+                      value: 'download_windows',
+                      child: Row(
+                        children: [
+                          Icon(Icons.desktop_windows_outlined, size: 19),
+                          SizedBox(width: 10),
+                          Text('تنزيل نسخة الويندوز (.exe)'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'copy_android',
+                      child: Row(
+                        children: [
+                          Icon(Icons.phone_android_rounded, size: 19),
+                          SizedBox(width: 10),
+                          Text('نسخ رابط الأندرويد'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'copy_windows',
+                      child: Row(
+                        children: [
+                          Icon(Icons.copy_rounded, size: 19),
+                          SizedBox(width: 10),
+                          Text('نسخ رابط الويندوز'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuDivider(),
+                    PopupMenuItem(
+                      value: 'share_all',
+                      child: Row(
+                        children: [
+                          Icon(Icons.share_outlined, size: 19),
+                          SizedBox(width: 10),
+                          Text('مشاركة روابط التطبيق'),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.info_outline),
@@ -395,148 +515,6 @@ class UpdateSection extends ConsumerWidget {
               onPressed: () => ref.invalidate(updateCheckProvider),
               icon: const Icon(Icons.refresh),
               label: const Text('التحقق الآن'),
-            ),
-            const SizedBox(height: 14),
-            const Divider(height: 1),
-            const SizedBox(height: 12),
-            // خيارات مشاركة الرابط القصير وتنزيل نسخة الويندوز من داخل التطبيق
-            Text(
-              'روابط التحميل المباشر والمشاركة (رابط قصير بسطر واحد)',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textOf(context),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _copyShortLink(
-                      context,
-                      androidShortUrl,
-                      'رابط نسخة الأندرويد',
-                    ),
-                    icon: const Icon(Icons.copy_rounded, size: 17),
-                    label: const Text(
-                      'نسخ رابط الأندرويد',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _shareShortLink(
-                      context,
-                      'تحميل تطبيق المحاسب (رابط مباشر قصير):\n'
-                      '📱 للأندرويد:\n$androidShortUrl\n\n'
-                      '🖥️ للكمبيوتر (ويندوز):\n$windowsShortUrl',
-                      androidShortUrl,
-                    ),
-                    icon: const Icon(Icons.share_outlined, size: 17),
-                    label: const Text(
-                      'مشاركة رابط التطبيق',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.surface2Of(context),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.borderOf(context)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.desktop_windows_outlined,
-                        size: 20,
-                        color: AppColors.primaryOf(context),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'نسخة الكمبيوتر (Windows 64-bit)',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textOf(context),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'يمكنك تنزيل ملف تثبيت الكمبيوتر (NexoraSetup.exe) مباشرة أو نسخ ومشاركة رابطه القصير لإرساله للكمبيوتر.',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      height: 1.45,
-                      color: AppColors.text2Of(context),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  FilledButton.tonalIcon(
-                    onPressed: () async {
-                      final ok =
-                          await UpdateInstaller.launchDirectBrowserDownload(
-                        windowsShortUrl,
-                      );
-                      if (!ok && context.mounted) {
-                        showSnack(
-                          context,
-                          'تعذّر فتح رابط تنزيل نسخة الويندوز',
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.download_rounded, size: 18),
-                    label: const Text('تنزيل نسخة الويندوز (NexoraSetup.exe)'),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => _copyShortLink(
-                            context,
-                            windowsShortUrl,
-                            'رابط نسخة الويندوز',
-                          ),
-                          icon: const Icon(Icons.copy_rounded, size: 16),
-                          label: const Text(
-                            'نسخ رابط الويندوز',
-                            style: TextStyle(fontSize: 11.5),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => _shareShortLink(
-                            context,
-                            'رابط تنزيل نسخة الكمبيوتر (Windows) المباشر:\n$windowsShortUrl',
-                            windowsShortUrl,
-                          ),
-                          icon: const Icon(Icons.share_outlined, size: 16),
-                          label: const Text(
-                            'مشاركة للكمبيوتر',
-                            style: TextStyle(fontSize: 11.5),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
             ),
           ],
         ),

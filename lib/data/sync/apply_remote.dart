@@ -1344,12 +1344,8 @@ extension ApplyRemoteOp on Repo {
                     ? ((row['quantity'] as num?)?.toDouble() ?? 0.0)
                     : oldQty;
 
-                double signedEffect(String k, double q) {
-                  final s = (k == 'purchase' || k == 'return' || k == 'returnIn')
-                      ? 1.0
-                      : -1.0;
-                  return s * q;
-                }
+                double signedEffect(String k, double q) =>
+                    StockKind.signForCode(k) * q;
 
                 if (newKind == 'adjust') {
                   if (!newDeleted &&
@@ -1602,12 +1598,7 @@ extension ApplyRemoteOp on Repo {
                   if (kindStr == 'adjust') {
                     newQty = moveQty;
                   } else {
-                    final sign = (kindStr == 'purchase' ||
-                            kindStr == 'return' ||
-                            kindStr == 'returnIn')
-                        ? 1.0
-                        : -1.0;
-                    newQty = curQty + sign * moveQty;
+                    newQty = curQty + StockKind.signForCode(kindStr) * moveQty;
                   }
                   await txn.update(
                     'items',
@@ -1695,15 +1686,9 @@ extension ApplyRemoteOp on Repo {
                 final curQty =
                     (itRows.first['quantity'] as num?)?.toDouble() ?? 0.0;
                 // (دفعة التدقيق) «return» (مرتجع بيع) إشارته موجبة كالشراء
-                // وفق StockKind.qtySign — إنشاؤه يزيد المخزون فحذفه يجب أن
-                // يخصم. كانت الإشارة السالبة تجعل حذف المرتجع الوارد من
-                // جهاز آخر يزيد الكمية بدل تخفيضها.
-                final sign = (kindStr == 'purchase' ||
-                        kindStr == 'return' ||
-                        kindStr == 'returnIn')
-                    ? 1.0
-                    : -1.0;
-                final newQty = curQty - sign * moveQty;
+                // وفق StockKind.signForCode — إنشاؤه يزيد المخزون فحذفه يجب أن
+                // يخصم.
+                final newQty = curQty - StockKind.signForCode(kindStr) * moveQty;
                 await txn.update(
                   'items',
                   {'quantity': newQty, 'updated_at': now},
@@ -1907,12 +1892,7 @@ extension ApplyRemoteOp on Repo {
               if (itRows.isNotEmpty && !alreadyAppliedByItemOp) {
                 final curQty =
                     (itRows.first['quantity'] as num?)?.toDouble() ?? 0.0;
-                final sign = (kindStr == 'purchase' ||
-                        kindStr == 'return' ||
-                        kindStr == 'returnIn')
-                    ? 1.0
-                    : -1.0;
-                final newQty = curQty + sign * moveQty;
+                final newQty = curQty + StockKind.signForCode(kindStr) * moveQty;
                 await txn.update(
                   'items',
                   {'quantity': newQty, 'updated_at': now},
@@ -3240,9 +3220,9 @@ extension ApplyRemoteOp on Repo {
             if (moveMs > lastAdjustMs) {
               lastAdjustMs = moveMs;
             }
-          } else if (k == 'purchase' || k == 'return' || k == 'returnIn') {
+          } else if (StockKind.signForCode(k) > 0) {
             running += mq;
-            if (k == 'return' || k == 'returnIn') moveReturnsSum += mq;
+            if (StockKind.fromCode(k) == StockKind.ret) moveReturnsSum += mq;
           } else {
             running -= mq;
             moveSalesSum += mq;

@@ -81,11 +81,26 @@ class UpdateInstaller {
   static const String kShortWindowsUrl =
       'https://iggdigd218-dev.github.io/almohaseb-plus/NexoraSetup.exe';
 
+  /// الروابط الاحتياطية المباشرة على GitHub Releases عند تعذّر مرآة Fastly.
+  static const String kGithubAndroidArm64Url =
+      'https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk';
+  static const String kGithubAndroidArmv7Url =
+      'https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk';
+  static const String kGithubWindowsUrl =
+      'https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe';
+
   /// يعيد الرابط المباشر القصير (سطر واحد فقط) المناسب للمشاركة أو النسخ.
   static String shortDirectUrlFor({bool forWindows = false, String? abi}) {
     if (forWindows) return kShortWindowsUrl;
     if (abi == 'armv7') return kShortAndroidArmv7Url;
     return kShortAndroidArm64Url;
+  }
+
+  /// يعيد الرابط الاحتياطي المباشر على GitHub Releases المناسب للهدف.
+  static String githubFallbackUrlFor({bool forWindows = false, String? abi}) {
+    if (forWindows) return kGithubWindowsUrl;
+    if (abi == 'armv7') return kGithubAndroidArmv7Url;
+    return kGithubAndroidArm64Url;
   }
 
   static String sourceLabelFor(String url) {
@@ -96,8 +111,7 @@ class UpdateInstaller {
   }
 
   /// يحلّ رابط التحديث إلى رابط الملف الثنائي المباشر القصير (بسطر واحد على github.io)
-  /// بحيث يبدأ التحميل في المتصفح أو مدير التنزيلات فوراً دون فتح صفحة المستودع
-  /// ودون توليد رابط التوقيع المؤقت الطويل (20 سطراً).
+  /// مع التراجع التلقائي إلى رابط GitHub Releases المباشر إذا تعذّرت المرآة.
   static Future<String> resolveDirectBinaryUrl(
     String primaryUrl, {
     String? fallbackUrl,
@@ -109,6 +123,9 @@ class UpdateInstaller {
     final shortMirror = isWinTarget
         ? kShortWindowsUrl
         : (isArmv7Target ? kShortAndroidArmv7Url : kShortAndroidArm64Url);
+    final defaultGithubFallback = isWinTarget
+        ? kGithubWindowsUrl
+        : (isArmv7Target ? kGithubAndroidArmv7Url : kGithubAndroidArm64Url);
 
     final candidates = <String>{
       shortMirror,
@@ -119,34 +136,51 @@ class UpdateInstaller {
       if (primaryUrl.trim().isNotEmpty) primaryUrl.trim(),
       if (fallbackUrl != null && fallbackUrl.trim().isNotEmpty)
         fallbackUrl.trim(),
+      defaultGithubFallback,
     }.toList();
 
     for (final candidate in candidates) {
       final uri = Uri.tryParse(candidate);
       if (uri == null || !uri.isScheme('https')) continue;
 
-      // الأولوية للرابط القصير المباشر على github.io (سطر واحد ثابت وسريع)
-      if (uri.host.toLowerCase().endsWith('github.io')) {
-        final client = HttpClient()
-          ..connectionTimeout = const Duration(seconds: 4);
-        try {
-          final req = await client
-              .headUrl(uri)
-              .timeout(const Duration(seconds: 4));
-          final res = await req.close().timeout(const Duration(seconds: 4));
-          await res.drain<void>();
-          if (res.statusCode >= 200 && res.statusCode < 300) {
-            return candidate;
-          }
-        } catch (_) {
-        } finally {
-          client.close(force: true);
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 2);
+      try {
+        final req = await client
+            .headUrl(uri)
+            .timeout(const Duration(seconds: 2));
+        req.followRedirects = false;
+        final res = await req.close().timeout(const Duration(seconds: 2));
+        await res.drain<void>();
+        if (res.statusCode >= 200 && res.statusCode < 400) {
+          return candidate;
         }
+      } catch (_) {
+      } finally {
+        client.close(force: true);
       }
     }
 
-    // إن تعذّر فحص HEAD نعيد الرابط القصير المباشر على github.io لتفادي الرابط الطويل ذي الـ 20 سطراً
-    return shortMirror;
+    // عند تعذّر فحص HEAD لكل المسارات نعيد المرآة القصيرة إن وُجدت وإلا الرابط الأساسي.
+    return primaryUrl.trim().isNotEmpty ? primaryUrl.trim() : shortMirror;
+  }
+
+  static Future<bool> _openExternalUri(Uri uri) async {
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        return true;
+      }
+    } catch (_) {}
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.platformDefault)) {
+        return true;
+      }
+    } catch (_) {}
+    try {
+      return await launchUrl(uri);
+    } catch (_) {
+      return false;
+    }
   }
 
   /// يفتح رابط الملف المباشر في متصفح الويب حصراً ليبدأ التنزيل فوراً دون فتح المستودع.
@@ -154,10 +188,22 @@ class UpdateInstaller {
     String primaryUrl, {
     String? fallbackUrl,
   }) async {
+    final lowerPrimary = primaryUrl.trim().toLowerCase();
+    final isWinTarget = lowerPrimary.endsWith('.exe') ||
+        (lowerPrimary.isEmpty && PlatformInfo.isWindows);
+    final isArmv7Target = lowerPrimary.contains('armv7');
+    final effectiveFallback = (fallbackUrl != null && fallbackUrl.trim().isNotEmpty)
+        ? fallbackUrl.trim()
+        : githubFallbackUrlFor(
+            forWindows: isWinTarget,
+            abi: isArmv7Target ? 'armv7' : 'arm64',
+          );
+
     final directUrl = await resolveDirectBinaryUrl(
       primaryUrl,
-      fallbackUrl: fallbackUrl,
+      fallbackUrl: effectiveFallback,
     );
+
     if (PlatformInfo.isAndroid) {
       try {
         final ok = await _channel.invokeMethod<bool>(
@@ -167,20 +213,28 @@ class UpdateInstaller {
         if (ok == true) return true;
       } catch (_) {}
     }
+
     final uri = Uri.tryParse(directUrl);
-    if (uri == null) return false;
-    try {
-      if (await canLaunchUrl(uri)) {
-        return await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (uri != null && await _openExternalUri(uri)) {
+      return true;
+    }
+
+    if (effectiveFallback != directUrl) {
+      if (PlatformInfo.isAndroid) {
+        try {
+          final ok = await _channel.invokeMethod<bool>(
+            'openBrowserDownload',
+            {'url': effectiveFallback},
+          );
+          if (ok == true) return true;
+        } catch (_) {}
       }
-      return await launchUrl(uri, mode: LaunchMode.platformDefault);
-    } catch (_) {
-      try {
-        return await launchUrl(uri);
-      } catch (_) {
-        return false;
+      final fbUri = Uri.tryParse(effectiveFallback);
+      if (fbUri != null && await _openExternalUri(fbUri)) {
+        return true;
       }
     }
+    return false;
   }
 
   /// يحسب بصمة التجزئة SHA-256 للملف المنزّل.
