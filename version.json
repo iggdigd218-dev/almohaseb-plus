@@ -1,10 +1,10 @@
 {
-  "version": "3.98.74+389",
+  "version": "3.98.75+390",
   "minSupported": "3.13.0",
-  "sha256": "797eff863dc80196dd20cdf03da474a6d2e44e48c5ef96415a9e165c73e00fc8",
+  "sha256": "018740e5777d7f35f47360f763315b38ba68135e335cd03cc787776d1884939b",
   "sha256Variants": {
-    "arm64": "797eff863dc80196dd20cdf03da474a6d2e44e48c5ef96415a9e165c73e00fc8",
-    "armv7": "5ed571f8282327ff140853f2bfe06342b156814a59e9175d1e1308b8d499f60a"
+    "arm64": "018740e5777d7f35f47360f763315b38ba68135e335cd03cc787776d1884939b",
+    "armv7": "3c64139168224417b2197d322204ebaece7aa334a17c51eda3a590b91c156ded"
   },
   "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
   "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.74-389/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.75-390/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.74-389/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.74-389/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.75-390/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.75-390/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.74-389/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.75-390/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-07T01:08:53Z",
-  "notes": "• إصلاح فتح شاشة إدارة الأجهزة للمالك من القائمة الجانبية ومنع إظهار رسالة التقييد بالوكيل خطأً.\n• دعم تعدد أجهزة المالك بنفس البريد بصفة المالك الكاملة ومنع أي تخفيض تلقائي أو يدوي للمالك إلى دور وكيل.\n• إزالة مسارات إدارة الأجهزة المكررة داخل الإعدادات والإبقاء على نقطة دخول موحّدة وآمنة للمالك فقط."
+  "publishedAt": "2026-12-07T01:29:20Z",
+  "notes": "• تحصين المزامنة وحماية أرصدة المخزون من التعديل العشوائي والخصم المزدوج أو القيم السالبة.\n• فحص تكامل اللقطات السحابية وتثبيت الحاجز الزمني ومنع تلوث البيانات عند تبديل المساحات وعودة الأعضاء.\n• تتبع أدق لسجل حركات الأصناف وإصلاح توافق البناء لإصدار ويندوز المكتبي."
 }
