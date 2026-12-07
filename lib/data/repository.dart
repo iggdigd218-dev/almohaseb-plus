@@ -10577,36 +10577,82 @@ class Repo {
       'stock_moves',
       where: "item_id = ? AND (deleted_at IS NULL OR deleted_at = '')",
       whereArgs: [itemId],
-      orderBy: 'date ASC, id ASC',
+      orderBy: 'date ASC, created_at ASC, id ASC',
     );
 
-    // 1. الكمية الافتتاحية عند إنشاء الصنف (من عملية create للصنف).
-    double openingQty = 0;
+    // 1. الكمية الافتتاحية عند إنشاء الصنف (من عملية create أو الرفيق الأول أو جدول items).
+    double? openingQtyResolved;
     DateTime openingDate = DateTime.fromMillisecondsSinceEpoch(0);
     try {
       final itemOps = await db.query(
         'operations',
         columns: ['op_type', 'payload', 'timestamp'],
-        where: "entity_type = 'item' AND entity_id = ? AND op_type = 'create'",
+        where: "entity_type = 'item' AND entity_id = ?",
         whereArgs: ['$itemId'],
         orderBy: 'version ASC, timestamp ASC',
-        limit: 1,
       );
       for (final row in itemOps) {
+        final opType = '${row['op_type'] ?? ''}';
         final raw = '${row['payload'] ?? ''}';
         if (raw.isEmpty) continue;
         try {
           final decoded = jsonDecode(raw);
           if (decoded is Map && decoded['quantity'] is num) {
-            openingQty = (decoded['quantity'] as num).toDouble();
+            final q = (decoded['quantity'] as num).toDouble();
+            if (opType == 'create') {
+              openingQtyResolved = q;
+              final ts = safeParseNullableDateTime('${row['timestamp'] ?? ''}');
+              if (ts != null) openingDate = ts;
+              break;
+            } else if (openingQtyResolved == null &&
+                (decoded['__from_stock_move'] != null ||
+                    decoded['__from_stock_move_delete'] != null) &&
+                decoded['__stock_move_delta'] is num) {
+              openingQtyResolved =
+                  q - (decoded['__stock_move_delta'] as num).toDouble();
+            }
           }
         } catch (_) {}
-        final ts = safeParseNullableDateTime(
-            '${row['timestamp'] ?? ''}');
-        if (ts != null) openingDate = ts;
-        break;
       }
     } catch (_) {}
+
+    if (openingQtyResolved == null ||
+        openingDate.millisecondsSinceEpoch < 1) {
+      try {
+        final itemRows = await db.query(
+          'items',
+          columns: ['quantity', 'created_at'],
+          where: 'id = ?',
+          whereArgs: [itemId],
+          limit: 1,
+        );
+        if (itemRows.isNotEmpty) {
+          final itemRow = itemRows.first;
+          if (openingDate.millisecondsSinceEpoch < 1) {
+            final createdDt =
+                safeParseNullableDateTime('${itemRow['created_at'] ?? ''}');
+            if (createdDt != null) openingDate = createdDt;
+          }
+          if (openingQtyResolved == null) {
+            final currentItemQty =
+                (itemRow['quantity'] as num?)?.toDouble() ?? 0.0;
+            final hasAdjust =
+                moves.any((m) => '${m['kind'] ?? ''}'.trim() == 'adjust');
+            if (moves.isEmpty) {
+              openingQtyResolved = currentItemQty;
+            } else if (!hasAdjust) {
+              var nonAdjustSum = 0.0;
+              for (final row in moves) {
+                final m = StockMove.fromMap(row);
+                nonAdjustSum += m.kind.qtySign * m.quantity;
+              }
+              openingQtyResolved = currentItemQty - nonAdjustSum;
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    final double openingQty = openingQtyResolved ?? 0.0;
 
     // (تصحيح #2) فهرس عمليات stockMove لتعيين device_id و device_name
     // لكل حركة. يُقرأ device_name مباشرةً من حمولة العملية أولاً (كما في
@@ -10702,6 +10748,7 @@ class Repo {
         date: m.date,
         deviceName: deviceName,
         runningQty: running,
+        delta: delta,
       ));
     }
     return result;
@@ -10748,8 +10795,21 @@ class Repo {
         whereArgs: [m.itemId],
       );
       // (تصحيح #2) حمولة stockMove تضم اسم الجهاز المنفذ ليظهر في سجل
-      // الحركات دون الاعتماد على جدول devices المحلي فقط.
-      final moveDevName = await deviceName(this);
+      // الحركات دون الاعتماد على جدول devices المحلي فقط — يُقرأ مباشرةً عبر
+      // [txn] نفسها لتجنّب تعليق قفل المعاملة في sqflite عند استدعاء [_db].
+      String moveDevName = kDefaultMemberName;
+      try {
+        final devNameRows = await txn.query(
+          'settings',
+          columns: ['value'],
+          where: "key = 'sync.deviceName'",
+          limit: 1,
+        );
+        if (devNameRows.isNotEmpty) {
+          final v = '${devNameRows.first['value'] ?? ''}'.trim();
+          if (v.isNotEmpty) moveDevName = v;
+        }
+      } catch (_) {}
       await rec.record(
         entityType: EntityKind.stockMove,
         entityId: '$id',

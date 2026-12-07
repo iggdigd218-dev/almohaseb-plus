@@ -1689,6 +1689,10 @@ class StockHistoryEntry {
   /// قبل أول حركة) — يُعرض كأول سطر في الجدول دون نوع حركة ولا تغيير.
   final bool isOpening;
 
+  /// التغيير الفعلي المحتسب في الرصيد (يفيد خاصةً حركات الجرد `adjust`
+  /// حيث تمثل `quantity` الرصيد الجديد بينما التغيير هو `quantity - الرصيد السابق`).
+  final double? _delta;
+
   const StockHistoryEntry({
     required this.kind,
     required this.quantity,
@@ -1698,11 +1702,14 @@ class StockHistoryEntry {
     this.notes = '',
     this.deviceName = '',
     this.isOpening = false,
-  });
+    double? delta,
+  }) : _delta = delta;
 
-  /// إشارة الحركة على الرصيد (تسوية تُحسب على المقدار المطلق).
-  double get delta =>
-      isOpening ? 0 : (kind == StockKind.adjust ? quantity : kind.qtySign * quantity);
+  /// التغيير الفعلي على الرصيد (للتسوية: الفارق المحسوب إن وُجد).
+  double get delta => isOpening
+      ? 0
+      : (_delta ??
+          (kind == StockKind.adjust ? quantity : kind.qtySign * quantity));
 
   Map<String, Object?> toMap() => {
         'kind': kind.code,
@@ -1713,6 +1720,7 @@ class StockHistoryEntry {
         'device_name': deviceName,
         'running_qty': runningQty,
         'is_opening': isOpening,
+        'delta': delta,
       };
 }
 

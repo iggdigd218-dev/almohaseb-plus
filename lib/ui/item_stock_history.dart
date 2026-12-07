@@ -89,9 +89,10 @@ class _HistoryBody extends StatelessWidget {
   Widget build(BuildContext context) {
     // الكمية الافتتاحية هي أول إدخال مُدرَج صراحةً (isOpening = true)،
     // أو الصفر إذا لم توجد حركات مسجّلة.
-    final openingQty = entries.isNotEmpty && entries.first.isOpening
-        ? entries.first.runningQty
-        : 0.0;
+    final openingEntries = entries.where((e) => e.isOpening).toList();
+    final moveEntries = entries.where((e) => !e.isOpening).toList();
+    final openingQty =
+        openingEntries.isNotEmpty ? openingEntries.first.runningQty : 0.0;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
@@ -146,7 +147,7 @@ class _HistoryBody extends StatelessWidget {
               const SizedBox(height: 4),
               _SummaryRow(
                 label: 'عدد الحركات المسجلة',
-                value: '${entries.length}',
+                value: '${moveEntries.length}',
                 color: AppColors.text2Of(context),
               ),
               const SizedBox(height: 4),
@@ -174,14 +175,15 @@ class _HistoryBody extends StatelessWidget {
         ),
         const SizedBox(height: 6),
 
-        if (entries.isEmpty)
+        ...openingEntries.map((e) => _MovementRow(entry: e, unit: unit)),
+        if (moveEntries.isEmpty)
           const EmptyState(
             icon: Icons.history_rounded,
             title: 'لا توجد حركات مسجلة',
             message: 'لم تُسجّل أي حركة شراء أو بيع أو تسوية لهذا الصنف.',
           )
         else
-          ...entries.map((e) => _MovementRow(entry: e, unit: unit)),
+          ...moveEntries.map((e) => _MovementRow(entry: e, unit: unit)),
       ],
     );
   }
@@ -248,12 +250,12 @@ class _MovementRow extends StatelessWidget {
                     color: AppColors.primaryOf(context).withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(AppRadius.pill),
                   ),
-                  child: const Text(
+                  child: Text(
                     'الكمية الافتتاحية',
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w800,
-                      color: Colors.black54,
+                      color: AppColors.primaryOf(context),
                     ),
                   ),
                 ),
