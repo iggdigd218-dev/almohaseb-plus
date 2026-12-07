@@ -727,7 +727,27 @@ bool isKnownAutoSplitItemId(int id) {
 extension ApplyRemoteOp on Repo {
   /// حركات المخزون التي طُبّقت كميتها الابتدائية عبر لقطة صنف يتيم (بلا سجل محلي سابق)
   /// لمنع خصمها مرتين في نفس الدفعة، مع ضمان تطبيق كافة الحركات التراكمية (Delta) للأصناف الموجودة.
+  static const int _maxSnapshotAppliedMoveIds = 2000;
   static final Set<String> _snapshotAppliedMoveIds = <String>{};
+
+  static void _recordSnapshotAppliedMoveId(String key) {
+    if (_snapshotAppliedMoveIds.length >= _maxSnapshotAppliedMoveIds &&
+        _snapshotAppliedMoveIds.isNotEmpty) {
+      _snapshotAppliedMoveIds.remove(_snapshotAppliedMoveIds.first);
+    }
+    _snapshotAppliedMoveIds.add(key);
+  }
+
+  /// تفريغ سجل حركات اللقطة المطبّقة المؤقت (نهاية دورة السحب أو عند تبديل المنشأة).
+  static void clearSnapshotAppliedMoveIds([String? workspaceId]) {
+    final ws = workspaceId?.trim() ?? '';
+    if (ws.isEmpty) {
+      _snapshotAppliedMoveIds.clear();
+    } else {
+      final prefix = '$ws:';
+      _snapshotAppliedMoveIds.removeWhere((k) => k.startsWith(prefix));
+    }
+  }
 
   /// Returns false for replay/ignored/conflicting operations. The caller owns
   /// the transaction, so entity data and the operation receipt commit together.
@@ -1202,7 +1222,8 @@ extension ApplyRemoteOp on Repo {
                     // أن تمسح كمية الصنف المحلية، بل نترك التعديل لحركة المخزون التراكمية (Delta).
                     row.remove('quantity');
                   } else if (moveRefId != null) {
-                    _snapshotAppliedMoveIds.add('${op.workspaceId}:$moveRefId');
+                    _recordSnapshotAppliedMoveId(
+                        '${op.workspaceId}:$moveRefId');
                   }
                 } else if (isLegacyStockCompanion && !isStubRow) {
                   row.remove('quantity');
@@ -1216,7 +1237,8 @@ extension ApplyRemoteOp on Repo {
                       '${op.payload['deleted_at']}'.trim().toLowerCase() !=
                           'null');
               final isLocallyDeleted = existing.isNotEmpty &&
-                  (((existing.first['is_deleted'] ?? 0) as int) == 1 ||
+                  (((existing.first['is_deleted'] as num?)?.toInt() ?? 0) ==
+                          1 ||
                       (existing.first['deleted_at'] != null &&
                           '${existing.first['deleted_at']}'.trim().isNotEmpty &&
                           '${existing.first['deleted_at']}'.trim() != 'null'));
@@ -1300,6 +1322,127 @@ extension ApplyRemoteOp on Repo {
               );
               rethrow;
             }
+            if (op.entityType == EntityKind.stockMove &&
+                op.opType == OpKind.update) {
+              try {
+                final oldMove = existing.first;
+                final oldDeleted =
+                    '${oldMove['deleted_at'] ?? ''}'.trim().isNotEmpty;
+                final newDeleted =
+                    '${row.containsKey('deleted_at') ? (row['deleted_at'] ?? '') : (oldMove['deleted_at'] ?? '')}'
+                        .trim()
+                        .isNotEmpty;
+                final oldItemId = oldMove['item_id'];
+                final newItemId =
+                    row.containsKey('item_id') ? row['item_id'] : oldItemId;
+                final oldKind = '${oldMove['kind'] ?? 'sale'}'.trim();
+                final newKind =
+                    '${row.containsKey('kind') ? (row['kind'] ?? 'sale') : oldKind}'
+                        .trim();
+                final oldQty = (oldMove['quantity'] as num?)?.toDouble() ?? 0.0;
+                final newQty = row.containsKey('quantity')
+                    ? ((row['quantity'] as num?)?.toDouble() ?? 0.0)
+                    : oldQty;
+
+                double signedEffect(String k, double q) {
+                  final s = (k == 'purchase' || k == 'return' || k == 'returnIn')
+                      ? 1.0
+                      : -1.0;
+                  return s * q;
+                }
+
+                if (newKind == 'adjust') {
+                  if (!newDeleted &&
+                      newItemId != null &&
+                      (oldKind != newKind ||
+                          (oldQty - newQty).abs() > 0.000001 ||
+                          oldDeleted)) {
+                    await txn.update(
+                      'items',
+                      {'quantity': newQty, 'updated_at': now},
+                      where: 'id = ?',
+                      whereArgs: [newItemId],
+                    );
+                  }
+                } else if (oldKind != 'adjust') {
+                  final oldEff =
+                      oldDeleted ? 0.0 : signedEffect(oldKind, oldQty);
+                  final newEff =
+                      newDeleted ? 0.0 : signedEffect(newKind, newQty);
+                  if ('$oldItemId' == '$newItemId') {
+                    final diff = newEff - oldEff;
+                    if (diff.abs() > 0.000001 && newItemId != null) {
+                      final itRows = await txn.query(
+                        'items',
+                        columns: ['quantity'],
+                        where: 'id = ?',
+                        whereArgs: [newItemId],
+                        limit: 1,
+                      );
+                      if (itRows.isNotEmpty) {
+                        final curQty =
+                            (itRows.first['quantity'] as num?)?.toDouble() ??
+                                0.0;
+                        await txn.update(
+                          'items',
+                          {'quantity': curQty + diff, 'updated_at': now},
+                          where: 'id = ?',
+                          whereArgs: [newItemId],
+                        );
+                      }
+                    }
+                  } else {
+                    if (oldEff.abs() > 0.000001 && oldItemId != null) {
+                      final oldItRows = await txn.query(
+                        'items',
+                        columns: ['quantity'],
+                        where: 'id = ?',
+                        whereArgs: [oldItemId],
+                        limit: 1,
+                      );
+                      if (oldItRows.isNotEmpty) {
+                        final curOld =
+                            (oldItRows.first['quantity'] as num?)?.toDouble() ??
+                                0.0;
+                        await txn.update(
+                          'items',
+                          {'quantity': curOld - oldEff, 'updated_at': now},
+                          where: 'id = ?',
+                          whereArgs: [oldItemId],
+                        );
+                      }
+                    }
+                    if (newEff.abs() > 0.000001 && newItemId != null) {
+                      final newItRows = await txn.query(
+                        'items',
+                        columns: ['quantity'],
+                        where: 'id = ?',
+                        whereArgs: [newItemId],
+                        limit: 1,
+                      );
+                      if (newItRows.isNotEmpty) {
+                        final curNew =
+                            (newItRows.first['quantity'] as num?)?.toDouble() ??
+                                0.0;
+                        await txn.update(
+                          'items',
+                          {'quantity': curNew + newEff, 'updated_at': now},
+                          where: 'id = ?',
+                          whereArgs: [newItemId],
+                        );
+                      }
+                    }
+                  }
+                }
+              } catch (e, st) {
+                debugPrint(
+                    'applyRemote stockMove update delta error (${op.id}): $e\n$st');
+                SyncDiagnostics.instance.recordLocalizedError(
+                  ErrorLocalizationMapper.map(e),
+                );
+                rethrow;
+              }
+            }
             if (table == 'items' &&
                 op.payload['__conflict_resolved'] != true &&
                 ((row['is_deleted'] as num?)?.toInt() ?? 0) == 0) {
@@ -1331,7 +1474,7 @@ extension ApplyRemoteOp on Repo {
           await nullDanglingSection(txn, table, insertRow);
           if (table == 'items') {
             final isIncomingDeleted = op.opType == OpKind.delete_ ||
-                ((insertRow['is_deleted'] ?? 0) as int) == 1 ||
+                ((insertRow['is_deleted'] as num?)?.toInt() ?? 0) == 1 ||
                 (insertRow['deleted_at'] != null &&
                     '${insertRow['deleted_at']}'.trim().isNotEmpty &&
                     '${insertRow['deleted_at']}'.trim().toLowerCase() != 'null');
@@ -1431,11 +1574,15 @@ extension ApplyRemoteOp on Repo {
           // تطبيق فرق الكمية (Delta) عند إدراج حركة مخزون جديدة واردة من جهاز آخر
           if (op.entityType == EntityKind.stockMove) {
             try {
+              final isInsertedDeleted =
+                  '${insertRow['deleted_at'] ?? ''}'.trim().isNotEmpty ||
+                      ((insertRow['is_deleted'] as num?)?.toInt() ?? 0) == 1 ||
+                      ((op.payload['is_deleted'] as num?)?.toInt() ?? 0) == 1;
               final itemId = insertRow['item_id'];
               final moveId = insertRow['id'] ?? op.entityId;
               final moveQty = (insertRow['quantity'] as num?)?.toDouble() ?? 0.0;
               final kindStr = '${insertRow['kind'] ?? 'sale'}'.trim();
-              if (itemId != null && moveQty != 0) {
+              if (!isInsertedDeleted && itemId != null && moveQty != 0) {
                 // تُطبَّق حركة المخزون دائماً كفرق تراكمي (Delta) على الرصيد المحلي الحالي،
                 // ولا تُتخطى إلا إذا كان الصنف غير موجود محلياً وأُنشئ لتوّه بلقطة شملت هذه الحركة.
                 final alreadyAppliedByItemOp = _snapshotAppliedMoveIds
@@ -1470,7 +1617,14 @@ extension ApplyRemoteOp on Repo {
                   );
                 }
               }
-            } catch (_) {}
+            } catch (e, st) {
+              debugPrint(
+                  'applyRemote stockMove insert delta error (${op.id}): $e\n$st');
+              SyncDiagnostics.instance.recordLocalizedError(
+                ErrorLocalizationMapper.map(e),
+              );
+              rethrow;
+            }
           }
         }
         if (op.entityType == EntityKind.user) {
@@ -1521,10 +1675,15 @@ extension ApplyRemoteOp on Repo {
         if (op.entityType == EntityKind.stockMove && existing.isNotEmpty) {
           try {
             final oldMove = existing.first;
+            final alreadyDeleted =
+                '${oldMove['deleted_at'] ?? ''}'.trim().isNotEmpty;
             final itemId = oldMove['item_id'];
             final moveQty = (oldMove['quantity'] as num?)?.toDouble() ?? 0.0;
             final kindStr = '${oldMove['kind'] ?? 'sale'}'.trim();
-            if (itemId != null && moveQty != 0 && kindStr != 'adjust') {
+            if (!alreadyDeleted &&
+                itemId != null &&
+                moveQty != 0 &&
+                kindStr != 'adjust') {
               final itRows = await txn.query(
                 'items',
                 columns: ['quantity'],
@@ -1553,7 +1712,14 @@ extension ApplyRemoteOp on Repo {
                 );
               }
             }
-          } catch (_) {}
+          } catch (e, st) {
+            debugPrint(
+                'applyRemote stockMove delete delta error (${op.id}): $e\n$st');
+            SyncDiagnostics.instance.recordLocalizedError(
+              ErrorLocalizationMapper.map(e),
+            );
+            rethrow;
+          }
         }
         final delTime = (op.deviceTime.isNotEmpty) ? op.deviceTime : (op.timestamp.isNotEmpty ? op.timestamp : now);
         if (op.entityType == EntityKind.user) {
@@ -1633,6 +1799,8 @@ extension ApplyRemoteOp on Repo {
         await _mirrorTrash(txn, op, existing);
         break;
       case OpKind.restore:
+        var restoredStockMoveApplied = false;
+        Map<String, Object?>? restoredStockMoveRow;
         final hasDomainPayload = op.payload.keys.any(
           (k) => k != 'items' && k != primaryKey && columns.contains(k),
         );
@@ -1690,7 +1858,13 @@ extension ApplyRemoteOp on Repo {
             insertRow,
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
+          if (op.entityType == EntityKind.stockMove) {
+            restoredStockMoveApplied = true;
+            restoredStockMoveRow = insertRow;
+          }
         } else if (columns.contains('deleted_at')) {
+          final wasSoftDeleted = existing.isNotEmpty &&
+              '${existing.first['deleted_at'] ?? ''}'.trim().isNotEmpty;
           // (دفعة التدقيق) تصفير deleted_at وحده لا يكفي: الجداول ذات
           // العمودين (مثل items) تظل تعتبر السجل محذوفاً/معطلاً — يجب
           // رفع is_deleted وإعادة is_active معاً ليظهر الصنف المسترجع
@@ -1707,6 +1881,54 @@ extension ApplyRemoteOp on Repo {
               },
               where: '$primaryKey = ?',
               whereArgs: [op.entityId]);
+          if (op.entityType == EntityKind.stockMove && wasSoftDeleted) {
+            restoredStockMoveApplied = true;
+            restoredStockMoveRow = existing.first;
+          }
+        }
+        if (restoredStockMoveApplied && restoredStockMoveRow != null) {
+          try {
+            final itemId = restoredStockMoveRow['item_id'];
+            final moveId = restoredStockMoveRow['id'] ?? op.entityId;
+            final moveQty =
+                (restoredStockMoveRow['quantity'] as num?)?.toDouble() ?? 0.0;
+            final kindStr =
+                '${restoredStockMoveRow['kind'] ?? 'sale'}'.trim();
+            if (itemId != null && moveQty != 0 && kindStr != 'adjust') {
+              final alreadyAppliedByItemOp = _snapshotAppliedMoveIds
+                  .remove('${op.workspaceId}:$moveId');
+              final itRows = await txn.query(
+                'items',
+                columns: ['quantity'],
+                where: 'id = ?',
+                whereArgs: [itemId],
+                limit: 1,
+              );
+              if (itRows.isNotEmpty && !alreadyAppliedByItemOp) {
+                final curQty =
+                    (itRows.first['quantity'] as num?)?.toDouble() ?? 0.0;
+                final sign = (kindStr == 'purchase' ||
+                        kindStr == 'return' ||
+                        kindStr == 'returnIn')
+                    ? 1.0
+                    : -1.0;
+                final newQty = curQty + sign * moveQty;
+                await txn.update(
+                  'items',
+                  {'quantity': newQty, 'updated_at': now},
+                  where: 'id = ?',
+                  whereArgs: [itemId],
+                );
+              }
+            }
+          } catch (e, st) {
+            debugPrint(
+                'applyRemote stockMove restore delta error (${op.id}): $e\n$st');
+            SyncDiagnostics.instance.recordLocalizedError(
+              ErrorLocalizationMapper.map(e),
+            );
+            rethrow;
+          }
         }
         if (op.entityType == EntityKind.tx && lines != null) {
           await _replaceInvoiceLines(txn, op, lines);

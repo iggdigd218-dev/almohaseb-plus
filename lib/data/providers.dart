@@ -938,7 +938,7 @@ final stockMoveHistoryProvider =
   return ref
       .read(repoProvider)
       .stockMoveHistory(itemId)
-      .timeout(const Duration(seconds: 10), onTimeout: () => const []);
+      .timeout(const Duration(seconds: 15));
 });
 
 /// قائمة الأجهزة المرتبطة (تحتاج صلاحية manage_users).

@@ -538,7 +538,8 @@ class CloudFirebaseTransport implements SyncTransport {
     int currentCursorMs = lastCursorMs;
     int currentPageLimit = kPullPageSize;
     String indexField = 'server_time';
-    while (hasMore) {
+    try {
+      while (hasMore) {
       // حصر الاستعلام بالاستئناف فقط: .orderByChild('server_time').startAfter(last_synced_cursor)
       final params = buildCursorQueryParams(
         lastSyncedCursor: currentCursorMs,
@@ -1095,6 +1096,9 @@ class CloudFirebaseTransport implements SyncTransport {
           await repo.setSetting('sync.droppedOtherWsSample', droppedSample);
         } catch (_) {}
       }
+      }
+    } finally {
+      ApplyRemoteOp.clearSnapshotAppliedMoveIds(workspaceId);
     }
 
     if (maxTsMs > lastCursorMs ||

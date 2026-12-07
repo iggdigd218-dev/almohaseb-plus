@@ -1138,10 +1138,14 @@ enum StockKind {
   final String label;
   const StockKind(this.code, this.label);
 
-  static StockKind fromCode(String c) => StockKind.values.firstWhere(
-        (e) => e.code == c,
-        orElse: () => StockKind.purchase,
-      );
+  static StockKind fromCode(String c) {
+    final normalized = c.trim();
+    if (normalized == 'returnIn') return StockKind.ret;
+    return StockKind.values.firstWhere(
+      (e) => e.code == normalized,
+      orElse: () => StockKind.purchase,
+    );
+  }
 
   /// إشارة تأثير الحركة على الكمية المتبقية.
   int get qtySign => switch (this) {

@@ -10743,12 +10743,25 @@ class Repo {
     );
   }
 
-  Future<List<StockMove>> stockMoves({int? itemId, int limit = 200}) async {
+  Future<List<StockMove>> stockMoves({
+    int? itemId,
+    int limit = 200,
+    bool includeDeleted = false,
+  }) async {
     final db = await _db;
+    final whereParts = <String>[];
+    final args = <Object?>[];
+    if (!includeDeleted) {
+      whereParts.add("(deleted_at IS NULL OR deleted_at = '')");
+    }
+    if (itemId != null) {
+      whereParts.add('item_id = ?');
+      args.add(itemId);
+    }
     final rows = await db.query(
       'stock_moves',
-      where: itemId == null ? null : 'item_id = ?',
-      whereArgs: itemId == null ? null : [itemId],
+      where: whereParts.isEmpty ? null : whereParts.join(' AND '),
+      whereArgs: args.isEmpty ? null : args,
       orderBy: 'date DESC, id DESC',
       limit: limit,
     );
@@ -11218,7 +11231,10 @@ class Repo {
     final rows = await db.rawQuery(
       "SELECT s.quantity AS q, s.unit_price AS p, i.buy_price AS b "
       "FROM stock_moves s JOIN items i ON i.id = s.item_id "
-      "WHERE s.kind = 'sale'",
+      "WHERE s.kind = 'sale' "
+      "AND (s.deleted_at IS NULL OR s.deleted_at = '') "
+      "AND (i.is_deleted = 0 OR i.is_deleted IS NULL) "
+      "AND (i.deleted_at IS NULL OR TRIM(i.deleted_at) = '' OR TRIM(i.deleted_at) = 'null')",
     );
     var realised = 0.0, sales = 0.0;
     for (final r in rows) {
