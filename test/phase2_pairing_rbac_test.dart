@@ -87,11 +87,13 @@ void main() {
         workspaceSnapshot,
       );
 
-      // التحقق الصارم: مسح أي إعدادات ومخلفات قديمة
+      // التحقق الصارم: مسح أي إعدادات ومخلفات قديمة وإعادة إنشاء الشعار في المسار المعتمد
       final st = await repo.settings();
       expect(st['user_name'], isNull);
       expect(st['profile_name'], isNull);
-      expect(st['logo'], isNull);
+      expect(st['logo'], isNot('/old/path/logo.png'));
+      expect(st['logo'], contains('org_icon_'));
+      expect(File(st['logo']!).existsSync(), isTrue);
 
       // التحقق الصارم: وراثة بيانات المنشأة المعتمدة حصراً
       expect(st['businessName'], equals('مؤسسة النور للتجارة الحديثة'));

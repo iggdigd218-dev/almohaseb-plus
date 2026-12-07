@@ -1260,9 +1260,7 @@ class SubscriptionGuard {
         'allow_cloud_media_sync',
         st.features.allowCloudMediaSync ? '1' : '0',
       );
-      if (st.features.allowCloudMediaSync) {
-        unawaited(repo.backfillCloudMediaIfNeeded());
-      }
+      unawaited(repo.backfillCloudMediaIfNeeded());
       await repo.setSetting(
           'subCachedState',
           jsonEncode({

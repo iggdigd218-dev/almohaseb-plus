@@ -3,6 +3,8 @@
 // ثم تُرفع إلى السحابة أو الأجهزة الأخرى عبر SyncEngine.
 import 'dart:convert';
 
+import '../../core/media_paths.dart';
+
 /// أنواع العمليات المدعومة.
 enum OpKind { create, update, delete_, restore, settings }
 
@@ -125,16 +127,16 @@ bool _looksLikeBase64OrDataUri(
   if (trimmed.startsWith('data:') && trimmed.contains(';base64,')) {
     return true;
   }
-  // استثناء إعداد أيقونة المنشأة المصغرة (شعار المنشأة) للمزامنة بين جميع أجهزة المجموعة
+  // استثناء إعداد أيقونة المنشأة (شعار المنشأة) المضغوط والآمن للمزامنة بين جميع أجهزة المجموعة
   if (entityType == EntityKind.setting &&
-      entityId == 'org.icon.b64' &&
-      trimmed.length <= 36000) {
+      (entityId == 'org.icon.b64' || entityId == 'org_icon_b64') &&
+      trimmed.length <= MediaPaths.kMaxSyncedOrgLogoBase64Chars) {
     return false;
   }
-  // استثناء الصورة المصغرة جداً والمضغوطة للصنف (thumb_b64) لتوحيد صور الأصناف بين أجهزة المجموعة
+  // استثناء صورة الصنف (thumb_b64) لتوحيد صور الأصناف بين أجهزة المنشآت المفعّلة (حتى بدون ضغط)
   if (entityType == EntityKind.item &&
       key == 'thumb_b64' &&
-      trimmed.length <= 36000) {
+      trimmed.length <= MediaPaths.kMaxSyncedRawItemImageBase64Chars) {
     return false;
   }
   if (key.endsWith('_b64') || key.endsWith('Base64')) {

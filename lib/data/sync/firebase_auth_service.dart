@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/auth_config.dart';
 import '../../core/database.dart';
+import '../../core/device_names.dart';
 import '../../core/token_cipher.dart';
 import '../repository.dart';
 import 'device_id.dart';
@@ -575,9 +576,36 @@ class FirebaseAuthRest {
       await db.delete('sync_meta', where: "key = 'demotedToAgentBy'");
       await db.delete('settings', where: "key LIKE 'pendingJoin.%'");
     } catch (_) {}
+    Map<String, String> existingSettings = const {};
+    try {
+      existingSettings = await repo.settings();
+    } catch (_) {}
+    final existingEmail = (existingSettings[emailKey] ??
+            existingSettings['email'] ??
+            existingSettings[lastOwnerEmailKey] ??
+            '')
+        .trim()
+        .toLowerCase();
+    final incomingEmail = a.email.trim().toLowerCase();
+    final sameAccount = existingEmail.isEmpty ||
+        incomingEmail.isEmpty ||
+        existingEmail == incomingEmail;
+    final existingCustomName = [
+      existingSettings['profile.owner_name'],
+      existingSettings[nameKey],
+      existingSettings['sync.deviceName'],
+    ].map((e) => (e ?? '').trim()).firstWhere(
+          (e) => isCustomDeviceName(e),
+          orElse: () => '',
+        );
+    final effectiveName =
+        (sameAccount && existingCustomName.isNotEmpty)
+            ? existingCustomName
+            : a.displayName.trim();
+
     await repo.setSetting(uidKey, a.uid);
     await repo.setSetting(emailKey, a.email);
-    await repo.setSetting(nameKey, a.displayName);
+    await repo.setSetting(nameKey, effectiveName);
     if (a.email.trim().isNotEmpty) {
       await repo.setSetting(lastOwnerEmailKey, a.email.trim().toLowerCase());
     }
@@ -609,6 +637,7 @@ class FirebaseAuthRest {
           ownerEmail: a.email,
           businessName: (st['businessName'] ?? '').trim(),
           userRole: 'admin',
+          displayName: effectiveName,
         );
       } catch (_) {}
     } else {
@@ -619,6 +648,7 @@ class FirebaseAuthRest {
           ownerEmail: (st['ownerEmail'] ?? a.email).trim(),
           businessName: (st['businessName'] ?? '').trim(),
           userRole: 'member',
+          displayName: effectiveName,
         );
       } catch (_) {}
     }

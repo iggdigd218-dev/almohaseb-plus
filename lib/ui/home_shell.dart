@@ -2758,35 +2758,38 @@ class _Drawer extends ConsumerWidget {
     try {
       if (action == 'delete') {
         await repo.setSyncedSetting('org.icon.b64', '');
+        await repo.setSetting('logo', '');
         ref.invalidate(drawerPhotoProvider);
+        ref.invalidate(settingsProvider);
         bump(ref);
         Sfx.pop();
         if (context.mounted) showSnack(context, 'حُذفت أيقونة المؤسسة');
         return;
       }
-      // (الملاحظة 3) مزامنة شعار المنشأة بأعلى دقة دون ضغط مخل
       final picked = await ImagePicker().pickImage(
         source: ImageSource.gallery,
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 100,
+        maxWidth: 512,
+        maxHeight: 512,
+        imageQuality: 90,
       );
       if (picked == null) return;
       final rawBytes = await picked.readAsBytes();
-      final b64 = base64Encode(rawBytes);
-      if (b64.length > MediaPaths.kMaxSyncedLogoBase64Chars) {
+      final b64 = await MediaPaths.encodeCompactOrgLogoBase64(rawBytes);
+      if (b64.isEmpty || b64.length > MediaPaths.kMaxSyncedOrgLogoBase64Chars) {
         if (context.mounted) {
-          showSnack(context, 'الصورة أكبر من اللازم — اختر صورة أصغر',
+          showSnack(context, 'تعذّر ضغط الشعار للحجم الآمن — اختر صورة أخرى',
               error: true);
         }
         return;
       }
       await repo.setSyncedSetting('org.icon.b64', b64);
+      await repo.ensureOrgLogoFileMaterialized();
       ref.invalidate(drawerPhotoProvider);
+      ref.invalidate(settingsProvider);
       bump(ref);
       Sfx.pop();
       if (context.mounted) {
-        showSnack(context, '✅ حُدّثت أيقونة المؤسسة بأعلى دقة لكل المجموعة');
+        showSnack(context, '✅ حُدّثت أيقونة المؤسسة لكل المجموعة');
       }
     } catch (e) {
       if (context.mounted) {

@@ -1225,11 +1225,13 @@ class CloudJoin {
     if (n.isEmpty) return;
     final root = _root(backendUrl, workspaceId);
     final enc = Uri.encodeComponent(deviceId);
+    final nowUtc = DateTime.now().toUtc().toIso8601String();
     try {
       await _patchJson('$root/devices/$enc.json', {
         'name': n,
         'device_name': n,
         'deviceName': n,
+        'updated_at': nowUtc,
       });
     } catch (_) {}
     if (includeSubscription) {
@@ -1238,6 +1240,7 @@ class CloudJoin {
           'name': n,
           'device_name': n,
           'deviceName': n,
+          'updated_at': nowUtc,
         });
       } catch (_) {}
     }
@@ -1536,7 +1539,7 @@ class CloudJoin {
           if (allowMediaSync && includeMediaThumbs) {
             final imgPath = (row['image'] as String?)?.trim() ?? '';
             if (imgPath.isNotEmpty) {
-              final b64 = await MediaPaths.encodeThumbBase64(imgPath);
+              final b64 = await MediaPaths.encodeRawItemImageBase64(imgPath);
               if (b64.isNotEmpty) {
                 row['thumb_b64'] = b64;
               }
@@ -1551,19 +1554,45 @@ class CloudJoin {
     }
     snapshot['workspaceMode'] = 'member';
     snapshot['hostDeviceId'] = hostDevId;
+    snapshot['allow_cloud_media_sync'] = allowMediaSync;
     try {
-      // في لقطة الانضمام السريعة (includeMediaThumbs == false) يتزامن الشعار في الخلفية
-      // عبر backfillCloudMediaIfNeeded؛ وعند تضمينه يُحفظ بمفتاح آمن لـ Firebase RTDB
-      // (`org_icon_b64` بدون نقطة `.`) لأن RTDB يرفض المفاتيح المحتوية على `.` بـ HTTP 400.
-      final orgKeys = (allowMediaSync && includeMediaThumbs)
-          ? "('businessName','businessNameEn','businessActivity','org.icon.b64','address','phone','whatsapp','managerName','voucherFooter','defaultVoucherNotes')"
-          : "('businessName','businessNameEn','businessActivity','address','phone','whatsapp','managerName','voucherFooter','defaultVoucherNotes')";
+      // شعار المنشأة (`org.icon.b64`) يُضمَّن دائماً في اللقطات بشكل مضغوط وآمن حتى عند إغلاق
+      // مزامنة صور الأصناف، ويُحفظ بمفتاح آمن لـ Firebase RTDB (`org_icon_b64` بدون نقطة `.`).
+      const orgKeys =
+          "('businessName','businessNameEn','businessActivity','org.icon.b64','logo','address','phone','whatsapp','managerName','voucherFooter','defaultVoucherNotes')";
       final orgRows = await db.query('settings', where: 'key IN $orgKeys');
-      snapshot['orgSettings'] = {
-        for (final r in orgRows)
-          ('${r['key']}' == 'org.icon.b64' ? 'org_icon_b64' : '${r['key']}'):
-              r['value']
-      };
+      final orgMap = <String, Object?>{};
+      var localLogoPath = '';
+      for (final r in orgRows) {
+        final k = '${r['key']}';
+        final v = '${r['value'] ?? ''}'.trim();
+        if (k == 'logo') {
+          localLogoPath = v;
+          continue;
+        }
+        if (k == 'org.icon.b64') {
+          if (v.isNotEmpty) {
+            orgMap['org_icon_b64'] =
+                await MediaPaths.compactOrgLogoBase64String(v);
+          }
+        } else {
+          orgMap[k] = r['value'];
+        }
+      }
+      if ('${orgMap['org_icon_b64'] ?? ''}'.trim().isEmpty &&
+          localLogoPath.isNotEmpty) {
+        try {
+          final f = File(MediaPaths.toAbsolute(localLogoPath));
+          if (f.existsSync()) {
+            final bytes = await f.readAsBytes();
+            final compact = await MediaPaths.encodeCompactOrgLogoBase64(bytes);
+            if (compact.isNotEmpty) {
+              orgMap['org_icon_b64'] = compact;
+            }
+          }
+        } catch (_) {}
+      }
+      snapshot['orgSettings'] = orgMap;
     } catch (_) {}
     return snapshot;
   }
@@ -2592,11 +2621,15 @@ class CloudJoin {
           // بالكتابة العكسية فوق جدول users لدى المدير وإلغاء تعديلاته قبل رفعها.
           final curRole = '${existing.first['role'] ?? ''}';
           final curUpd = '${existing.first['updated_at'] ?? ''}';
+          final curUpdMs = parseSyncMs(curUpd);
+          final updMs = parseSyncMs(upd);
           final curName = '${existing.first['name'] ?? ''}'.trim();
           final shouldSyncName = isCustomDeviceName(devName) &&
               (isPlaceholderDeviceName(curName) ||
-                  upd.compareTo(curUpd) >= 0);
-          if (upd.compareTo(curUpd) > 0 ||
+                  (updMs > 0 && curUpdMs > 0
+                      ? updMs >= curUpdMs
+                      : upd.compareTo(curUpd) >= 0));
+          if ((updMs > curUpdMs) ||
               curRole != role.code ||
               '${existing.first['permissions'] ?? ''}' != permStr ||
               shouldSyncName) {
@@ -2619,11 +2652,15 @@ class CloudJoin {
         } else if (isOwner && !isSelf) {
           // المدير يستقبل اسم العضو الموحد المحدّث دون المساس بدوره أو صلاحياته.
           final curUpd = '${existing.first['updated_at'] ?? ''}';
+          final curUpdMs = parseSyncMs(curUpd);
+          final updMs = parseSyncMs(upd);
           final curName = '${existing.first['name'] ?? ''}'.trim();
           if (isCustomDeviceName(devName) &&
               devName != curName &&
               (isPlaceholderDeviceName(curName) ||
-                  upd.compareTo(curUpd) >= 0)) {
+                  (updMs > 0 && curUpdMs > 0
+                      ? updMs >= curUpdMs
+                      : upd.compareTo(curUpd) >= 0))) {
             await db.update(
               'users',
               {'name': devName, 'updated_at': upd},
@@ -2862,11 +2899,29 @@ class CloudJoin {
               fallbackUpd: remoteUpd,
             );
           }
+          final remoteUpdMs = parseSyncMs(remoteUpd);
+          final localUpdMs = parseSyncMs(localUpd);
+          var selfRenameAtMs = 0;
+          try {
+            final rrRows = await db.query(
+              'sync_meta',
+              columns: ['value'],
+              where: 'key = ?',
+              whereArgs: ['selfRenameAtMs:$ourId'],
+              limit: 1,
+            );
+            if (rrRows.isNotEmpty) {
+              selfRenameAtMs =
+                  int.tryParse('${rrRows.first['value'] ?? ''}'.trim()) ?? 0;
+            }
+          } catch (_) {}
+          final effLocalMs =
+              localUpdMs > selfRenameAtMs ? localUpdMs : selfRenameAtMs;
           if (!(!isOwner && remoteRevokedOrExpelled) &&
-              remoteUpd.compareTo(localUpd) <= 0) {
+              remoteUpdMs <= effLocalMs) {
             continue;
           }
-          final nowIso = DateTime.now().toIso8601String();
+          final nowIso = DateTime.now().toUtc().toIso8601String();
           final patch = <String, Object?>{
             'revoked_at': '${r['revoked_at'] ?? ''}'.trim().isNotEmpty
                 ? '${r['revoked_at']}'
@@ -2885,11 +2940,11 @@ class CloudJoin {
             final remoteName = '${r['name'] ?? ''}'.trim();
             final hasCustomLocalName = isCustomDeviceName(localName);
             final isValidRemoteName = isCustomDeviceName(remoteName);
-            // (قبول إعادة التسمية من المدير) مصدر الحقيقة لاسم الجهاز هو
-            // الروستر الذي يكتبه المدير، فنقبل الاسم السحابي عند تساوي
-            // الطابع الزمني أيضًا — كان الشرط `>` فقط فيسقط الاسم حين
-            // يكتبه المدير في نفس الميلي ثانية.
-            if (isValidRemoteName && remoteUpd.compareTo(localUpd) >= 0) {
+            final recentlySelfRenamed = selfRenameAtMs > 0 &&
+                DateTime.now().millisecondsSinceEpoch - selfRenameAtMs < 60000;
+            if (isValidRemoteName &&
+                !recentlySelfRenamed &&
+                (remoteUpdMs > effLocalMs || !hasCustomLocalName)) {
               patch['name'] = remoteName;
               await repo.setSetting('sync.deviceName', remoteName);
             } else if (hasCustomLocalName) {
@@ -3297,6 +3352,11 @@ class CloudJoin {
             remoteEntry is Map &&
             ('${remoteEntry['is_owner'] ?? 0}' != '1' ||
                 '${remoteEntry['role'] ?? ''}' != 'owner');
+        final staleCloudName = remoteEntry is Map &&
+            '${remoteEntry['name'] ?? ''}'.trim() != '${d['name'] ?? ''}'.trim() &&
+            (devIdStr == ourId || isOwner || canManage);
+        final updMs = parseSyncMs(upd);
+        final lastPushMs = parseSyncMs(lastPush);
         final missingOrRevokedInCloud = remote == null ||
             remoteEntry is! Map ||
             '${remoteEntry['revoked_at'] ?? ''}'.isNotEmpty ||
@@ -3306,8 +3366,9 @@ class CloudJoin {
             '${remoteEntry['user_permissions'] ?? ''}' != '${d['user_permissions'] ?? ''}' ||
             '${remoteEntry['user_id'] ?? ''}' != '${d['user_id'] ?? ''}' ||
             staleCloudOwnerFlag ||
+            staleCloudName ||
             syncCursorAdvanced;
-        if (!missingOrRevokedInCloud && upd.compareTo(lastPush) <= 0) continue;
+        if (!missingOrRevokedInCloud && updMs <= lastPushMs) continue;
         final map = _safeDeviceRow(Map<String, Object?>.from(d));
         final bestDeviceSyncMs = localDeviceSyncMs > remoteDeviceSyncMs
             ? localDeviceSyncMs
@@ -3430,9 +3491,9 @@ class CloudJoin {
             '$root/roster/${Uri.encodeComponent(devIdStr)}.json',
             map,
             timeout: const Duration(seconds: 20));
-        if (upd.compareTo(maxUpd) > 0) maxUpd = upd;
+        if (parseSyncMs(upd) > parseSyncMs(maxUpd)) maxUpd = upd;
       }
-      if (maxUpd.compareTo(lastPush) > 0) {
+      if (parseSyncMs(maxUpd) > parseSyncMs(lastPush)) {
         await db.insert('sync_meta', {'key': metaKey, 'value': maxUpd},
             conflictAlgorithm: ConflictAlgorithm.replace);
       }
@@ -4761,13 +4822,12 @@ class CloudJoin {
 
     await writeApprovedSignal();
 
-    // 3) في الخلفية بعد إتمام الموافقة فوراً: إعادة جدولة ضخ مصغّرات صور الأصناف والشعار
-    //    بطابع زمني أحدث من serverWatermarkMs ليحصل العضو الجديد على كافة صور المنتجات.
+    // 3) في الخلفية بعد إتمام الموافقة فوراً: إعادة جدولة ضخ صور الأصناف (بدون ضغط) والشعار
+    //    بطابع زمني أحدث من serverWatermarkMs ليحصل العضو الجديد على كافة صور المنتجات والشعار.
     unawaited(Future<void>(() async {
       try {
         await Future<void>.delayed(const Duration(seconds: 2));
-        await repo.setSetting('media_backfilled_v1:$targetWsId', '0');
-        await repo.backfillCloudMediaIfNeeded();
+        await repo.backfillCloudMediaIfNeeded(forceItems: true);
       } catch (_) {}
     }));
   }

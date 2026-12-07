@@ -326,24 +326,11 @@ class CloudFirebaseTransport implements SyncTransport {
     } on DatabaseException catch (_) {}
 
     final uri = Uri.parse(_opPath(op.id));
-    // 2. التحقق من صلاحية مزامنة الصور والوسائط على السحابة (مغلقة افتراضياً false إلا بتفعيل الأدمن).
+    // 2. التحقق من صلاحية مزامنة صور الأصناف والوسائط على السحابة (مغلقة افتراضياً false إلا بتفعيل الأدمن).
+    // شعار المنشأة (`org.icon.b64`) مستثنى دائماً ويستمر في المزامنة والاستعادة حتى مع تعطيل صور الأصناف.
     final allowMediaSync =
         (await repo.getSetting('allow_cloud_media_sync')) == '1' ||
             SubscriptionGuard.lastState.features.allowCloudMediaSync;
-    if (!allowMediaSync &&
-        op.entityType == EntityKind.setting &&
-        op.entityId == 'org.icon.b64') {
-      // لا نرفع صورة الشعار للسحابة طالما مزامنة الوسائط مغلقة، ونكتفي بوسم العملية محلياً.
-      try {
-        await db.update(
-          'operations',
-          {'synced': 1, 'is_synced': 1},
-          where: 'id = ?',
-          whereArgs: [op.id],
-        );
-      } catch (_) {}
-      return;
-    }
     final cloudPayload = Map<String, Object?>.from(
       sanitizeOperationPayload(
         op.payload,
@@ -352,6 +339,16 @@ class CloudFirebaseTransport implements SyncTransport {
         preserveChatAttachment: allowMediaSync,
       ),
     );
+    if (op.entityType == EntityKind.setting &&
+        (op.entityId == 'org.icon.b64' || op.entityId == 'org_icon_b64')) {
+      final rawLogo = '${op.payload['value'] ?? ''}'.trim();
+      if (rawLogo.isNotEmpty) {
+        final compactLogo = await MediaPaths.compactOrgLogoBase64String(rawLogo);
+        if (compactLogo.isNotEmpty) {
+          cloudPayload['value'] = compactLogo;
+        }
+      }
+    }
     if (!allowMediaSync) {
       final tb = cloudPayload['thumb_b64'];
       if (tb is String && tb.trim().isNotEmpty) {
@@ -364,7 +361,7 @@ class CloudFirebaseTransport implements SyncTransport {
       final imgPath = '${op.payload['image'] ?? ''}'.trim();
       if (imgPath.isNotEmpty) {
         try {
-          final b64 = await MediaPaths.encodeThumbBase64(imgPath);
+          final b64 = await MediaPaths.encodeRawItemImageBase64(imgPath);
           if (b64.isNotEmpty) {
             cloudPayload['thumb_b64'] = b64;
           }

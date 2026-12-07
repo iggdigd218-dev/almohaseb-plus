@@ -5,10 +5,10 @@
 library;
 
 /// إصدار التطبيق المعروض (يطابق pubspec.yaml).
-const String kAppVersion = '3.98.75';
+const String kAppVersion = '3.98.76';
 
 /// رقم البناء (ما بعد + في pubspec.yaml).
-const int kAppBuild = 390;
+const int kAppBuild = 391;
 
 /// النص المعروض للمستخدم.
 String get appVersionLabel => 'الإصدار $kAppVersion';

@@ -19,8 +19,14 @@ class MediaPaths {
   /// الحد الأقصى لطول السلسلة النصية (Base64) للمصغّرة المتزامنة سحابياً (~26KB).
   static const int kMaxSyncedThumbBase64Chars = 36000;
 
-  /// الحد الأقصى لطول السلسلة النصية (Base64) لشعار المنشأة عالي الدقة بدون ضغط مخل (~1.5MB).
+  /// الحد الأقصى لطول السلسلة النصية (Base64) لشعار المنشأة عالي الدقة (~1.5MB).
   static const int kMaxSyncedLogoBase64Chars = 2000000;
+
+  /// الحد الأقصى لطول السلسلة النصية (Base64) لشعار المنشأة المضغوط والآمن للمزامنة واللقطات (~46KB).
+  static const int kMaxSyncedOrgLogoBase64Chars = 64000;
+
+  /// الحد الأقصى لطول السلسلة النصية (Base64) لصورة الصنف غير المضغوطة عند تفعيل مزامنة الصور (~3MB ثنائي).
+  static const int kMaxSyncedRawItemImageBase64Chars = 4000000;
 
   /// يهيئ جذر documents مرة واحدة (تُستدعى مبكراً؛ آمنة التكرار).
   static Future<String?> ensureDocsDir() async {
@@ -267,6 +273,142 @@ class MediaPaths {
     } catch (_) {
       return '';
     }
+  }
+
+  /// ضغط متوازن وآمن لشعار المنشأة بحيث يبقى واضحاً وصغير الحجم (< 46KB) للمزامنة واللقطات.
+  static Future<Uint8List> compressOrgLogoBytes(
+    Uint8List input, {
+    int maxDimension = 256,
+    int maxBytes = 46000,
+  }) async {
+    if (input.isEmpty || input.length <= maxBytes) return input;
+    var best = input;
+    for (final dim in <int>[maxDimension, 192, 144, 112]) {
+      for (final mask in const <int>[0xFC, 0xF8, 0xF0]) {
+        try {
+          final resized = await _resizeAndQuantizePng(
+            input,
+            maxDimension: dim,
+            quantMask: mask,
+          );
+          if (resized != null && resized.isNotEmpty) {
+            if (resized.length < best.length) {
+              best = resized;
+            }
+            if (resized.length <= maxBytes) {
+              return resized;
+            }
+          }
+        } catch (_) {}
+      }
+    }
+    return best;
+  }
+
+  /// ترميز شعار المنشأة إلى Base64 مضغوط وآمن للمزامنة السحابية والنسخ الاحتياطية.
+  static Future<String> encodeCompactOrgLogoBase64(Uint8List rawBytes) async {
+    if (rawBytes.isEmpty) return '';
+    final compact = await compressOrgLogoBytes(rawBytes);
+    final b64 = base64Encode(compact);
+    if (b64.length <= kMaxSyncedOrgLogoBase64Chars) {
+      return b64;
+    }
+    final tighter = await compressOrgLogoBytes(
+      compact,
+      maxDimension: 128,
+      maxBytes: 32000,
+    );
+    return base64Encode(tighter);
+  }
+
+  /// تقليص سلسلة Base64 قائمة لشعار المنشأة إن تجاوزت الحد الآمن للمزامنة، مع إبقاء الشعارات الصغيرة كما هي.
+  static Future<String> compactOrgLogoBase64String(String rawB64) async {
+    var clean = rawB64.trim();
+    if (clean.isEmpty) return '';
+    final commaIdx = clean.indexOf(',');
+    if (clean.startsWith('data:') && commaIdx != -1) {
+      clean = clean.substring(commaIdx + 1).trim();
+    }
+    if (clean.length <= kMaxSyncedOrgLogoBase64Chars) {
+      return clean;
+    }
+    try {
+      final bytes = base64Decode(clean);
+      if (bytes.isEmpty) return '';
+      final compacted = await encodeCompactOrgLogoBase64(bytes);
+      return compacted.length <= kMaxSyncedOrgLogoBase64Chars
+          ? compacted
+          : clean;
+    } catch (_) {
+      return clean;
+    }
+  }
+
+  /// إنشاء/تحديث ملف شعار المنشأة المحلي في المسار المعتمد وإعادة المسار النسبي (أو المطلق).
+  static Future<String> materializeOrgLogoBase64(
+    String rawB64, {
+    bool returnAbsolute = false,
+  }) =>
+      materializeThumbBase64(
+        rawB64,
+        prefix: 'org_icon',
+        returnAbsolute: returnAbsolute,
+      );
+
+  /// حفظ صورة صنف بالحجم والجودة الأصلية **بدون ضغط** عند تفعيل مزامنة الصور السحابية.
+  static Future<String> saveRawItemImage(String sourcePath) async {
+    final dir = await ensureDocsDir();
+    if (dir == null || dir.isEmpty) return '';
+    final srcFile = File(sourcePath);
+    if (!await srcFile.exists()) return '';
+    final raw = await srcFile.readAsBytes();
+    if (raw.isEmpty) return '';
+    final hash = sha256.convert(raw).toString().substring(0, 16);
+    var ext = '.jpg';
+    final lower = sourcePath.toLowerCase();
+    if (lower.endsWith('.png')) {
+      ext = '.png';
+    } else if (lower.endsWith('.webp')) {
+      ext = '.webp';
+    }
+    final subDir = Directory('$dir/item_thumbs');
+    if (!subDir.existsSync()) {
+      subDir.createSync(recursive: true);
+    }
+    final dest = '${subDir.path}/item_raw_$hash$ext';
+    final outFile = File(dest);
+    if (!outFile.existsSync() || outFile.lengthSync() != raw.length) {
+      await outFile.writeAsBytes(raw, flush: true);
+    }
+    return toRelative(dest);
+  }
+
+  /// ترميز صورة الصنف **بدون ضغط** بصيغة Base64 لمزامنتها كما هي بين الأجهزة في المنشآت المفعّلة.
+  static Future<String> encodeRawItemImageBase64(String storedPath) async {
+    if (storedPath.trim().isEmpty) return '';
+    try {
+      final f = File(toAbsolute(storedPath.trim()));
+      if (!f.existsSync()) return '';
+      final raw = await f.readAsBytes();
+      if (raw.isEmpty) return '';
+      final b64 = base64Encode(raw);
+      if (b64.length <= kMaxSyncedRawItemImageBase64Chars) {
+        return b64;
+      }
+      // إن تجاوزت الصورة الخام 3MB ثنائياً، نعيد ترميزها دون تشويه بأعلى حد آمن للنقل
+      for (final dim in const <int>[1024, 720, 480]) {
+        final resized = await compressThumbnailBytes(
+          raw,
+          targetSize: dim,
+          maxBytes: 2500000,
+        );
+        final fb64 = base64Encode(resized);
+        if (fb64.length <= kMaxSyncedRawItemImageBase64Chars) {
+          return fb64;
+        }
+      }
+    } catch (_) {}
+    return '';
   }
 }
 

@@ -10,6 +10,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../core/auth_config.dart';
 import '../../core/database.dart';
+import '../../core/device_names.dart';
 import '../../core/token_cipher.dart';
 import '../../core/platform_info.dart';
 
@@ -401,20 +402,56 @@ class GoogleAuthService {
     final tok = (u.idToken == null || u.idToken!.isEmpty)
         ? ''
         : await TokenCipher.protect(u.idToken!);
+    var persistedDisplayName = (u.displayName ?? '').trim();
+    final cleanEmail = u.email.trim().toLowerCase();
+    try {
+      final existingRows =
+          await db.query('google_auth', where: 'id = 1', limit: 1);
+      final existingEmail = existingRows.isEmpty
+          ? ''
+          : '${existingRows.first['email'] ?? ''}'.trim().toLowerCase();
+      final sameAccount = existingEmail.isEmpty ||
+          cleanEmail.isEmpty ||
+          existingEmail == cleanEmail;
+      if (sameAccount) {
+        final stRows = await db.query(
+          'settings',
+          columns: ['key', 'value'],
+          where: "key IN ('profile.owner_name','account.name','sync.deviceName')",
+        );
+        final stMap = {
+          for (final r in stRows)
+            '${r['key'] ?? ''}': '${r['value'] ?? ''}'.trim(),
+        };
+        final custom = [
+          stMap['profile.owner_name'],
+          stMap['account.name'],
+          stMap['sync.deviceName'],
+          existingRows.isEmpty
+              ? ''
+              : '${existingRows.first['display_name'] ?? ''}'.trim(),
+        ].map((e) => (e ?? '').trim()).firstWhere(
+              (e) => isCustomDeviceName(e),
+              orElse: () => '',
+            );
+        if (custom.isNotEmpty) {
+          persistedDisplayName = custom;
+        }
+      }
+    } catch (_) {}
     await db.insert(
         'google_auth',
         {
           'id': 1,
           'google_id': u.id,
           'email': u.email,
-          'display_name': u.displayName ?? '',
+          'display_name': persistedDisplayName,
           'photo_url': u.photoUrl ?? '',
           'id_token': tok,
           'signed_in_at': u.signedInAt.toIso8601String(),
           'updated_at': DateTime.now().toIso8601String(),
         },
         conflictAlgorithm: ConflictAlgorithm.replace);
-    final cleanEmail = u.email.trim().toLowerCase();
     if (cleanEmail.isNotEmpty) {
       try {
         await db.insert(

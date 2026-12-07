@@ -4931,18 +4931,29 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
     }
   }
 
-  /// اختيار صورة الصنف (من المعرض أو الكاميرا) — تُضغط بدقة Retina حادة (350×350 بجودة 80٪)
-  /// وتُحفظ كمسار نسبي داخل المستندات.
+  /// اختيار صورة الصنف (من المعرض أو الكاميرا):
+  /// عند تفعيل مزامنة الصور السحابية للمنشأة تُحفظ الصورة بدون ضغط، وإلا تُضغط بدقة 350×350 (80٪).
   Future<void> _pickImage([ImageSource source = ImageSource.gallery]) async {
     try {
-      final picked = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 350,
-        maxHeight: 350,
-        imageQuality: 80,
-      );
+      final repo = ref.read(repoProvider);
+      final allowMediaSync =
+          (await repo.getSetting('allow_cloud_media_sync')) == '1' ||
+              SubscriptionGuard.lastState.features.allowCloudMediaSync;
+      final picked = allowMediaSync
+          ? await ImagePicker().pickImage(
+              source: source,
+              imageQuality: 100,
+            )
+          : await ImagePicker().pickImage(
+              source: source,
+              maxWidth: 350,
+              maxHeight: 350,
+              imageQuality: 80,
+            );
       if (picked == null) return;
-      final rel = await MediaPaths.saveCompressedItemImage(picked.path);
+      final rel = allowMediaSync
+          ? await MediaPaths.saveRawItemImage(picked.path)
+          : await MediaPaths.saveCompressedItemImage(picked.path);
       if (rel.isNotEmpty && mounted) {
         setState(() => _image = rel);
       }
