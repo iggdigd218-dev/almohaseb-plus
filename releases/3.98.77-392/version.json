@@ -1,0 +1,37 @@
+{
+  "version": "3.98.77+392",
+  "minSupported": "3.13.0",
+  "sha256": "1d9dd9192019ce039e111ef159dfb47ba18aae16f49b8e93a1d94b5fc58dcb1e",
+  "sha256Variants": {
+    "arm64": "1d9dd9192019ce039e111ef159dfb47ba18aae16f49b8e93a1d94b5fc58dcb1e",
+    "armv7": "09a521c9531c863246ad8002daa56ef93377000ccd7ca2a6cf58f1332d4e9806"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.77-392/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.77-392/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.77-392/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.77-392/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-07T11:02:30Z",
+  "notes": "• تعزيز ذرية مزامنة حركات المخزون (الإنشاء، التعديل، الحذف، والاستعادة) ومنع مضاعفة الخصم أو تباين الأرصدة.\n• تحسين فهارس قاعدة البيانات لسجل تتبع الأصناف ومنع حالات المهلة المضللة أو بقايا السحبات السابقة.\n• حماية استعادة الطابور المعلّق، وترتيب الدفع المتوازي حسب الكيان، وتثبيت استقرار الاختبارات والتحليل الساكن."
+}
