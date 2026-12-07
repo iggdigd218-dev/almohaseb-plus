@@ -452,7 +452,6 @@ class GoogleAuthService {
           'updated_at': DateTime.now().toIso8601String(),
         },
         conflictAlgorithm: ConflictAlgorithm.replace);
-    final cleanEmail = u.email.trim().toLowerCase();
     if (cleanEmail.isNotEmpty) {
       try {
         await db.insert(

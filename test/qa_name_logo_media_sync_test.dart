@@ -240,7 +240,7 @@ void main() {
 
       final snap = await CloudJoin.buildWorkspaceSnapshot(
         ownerRepo,
-        hostDevId: 'DEV-HOST-1',
+        hostDeviceId: 'DEV-HOST-1',
         includeMediaThumbs: true,
       );
       expect(snap['allow_cloud_media_sync'], isFalse);
