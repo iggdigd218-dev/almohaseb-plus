@@ -554,6 +554,7 @@ class CatalogSyncGuard {
     }
 
     if (snapData == null || snapData.isEmpty || chosenRec == null) return 0;
+    final Map<String, Object?> safeSnapData = snapData;
 
     // التحقق من تكامل اللقطة بالبصمة وعدد الصفوف متى وُجدت قبل لمس أي بيانات محلية
     final expectedChecksum = '${chosenRec['checksum'] ?? ''}'.trim();
@@ -567,7 +568,7 @@ class CatalogSyncGuard {
         (expectedCounts != null && expectedCounts.isNotEmpty)) {
       try {
         SnapshotApply.verifySnapshotIntegrity(
-          snapData,
+          safeSnapData,
           expectedChecksum: expectedChecksum,
           expectedCounts: expectedCounts,
         );
@@ -674,8 +675,8 @@ class CatalogSyncGuard {
       }
 
       // 1. ترميم الأقسام
-      if (snapData!['sections'] is List) {
-        final secList = (snapData['sections'] as List).whereType<Map>();
+      if (safeSnapData['sections'] is List) {
+        final secList = (safeSnapData['sections'] as List).whereType<Map>();
         final tableInfo = await txn.rawQuery('PRAGMA table_info(sections)');
         final validCols = {for (final col in tableInfo) col['name'] as String};
         for (final s in secList) {
@@ -725,8 +726,9 @@ class CatalogSyncGuard {
       }
 
       // 2. ترميم الفئات
-      if (snapData['item_categories'] is List) {
-        final catList = (snapData['item_categories'] as List).whereType<Map>();
+      if (safeSnapData['item_categories'] is List) {
+        final catList =
+            (safeSnapData['item_categories'] as List).whereType<Map>();
         final tableInfo =
             await txn.rawQuery('PRAGMA table_info(item_categories)');
         final validCols = {for (final col in tableInfo) col['name'] as String};
@@ -780,8 +782,8 @@ class CatalogSyncGuard {
       }
 
       // 3. ترميم الحسابات والعملاء
-      if (snapData['accounts'] is List) {
-        final accList = (snapData['accounts'] as List).whereType<Map>();
+      if (safeSnapData['accounts'] is List) {
+        final accList = (safeSnapData['accounts'] as List).whereType<Map>();
         final tableInfo = await txn.rawQuery('PRAGMA table_info(accounts)');
         final validCols = {for (final col in tableInfo) col['name'] as String};
 
@@ -842,8 +844,8 @@ class CatalogSyncGuard {
       }
 
       // 4. ترميم الأصناف (دون مساس بالكمية الحية للأصناف القائمة أو التعديلات الأحدث)
-      if (snapData['items'] is List) {
-        final itemList = (snapData['items'] as List).whereType<Map>();
+      if (safeSnapData['items'] is List) {
+        final itemList = (safeSnapData['items'] as List).whereType<Map>();
         final tableInfo = await txn.rawQuery('PRAGMA table_info(items)');
         final validCols = {for (final col in tableInfo) col['name'] as String};
 
@@ -943,9 +945,9 @@ class CatalogSyncGuard {
           'vouchers',
           'stock_moves',
         ]) {
-          if (snapData[table] is List) {
+          if (safeSnapData[table] is List) {
             try {
-              final rows = (snapData[table] as List).whereType<Map>();
+              final rows = (safeSnapData[table] as List).whereType<Map>();
               final tableInfo = await txn.rawQuery('PRAGMA table_info($table)');
               final validCols = {
                 for (final col in tableInfo) col['name'] as String
