@@ -1845,6 +1845,11 @@ class _PosScreenState extends ConsumerState<PosScreen>
                       quantityInCart: (it) => _cart[it.id]?.quantity ?? 0,
                       canAdd: (it) => it.quantity > 0 || _allowNegative,
                       onAdd: (it) => _addItem(it),
+                      canLongPress: PosItemTile.hasDisplayableImage,
+                      onLongPress: (it) {
+                        HapticFeedback.mediumImpact();
+                        showPosItemImagePreviewDialog(context, item: it);
+                      },
                       toneFor: (it) {
                         final cat = it.categoryId != null
                             ? catById[it.categoryId!]
