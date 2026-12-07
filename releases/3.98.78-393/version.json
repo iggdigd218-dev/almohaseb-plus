@@ -1,0 +1,37 @@
+{
+  "version": "3.98.78+393",
+  "minSupported": "3.13.0",
+  "sha256": "fff22b84a724516ecc86304bd5da841140b29cd4c1ab2b46450b2b3b33cd533a",
+  "sha256Variants": {
+    "arm64": "fff22b84a724516ecc86304bd5da841140b29cd4c1ab2b46450b2b3b33cd533a",
+    "armv7": "cef248058a0f0da2fc71bf427e4b8a8cfcd199e44e5ac0cc044a383ddf33e3b3"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.78-393/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.78-393/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.78-393/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.78-393/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-07T12:11:43Z",
+  "notes": "• إصلاح روابط شاشة التحديث (تنزيل نسخة الويندوز، نسخ رابط الأندرويد/الويندوز، والمشاركة) وتنظيمها بشكل أنيق داخل قائمة النقاط الثلاث لتقليل التشتيت.\n• توحيد مرجع احتساب إشارة حركات المخزون (StockKind.signForCode) وإزالة استدعاء المزامنة غير اللازم عند تعديل اسم الحساب المحلي.\n• مزامنة كافة التحسينات مع الحفاظ على التوافق التام بين تطبيق المحاسب بلاس، والمحاسب v2، ومركز التحكم السحابي."
+}
