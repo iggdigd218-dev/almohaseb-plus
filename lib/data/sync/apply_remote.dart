@@ -17,6 +17,7 @@ import 'chat_hooks.dart';
 import 'conflict_resolver.dart';
 import 'error_localization_mapper.dart';
 import 'operation.dart';
+import 'subscription_guard.dart';
 import 'sync_activity.dart';
 import 'sync_diagnostics.dart';
 import 'sync_quarantine.dart';
@@ -772,6 +773,7 @@ extension ApplyRemoteOp on Repo {
         'workspaceMode',
         'onboarding.done',
         'first_use_at',
+        'allow_cloud_media_sync',
       };
       if (localOnlySettings.contains(op.entityId)) {
         return false;
@@ -976,6 +978,34 @@ extension ApplyRemoteOp on Repo {
         }
       }
     }
+    if (table == 'users' &&
+        existing.isNotEmpty &&
+        op.opType != OpKind.delete_) {
+      final payloadUserMs =
+          safeParseNullableDateTime(op.payload['updated_at'])
+                  ?.millisecondsSinceEpoch ??
+              0;
+      final incomingEffMs = op.serverTimeMs > 0
+          ? op.serverTimeMs
+          : (payloadUserMs > 0
+              ? payloadUserMs
+              : (safeParseNullableDateTime(op.timestamp)
+                      ?.millisecondsSinceEpoch ??
+                  safeParseNullableDateTime(op.deviceTime)
+                      ?.millisecondsSinceEpoch ??
+                  0));
+      final existingUserMs =
+          safeParseNullableDateTime(existing.first['updated_at'])
+                  ?.millisecondsSinceEpoch ??
+              0;
+      if (existingUserMs > 0 &&
+          ((payloadUserMs > 0 && payloadUserMs < existingUserMs) ||
+              (localLatest == null &&
+                  incomingEffMs > 0 &&
+                  incomingEffMs < existingUserMs))) {
+        return false;
+      }
+    }
 
     // سطور الفاتورة تُنقل داخل حمولة العملية المالية (ليست كيانًا مستقلًا).
     final rawLines = op.payload['items'];
@@ -1048,18 +1078,32 @@ extension ApplyRemoteOp on Repo {
       }
     } else if (op.entityType == EntityKind.item &&
         columns.contains('image')) {
+      var localAllowMedia = false;
+      try {
+        final amRows = await txn.query(
+          'settings',
+          columns: ['value'],
+          where: "key = 'allow_cloud_media_sync'",
+          limit: 1,
+        );
+        localAllowMedia =
+            amRows.isNotEmpty && '${amRows.first['value'] ?? ''}'.trim() == '1';
+      } catch (_) {}
+      final allowMediaSync = localAllowMedia ||
+          SubscriptionGuard.lastState.features.allowCloudMediaSync;
       final thumbB64 = op.payload['thumb_b64'];
-      if (thumbB64 is String && thumbB64.trim().isNotEmpty) {
+      if (allowMediaSync && thumbB64 is String && thumbB64.trim().isNotEmpty) {
         final localImg = await MediaPaths.materializeThumbBase64(thumbB64);
         if (localImg.isNotEmpty) {
           row['image'] = localImg;
         }
       } else if (op.payload['image_cleared'] == 1 ||
-          (op.payload.containsKey('thumb_b64') &&
+          (allowMediaSync &&
+              op.payload.containsKey('thumb_b64') &&
               '${op.payload['thumb_b64'] ?? ''}'.trim().isEmpty)) {
         row['image'] = '';
       } else {
-        // إذا لم تحمل العملية مصغّرة جديدة ولم يُطلب مسح الصورة صراحةً:
+        // إذا لم تحمل العملية مصغّرة مسموحاً بها أو كانت مزامنة صور الأصناف معطّلة:
         // نحافظ على الصورة المحلية الموجودة مسبقاً، ونمنع تخزين مسار ملف يخص جهازاً آخر ولا يوجد محلياً.
         final rawImg = '${row['image'] ?? ''}'.trim();
         final rawExistsLocally = rawImg.isNotEmpty &&
@@ -1738,7 +1782,23 @@ extension ApplyRemoteOp on Repo {
               ourId = requireDeviceId;
             } catch (_) {}
             var isNewerThanLocal = true;
+            var localName = '';
             if (ourId.isNotEmpty) {
+              var recentRenameMs = 0;
+              try {
+                final rrRows = await txn.query(
+                  'sync_meta',
+                  columns: ['value'],
+                  where: 'key = ?',
+                  whereArgs: ['selfRenameAtMs:$ourId'],
+                  limit: 1,
+                );
+                if (rrRows.isNotEmpty) {
+                  recentRenameMs =
+                      int.tryParse('${rrRows.first['value'] ?? ''}'.trim()) ??
+                          0;
+                }
+              } catch (_) {}
               final devRows = await txn.query(
                 'devices',
                 columns: ['name', 'updated_at', 'is_owner'],
@@ -1752,15 +1812,30 @@ extension ApplyRemoteOp on Repo {
                 if (!isDevOwner) {
                   isNewerThanLocal = false;
                 } else {
-                  final localUpd = '${devRows.first['updated_at'] ?? ''}'.trim();
-                  final localName = '${devRows.first['name'] ?? ''}'.trim();
-                  final opTime = op.timestamp.isNotEmpty
-                      ? op.timestamp
-                      : op.deviceTime;
+                  final localUpd =
+                      '${devRows.first['updated_at'] ?? ''}'.trim();
+                  localName = '${devRows.first['name'] ?? ''}'.trim();
+                  final localUpdMs =
+                      safeParseNullableDateTime(localUpd)?.millisecondsSinceEpoch ??
+                          0;
+                  final effectiveLocalMs =
+                      localUpdMs > recentRenameMs ? localUpdMs : recentRenameMs;
+                  final opMs = op.serverTimeMs > 0
+                      ? op.serverTimeMs
+                      : (safeParseNullableDateTime(op.timestamp)
+                              ?.millisecondsSinceEpoch ??
+                          safeParseNullableDateTime(op.deviceTime)
+                              ?.millisecondsSinceEpoch ??
+                          0);
+                  final isFromOtherDev =
+                      op.deviceId.trim().isNotEmpty && op.deviceId.trim() != ourId;
                   if (isCustomDeviceName(localName) &&
-                      localUpd.isNotEmpty &&
-                      opTime.isNotEmpty &&
-                      localUpd.compareTo(opTime) > 0) {
+                      ((effectiveLocalMs > 0 && opMs > 0 && effectiveLocalMs > opMs) ||
+                          (recentRenameMs > 0 &&
+                              DateTime.now().millisecondsSinceEpoch -
+                                      recentRenameMs <
+                                  60000 &&
+                              isFromOtherDev))) {
                     isNewerThanLocal = false;
                   }
                 }
@@ -1777,6 +1852,12 @@ extension ApplyRemoteOp on Repo {
                 {'key': 'account.name', 'value': syncedName},
                 conflictAlgorithm: ConflictAlgorithm.replace,
               );
+              await txn.update(
+                'workspaces',
+                {'owner_name': syncedName, 'updated_at': now},
+                where: 'id = ?',
+                whereArgs: [op.workspaceId],
+              );
               if (ourId.isNotEmpty) {
                 await txn.update(
                   'devices',
@@ -1790,8 +1871,48 @@ extension ApplyRemoteOp on Repo {
                 {'name': syncedName, 'updated_at': now},
                 where: 'is_me = 1',
               );
+            } else if (isCustomDeviceName(localName)) {
+              // استعادة القيمة المحلية الأحدث داخل settings حتى لا يرتد الاسم بسبب row['value'].
+              await txn.insert(
+                'settings',
+                {'key': 'profile.owner_name', 'value': localName},
+                conflictAlgorithm: ConflictAlgorithm.replace,
+              );
             }
           }
+        }
+      } catch (_) {}
+    } else if (op.entityType == EntityKind.setting &&
+        (op.entityId == 'org.icon.b64' || op.entityId == 'org_icon_b64')) {
+      try {
+        final rawIcon = '${op.payload['value'] ?? ''}'.trim();
+        if (rawIcon.isNotEmpty) {
+          if (op.entityId == 'org_icon_b64') {
+            await txn.insert(
+              'settings',
+              {'key': 'org.icon.b64', 'value': rawIcon},
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          }
+          final logoPath = await MediaPaths.materializeOrgLogoBase64(rawIcon);
+          if (logoPath.isNotEmpty) {
+            await txn.insert(
+              'settings',
+              {'key': 'logo', 'value': logoPath},
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          }
+        } else {
+          await txn.insert(
+            'settings',
+            {'key': 'org.icon.b64', 'value': ''},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          await txn.insert(
+            'settings',
+            {'key': 'logo', 'value': ''},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
         }
       } catch (_) {}
     } else if (op.entityType == EntityKind.setting &&

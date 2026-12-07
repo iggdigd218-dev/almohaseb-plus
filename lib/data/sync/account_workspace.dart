@@ -19,6 +19,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../core/database.dart';
 import '../../core/db_init.dart';
+import '../../core/device_names.dart';
 import '../../core/factory_reset.dart';
 import '../../core/security.dart';
 import 'auto_backup.dart';
@@ -2426,8 +2427,13 @@ class AccountWorkspace {
         await restoreIfMissing('whatsapp', ['whatsapp', 'phone']);
         await restoreIfMissing('defaultCurrency', ['defaultCurrency']);
         await restoreIfMissing(
+            'profile.owner_name', ['owner_name', 'clientName', 'client_name']);
+        await restoreIfMissing(
             'account.name', ['owner_name', 'clientName', 'client_name']);
+        await restoreIfMissing(
+            'org.icon.b64', ['org_icon_b64', 'orgIconB64']);
       }
+      await repo.ensureOrgLogoFileMaterialized();
 
       // تثبيت حاجز المزامنة الذري حصرياً من المصدر السحابي المستورد (دون وراثة من قاعدة سابقة للعضو)؛
       // وعند عدم استيراد بيانات سحابية (إعادة استخدام قاعدة مالك محلية قائمة) يُحفظ حاجزها الحالي كما هو.
@@ -2851,6 +2857,7 @@ class AccountWorkspace {
       final nameToUse = displayName.trim().isNotEmpty
           ? displayName.trim()
           : '${matchedRosterEntry?['name'] ?? matchedRosterEntry?['device_name'] ?? devId}';
+      final nowUtc = DateTime.now().toUtc().toIso8601String();
       try {
         await _authedPatch(
           '$root/workspaces/$encWs/roster/$encDev.json',
@@ -2870,6 +2877,7 @@ class AccountWorkspace {
             if (isOwner) 'user_role': 'admin',
             'is_paired': 1,
             'app_product': 'almohaseb_plus',
+            'updated_at': nowUtc,
             'last_seen': {'.sv': 'timestamp'},
             'last_seen_at': {'.sv': 'timestamp'},
           }),
@@ -2880,6 +2888,7 @@ class AccountWorkspace {
           body: jsonEncode({
             'deviceId': devId,
             'device_id': devId,
+            'name': nameToUse,
             'deviceName': nameToUse,
             'device_name': nameToUse,
             if (cleanEmail.isNotEmpty) 'email': cleanEmail,
@@ -2890,12 +2899,24 @@ class AccountWorkspace {
             if (fpHash.isNotEmpty) 'hw_fingerprint': fpHash,
             if (isOwner) 'is_owner': 1,
             'app_product': 'almohaseb_plus',
+            'updated_at': nowUtc,
             'last_seen': {'.sv': 'timestamp'},
             'lastSeenAt': {'.sv': 'timestamp'},
             'last_seen_at': {'.sv': 'timestamp'},
           }),
           timeout: const Duration(seconds: 10),
         );
+        if (validUid.isNotEmpty) {
+          await _authedPatch(
+            '$root/workspaces/$encWs/members/${Uri.encodeComponent(validUid)}.json',
+            body: jsonEncode({
+              'name': nameToUse,
+              'device_id': devId,
+              'updated_at': nowUtc,
+            }),
+            timeout: const Duration(seconds: 8),
+          );
+        }
       } catch (_) {}
       if (isOwner) {
         try {
@@ -2914,6 +2935,7 @@ class AccountWorkspace {
     final encDev = Uri.encodeComponent(devId);
     final nameToUse =
         displayName.trim().isNotEmpty ? displayName.trim() : devId;
+    final nowUtcNew = DateTime.now().toUtc().toIso8601String();
     try {
       await _authedPut(
         '$root/workspaces/$encWs/roster/$encDev.json',
@@ -2935,6 +2957,7 @@ class AccountWorkspace {
           'revoked_at': '',
           'expelled_at': '',
           'app_product': 'almohaseb_plus',
+          'updated_at': nowUtcNew,
           'joined_at': {'.sv': 'timestamp'},
           'last_seen': {'.sv': 'timestamp'},
           'last_seen_at': {'.sv': 'timestamp'},
@@ -2946,6 +2969,7 @@ class AccountWorkspace {
         body: jsonEncode({
           'deviceId': devId,
           'device_id': devId,
+          'name': nameToUse,
           'deviceName': nameToUse,
           'device_name': nameToUse,
           if (cleanEmail.isNotEmpty) 'email': cleanEmail,
@@ -2956,6 +2980,7 @@ class AccountWorkspace {
           if (fpHash.isNotEmpty) 'hw_fingerprint': fpHash,
           'is_owner': isOwner ? 1 : 0,
           'app_product': 'almohaseb_plus',
+          'updated_at': nowUtcNew,
           'linkedAt': {'.sv': 'timestamp'},
           'linked_at': {'.sv': 'timestamp'},
           'last_seen': {'.sv': 'timestamp'},
@@ -2964,6 +2989,17 @@ class AccountWorkspace {
         }),
         timeout: const Duration(seconds: 10),
       );
+      if (validUid.isNotEmpty) {
+        await _authedPatch(
+          '$root/workspaces/$encWs/members/${Uri.encodeComponent(validUid)}.json',
+          body: jsonEncode({
+            'name': nameToUse,
+            'device_id': devId,
+            'updated_at': nowUtcNew,
+          }),
+          timeout: const Duration(seconds: 8),
+        );
+      }
     } catch (_) {}
     if (isOwner) {
       try {
@@ -2993,19 +3029,17 @@ class AccountWorkspace {
     final address = (st['address'] ?? '').trim();
     final activity = (st['businessActivity'] ?? '').trim();
     final currency = (st['defaultCurrency'] ?? '').trim();
-    final rawCustomName = (st['profile.owner_name'] ??
-            st['account.name'] ??
-            st['sync.deviceName'] ??
-            '')
-        .trim();
-    final hasCustomOwnerName = rawCustomName.isNotEmpty &&
-        rawCustomName != 'جهاز المحاسب' &&
-        rawCustomName != 'جهاز مدير الحسابات';
-    final ownerName = hasCustomOwnerName
+    final rawCustomName = [
+      st['profile.owner_name'],
+      st['account.name'],
+      st['sync.deviceName'],
+    ].map((e) => (e ?? '').trim()).firstWhere(
+          (e) => isCustomDeviceName(e),
+          orElse: () => '',
+        );
+    final ownerName = rawCustomName.isNotEmpty
         ? rawCustomName
-        : (account.displayName.trim().isNotEmpty
-            ? account.displayName.trim()
-            : rawCustomName);
+        : account.displayName.trim();
 
     try {
       final db = await repo.database;
@@ -3100,8 +3134,14 @@ class AccountWorkspace {
       final address = (st['address'] ?? '').trim();
       final activity = (st['businessActivity'] ?? '').trim();
       final currency = (st['defaultCurrency'] ?? '').trim();
-      final ownerName =
-          (st['account.name'] ?? st['sync.deviceName'] ?? '').trim();
+      final ownerName = [
+        st['profile.owner_name'],
+        st['account.name'],
+        st['sync.deviceName'],
+      ].map((e) => (e ?? '').trim()).firstWhere(
+            (e) => e.isNotEmpty,
+            orElse: () => '',
+          );
       final uid = await FirebaseAuthRest.savedUid(repo);
 
       final extraMeta = <String, Object?>{
@@ -4063,8 +4103,14 @@ class AccountWorkspace {
             .trim()
             .toLowerCase();
     String targetUid = (stTarget['account.uid'] ?? '').trim();
-    String targetDisplayName =
-        (stTarget['account.name'] ?? stTarget['sync.deviceName'] ?? '').trim();
+    String targetDisplayName = [
+      stTarget['profile.owner_name'],
+      stTarget['account.name'],
+      stTarget['sync.deviceName'],
+    ].map((e) => (e ?? '').trim()).firstWhere(
+          (e) => e.isNotEmpty,
+          orElse: () => '',
+        );
 
     try {
       final dbTarget = await repo.database;
@@ -4168,6 +4214,7 @@ class AccountWorkspace {
       } catch (_) {}
     }
 
+    await repo.ensureOrgLogoFileMaterialized();
     final stAfter = await repo.settings();
     final finalEmail = (stAfter['account.email'] ??
             stAfter['email'] ??
@@ -4177,8 +4224,15 @@ class AccountWorkspace {
     final finalUid = (account.idToken.isNotEmpty && account.uid.isNotEmpty)
         ? account.uid
         : (stAfter['account.uid'] ?? targetUid).trim();
-    final finalDisplayName =
-        (stAfter['account.name'] ?? targetDisplayName).trim();
+    final finalDisplayName = [
+      stAfter['profile.owner_name'],
+      stAfter['account.name'],
+      stAfter['sync.deviceName'],
+      targetDisplayName,
+    ].map((e) => (e ?? '').trim()).firstWhere(
+          (e) => e.isNotEmpty,
+          orElse: () => '',
+        );
     final finalAccount = (account.idToken.isNotEmpty &&
             (finalEmail.isEmpty ||
                 account.email.trim().toLowerCase() == finalEmail))

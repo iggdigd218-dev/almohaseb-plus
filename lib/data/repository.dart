@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -26,6 +28,7 @@ import 'sync/account_workspace.dart';
 import 'sync/cloud_join.dart';
 import 'sync/device_id.dart';
 import 'sync/device_registry.dart';
+import 'sync/firebase_auth_service.dart';
 import 'sync/google_auth_service.dart';
 import 'sync/operation.dart';
 // (PR-2) استيراد دائري مقصود ومسموح في Dart: امتداد ApplyRemoteOp يوسّع
@@ -342,15 +345,28 @@ class Repo {
       final authSvc = GoogleAuthService(db);
       final gu = await authSvc.currentUserFromDb();
       if (gu != null && gu.id.isNotEmpty) {
+        final stNow = await settings();
+        final preferredName = [
+          stNow['profile.owner_name'],
+          stNow['account.name'],
+          stNow['sync.deviceName'],
+          gu.displayName,
+        ].map((e) => (e ?? '').trim()).firstWhere(
+              (e) => isCustomDeviceName(e),
+              orElse: () => (gu.displayName ?? '').trim(),
+            );
         await linkWorkspaceToGoogle(
           db,
           workspaceId: _workspaceId!,
           googleId: gu.id,
           email: gu.email,
-          name: gu.displayName ?? '',
+          name: preferredName,
         );
       }
       unawaited(authSvc.restoreSession());
+    } catch (_) {}
+    try {
+      await ensureOrgLogoFileMaterialized();
     } catch (_) {}
   }
 
@@ -1357,7 +1373,7 @@ class Repo {
         await txn.delete(
           'settings',
           where:
-              "key IN ('businessName','businessActivity','address','phone','whatsapp','user.phone','account.name','account.email','email','user.email','company.email','account.photoPath','org.icon.b64','sync.workspaceId','creatorDeviceId') OR key LIKE 'pendingJoin.%'",
+              "key IN ('businessName','businessActivity','address','phone','whatsapp','user.phone','account.name','profile.owner_name','account.email','email','user.email','company.email','account.photoPath','org.icon.b64','logo','sync.workspaceId','creatorDeviceId') OR key LIKE 'pendingJoin.%'",
         );
       } catch (_) {}
       if (resetOnboarding) {
@@ -5876,24 +5892,50 @@ class Repo {
     if (n.isEmpty) return;
     if (_deviceId == null) await initSyncInfra(); // ضمان تسجيل الجهاز أولاً.
     final db = await _db;
-    final now = DateTime.now().toIso8601String();
+    final devId = requireDeviceId;
+    final nowUtc = DateTime.now().toUtc().toIso8601String();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    try {
+      await db.insert(
+        'sync_meta',
+        {'key': 'selfRenameAtMs:$devId', 'value': '$nowMs'},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } catch (_) {}
     await db.update(
       'devices',
-      {'name': n, 'updated_at': now},
+      {'name': n, 'updated_at': nowUtc},
       where: 'id = ?',
-      whereArgs: [requireDeviceId],
+      whereArgs: [devId],
     );
     // نحفظه أيضاً في الإعدادات ليبقى الاسم بعد إعادة التسجيل الذاتي.
     await setSetting('sync.deviceName', n);
 
-    // (3.98.39 / الملاحظة 1) مزامنة اسم المالك/المدير مع هوية المنشأة:
-    // الاسم المخصّص لم يكن يُرفع سحابياً عند تعديله من أيقونة ✎ في الدرج
-    // (كان يُرفع من ملف التعريف فقط)، فيعود «المدير 🫡» من ميتاداتا
-    // المنشأة عند أول مزامنة. الآن: حفظ محلي + طابور مزامنة + رفع فوري.
     final isOwnerDevice = await _isOwnerDevice(db);
     try {
-      await setSyncedSetting('profile.owner_name', n);
+      if (isOwnerDevice) {
+        await setSyncedSetting('profile.owner_name', n);
+        try {
+          await db.update(
+            'workspaces',
+            {'owner_name': n, 'updated_at': nowUtc},
+            where: 'id = ?',
+            whereArgs: [requireWorkspaceId],
+          );
+        } catch (_) {}
+        try {
+          await db.update(
+            'google_auth',
+            {'display_name': n, 'updated_at': nowUtc},
+            where: 'id = 1',
+          );
+        } catch (_) {}
+      }
       await setSyncedSetting('account.name', n);
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(FirebaseAuthRest.prefsUserNameKey, n);
     } catch (_) {}
 
     // تحديث اسم المستخدم الفعلي في جدول users
@@ -5901,7 +5943,7 @@ class Repo {
     if (myUser != null && myUser.id != null) {
       await db.update('users', {
         'name': n,
-        'updated_at': now,
+        'updated_at': nowUtc,
       }, where: 'id = ?', whereArgs: [myUser.id]);
       final urow = await db.query('users',
           where: 'id = ?', whereArgs: [myUser.id], limit: 1);
@@ -5921,18 +5963,52 @@ class Repo {
       final cUrl = effectiveBackendUrl(stCloud['cloudBackendUrl']);
       final cWs = requireWorkspaceId;
       if (cUrl.isNotEmpty && cWs.isNotEmpty && cWs != 'default') {
-        if (isOwnerDevice) {
-          // رفع ميتاداتا المنشأة (owner_name) فوراً — وإلا بقيت النسخة
-          // السحابية القديمة تُعيد الاسم السابق عند أي استرجاع/مزامنة.
-          unawaited(() async {
+        unawaited(() async {
+          try {
+            await CloudJoin.pushDeviceNameIndex(
+              backendUrl: cUrl,
+              workspaceId: cWs,
+              deviceId: devId,
+              name: n,
+              includeSubscription: isOwnerDevice,
+            );
+          } catch (_) {}
+          try {
+            final savedUid = (await FirebaseAuthRest.savedUid(this)).trim();
+            if (savedUid.isNotEmpty && !savedUid.startsWith('email:')) {
+              final tok = await FirebaseAuthRest.cloudIdToken();
+              final root = cUrl.replaceAll(RegExp(r'/+$'), '');
+              final encWs = Uri.encodeComponent(cWs);
+              final encUid = Uri.encodeComponent(savedUid);
+              final uri = Uri.parse(
+                tok != null && tok.isNotEmpty
+                    ? '$root/workspaces/$encWs/members/$encUid.json?auth=${Uri.encodeComponent(tok)}'
+                    : '$root/workspaces/$encWs/members/$encUid.json',
+              );
+              await http
+                  .patch(
+                    uri,
+                    headers: const {'Content-Type': 'application/json'},
+                    body: jsonEncode({
+                      'name': n,
+                      'device_id': devId,
+                      'updated_at': nowUtc,
+                    }),
+                  )
+                  .timeout(const Duration(seconds: 8));
+            }
+          } catch (_) {}
+          if (isOwnerDevice) {
             try {
               await AccountWorkspace.syncWorkspaceMetaToCloud(this,
                   backendUrl: cUrl);
             } catch (_) {}
-          }());
-        }
-        unawaited(
-            CloudJoin.syncRoster(this, db, backendUrl: cUrl, workspaceId: cWs));
+          }
+          try {
+            await CloudJoin.syncRoster(this, db,
+                backendUrl: cUrl, workspaceId: cWs);
+          } catch (_) {}
+        }());
       }
     } catch (_) {}
   }
@@ -8306,13 +8382,40 @@ class Repo {
       try {
         final rows = await db.query(t);
         if (t == 'settings') {
-          // منع تضمين الصور المرمزة base64 في النسخة الاحتياطية حفاظاً على حجم البيانات والسحابة
-          data[t] = rows
-              .where((r) =>
-                  r['key'] != 'org.icon.b64' &&
-                  r['key'] != 'logoBase64' &&
-                  r['key'] != 'logo')
-              .toList();
+          // تضمين شعار المنشأة المضغوط والآمن (org.icon.b64) مع استبعاد المسارات المحلية والكتل الضخمة
+          final exportedSettings = <Map<String, Object?>>[];
+          var hasOrgIcon = false;
+          var fallbackLogoPath = '';
+          for (final r in rows) {
+            final k = '${r['key'] ?? ''}';
+            final v = '${r['value'] ?? ''}'.trim();
+            if (k == 'logo') {
+              fallbackLogoPath = v;
+              continue;
+            }
+            if (k == 'logoBase64') continue;
+            if (k == 'org.icon.b64') {
+              hasOrgIcon = v.isNotEmpty;
+              if (v.isEmpty) continue;
+              final compact = await MediaPaths.compactOrgLogoBase64String(v);
+              exportedSettings.add({'key': 'org.icon.b64', 'value': compact});
+              continue;
+            }
+            exportedSettings.add(r);
+          }
+          if (!hasOrgIcon && fallbackLogoPath.isNotEmpty) {
+            try {
+              final f = File(MediaPaths.toAbsolute(fallbackLogoPath));
+              if (f.existsSync()) {
+                final bytes = await f.readAsBytes();
+                final compact = await MediaPaths.encodeCompactOrgLogoBase64(bytes);
+                if (compact.isNotEmpty) {
+                  exportedSettings.add({'key': 'org.icon.b64', 'value': compact});
+                }
+              }
+            } catch (_) {}
+          }
+          data[t] = exportedSettings;
         } else {
           data[t] = rows;
         }
@@ -8569,6 +8672,10 @@ class Repo {
       throw BackupImportException(
         'فشلت الاستعادة بالكامل ولم تُطبّق أي تغييرات: $e',
       );
+    } finally {
+      try {
+        await ensureOrgLogoFileMaterialized();
+      } catch (_) {}
     }
   }
 
@@ -8630,43 +8737,125 @@ class Repo {
     return queued;
   }
 
-  /// عند تفعيل خيار «السماح بمزامنة الصور والوسائط على السحابة» (allow_cloud_media_sync)
-  /// لمنشأة قائمة، نعيد جدولة شعار المنشأة (org.icon.b64) والمصغّرات (thumb_b64)
-  /// للأصناف التي تملك صوراً محلية حتى تظهر فوراً لدى جميع أجهزة المنشأة.
-  Future<int> backfillCloudMediaIfNeeded() async {
+  /// إعادة إنشاء/تحديث ملف شعار المنشأة المحلي في المسار المعتمد تلقائياً من
+  /// `org.icon.b64` (أو ترميزه إن كان ملفاً محلياً فقط) وضبط مفتاح `settings['logo']`.
+  Future<String> ensureOrgLogoFileMaterialized() async {
+    try {
+      final st = await settings();
+      final rawB64 = (st['org.icon.b64'] ?? '').trim();
+      final currentLogo = (st['logo'] ?? '').trim();
+      if (rawB64.isNotEmpty) {
+        final compactB64 = await MediaPaths.compactOrgLogoBase64String(rawB64);
+        if (compactB64.isNotEmpty && compactB64 != rawB64) {
+          await setSetting('org.icon.b64', compactB64);
+        }
+        final relPath = await MediaPaths.materializeOrgLogoBase64(
+          compactB64.isNotEmpty ? compactB64 : rawB64,
+        );
+        if (relPath.isNotEmpty) {
+          if (relPath != currentLogo) {
+            await setSetting('logo', relPath);
+          }
+          return relPath;
+        }
+      } else if (currentLogo.isNotEmpty) {
+        final abs = MediaPaths.toAbsolute(currentLogo);
+        final f = File(abs);
+        if (f.existsSync()) {
+          final bytes = await f.readAsBytes();
+          if (bytes.isNotEmpty) {
+            final compact = await MediaPaths.encodeCompactOrgLogoBase64(bytes);
+            if (compact.isNotEmpty) {
+              await setSetting('org.icon.b64', compact);
+              final relPath = await MediaPaths.materializeOrgLogoBase64(compact);
+              if (relPath.isNotEmpty && relPath != currentLogo) {
+                await setSetting('logo', relPath);
+                return relPath;
+              }
+            }
+          }
+          return currentLogo;
+        } else {
+          await setSetting('logo', '');
+        }
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  /// إعادة جدولة شعار المنشأة (`org.icon.b64` دائماً لجميع المنشآت) وصور الأصناف
+  /// غير المضغوطة (حصرياً للمنشآت المفعّل فيها `allow_cloud_media_sync`).
+  Future<int> backfillCloudMediaIfNeeded({bool forceItems = false}) async {
     try {
       final mode = await workspaceMode();
       if (mode == 'standalone') return 0;
-      final allowMediaSync =
-          (await getSetting('allow_cloud_media_sync')) == '1' ||
-              SubscriptionGuard.lastState.features.allowCloudMediaSync;
-      if (!allowMediaSync) return 0;
+      await ensureOrgLogoFileMaterialized();
 
       final db = await _db;
       final wsId = (_workspaceId ?? '').trim().isEmpty
           ? 'default'
           : _workspaceId!.trim();
-      final metaKey = 'media_backfilled_v1:$wsId';
-      final doneRows = await db.query(
-        'sync_meta',
-        columns: ['value'],
-        where: 'key = ?',
-        whereArgs: [metaKey],
-        limit: 1,
-      );
-      if (doneRows.isNotEmpty && '${doneRows.first['value'] ?? ''}' == '1') {
-        return 0;
-      }
-
       var count = 0;
-      // 1) إعادة بث شعار المنشأة إن وجد محلياً
-      final orgIconB64 = ((await getSetting('org.icon.b64')) ?? '').trim();
-      if (orgIconB64.isNotEmpty) {
-        await setSyncedSetting('org.icon.b64', orgIconB64);
-        count++;
+
+      // 1) شعار المنشأة (org.icon.b64): يتزامن ويُستعاد لجميع المنشآت دائماً
+      final rawOrgIcon = ((await getSetting('org.icon.b64')) ?? '').trim();
+      if (rawOrgIcon.isNotEmpty) {
+        final compactLogo =
+            await MediaPaths.compactOrgLogoBase64String(rawOrgIcon);
+        if (compactLogo.isNotEmpty) {
+          final logoHash =
+              sha256.convert(utf8.encode(compactLogo)).toString();
+          final logoMetaKey = 'logo_backfilled_hash:$wsId';
+          final prevRows = await db.query(
+            'sync_meta',
+            columns: ['value'],
+            where: 'key = ?',
+            whereArgs: [logoMetaKey],
+            limit: 1,
+          );
+          final prevHash =
+              prevRows.isEmpty ? '' : '${prevRows.first['value'] ?? ''}'.trim();
+          if (prevHash != logoHash) {
+            await setSyncedSetting('org.icon.b64', compactLogo);
+            await db.insert(
+              'sync_meta',
+              {'key': logoMetaKey, 'value': logoHash},
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+            count++;
+          }
+        }
       }
 
-      // 2) إعادة بث مصغرات الأصناف التي تملك صوراً محلية صالحة
+      // 2) صور الأصناف: تتزامن بدون ضغط فقط للمنشآت المسموح لها بمزامنة الصور
+      final allowMediaSync =
+          (await getSetting('allow_cloud_media_sync')) == '1' ||
+              SubscriptionGuard.lastState.features.allowCloudMediaSync;
+      if (!allowMediaSync) return count;
+
+      final syncedKey = 'media_backfilled_items_v2:$wsId';
+      final syncedMap = <String, String>{};
+      try {
+        final prevItemRows = await db.query(
+          'sync_meta',
+          columns: ['value'],
+          where: 'key = ?',
+          whereArgs: [syncedKey],
+          limit: 1,
+        );
+        if (prevItemRows.isNotEmpty) {
+          final rawJson = '${prevItemRows.first['value'] ?? ''}'.trim();
+          if (rawJson.isNotEmpty) {
+            final dec = jsonDecode(rawJson);
+            if (dec is Map) {
+              for (final e in dec.entries) {
+                syncedMap['${e.key}'] = '${e.value}';
+              }
+            }
+          }
+        }
+      } catch (_) {}
+
       final itemRows = await db.query(
         'items',
         where:
@@ -8674,13 +8863,18 @@ class Repo {
       );
       if (itemRows.isNotEmpty) {
         final thumbsById = <int, String>{};
+        final hashesById = <int, String>{};
         for (final row in itemRows) {
           final id = (row['id'] as num?)?.toInt();
           final img = '${row['image'] ?? ''}'.trim();
           if (id == null || img.isEmpty) continue;
-          final b64 = await MediaPaths.encodeThumbBase64(img);
+          final fHash = await MediaPaths.fileHash(img);
+          if (fHash.isEmpty) continue;
+          if (!forceItems && syncedMap['$id'] == fHash) continue;
+          final b64 = await MediaPaths.encodeRawItemImageBase64(img);
           if (b64.isNotEmpty) {
             thumbsById[id] = b64;
+            hashesById[id] = fHash;
           }
         }
         if (thumbsById.isNotEmpty) {
@@ -8700,17 +8894,18 @@ class Repo {
                 opType: OpKind.update,
                 payload: payload,
               );
+              final h = hashesById[id];
+              if (h != null) syncedMap['$id'] = h;
               count++;
             }
           });
+          await db.insert(
+            'sync_meta',
+            {'key': syncedKey, 'value': jsonEncode(syncedMap)},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
         }
       }
-
-      await db.insert(
-        'sync_meta',
-        {'key': metaKey, 'value': '1'},
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
       return count;
     } catch (e) {
       debugPrint('Repo.backfillCloudMediaIfNeeded error: $e');
@@ -9860,7 +10055,7 @@ class Repo {
             SubscriptionGuard.lastState.features.allowCloudMediaSync;
     final thumbB64 =
         (allowMediaSync && itemToSave.image.trim().isNotEmpty)
-            ? await MediaPaths.encodeThumbBase64(itemToSave.image)
+            ? await MediaPaths.encodeRawItemImageBase64(itemToSave.image)
             : '';
     // (W-1 ذرّية) الحفظ وعملية المزامنة وحركة التسوية في معاملة واحدة:
     // لا يبقى صنف محفوظ بلا عملية مزامنة (فيظل شبحاً محلياً) والعكس.
@@ -11489,6 +11684,7 @@ class Repo {
     if (amIOwnerBefore) {
       await restoreManagerOwnership();
     }
+    await ensureOrgLogoFileMaterialized();
 
     db = await _db;
     await db.delete('sync_queue');

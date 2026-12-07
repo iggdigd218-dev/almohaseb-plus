@@ -6,7 +6,6 @@ library;
 
 import 'dart:async';
 import '../../core/device_names.dart';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -368,30 +367,31 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
     }
     setState(() => _logoBusy = true);
     try {
-      // (الملاحظة 3) مزامنة شعار المنشأة بأعلى دقة دون ضغط مخل
       final picked = await ImagePicker().pickImage(
         source: ImageSource.gallery,
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 100,
+        maxWidth: 512,
+        maxHeight: 512,
+        imageQuality: 90,
       );
       if (picked == null) return;
       final rawBytes = await picked.readAsBytes();
-      final b64 = base64Encode(rawBytes);
-      if (b64.length > MediaPaths.kMaxSyncedLogoBase64Chars) {
+      final b64 = await MediaPaths.encodeCompactOrgLogoBase64(rawBytes);
+      if (b64.isEmpty || b64.length > MediaPaths.kMaxSyncedOrgLogoBase64Chars) {
         if (mounted) {
-          showSnack(context, 'الصورة أكبر من اللازم — اختر صورة أصغر',
+          showSnack(context, 'تعذّر ضغط الشعار للحجم الآمن — اختر صورة أخرى',
               error: true);
         }
         return;
       }
       final repo = ref.read(repoProvider);
       await repo.setSyncedSetting('org.icon.b64', b64);
+      await repo.ensureOrgLogoFileMaterialized();
       if (!mounted) return;
       ref.invalidate(drawerPhotoProvider);
+      ref.invalidate(settingsProvider);
       bump(ref);
       Sfx.pop();
-      showSnack(context, '✅ تم تحديث الشعار بأعلى دقة بنجاح');
+      showSnack(context, '✅ تم تحديث الشعار بنجاح');
     } catch (e) {
       if (mounted) showSnack(context, 'تعذّر رفع الشعار: $e', error: true);
     } finally {
@@ -406,8 +406,10 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
     try {
       final repo = ref.read(repoProvider);
       await repo.setSyncedSetting('org.icon.b64', '');
+      await repo.setSetting('logo', '');
       if (!mounted) return;
       ref.invalidate(drawerPhotoProvider);
+      ref.invalidate(settingsProvider);
       bump(ref);
       Sfx.pop();
       showSnack(context, 'تم حذف الشعار');
@@ -428,10 +430,6 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
       final newName = _userNameCtrl.text.trim();
       if (newName.isNotEmpty) {
         await repo.renameSelfDevice(newName);
-        if (isOwner) {
-          await repo.setSyncedSetting('profile.owner_name', newName);
-          await repo.setSyncedSetting('account.name', newName);
-        }
         try {
           await ref.read(syncEngineProvider).broadcastRosterChange();
         } catch (_) {}

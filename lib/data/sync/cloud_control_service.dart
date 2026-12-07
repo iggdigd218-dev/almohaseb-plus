@@ -9,6 +9,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -16,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/app_version.dart';
 import '../../core/cloud_config.dart';
+import '../../core/device_names.dart';
 import '../../core/license_model.dart';
 import '../repository.dart';
 import 'cloud_join.dart';
@@ -90,6 +92,7 @@ class CloudControlService {
       final db = await repo.database;
       var localUpd = '';
       var localRowName = '';
+      var recentRenameMs = 0;
       try {
         final rows = await db.query('devices',
             columns: ['name', 'updated_at'],
@@ -100,39 +103,92 @@ class CloudControlService {
           localUpd = '${rows.first['updated_at'] ?? ''}';
           localRowName = '${rows.first['name'] ?? ''}'.trim();
         }
+        final metaRows = await db.query('sync_meta',
+            columns: ['value'],
+            where: 'key = ?',
+            whereArgs: ['selfRenameAtMs:$devId'],
+            limit: 1);
+        if (metaRows.isNotEmpty) {
+          recentRenameMs =
+              int.tryParse('${metaRows.first['value'] ?? ''}'.trim()) ?? 0;
+        }
       } catch (_) {}
-      // 1) السجل (roster): القناة الرسمية — مقارنة updated_at (آخر كاتب يفوز)،
-      //    مع شفاء الحالة القديمة (الجدول محدَّث عبر السحابة والإعدادات متخلفة).
+
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final recentlySelfRenamed =
+          recentRenameMs > 0 && (nowMs - recentRenameMs) < 60000;
+      final localUpdMs = CloudJoin.parseSyncMs(localUpd);
+      final effLocalMs = math.max(localUpdMs, recentRenameMs);
+      final effectiveLocalName =
+          isCustomDeviceName(localName) ? localName : localRowName;
+
+      // 1) السجل (roster): القناة الرسمية — مقارنة زمنية رقمية بالمللي ثانية (آخر كاتب يفوز)،
+      //    مع حماية فترة التهدئة بعد إعادة التسمية المحلية الذاتية.
       final rosterRec =
           await _getJson('$base/workspaces/$encWs/roster/$encDev.json');
+      var remoteRosterMs = 0;
+      var rosterName = '';
       if (rosterRec != null) {
-        final rn =
-            '${rosterRec['name'] ?? rosterRec['deviceName'] ?? ''}'.trim();
-        if (rn.isNotEmpty && rn != localName) {
-          final remoteUpd = '${rosterRec['updated_at'] ?? ''}';
-          final tableAlreadyAgrees = rn == localRowName;
-          if (remoteUpd.compareTo(localUpd) > 0 || tableAlreadyAgrees) {
-            await repo.renameSelfDevice(rn);
-            deviceNameNotifier.value = rn;
+        rosterName =
+            '${rosterRec['name'] ?? rosterRec['deviceName'] ?? rosterRec['device_name'] ?? ''}'
+                .trim();
+        remoteRosterMs = CloudJoin.parseSyncMs(rosterRec['updated_at']);
+        if (rosterName.isNotEmpty && rosterName != localName) {
+          final tableAlreadyAgrees = rosterName == localRowName;
+          final remoteIsNewer = remoteRosterMs > effLocalMs;
+          if (!recentlySelfRenamed &&
+              (remoteIsNewer ||
+                  tableAlreadyAgrees ||
+                  !isCustomDeviceName(effectiveLocalName))) {
+            await repo.renameSelfDevice(rosterName);
+            deviceNameNotifier.value = rosterName;
+          } else if (isCustomDeviceName(effectiveLocalName)) {
+            unawaited(CloudJoin.pushDeviceNameIndex(
+              backendUrl: base,
+              workspaceId: Uri.decodeComponent(encWs),
+              deviceId: devId,
+              name: effectiveLocalName,
+              includeSubscription: await repo.isWorkspaceOwner(),
+            ));
           }
-          return; // سجل متعارض مع تسمية ذاتية أحدث — لا يُلمس شيء آخر.
+          return; // سجل متعارض مع تسمية ذاتية أحدث — لا يُسمح لـ devices بالكتابة فوقه.
         }
       }
-      // 2) عقدة الجهاز (devices): تعديل مباشر لحقل name/device_name — يُطبق
-      //    فقط إذا كان السجل متقارباً مع الاسم المحلي (لا سباق تسمية ذاتية)
-      //    والاسم البعيد جديد على الجدول المحلي معاً.
+
+      if (recentlySelfRenamed) {
+        return;
+      }
+
+      // 2) عقدة الجهاز (devices): يُطبق فقط إذا كان الطابع الزمني لـ devices
+      //    أحدث صراحةً من الطابع المحلي ومن السجل، وإلا يُصلَح الحقل القديم في السحابة.
       if (rosterRec == null ||
-          '${rosterRec['name'] ?? rosterRec['deviceName'] ?? ''}'.trim() ==
-                  localName ||
-          '${rosterRec['name'] ?? rosterRec['deviceName'] ?? ''}'.trim()
-              .isEmpty) {
+          rosterName == localName ||
+          rosterName.isEmpty) {
         final devRec =
             await _getJson('$base/workspaces/$encWs/devices/$encDev.json');
         if (devRec != null) {
-          final dn = '${devRec['name'] ?? devRec['device_name'] ?? ''}'.trim();
+          final dn =
+              '${devRec['name'] ?? devRec['device_name'] ?? devRec['deviceName'] ?? ''}'
+                  .trim();
+          final remoteDevMs = CloudJoin.parseSyncMs(devRec['updated_at']);
           if (dn.isNotEmpty && dn != localName && dn != localRowName) {
-            await repo.renameSelfDevice(dn);
-            deviceNameNotifier.value = dn;
+            final devIsStrictlyNewer = remoteDevMs > effLocalMs &&
+                remoteDevMs > remoteRosterMs &&
+                effLocalMs > 0;
+            final localIsPlaceholder = !isCustomDeviceName(effectiveLocalName);
+            if (devIsStrictlyNewer ||
+                (localIsPlaceholder && remoteDevMs >= effLocalMs)) {
+              await repo.renameSelfDevice(dn);
+              deviceNameNotifier.value = dn;
+            } else if (isCustomDeviceName(effectiveLocalName)) {
+              unawaited(CloudJoin.pushDeviceNameIndex(
+                backendUrl: base,
+                workspaceId: Uri.decodeComponent(encWs),
+                deviceId: devId,
+                name: effectiveLocalName,
+                includeSubscription: await repo.isWorkspaceOwner(),
+              ));
+            }
           }
         }
       }
@@ -262,9 +318,7 @@ class CloudControlService {
                 (featMap['allow_cloud_media_sync'] == true ||
                     featMap['cloud_media_sync'] == true));
         await repo.setSetting('allow_cloud_media_sync', allowMedia ? '1' : '0');
-        if (allowMedia) {
-          unawaited(repo.backfillCloudMediaIfNeeded());
-        }
+        unawaited(repo.backfillCloudMediaIfNeeded());
 
         // التحقق من فك ارتباط الجهاز (Unlink Device) للمدير فقط
         final isOwner = await repo.isWorkspaceOwner();
@@ -329,12 +383,16 @@ class CloudControlService {
         }
       }
 
-      final devName =
-          (st['sync.deviceName'] ?? st['account.name'] ?? 'جهاز').trim();
-      final storeName = (st['businessName'] ?? '').trim();
-      final clientName = (st['managerName'] ??
+      final devName = (st['profile.owner_name'] ??
               st['account.name'] ??
               st['sync.deviceName'] ??
+              'جهاز')
+          .trim();
+      final storeName = (st['businessName'] ?? '').trim();
+      final clientName = (st['profile.owner_name'] ??
+              st['account.name'] ??
+              st['sync.deviceName'] ??
+              st['managerName'] ??
               '')
           .trim();
       final phone = (st['phone'] ?? st['whatsapp'] ?? '').trim();

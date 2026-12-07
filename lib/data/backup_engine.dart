@@ -1338,6 +1338,10 @@ class BackupEngine {
         throw const BackupRestoreException('لا توجد بيانات قابلة للاستعادة.');
       }
 
+      try {
+        await repo.ensureOrgLogoFileMaterialized();
+      } catch (_) {}
+
       if (wasEngineStarted && engine != null) {
         try {
           await engine.start();
