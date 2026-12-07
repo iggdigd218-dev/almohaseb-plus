@@ -3166,7 +3166,7 @@ class _Drawer extends ConsumerWidget {
                         ? const [kRestaurantPrimaryDark, kRestaurantPrimary]
                         : const [Color(0xFF1E3A5F), AppColors.primary],
                   ),
-                  borderRadius: BorderRadius.only(
+                  borderRadius: const BorderRadius.only(
                     bottomLeft: Radius.circular(22),
                     bottomRight: Radius.circular(22),
                   ),

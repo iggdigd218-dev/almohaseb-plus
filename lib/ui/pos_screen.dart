@@ -2617,12 +2617,12 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   onPressed: () => _openMainDrawer(context),
                 ),
                 const SizedBox(width: 2),
-                Expanded(
+                const Expanded(
                   child: Text(
                     'المبيعات',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: Colors.white,
                       fontSize: 15,
                       fontWeight: FontWeight.w900,

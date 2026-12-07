@@ -270,36 +270,37 @@ void main() {
     });
   });
 
+  List<Override> buildOverrides({
+    required Map<String, String> settingsMap,
+    List<Section> sections = const <Section>[],
+    List<Item> items = const <Item>[],
+  }) {
+    final testRepo = _TestPosRepo(
+      databaseProvider: () async => db,
+      settingsMap: settingsMap,
+    );
+    return [
+      repoProvider.overrideWithValue(testRepo),
+      settingsProvider.overrideWith((ref) => Future.value(settingsMap)),
+      currenciesProvider.overrideWith((ref) => Future.value(kDefaultCurrencies)),
+      sectionsProvider.overrideWith((ref) => Future.value(sections)),
+      itemCategoriesProvider.overrideWith((ref) => Future.value(<ItemCategory>[])),
+      itemCategoryTreeProvider.overrideWith((ref) => Future.value(<ItemCategory>[])),
+      itemsProvider.overrideWith((ref) => Future.value(items)),
+      allAccountsProvider.overrideWith((ref) => Future.value(<Account>[])),
+      heldInvoicesProvider.overrideWith((ref) => <PosDraft>[]),
+      subscriptionProvider.overrideWith((ref) => Future.value(SubscriptionState.none)),
+      txPageProvider.overrideWith((ref) => Future.value(const TxPage(
+            items: [],
+            accounts: {},
+            inflowByCurrency: {},
+            outflowByCurrency: {},
+          ))),
+      currentUserProvider.overrideWith((ref) => Future.value(null)),
+    ];
+  }
+
   group('واجهات نقطة البيع (التجارية والمطاعم — جوال وسطح مكتب)', () {
-    List<Override> buildOverrides({
-      required Map<String, String> settingsMap,
-      List<Section> sections = const <Section>[],
-      List<Item> items = const <Item>[],
-    }) {
-      final testRepo = _TestPosRepo(
-        databaseProvider: () async => db,
-        settingsMap: settingsMap,
-      );
-      return [
-        repoProvider.overrideWithValue(testRepo),
-        settingsProvider.overrideWith((ref) => Future.value(settingsMap)),
-        currenciesProvider.overrideWith((ref) => Future.value(kDefaultCurrencies)),
-        sectionsProvider.overrideWith((ref) => Future.value(sections)),
-        itemCategoriesProvider.overrideWith((ref) => Future.value(<ItemCategory>[])),
-        itemCategoryTreeProvider.overrideWith((ref) => Future.value(<ItemCategory>[])),
-        itemsProvider.overrideWith((ref) => Future.value(items)),
-        allAccountsProvider.overrideWith((ref) => Future.value(<Account>[])),
-        heldInvoicesProvider.overrideWith((ref) => <PosDraft>[]),
-        subscriptionProvider.overrideWith((ref) => Future.value(SubscriptionState.none)),
-        txPageProvider.overrideWith((ref) => Future.value(const TxPage(
-              items: [],
-              accounts: {},
-              inflowByCurrency: {},
-              outflowByCurrency: {},
-            ))),
-        currentUserProvider.overrideWith((ref) => Future.value(null)),
-      ];
-    }
 
     testWidgets('POS-COM-01 جوال تجاري: خلفية بيضاء، شريط علوي منظم، وسلة حية مفتوحة فور إضافة صنف',
         (tester) async {
