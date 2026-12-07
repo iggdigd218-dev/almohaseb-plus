@@ -26,7 +26,7 @@ class AppDatabase {
   static Future<Database>? _opening;
   static String _activeWorkspaceId = defaultWorkspaceIdConst;
   static bool _isTestOverride = false;
-  static const int _version = 31;
+  static const int _version = 32;
 
   /// مفتاح التخزين الدائم للمنشأة النشطة في SharedPreferences
   static const String kPrefActiveWorkspaceId = 'nexora_active_workspace_id';
@@ -865,6 +865,10 @@ class AppDatabase {
     await db.execute(createStockSql);
     await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_stock_item ON stock_moves(item_id)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_stock_moves_item_date ON stock_moves(item_id, date, created_at, id)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_stock_moves_item_del ON stock_moves(item_id, deleted_at, date)');
     await db.execute(createTransactionItemsSql);
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_tx_items_tx ON transaction_items(tx_id)',
@@ -983,6 +987,10 @@ class AppDatabase {
     try {
       // (3.98.63 / v31) تعليق الآجل + الصلاحية + المشتريات + تكلفة الفواتير + التذكيرات.
       await migrateToV31(db);
+    } catch (_) {}
+    try {
+      // (v32) فهارس مركّبة لجدول stock_moves لتسريع سجل حركات الصنف.
+      await migrateToV32(db);
     } catch (_) {}
     try {
       // (2026-09-26) أعمدة حالة الحذف والنشاط للأصناف (is_deleted, is_active)
@@ -2046,6 +2054,10 @@ class AppDatabase {
     if (from < 31) {
       await migrateToV31(db);
     }
+    // ====== v32: فهارس مركّبة لحركات المخزون ======
+    if (from < 32) {
+      await migrateToV32(db);
+    }
     // ====== v17: ضمان المخطط الكامل عند كل فتح (إصلاح قواعد ويندوز الناقصة) ======
     // أي جدول ناقص من بناء سابق يُنشأ، والبذرة idempotent. هذا يغلق نهائيًا
     // خطأ "table workspaces already exists" و"تعذّر تحميل الفئات/الإعدادات".
@@ -2520,6 +2532,28 @@ class AppDatabase {
     } catch (_) {}
   }
 
+  /// (v32) فهارس مركّبة لجدول `stock_moves`: تسريع استعلام سجل حركات الصنف
+  /// (`WHERE item_id = ? AND deleted_at = '' ORDER BY date, created_at, id`).
+  static Future<void> migrateToV32(Database db) async {
+    await _tryCreateIndex(
+      db,
+      'idx_stock_moves_item_date',
+      'CREATE INDEX IF NOT EXISTS idx_stock_moves_item_date ON stock_moves(item_id, date, created_at, id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_stock_moves_item_del',
+      'CREATE INDEX IF NOT EXISTS idx_stock_moves_item_del ON stock_moves(item_id, deleted_at, date)',
+    );
+    try {
+      await db.insert(
+        'sync_meta',
+        {'key': 'schema_ensured_v', 'value': '32'},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } catch (_) {}
+  }
+
   /// (3.98.39) شبكة أمان دائمة تُستدعى عند **كل فتح** خارج بوابة
   /// `schema_ensured_v`: تضيف أي عمود حرج أُضيف للمخطط بعد إصدار قاعدة
   /// المستخدم، فلا يبقى جهاز مُرقّى عاجزاً عن الحفظ أو عن استقبال المزامنة.
@@ -2529,6 +2563,9 @@ class AppDatabase {
     } catch (_) {}
     try {
       await migrateToV31(db);
+    } catch (_) {}
+    try {
+      await migrateToV32(db);
     } catch (_) {}
     await _addColumn(
       db,

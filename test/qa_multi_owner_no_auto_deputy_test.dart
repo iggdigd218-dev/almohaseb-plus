@@ -251,7 +251,6 @@ void main() {
           );
           expect(find.byType(GroupManagementScreen), findsOneWidget);
         } finally {
-          debugDefaultBackendUrlOverride = null;
           CloudControlService.instance.stop();
           engine.stop();
           await tester.pumpWidget(const SizedBox.shrink());
@@ -260,12 +259,14 @@ void main() {
           );
           await tester.pump(const Duration(seconds: 15));
           container.dispose();
+          await tester.pump();
           tester.view.resetPhysicalSize();
           tester.view.resetDevicePixelRatio();
           await tester.runAsync(() async {
             await db.close();
             await tmp.delete(recursive: true);
           });
+          debugDefaultBackendUrlOverride = null;
         }
       },
     );
@@ -332,7 +333,6 @@ void main() {
               expect(find.text('طلبات خروج الموظفين'), findsOneWidget);
             }
           } finally {
-            debugDefaultBackendUrlOverride = null;
             CloudControlService.instance.stop();
             engine.stop();
             await tester.pumpWidget(const SizedBox.shrink());
@@ -341,12 +341,14 @@ void main() {
             );
             await tester.pump(const Duration(seconds: 15));
             container.dispose();
+            await tester.pump();
             tester.view.resetPhysicalSize();
             tester.view.resetDevicePixelRatio();
             await tester.runAsync(() async {
               await db.close();
               await tmp.delete(recursive: true);
             });
+            debugDefaultBackendUrlOverride = null;
           }
         }
       },
@@ -435,7 +437,6 @@ void main() {
           expect(find.text('أجهزة المدير المرتبطة (1)'), findsOneWidget);
           expect(find.text('أجهزة الأعضاء المرتبطة (1)'), findsOneWidget);
         } finally {
-          debugDefaultBackendUrlOverride = null;
           CloudControlService.instance.stop();
           engine.stop();
           await tester.pumpWidget(const SizedBox.shrink());
@@ -444,12 +445,14 @@ void main() {
           );
           await tester.pump(const Duration(seconds: 15));
           container.dispose();
+          await tester.pump();
           tester.view.resetPhysicalSize();
           tester.view.resetDevicePixelRatio();
           await tester.runAsync(() async {
             await db.close();
             await tmp.delete(recursive: true);
           });
+          debugDefaultBackendUrlOverride = null;
         }
       },
     );
@@ -560,6 +563,7 @@ void main() {
             throwsA(isA<StateError>()),
           );
         } finally {
+          client.close();
           debugDefaultBackendUrlOverride = null;
           engineA.stop();
           engineB.stop();

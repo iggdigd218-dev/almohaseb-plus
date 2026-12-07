@@ -6,7 +6,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter/material.dart' show MaterialPageRoute;
 import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
@@ -258,7 +258,9 @@ class SyncEngine {
       try {
         onSyncDanger?.call(msg);
       } catch (_) {}
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('SyncEngine._checkDangerState error: $e');
+    }
   }
 
   /// للاختبارات: تشغيل فحص الخطر مباشرة بلا انتظار المؤقّت الدوري.
@@ -965,7 +967,9 @@ class SyncEngine {
             WHERE status IN ('pending', 'syncing')
           )
       ''', [cutoff]);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('SyncEngine._pruneOperationPayloads(messages) error: $e');
+    }
     // (3) تقليم عام (Compaction): العمليات المتجاوَزة — synced، مسلَّمة لكل
     // الأقران النشطين، أقدم من 14 يوماً، وليست أحدث نسخة لكيانها.
     // الإبقاء على أحدث نسخة لكل كيان يحفظ اتساق تسلسل الإصدارات
@@ -1019,7 +1023,9 @@ class SyncEngine {
           [cutoff],
         );
       });
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('SyncEngine._pruneOperationPayloads(compaction) error: $e');
+    }
   }
 
   Future<void> _checkExpulsionAndAutoPurge() async {

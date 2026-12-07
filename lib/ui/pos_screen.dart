@@ -3494,16 +3494,15 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                               .requestCreditReactivation(
                                                 selectedAccount.id!,
                                               );
-                                          if (mounted) {
+                                          if (ctx.mounted) {
                                             showSnack(
-                                              context,
+                                              ctx,
                                               'تم إرسال طلب إعادة التفعيل لمدير المنشأة ✅',
                                             );
                                           }
                                         } catch (e) {
-                                          if (mounted) {
-                                            showSnack(context, '$e',
-                                                error: true);
+                                          if (ctx.mounted) {
+                                            showSnack(ctx, '$e', error: true);
                                           }
                                         }
                                       },

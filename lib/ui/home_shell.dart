@@ -371,6 +371,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
   /// يطلب إذن الإشعارات الرسمي للنظام عند الحاجة (مرة واحدة في الجلسة)،
   /// ويوقف أي إشعار دائم في شريط النظام.
   Future<void> _ensureGroupKeepAlive() async {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
     try {
       // إيقاف الإشعار الدائم في شريط إشعارات النظام نهائياً.
       await NexKeepAlive.setEnabled(false);
@@ -1108,6 +1109,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
   /// فحص تحديث صامت عند الإقلاع: لا يزعج المستخدم إلا إذا وُجد تحديث فعلًا،
   /// ولا يظهر الحوار الاختياري أكثر من مرة واحدة في اليوم.
   Future<void> _checkForUpdateOnStart() async {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
     if (_updatePrompted) return;
     _updatePrompted = true;
     try {

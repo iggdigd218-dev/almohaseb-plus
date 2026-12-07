@@ -317,10 +317,10 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                 title: const Text('منشأة سابقة معتمدة',
                     style:
                         TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                content: Text(
+                content: const Text(
                   'تم العثور على منشأة سابقة مرتبطة بهذا الحساب.\n\n'
                   'هل ترغب بفتحها واستعادة بياناتها بدلاً من إنشاء منشأة جديدة؟',
-                  style: const TextStyle(fontSize: 13.5, height: 1.6),
+                  style: TextStyle(fontSize: 13.5, height: 1.6),
                 ),
                 actions: [
                   TextButton(
@@ -626,10 +626,10 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                   ),
                 ],
               ),
-              content: Text(
+              content: const Text(
                 'تم العثور على منشأة سابقة مرتبطة بهذا الحساب/الرقم.\n\n'
                 'لحماية بياناتك المالية من التشتت، هل ترغب بفتح منشأتك المعتمدة بدلاً من إنشاء مساحة فارغة جديدة؟',
-                style: const TextStyle(fontSize: 13.5, height: 1.6),
+                style: TextStyle(fontSize: 13.5, height: 1.6),
               ),
               actions: [
                 TextButton(
