@@ -51,10 +51,24 @@ final settingsProvider = FutureProvider<Map<String, String>>((ref) async {
       .timeout(const Duration(seconds: 8), onTimeout: () => <String, String>{});
 });
 
+/// مفتاح الإعداد الذي يتحكم في إظهار/تفعيل «وضع المحاسبة» لنشاط المطاعم والمأكولات.
+const String kRestaurantAccountingModeKey = 'restaurant.accountingMode';
+
 /// هل النشاط التجاري الحالي ينتمي لقالب المطاعم والكافيهات والمأكولات؟
 final isRestaurantActivityProvider = Provider<bool>((ref) {
   final st = ref.watch(settingsProvider).valueOrNull;
   return isRestaurantBusinessActivity(st?['businessActivity']);
+});
+
+/// هل «وضع المحاسبة» مفعّل؟
+/// - في الأنشطة التجارية العادية: مفعّل دائماً (`true`) دون تغيير.
+/// - في نشاط المطاعم والكافيهات والمأكولات: مخفي ومعطّل افتراضياً (`false`)
+///   ولا يتفعّل إلا عند اختياره من الإعدادات أو القائمة الجانبية في الثلاث نقاط (⋮).
+final restaurantAccountingModeProvider = Provider<bool>((ref) {
+  final isRestaurant = ref.watch(isRestaurantActivityProvider);
+  if (!isRestaurant) return true;
+  final st = ref.watch(settingsProvider).valueOrNull;
+  return (st?[kRestaurantAccountingModeKey] ?? '0') == '1';
 });
 
 /// وضع السمة (الافتراضي: النهاري الثابت غير المتأثر بإعدادات الجهاز).

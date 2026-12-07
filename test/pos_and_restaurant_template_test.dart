@@ -9,12 +9,15 @@
 //     الوضع الافتراضي «عدم عرض الأصناف» + فتح السلة الحية مباشرة، والوضع المضغوط لسطح المكتب.
 //  6) واجهة نقطة البيع للمطاعم: شريط الأقسام المدمج، الشبكة المربّعة 1:1 بدون صور أو شارات كمية،
 //     وشريط سطح المكتب المقتصر على أيقونة القائمة الجانبية.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:nexora_app/core/accounting.dart';
 import 'package:nexora_app/core/business_activity.dart';
 import 'package:nexora_app/core/database.dart';
@@ -23,13 +26,18 @@ import 'package:nexora_app/core/models.dart';
 import 'package:nexora_app/core/rbac.dart';
 import 'package:nexora_app/core/sfx.dart';
 import 'package:nexora_app/core/theme.dart';
+import 'package:nexora_app/core/thermal_invoice_doc.dart';
 import 'package:nexora_app/data/pos_cart.dart';
 import 'package:nexora_app/data/providers.dart';
 import 'package:nexora_app/data/repository.dart';
 import 'package:nexora_app/data/sync/subscription_guard.dart';
+import 'package:nexora_app/ui/create_workspace_screen.dart';
+import 'package:nexora_app/ui/home_shell.dart';
 import 'package:nexora_app/ui/pos_gate.dart';
 import 'package:nexora_app/ui/pos_items_grid.dart';
 import 'package:nexora_app/ui/pos_screen.dart';
+import 'package:nexora_app/ui/reports_screen.dart';
+import 'package:nexora_app/ui/transactions_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -60,6 +68,7 @@ void main() {
   late Repo repo;
 
   setUpAll(() async {
+    await initializeDateFormatting('ar');
     Sfx.setMuted(true);
     await (FontLoader('AppNaskh')
           ..addFont(rootBundle.load('assets/fonts/NotoNaskhArabic-Regular.ttf'))
@@ -488,6 +497,335 @@ void main() {
       expect(find.text('نقطة البيع'), findsNothing);
       expect(find.text('سجل المبيعات'), findsNothing);
       expect(find.byKey(const ValueKey('pos_toggle_show_items_btn')), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 15));
+      container.dispose();
+    });
+  });
+
+  group('هوية مأكولات ووضع المحاسبة والتحسينات العامة (v3.98.81)', () {
+    test('ACC-MODE-01 وضع المحاسبة مخفي افتراضياً لنشاط مأكولات ومفعّل للأنشطة التجارية',
+        () async {
+      final restDefault = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(
+            (ref) => Future.value(const <String, String>{'businessActivity': 'مأكولات'}),
+          ),
+        ],
+      );
+      addTearDown(restDefault.dispose);
+      await restDefault.read(settingsProvider.future);
+      expect(restDefault.read(restaurantAccountingModeProvider), isFalse);
+
+      final restEnabled = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(
+            (ref) => Future.value(const <String, String>{
+              'businessActivity': 'مطعم',
+              kRestaurantAccountingModeKey: '1',
+            }),
+          ),
+        ],
+      );
+      addTearDown(restEnabled.dispose);
+      await restEnabled.read(settingsProvider.future);
+      expect(restEnabled.read(restaurantAccountingModeProvider), isTrue);
+
+      final commercial = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(
+            (ref) => Future.value(const <String, String>{'businessActivity': 'بقالة'}),
+          ),
+        ],
+      );
+      addTearDown(commercial.dispose);
+      await commercial.read(settingsProvider.future);
+      expect(commercial.read(restaurantAccountingModeProvider), isTrue);
+    });
+
+    test('THEME-01 ثيم مأكولات يحمل الألوان المعتمدة وخلفية بيضاء ناصعة', () {
+      final theme = AppTheme.restaurantLight();
+      expect(theme.scaffoldBackgroundColor, Colors.white);
+      expect(theme.colorScheme.primary, kRestaurantPrimary);
+      expect(kRestaurantPrimary, const Color(0xFFD95D1E));
+      expect(kRestaurantPrimaryDark, const Color(0xFFB44712));
+      expect(kRestaurantPrimarySoft, const Color(0xFFFFF3EC));
+      expect(kRestaurantText, const Color(0xFF18181B));
+      expect(kRestaurantTextSecondary, const Color(0xFF64748B));
+      expect(kRestaurantBorder, const Color(0xFFE5E7EB));
+    });
+
+    test('DRAWER-01 حجب الشاشات المحاسبية البحتة في وضع مأكولات البسيط وإعادتها عند التفعيل', () {
+      final simple = DrawerItems.of(
+        isOwner: true,
+        workspaceMode: 'standalone',
+        isRestaurant: true,
+        accountingMode: false,
+      );
+      expect(simple, containsAll(<AppScreen>[
+        AppScreen.pos,
+        AppScreen.inventory,
+        AppScreen.transactions,
+        AppScreen.reports,
+        AppScreen.settings,
+      ]));
+      expect(simple, isNot(contains(AppScreen.accounts)));
+      expect(simple, isNot(contains(AppScreen.purchases)));
+      expect(simple, isNot(contains(AppScreen.suppliers)));
+      expect(simple, isNot(contains(AppScreen.vouchers)));
+      expect(simple, isNot(contains(AppScreen.currencies)));
+
+      final withAcc = DrawerItems.of(
+        isOwner: true,
+        workspaceMode: 'standalone',
+        isRestaurant: true,
+        accountingMode: true,
+      );
+      expect(withAcc, containsAll(<AppScreen>[
+        AppScreen.accounts,
+        AppScreen.purchases,
+        AppScreen.suppliers,
+        AppScreen.vouchers,
+        AppScreen.currencies,
+      ]));
+    });
+
+    test('THERMAL-01 الفاتورة الحرارية لا تطبع نوع النشاط التجاري وتعرض الاسم والعنوان', () async {
+      final now = DateTime(2026, 10, 5, 14, 30);
+      final res = await buildThermalInvoiceDocument(
+        tx: Tx(
+          id: 1,
+          type: OpType.revenue,
+          amount: 2500,
+          currency: 'YER',
+          date: now,
+          reference: 'R-101',
+          description: 'طلب طاولة',
+          createdAt: now,
+          updatedAt: now,
+        ),
+        account: null,
+        lines: const <InvoiceLine>[
+          InvoiceLine(name: 'برجر مشوي', quantity: 2, unitPrice: 1250),
+        ],
+        orgName: 'مطعم الذواقة',
+        orgPhone: '770001122',
+        orgAddress: 'شارع الستين - صنعاء',
+        orgActivity: 'UniqueActivityMarkerNotPrinted',
+        footer: 'شكراً لزيارتكم',
+      );
+      final rawLatin1 = latin1.decode(res.bytes, allowInvalid: true);
+      expect(rawLatin1, isNot(contains('UniqueActivityMarkerNotPrinted')));
+      expect(res.bytes.length, greaterThan(1000));
+    });
+
+    testWidgets('POS-MENU-01 قائمة الثلاث نقاط لنشاط مأكولات تقتصر على الخيارات التشغيلية المباشرة',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(412, 915);
+
+      final container = ProviderContainer(
+        overrides: buildOverrides(
+          settingsMap: const <String, String>{'businessActivity': 'مأكولات'},
+        ),
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            locale: const Locale('ar'),
+            supportedLocales: const [Locale('ar')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            theme: AppTheme.restaurantLight(),
+            home: const Directionality(
+              textDirection: TextDirection.rtl,
+              child: PosScreen(),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      await tester.tap(find.byKey(const ValueKey('pos_more_menu_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('فاتورة جديدة فارغة'), findsOneWidget);
+      expect(find.text('الفواتير المعلقة'), findsOneWidget);
+      expect(find.text('ترتيب وتصفية الأصناف'), findsOneWidget);
+      expect(find.text('الرئيسية'), findsNothing);
+      expect(find.text('التعليمات'), findsNothing);
+      expect(find.text('الدعم الفني'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 15));
+      container.dispose();
+    });
+
+    testWidgets('TX-FILTER-01 دمج زر الفلتر داخل شريط البحث في العمليات', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(412, 915);
+
+      final testRepo = _TestPosRepo(
+        databaseProvider: () async => db,
+        settingsMap: const <String, String>{'businessActivity': 'بقالة'},
+      );
+      final container = ProviderContainer(
+        overrides: [
+          ...buildOverrides(
+            settingsMap: const <String, String>{'businessActivity': 'بقالة'},
+          ),
+          repoProvider.overrideWithValue(testRepo),
+          effectivePermissionsProvider.overrideWith(
+            (ref) => Future.value(EffectivePermissions.full('admin@test.local')),
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            locale: const Locale('ar'),
+            supportedLocales: const [Locale('ar')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            theme: AppTheme.light(),
+            home: const Scaffold(body: TransactionsScreen()),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byKey(const ValueKey('tx_embedded_filter_btn')), findsOneWidget);
+      expect(find.text('تصفية وبحث متقدّم'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 15));
+      container.dispose();
+    });
+
+    testWidgets('REPORTS-REST-01 تقارير مأكولات تحجب بطاقات الديون وتبرز المبيعات والفواتير',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(412, 915);
+
+      final now = DateTime.now();
+      final container = ProviderContainer(
+        overrides: [
+          ...buildOverrides(
+            settingsMap: const <String, String>{'businessActivity': 'مأكولات'},
+          ),
+          reportDataProvider.overrideWith((ref) => Future.value(ReportData(
+                txs: [
+                  Tx(
+                    id: 1,
+                    type: OpType.revenue,
+                    amount: 3500,
+                    currency: 'YER',
+                    description: 'وجبة غداء',
+                    date: now,
+                    createdAt: now,
+                    updatedAt: now,
+                  ),
+                ],
+                accounts: const [],
+                balances: const {},
+                txCount: const {},
+              ))),
+        ],
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            locale: const Locale('ar'),
+            supportedLocales: const [Locale('ar')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            theme: AppTheme.restaurantLight(),
+            home: const Scaffold(body: ReportsScreen()),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byKey(const ValueKey('report_card_sales')), findsOneWidget);
+      expect(find.byKey(const ValueKey('report_card_returns')), findsOneWidget);
+      expect(find.byKey(const ValueKey('report_card_owed_to_us')), findsNothing);
+      expect(find.byKey(const ValueKey('report_card_owed_by_us')), findsNothing);
+      expect(find.byKey(const ValueKey('report_card_net')), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 15));
+      container.dispose();
+    });
+
+    testWidgets('WS-DROPDOWN-01 قوائم إنشاء المنشأة تعرض نصاً واضح التباين وخيار مأكولات',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(412, 915);
+
+      final container = ProviderContainer(
+        overrides: buildOverrides(settingsMap: const <String, String>{}),
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            locale: const Locale('ar'),
+            supportedLocales: const [Locale('ar')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            theme: AppTheme.light(),
+            home: const CreateWorkspaceScreen(
+              ownerEmail: 'owner@test.com',
+              isAdditionalWorkspace: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final actFinder = find.byType(DropdownButtonFormField<String>).at(0);
+      await tester.ensureVisible(actFinder);
+      await tester.tap(actFinder);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final foodFinder = find.text('مأكولات (مطعم / كافيه)').last;
+      expect(foodFinder, findsOneWidget);
+      final foodText = tester.widget<Text>(foodFinder);
+      expect(foodText.style?.color, isNot(Colors.white));
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 15));

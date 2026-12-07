@@ -1668,14 +1668,16 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
           end: Alignment.bottomLeft,
           colors: dark
               ? const [Color(0xFF0B2A5B), Color(0xFF14407E)]
-              : [AppColors.primary2, AppColors.primary],
+              : (widget.isRestaurant
+                  ? const [kRestaurantPrimaryDark, kRestaurantPrimary]
+                  : [AppColors.primary2, AppColors.primary]),
         ),
         borderRadius: const BorderRadius.vertical(
           bottom: Radius.circular(AppRadius.sheet),
         ),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withValues(alpha: .26),
+            color: primary.withValues(alpha: .26),
             blurRadius: 18,
             offset: const Offset(0, 6),
           ),

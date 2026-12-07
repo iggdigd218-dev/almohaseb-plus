@@ -2430,6 +2430,31 @@ class _ForgotPasswordRecoveryScreenState
                                   child: DropdownButtonFormField<String>(
                                     value: _countryDialCode,
                                     isExpanded: true,
+                                    dropdownColor: AppColors.surfaceOf(context),
+                                    iconEnabledColor: AppColors.textOf(context),
+                                    style: TextStyle(
+                                      fontFamily: uiFontFamily,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textOf(context),
+                                    ),
+                                    selectedItemBuilder: (ctx) => [
+                                      for (final c in _dialCodes)
+                                        Align(
+                                          alignment:
+                                              AlignmentDirectional.centerStart,
+                                          child: Text(
+                                            c.$2,
+                                            style: TextStyle(
+                                              fontFamily: uiFontFamily,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.textOf(ctx),
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                    ],
                                     decoration: const InputDecoration(
                                       labelText: 'مفتاح الدولة',
                                       border: OutlineInputBorder(),
@@ -2442,8 +2467,12 @@ class _ForgotPasswordRecoveryScreenState
                                           value: c.$1,
                                           child: Text(
                                             c.$2,
-                                            style:
-                                                const TextStyle(fontSize: 12),
+                                            style: TextStyle(
+                                              fontFamily: uiFontFamily,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.textOf(context),
+                                            ),
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         ),

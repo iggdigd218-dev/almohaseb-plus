@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'business_activity.dart';
+
 /// خط واجهة التطبيق المعتمد.
 ///
 /// **AppNaskh** (Noto Naskh Arabic) مضمّن محلياً في `assets/fonts/NotoNaskhArabic-*.ttf`
@@ -64,27 +66,59 @@ class AppColors {
   static const dViolet = Color(0xFFA78BFA);
   static const dVioletSoft = Color(0xFF2E1065);
 
+  static const dRestaurantPrimary = Color(0xFFFB923C);
+  static const dRestaurantPrimarySoft = Color(0xFF431407);
+
+  static bool isRestaurantTheme(BuildContext c) {
+    final p = Theme.of(c).colorScheme.primary;
+    return p == kRestaurantPrimary || p == dRestaurantPrimary;
+  }
+
   /// اللون حسب الوضع الحالي — يُستخدم في الواجهات بدل الثوابت المباشرة.
   static Color of(BuildContext c, Color light, Color dark) =>
       Theme.of(c).brightness == Brightness.dark ? dark : light;
 
-  static Color bgOf(BuildContext c) => of(c, bg, dBg);
-  static Color bg2Of(BuildContext c) => of(c, bg2, dBg2);
-  static Color surfaceOf(BuildContext c) => of(c, surface, dSurface);
-  static Color surface2Of(BuildContext c) => of(c, surface2, dSurface2);
-  static Color textOf(BuildContext c) => of(c, text, dText);
-  static Color text2Of(BuildContext c) => of(c, text2, dText2);
-  static Color text3Of(BuildContext c) => of(c, text3, dText3);
-  static Color borderOf(BuildContext c) => of(c, border, dBorder);
-  static Color primaryOf(BuildContext c) => of(c, primary, dPrimary);
+  static Color bgOf(BuildContext c) =>
+      of(c, isRestaurantTheme(c) ? Colors.white : bg, dBg);
+  static Color bg2Of(BuildContext c) =>
+      of(c, isRestaurantTheme(c) ? kRestaurantBorderSubtle : bg2, dBg2);
+  static Color surfaceOf(BuildContext c) =>
+      of(c, isRestaurantTheme(c) ? Colors.white : surface, dSurface);
+  static Color surface2Of(BuildContext c) =>
+      of(c, isRestaurantTheme(c) ? kRestaurantBorderSubtle : surface2, dSurface2);
+  static Color textOf(BuildContext c) =>
+      of(c, isRestaurantTheme(c) ? kRestaurantText : text, dText);
+  static Color text2Of(BuildContext c) =>
+      of(c, isRestaurantTheme(c) ? kRestaurantTextSecondary : text2, dText2);
+  static Color text3Of(BuildContext c) =>
+      of(c, isRestaurantTheme(c) ? kRestaurantTextSecondary : text3, dText3);
+  static Color borderOf(BuildContext c) =>
+      of(c, isRestaurantTheme(c) ? kRestaurantBorder : border, dBorder);
+  static Color primaryOf(BuildContext c) => of(
+        c,
+        isRestaurantTheme(c) ? kRestaurantPrimary : primary,
+        isRestaurantTheme(c) ? dRestaurantPrimary : dPrimary,
+      );
+  static Color primaryDarkOf(BuildContext c) => of(
+        c,
+        isRestaurantTheme(c) ? kRestaurantPrimaryDark : const Color(0xFF1D4ED8),
+        isRestaurantTheme(c) ? kRestaurantPrimary : dPrimary2,
+      );
   static Color accentOf(BuildContext c) => of(c, accent, dAccent);
   static Color dangerOf(BuildContext c) => of(c, danger, dDanger);
   static Color greenOf(BuildContext c) => of(c, green, dGreen);
-  static Color infoOf(BuildContext c) => of(c, info, dInfo);
+  static Color infoOf(BuildContext c) => of(
+        c,
+        isRestaurantTheme(c) ? kRestaurantPrimary : info,
+        isRestaurantTheme(c) ? dRestaurantPrimary : dInfo,
+      );
   static Color violetOf(BuildContext c) => of(c, violet, dViolet);
 
-  static Color primarySoftOf(BuildContext c) =>
-      of(c, primarySoft, dPrimarySoft);
+  static Color primarySoftOf(BuildContext c) => of(
+        c,
+        isRestaurantTheme(c) ? kRestaurantPrimarySoft : primarySoft,
+        isRestaurantTheme(c) ? dRestaurantPrimarySoft : dPrimarySoft,
+      );
   static Color accentSoftOf(BuildContext c) => of(c, accentSoft, dAccentSoft);
   static Color dangerSoftOf(BuildContext c) => of(c, dangerSoft, dDangerSoft);
   static Color greenSoftOf(BuildContext c) => of(c, greenSoft, dGreenSoft);
@@ -224,26 +258,47 @@ class AppShadows {
 class AppTheme {
   static ThemeData light() => _build(false);
   static ThemeData dark() => _build(true);
+  static ThemeData restaurantLight() => _build(false, restaurant: true);
+  static ThemeData restaurantDark() => _build(true, restaurant: true);
 
-  static ThemeData _build(bool dark) {
-    final primary = dark ? AppColors.dPrimary : AppColors.primary;
-    final bg = dark ? AppColors.dBg : AppColors.bg;
-    final surface = dark ? AppColors.dSurface : AppColors.surface;
-    final surface2 = dark ? AppColors.dSurface2 : AppColors.surface2;
-    final border = dark ? AppColors.dBorder : AppColors.border;
-    final text = dark ? AppColors.dText : AppColors.text;
-    final text2 = dark ? AppColors.dText2 : AppColors.text2;
-    final text3 = dark ? AppColors.dText3 : AppColors.text3;
+  static ThemeData _build(bool dark, {bool restaurant = false}) {
+    final primary = restaurant
+        ? (dark ? AppColors.dRestaurantPrimary : kRestaurantPrimary)
+        : (dark ? AppColors.dPrimary : AppColors.primary);
+    final primarySoft = restaurant
+        ? (dark ? AppColors.dRestaurantPrimarySoft : kRestaurantPrimarySoft)
+        : (dark ? AppColors.dPrimarySoft : AppColors.primarySoft);
+    final bg = dark
+        ? AppColors.dBg
+        : (restaurant ? Colors.white : AppColors.bg);
+    final surface = dark
+        ? AppColors.dSurface
+        : (restaurant ? Colors.white : AppColors.surface);
+    final surface2 = dark
+        ? AppColors.dSurface2
+        : (restaurant ? kRestaurantBorderSubtle : AppColors.surface2);
+    final border = dark
+        ? AppColors.dBorder
+        : (restaurant ? kRestaurantBorder : AppColors.border);
+    final text = dark
+        ? AppColors.dText
+        : (restaurant ? kRestaurantText : AppColors.text);
+    final text2 = dark
+        ? AppColors.dText2
+        : (restaurant ? kRestaurantTextSecondary : AppColors.text2);
+    final text3 = dark
+        ? AppColors.dText3
+        : (restaurant ? kRestaurantTextSecondary : AppColors.text3);
     final danger = dark ? AppColors.dDanger : AppColors.danger;
 
     final scheme = ColorScheme.fromSeed(
-      seedColor: AppColors.primary,
+      seedColor: restaurant ? kRestaurantPrimary : AppColors.primary,
       brightness: dark ? Brightness.dark : Brightness.light,
     ).copyWith(
       primary: primary,
       onPrimary: dark ? AppColors.dBg : Colors.white,
-      primaryContainer: dark ? AppColors.dPrimarySoft : AppColors.primarySoft,
-      onPrimaryContainer: dark ? AppColors.dText : AppColors.text,
+      primaryContainer: primarySoft,
+      onPrimaryContainer: dark ? AppColors.dText : text,
       surface: surface,
       onSurface: text,
       onSurfaceVariant: text2,
@@ -258,7 +313,7 @@ class AppTheme {
       brightness: dark ? Brightness.dark : Brightness.light,
       colorScheme: scheme,
       scaffoldBackgroundColor: bg,
-      canvasColor: bg,
+      canvasColor: surface,
       hintColor: text3,
       dividerColor: border,
       fontFamily: uiFontFamily,
@@ -335,7 +390,7 @@ class AppTheme {
       // خط تسمية أصغر، وأيقونات مضبوطة — فلا تُقتطع عناوين الحقول بعلامة (...).
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: dark ? AppColors.dSurface2 : AppColors.surface2,
+        fillColor: surface2,
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 12,
@@ -412,8 +467,8 @@ class AppTheme {
         elevation: 2,
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: dark ? AppColors.dSurface2 : AppColors.surface2,
-        selectedColor: dark ? AppColors.dPrimarySoft : AppColors.primarySoft,
+        backgroundColor: surface2,
+        selectedColor: primarySoft,
         side: BorderSide(color: border),
         labelStyle: TextStyle(
           fontFamily: uiFontFamily,
@@ -435,7 +490,7 @@ class AppTheme {
         backgroundColor: surface,
         surfaceTintColor: Colors.transparent,
         // (2026-09-24) التبويب النشط بكبسولة لونية هادئة (Stadium).
-        indicatorColor: dark ? AppColors.dPrimarySoft : AppColors.primarySoft,
+        indicatorColor: primarySoft,
         indicatorShape: const StadiumBorder(),
         height: 68,
         elevation: 8,
