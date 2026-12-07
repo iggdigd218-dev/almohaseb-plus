@@ -1,0 +1,37 @@
+{
+  "version": "3.98.80+395",
+  "minSupported": "3.13.0",
+  "sha256": "7e6f32b19d174d23d3d7d5971a02d8b19a3182bdb6e67cac403c63d2a57801dc",
+  "sha256Variants": {
+    "arm64": "7e6f32b19d174d23d3d7d5971a02d8b19a3182bdb6e67cac403c63d2a57801dc",
+    "armv7": "edc6ef637768a8d4820528ccd484407bfbd3d70f75d7a6c33a66444f80db629d"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.80-395/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.80-395/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.80-395/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.80-395/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-07T16:26:15Z",
+  "notes": "• إضافة معاينة منبثقة وسط الشاشة لصور الأصناف في شاشة المبيعات وسلة الفاتورة بالضغط المستمر وإدارة المنتجات مع إظهار الاسم ودعم التكبير والإغلاق بلمس خارج النافذة.\n• تحسين روابط شاشة التحديث (تنزيل نسخة الويندوز، نسخ الروابط، والمشاركة) وتنظيمها داخل قائمة النقاط الثلاث بشكل أنيق.\n• توحيد مرجع احتساب إشارة حركات المخزون وتحسين استقرار مزامنة الحسابات والأجهزة."
+}
