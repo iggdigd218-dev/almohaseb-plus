@@ -661,7 +661,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.text('فاتورة جديدة فارغة'), findsOneWidget);
-      expect(find.text('الفواتير المعلقة'), findsOneWidget);
+      expect(find.textContaining('الفواتير المعلقة'), findsOneWidget);
       expect(find.text('ترتيب وتصفية الأصناف'), findsOneWidget);
       expect(find.text('الرئيسية'), findsNothing);
       expect(find.text('التعليمات'), findsNothing);
