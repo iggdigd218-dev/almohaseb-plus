@@ -12,6 +12,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../core/accounting.dart';
 import '../core/app_version.dart';
+import '../core/business_activity.dart';
 import '../core/category_tree.dart' as category_tree;
 import '../core/ids.dart';
 import '../core/database.dart';
@@ -9960,12 +9961,18 @@ class Repo {
     try {
       final rows = await txn.query(
         'settings',
-        columns: ['value'],
-        where: 'key = ?',
-        whereArgs: ['allowNegativeStock'],
-        limit: 1,
+        columns: ['key', 'value'],
+        where: "key IN ('allowNegativeStock', 'businessActivity')",
       );
-      return rows.isNotEmpty && '${rows.first['value']}' == '1';
+      String allowNeg = '';
+      String activity = '';
+      for (final row in rows) {
+        final k = '${row['key'] ?? ''}';
+        final v = '${row['value'] ?? ''}';
+        if (k == 'allowNegativeStock') allowNeg = v;
+        if (k == 'businessActivity') activity = v;
+      }
+      return allowNeg == '1' || isRestaurantBusinessActivity(activity);
     } catch (_) {
       return false;
     }

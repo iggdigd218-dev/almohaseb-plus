@@ -267,6 +267,70 @@ class IconCatalog {
     CatalogIcon('loyalty', Icons.loyalty, 'ولاء', 'خدمات وعام'),
   ];
 
+  /// مجموعات أيقونات المطاعم والكافيهات والمأكولات والمشروبات فقط.
+  static const List<String> restaurantGroups = <String>[
+    'الكل',
+    'مشروبات',
+    'مطبخ ومخبوزات',
+    'وجبات ومأكولات',
+    'توابل وإضافات',
+  ];
+
+  static const Set<String> _restaurantKeys = <String>{
+    // مشروبات ومقاهي
+    'water_drop',
+    'local_drink',
+    'coffee',
+    'emoji_drink',
+    'free_breakfast',
+    'sports_bar',
+    'liquor',
+    'icecream',
+    'local_cafe',
+    // مطبخ ومخبوزات ومطاعم
+    'bakery',
+    'cake',
+    'restaurant',
+    'fastfood',
+    'pizza',
+    'ramen',
+    'microwave',
+    'dining',
+    // وجبات ومأكولات مختارة من المجموعات الأخرى
+    'egg',
+    'set_meal',
+    'kebab',
+    'rice',
+    'breakfast',
+    'kitchen',
+    'dinner',
+    'lunch',
+    // توابل وإضافات وخدمات المطعم
+    'spice',
+    'blender',
+    'delivery',
+    'storefront',
+    'star',
+    'category',
+  };
+
+  /// هل الأيقونة مناسبة لقالب المطاعم والكافيهات والمأكولات؟
+  static bool isRestaurantIcon(CatalogIcon item) =>
+      _restaurantKeys.contains(item.key);
+
+  /// اسم المجموعة للعرض في منتقي أيقونات المطاعم.
+  static String restaurantDisplayGroup(CatalogIcon item) {
+    if (item.group == 'مشروبات' || item.group == 'مطبخ ومخبوزات') {
+      return item.group;
+    }
+    if (item.key == 'spice' || item.key == 'blender') return 'توابل وإضافات';
+    return 'وجبات ومأكولات';
+  }
+
+  /// المجموعات المتاحة تبعاً لنوع النشاط.
+  static List<String> groupsFor({bool restaurantOnly = false}) =>
+      restaurantOnly ? restaurantGroups : groups;
+
   /// أيقونة بالمفتاح — ترجع [fallback] عند الفراغ أو عدم المعرفة.
   static IconData of(String? key) {
     if (key == null || key.isEmpty) return fallback;
@@ -277,9 +341,20 @@ class IconCatalog {
   }
 
   /// أيقونات مجموعة محددة (بدون «الكل»).
-  static List<CatalogIcon> byGroup(String group) {
-    if (group == groups.first) return all;
-    return all.where((i) => i.group == group).toList();
+  static List<CatalogIcon> byGroup(
+    String group, {
+    bool restaurantOnly = false,
+  }) {
+    final pool = restaurantOnly
+        ? all.where(isRestaurantIcon).toList(growable: false)
+        : all;
+    if (group == 'الكل') return pool;
+    if (restaurantOnly) {
+      return pool
+          .where((i) => restaurantDisplayGroup(i) == group)
+          .toList(growable: false);
+    }
+    return pool.where((i) => i.group == group).toList(growable: false);
   }
 
   /// يحدّد النغمة اللونية (الباستيل + اللون الحي) المناسبة لمجموعة الأيقونات.
@@ -340,15 +415,21 @@ class IconCatalog {
   }
 
   /// بحث بالاسم أو المفتاح (عربي/إنجليزي).
-  static List<CatalogIcon> search(String query, {String group = 'الكل'}) {
+  static List<CatalogIcon> search(
+    String query, {
+    String group = 'الكل',
+    bool restaurantOnly = false,
+  }) {
     final q = query.trim().toLowerCase();
-    final base = byGroup(group);
+    final base = byGroup(group, restaurantOnly: restaurantOnly);
     if (q.isEmpty) return base;
     return base
         .where((i) =>
             i.label.toLowerCase().contains(q) ||
             i.key.toLowerCase().contains(q) ||
-            i.group.toLowerCase().contains(q))
+            i.group.toLowerCase().contains(q) ||
+            (restaurantOnly &&
+                restaurantDisplayGroup(i).toLowerCase().contains(q)))
         .toList();
   }
 }
@@ -360,20 +441,30 @@ Future<String?> showIconPicker(
   BuildContext context, {
   String? initialKey,
   String title = 'اختيار أيقونة',
+  bool restaurantOnly = false,
 }) {
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (ctx) => _IconPickerSheet(initialKey: initialKey, title: title),
+    builder: (ctx) => _IconPickerSheet(
+      initialKey: initialKey,
+      title: title,
+      restaurantOnly: restaurantOnly,
+    ),
   );
 }
 
 class _IconPickerSheet extends StatefulWidget {
-  const _IconPickerSheet({this.initialKey, required this.title});
+  const _IconPickerSheet({
+    this.initialKey,
+    required this.title,
+    this.restaurantOnly = false,
+  });
 
   final String? initialKey;
   final String title;
+  final bool restaurantOnly;
 
   @override
   State<_IconPickerSheet> createState() => _IconPickerSheetState();
@@ -381,12 +472,13 @@ class _IconPickerSheet extends StatefulWidget {
 
 class _IconPickerSheetState extends State<_IconPickerSheet> {
   final _search = TextEditingController();
-  String _group = IconCatalog.groups.first;
+  late String _group;
   String? _selected;
 
   @override
   void initState() {
     super.initState();
+    _group = IconCatalog.groupsFor(restaurantOnly: widget.restaurantOnly).first;
     _selected = widget.initialKey;
   }
 
@@ -396,13 +488,19 @@ class _IconPickerSheetState extends State<_IconPickerSheet> {
     super.dispose();
   }
 
-  List<CatalogIcon> get _visible => IconCatalog.search(_search.text, group: _group);
+  List<CatalogIcon> get _visible => IconCatalog.search(
+        _search.text,
+        group: _group,
+        restaurantOnly: widget.restaurantOnly,
+      );
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final items = _visible;
+    final availableGroups =
+        IconCatalog.groupsFor(restaurantOnly: widget.restaurantOnly);
     return DraggableScrollableSheet(
       initialChildSize: .78,
       minChildSize: .45,
@@ -471,10 +569,10 @@ class _IconPickerSheetState extends State<_IconPickerSheet> {
               child: ListView.separated(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 scrollDirection: Axis.horizontal,
-                itemCount: IconCatalog.groups.length,
+                itemCount: availableGroups.length,
                 separatorBuilder: (_, __) => const SizedBox(width: 8),
                 itemBuilder: (context, i) {
-                  final g = IconCatalog.groups[i];
+                  final g = availableGroups[i];
                   final active = g == _group;
                   return ChoiceChip(
                     label: Text(g),

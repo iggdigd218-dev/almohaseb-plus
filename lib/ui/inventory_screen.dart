@@ -13,6 +13,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/business_activity.dart';
 import '../core/format.dart';
 import '../core/category_tree.dart';
 import '../core/icon_catalog.dart';
@@ -38,6 +39,7 @@ import 'item_stock_history.dart';
 import 'pos_items_grid.dart'
     show PosItemTile, showPosItemImagePreviewDialog;
 import 'widgets.dart';
+import 'widgets/image_crop_dialog.dart';
 
 /// مزود عام لتفعيل تبويب «قسم النواقص» مباشرة عند فتح شاشة المخزون.
 final inventoryShortagesModeProvider = StateProvider<bool>((ref) => false);
@@ -619,7 +621,67 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     return roots.where((c) => c.sectionId == _sectionId).toList();
   }
 
-  List<Item> _visibleItems(List<ItemCategory> roots, List<Item> items) {
+  Map<int, int> _buildCategorySectionMap(List<ItemCategory> roots) {
+    final map = <int, int>{};
+    void visit(ItemCategory node, int? inheritedSecId) {
+      final effSec = node.sectionId ?? inheritedSecId;
+      if (node.id != null && effSec != null) {
+        map[node.id!] = effSec;
+      }
+      for (final ch in node.children) {
+        visit(ch, effSec);
+      }
+    }
+
+    for (final r in roots) {
+      visit(r, r.sectionId);
+    }
+    return map;
+  }
+
+  List<Item> _visibleItems(
+    List<ItemCategory> roots,
+    List<Item> items, {
+    List<Section> sections = const <Section>[],
+    bool isRestaurant = false,
+  }) {
+    final activeSort =
+        isRestaurant && _sort.isStock ? _SortKey.nameAsc : _sort;
+    if (isRestaurant) {
+      final activeSecIds = sections.map((s) => s.id).whereType<int>().toSet();
+      final catSecMap = _buildCategorySectionMap(roots);
+      final q = ref.read(itemQueryProvider).trim();
+      final out = items.where((it) {
+        if (it.isDeleted) return false;
+        if (_sectionId != null) {
+          final rawSec = it.sectionId ??
+              (it.categoryId != null ? catSecMap[it.categoryId!] : null);
+          final effSec =
+              (rawSec != null && activeSecIds.contains(rawSec)) ? rawSec : null;
+          if (_sectionId == kGeneralSectionId) {
+            if (effSec != null) return false;
+          } else if (effSec != _sectionId) {
+            return false;
+          }
+        }
+        if (q.isEmpty) return true;
+        return _tierOf(it, q) > ItemSearchTier.none;
+      }).toList();
+      if (q.isEmpty) {
+        out.sort((a, b) => _compareItems(a, b, activeSort));
+        return out;
+      }
+      final tiered = <MapEntry<int, Item>>[
+        for (final it in out) MapEntry(_tierOf(it, q), it),
+      ]..sort((a, b) {
+          final byTier = b.key.compareTo(a.key);
+          return byTier != 0
+              ? byTier
+              : _compareItems(a.value, b.value, activeSort);
+        });
+      return [for (final e in tiered) e.value];
+    }
+
     final ids = _selectedIds(roots);
     final q = ref.read(itemQueryProvider).trim();
     final out = items.where((it) {
@@ -652,7 +714,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       return _tierOf(it, q) > ItemSearchTier.none;
     }).toList();
     if (q.isEmpty) {
-      out.sort((a, b) => _compareItems(a, b, _sort));
+      out.sort((a, b) => _compareItems(a, b, activeSort));
       return out;
     }
     // ترتيب مستقر يحافظ على الفرز المختار داخل كل درجة.
@@ -660,7 +722,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       for (final it in out) MapEntry(_tierOf(it, q), it),
     ]..sort((a, b) {
         final byTier = b.key.compareTo(a.key);
-        return byTier != 0 ? byTier : _compareItems(a.value, b.value, _sort);
+        return byTier != 0 ? byTier : _compareItems(a.value, b.value, activeSort);
       });
     return [for (final e in tiered) e.value];
   }
@@ -680,8 +742,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   String _badgeOf(
     Item item,
     List<ItemCategory> roots,
-    List<Section> sections,
-  ) {
+    List<Section> sections, {
+    bool isRestaurant = false,
+  }) {
     String catName = item.category.trim();
     int? sectionId;
     final cid = item.categoryId;
@@ -704,6 +767,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
         secName = sec.name;
         break;
       }
+    }
+    if (isRestaurant) {
+      return (secName != null && secName.isNotEmpty) ? secName : 'عام';
     }
     if (secName != null && secName.isNotEmpty) {
       return catName.isEmpty ? secName : '$secName • $catName';
@@ -743,13 +809,20 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     final allItems = allCatalogAsync.valueOrNull ??
         itemsAsync.valueOrNull ??
         const <Item>[];
-    final shortagesCount = allItems.where(isShortageItem).length;
+    final isRestaurant = ref.watch(isRestaurantActivityProvider);
+    final shortagesCount =
+        isRestaurant ? 0 : allItems.where(isShortageItem).length;
 
-    if (openShortagesRequest) {
+    if (openShortagesRequest && !isRestaurant) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         ref.read(inventoryShortagesModeProvider.notifier).state = false;
         openShortagesListSheet(context, ref);
+      });
+    } else if (openShortagesRequest && isRestaurant) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref.read(inventoryShortagesModeProvider.notifier).state = false;
       });
     }
 
@@ -765,9 +838,10 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
           children: [
             _InventoryToolbar(
               mode: _mode,
-              sort: _sort,
+              sort: isRestaurant && _sort.isStock ? _SortKey.nameAsc : _sort,
               shortagesCount: shortagesCount,
               canManageCatalog: canManageCatalog,
+              isRestaurant: isRestaurant,
               onModeChanged: _setMode,
               onSortChanged: (k) => setState(() => _sort = k),
               onOpenShortages: () => openShortagesListSheet(context, ref),
@@ -793,8 +867,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 sections: sections,
                 roots: roots,
                 sectionId: _sectionId,
-                rootId: _rootId,
-                subId: _subId,
+                rootId: isRestaurant ? null : _rootId,
+                subId: isRestaurant ? null : _subId,
+                isRestaurant: isRestaurant,
                 onSection: _selectSection,
                 onRoot: _selectRoot,
                 onSub: _selectSub,
@@ -837,7 +912,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     title: 'تعذّر تحميل المنتجات',
                     message: '$e',
                   ),
-                  data: (items) => _buildBody(context, roots, items, sections),
+                  data: (items) =>
+                      _buildBody(context, roots, items, sections, isRestaurant),
                 ),
               ),
             ),
@@ -852,7 +928,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             onPressed: () => openItemForm(
               context,
               ref,
-              categoryId: _subId ?? _rootId,
+              categoryId: isRestaurant ? null : (_subId ?? _rootId),
               sectionId: _sectionId,
             ),
             child: const Icon(Icons.add_rounded, size: 28),
@@ -867,8 +943,37 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     List<ItemCategory> roots,
     List<Item> items,
     List<Section> sections,
+    bool isRestaurant,
   ) {
-    if (roots.isEmpty && items.isEmpty) {
+    if (isRestaurant && sections.isEmpty && items.isEmpty) {
+      return EmptyState(
+        icon: Icons.storefront_outlined,
+        title: 'ابدأ بإضافة قسم',
+        message: 'أنشئ أقسام قائمة المطعم والكافيه، ثم أضف كل صنف داخل قسمه.',
+        action: FilledButton.icon(
+          onPressed: () => openSectionForm(context, ref),
+          icon: const Icon(Icons.add),
+          label: const Text('إضافة أول قسم'),
+        ),
+      );
+    }
+    if (isRestaurant && items.isEmpty) {
+      return EmptyState(
+        icon: Icons.restaurant_menu_rounded,
+        title: 'أضف أول صنف',
+        message: 'أضف الأصناف والأسعار داخل الأقسام لتظهر مباشرة في شاشة البيع.',
+        action: FilledButton.icon(
+          onPressed: () => openItemForm(
+            context,
+            ref,
+            sectionId: _sectionId,
+          ),
+          icon: const Icon(Icons.add),
+          label: const Text('إضافة صنف جديد'),
+        ),
+      );
+    }
+    if (!isRestaurant && roots.isEmpty && items.isEmpty) {
       return EmptyState(
         icon: Icons.create_new_folder_outlined,
         title: 'ابدأ بإضافة فئة',
@@ -880,12 +985,19 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
         ),
       );
     }
-    final visible = _visibleItems(roots, items);
+    final visible = _visibleItems(
+      roots,
+      items,
+      sections: sections,
+      isRestaurant: isRestaurant,
+    );
     if (visible.isEmpty) {
       return EmptyState(
         icon: Icons.search_off,
         title: 'لا توجد نتائج',
-        message: 'جرّب كلمة بحث أخرى أو بدّل الفئة.',
+        message: isRestaurant
+            ? 'جرّب كلمة بحث أخرى أو بدّل القسم.'
+            : 'جرّب كلمة بحث أخرى أو بدّل الفئة.',
         action: FilledButton.tonalIcon(
           onPressed: () {
             ref.read(itemQueryProvider.notifier).state = '';
@@ -913,13 +1025,20 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
               crossAxisCount: cols,
               mainAxisSpacing: 8,
               crossAxisSpacing: 8,
-              childAspectRatio: cols >= 4 ? .82 : .70,
+              childAspectRatio: isRestaurant
+                  ? (cols >= 4 ? 1.05 : .95)
+                  : (cols >= 4 ? .82 : .70),
             ),
             itemBuilder: (_, i) {
               final it = visible[i];
               return _ItemGridCard(
                 item: it,
-                badge: _badgeOf(it, roots, sections),
+                badge: _badgeOf(
+                  it,
+                  roots,
+                  sections,
+                  isRestaurant: isRestaurant,
+                ),
                 selectionMode: _selectionMode,
                 selected: it.id != null && _selectedItemIds.contains(it.id),
                 onToggleSelect: () => _toggleItemSelection(it.id),
@@ -940,7 +1059,12 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
               final it = visible[i];
               return _ItemTile(
                 item: it,
-                badge: _badgeOf(it, roots, sections),
+                badge: _badgeOf(
+                  it,
+                  roots,
+                  sections,
+                  isRestaurant: isRestaurant,
+                ),
                 selectionMode: _selectionMode,
                 selected: it.id != null && _selectedItemIds.contains(it.id),
                 onToggleSelect: () => _toggleItemSelection(it.id),
@@ -959,6 +1083,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       deviceRole: deviceRole,
     );
     final canSeeValuation =
+        !isRestaurant &&
         (workspaceMode == 'standalone' || isOwner) &&
         (currentUser == null ||
             currentUser.role == UserRole.admin ||
@@ -1291,12 +1416,13 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                         ),
                       ),
                       ],
-                      if (items.any((it) =>
-                              !it.isDeleted &&
-                              !it.archived &&
-                              it.hasExpiry &&
-                              (it.isExpired || it.isExpiringSoon())) ||
-                          _expiryOnly) ...[
+                      if (!isRestaurant &&
+                          (items.any((it) =>
+                                  !it.isDeleted &&
+                                  !it.archived &&
+                                  it.hasExpiry &&
+                                  (it.isExpired || it.isExpiringSoon())) ||
+                              _expiryOnly)) ...[
                         const SizedBox(width: 4),
                         InkWell(
                           borderRadius: BorderRadius.circular(8),
@@ -1344,13 +1470,17 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          _subId != null
-                              ? 'فئة فرعية: ${_findCategoryName(roots, _subId)}'
-                              : _rootId != null
-                                  ? 'فئة: ${_findCategoryName(roots, _rootId)}'
-                                  : _sectionId != null
-                                      ? 'قسم: ${_findSectionName(sections, _sectionId)}'
-                                      : '${sections.length} قسم · ${roots.length} فئة',
+                          isRestaurant
+                              ? (_sectionId != null
+                                  ? 'قسم: ${_findSectionName(sections, _sectionId)}'
+                                  : '${sections.length} قسم')
+                              : (_subId != null
+                                  ? 'فئة فرعية: ${_findCategoryName(roots, _subId)}'
+                                  : _rootId != null
+                                      ? 'فئة: ${_findCategoryName(roots, _rootId)}'
+                                      : _sectionId != null
+                                          ? 'قسم: ${_findSectionName(sections, _sectionId)}'
+                                          : '${sections.length} قسم · ${roots.length} فئة'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.end,
@@ -1388,6 +1518,7 @@ class _InventoryToolbar extends ConsumerStatefulWidget {
   final _SortKey sort;
   final int shortagesCount;
   final bool canManageCatalog;
+  final bool isRestaurant;
   final ValueChanged<String> onModeChanged;
   final ValueChanged<_SortKey> onSortChanged;
   final VoidCallback onOpenShortages;
@@ -1403,6 +1534,7 @@ class _InventoryToolbar extends ConsumerStatefulWidget {
     required this.sort,
     required this.shortagesCount,
     required this.canManageCatalog,
+    this.isRestaurant = false,
     required this.onModeChanged,
     required this.onSortChanged,
     required this.onOpenShortages,
@@ -1443,6 +1575,9 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
   }
 
   Future<void> _openSortPicker(BuildContext context) async {
+    final keys = widget.isRestaurant
+        ? _SortKey.values.where((k) => !k.isStock).toList()
+        : _SortKey.values;
     final picked = await showModalBottomSheet<_SortKey>(
       context: context,
       useSafeArea: true,
@@ -1458,7 +1593,7 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
             ),
           ),
-          for (final k in _SortKey.values)
+          for (final k in keys)
             ListTile(
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -1565,7 +1700,9 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                     decoration: InputDecoration(
                       filled: true,
                       fillColor: fieldBg,
-                      hintText: 'ابحث بالاسم أو الباركود أو الفئة',
+                      hintText: widget.isRestaurant
+                          ? 'ابحث باسم الصنف أو الرقم'
+                          : 'ابحث بالاسم أو الباركود أو الفئة',
                       hintStyle: TextStyle(
                         color: AppColors.text3Of(context),
                         fontSize: 13,
@@ -1604,24 +1741,25 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                               onPressed: () =>
                                   ref.read(itemQueryProvider.notifier).state = '',
                             ),
-                          IconButton(
-                            tooltip: 'مسح الباركود',
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsetsDirectional.only(
-                              end: 6,
-                              start: 2,
+                          if (!widget.isRestaurant)
+                            IconButton(
+                              tooltip: 'مسح الباركود',
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsetsDirectional.only(
+                                end: 6,
+                                start: 2,
+                              ),
+                              constraints: const BoxConstraints(
+                                minWidth: 36,
+                                minHeight: 36,
+                              ),
+                              icon: Icon(
+                                Icons.qr_code_scanner_rounded,
+                                size: 20,
+                                color: primary,
+                              ),
+                              onPressed: () => _scan(context),
                             ),
-                            constraints: const BoxConstraints(
-                              minWidth: 36,
-                              minHeight: 36,
-                            ),
-                            icon: Icon(
-                              Icons.qr_code_scanner_rounded,
-                              size: 20,
-                              color: primary,
-                            ),
-                            onPressed: () => _scan(context),
-                          ),
                         ],
                       ),
                     ),
@@ -1630,64 +1768,66 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              // أيقونة النواقص مع شارة العدد
-              SizedBox(
-                width: 44,
-                height: 44,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Positioned.fill(
-                      child: Material(
-                        color: shortagesCount > 0
-                            ? const Color(0xFFF59E0B).withValues(alpha: 0.28)
-                            : Colors.white.withValues(alpha: .18),
-                        shape: const CircleBorder(),
-                        clipBehavior: Clip.antiAlias,
-                        child: IconButton(
-                          tooltip: 'قائمة النواقص ($shortagesCount)',
-                          onPressed: widget.onOpenShortages,
-                          icon: const Icon(
-                            Icons.assignment_late_outlined,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (shortagesCount > 0)
-                      PositionedDirectional(
-                        top: -2,
-                        start: -2,
-                        child: IgnorePointer(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEF4444),
-                              borderRadius: BorderRadius.circular(99),
-                              border: Border.all(
-                                color: Colors.white,
-                                width: 1.5,
-                              ),
-                            ),
-                            child: Text(
-                              '$shortagesCount',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w900,
-                              ),
+              if (!widget.isRestaurant) ...[
+                const SizedBox(width: 8),
+                // أيقونة النواقص مع شارة العدد
+                SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned.fill(
+                        child: Material(
+                          color: shortagesCount > 0
+                              ? const Color(0xFFF59E0B).withValues(alpha: 0.28)
+                              : Colors.white.withValues(alpha: .18),
+                          shape: const CircleBorder(),
+                          clipBehavior: Clip.antiAlias,
+                          child: IconButton(
+                            tooltip: 'قائمة النواقص ($shortagesCount)',
+                            onPressed: widget.onOpenShortages,
+                            icon: const Icon(
+                              Icons.assignment_late_outlined,
+                              color: Colors.white,
+                              size: 20,
                             ),
                           ),
                         ),
                       ),
-                  ],
+                      if (shortagesCount > 0)
+                        PositionedDirectional(
+                          top: -2,
+                          start: -2,
+                          child: IgnorePointer(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEF4444),
+                                borderRadius: BorderRadius.circular(99),
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 1.5,
+                                ),
+                              ),
+                              child: Text(
+                                '$shortagesCount',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
+              ],
               const SizedBox(width: 6),
               // قائمة الثلاث نقاط المنظمة: العرض + الفرز + خيارات الكتالوج
               SizedBox(
@@ -1882,9 +2022,11 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                               color: AppColors.text2Of(ctx),
                             ),
                             const SizedBox(width: 10),
-                            const Expanded(
+                            Expanded(
                               child: Text(
-                                'إدارة الأقسام والفئات',
+                                widget.isRestaurant
+                                    ? 'إدارة الأقسام'
+                                    : 'إدارة الأقسام والفئات',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -1941,6 +2083,7 @@ class _HierarchyFilterBar extends StatelessWidget {
   final int? sectionId;
   final int? rootId;
   final int? subId;
+  final bool isRestaurant;
   final ValueChanged<int?> onSection;
   final ValueChanged<int?> onRoot;
   final ValueChanged<int?> onSub;
@@ -1956,6 +2099,7 @@ class _HierarchyFilterBar extends StatelessWidget {
     required this.sectionId,
     required this.rootId,
     required this.subId,
+    this.isRestaurant = false,
     required this.onSection,
     required this.onRoot,
     required this.onSub,
@@ -2011,17 +2155,18 @@ class _HierarchyFilterBar extends StatelessWidget {
       HierarchyOption(
         id: null,
         label: 'كل الأقسام',
-        icon: IconCatalog.of('apps'),
+        icon: IconCatalog.of(isRestaurant ? 'restaurant' : 'apps'),
         tone: AppTone.blue,
-        badge: '${roots.length} فئة',
+        badge: isRestaurant ? '${sections.length} قسم' : '${roots.length} فئة',
       ),
       HierarchyOption(
         id: kGeneralSectionId,
         label: 'عام',
         icon: IconCatalog.of('category'),
         tone: AppTone.sand,
-        badge:
-            '${roots.where((c) => c.sectionId == null || !activeSectionIds.contains(c.sectionId)).length} فئة',
+        badge: isRestaurant
+            ? 'بدون قسم'
+            : '${roots.where((c) => c.sectionId == null || !activeSectionIds.contains(c.sectionId)).length} فئة',
       ),
       for (final x in sections)
         HierarchyOption(
@@ -2029,9 +2174,91 @@ class _HierarchyFilterBar extends StatelessWidget {
           label: x.name,
           icon: IconCatalog.of(x.effectiveIcon),
           tone: toneOf(x.colorHex.isNotEmpty ? x.colorHex : ''),
-          badge: '${roots.where((c) => c.sectionId == x.id).length} فئة',
+          badge: isRestaurant
+              ? 'قسم'
+              : '${roots.where((c) => c.sectionId == x.id).length} فئة',
         ),
     ];
+
+    Future<void> pickSection() async {
+      final pick = await showHierarchySheet(
+        context: context,
+        title: 'اختر القسم',
+        titleIcon: Icons.storefront_outlined,
+        selectedId: sectionId,
+        options: sectionOptions,
+        actions: <HierarchyAction>[
+          HierarchyAction(
+            label: 'قسم جديد',
+            icon: Icons.add_business_outlined,
+            onTap: onAddSection,
+          ),
+          HierarchyAction(
+            label: 'إدارة',
+            icon: Icons.tune_rounded,
+            onTap: onManage,
+          ),
+        ],
+      );
+      if (pick != null) onSection(pick.id);
+    }
+
+    if (isRestaurant) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+        child: Row(
+          children: [
+            Expanded(
+              child: HierarchyDropdown(
+                label: sec?.name ??
+                    (sectionId == kGeneralSectionId ? 'عام' : 'كل الأقسام'),
+                icon: sec == null
+                    ? IconCatalog.of(sectionId == kGeneralSectionId
+                        ? 'category'
+                        : 'restaurant')
+                    : IconCatalog.of(sec.effectiveIcon),
+                tone: sec == null
+                    ? AppTone.blue
+                    : toneOf(sec.colorHex.isNotEmpty ? sec.colorHex : ''),
+                badge: sectionId == null ? '${sections.length} قسم' : 'محدد',
+                active: sectionId != null,
+                onTap: pickSection,
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 46,
+              height: 46,
+              child: IconButton.outlined(
+                tooltip: 'قسم جديد',
+                style: IconButton.styleFrom(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                ),
+                onPressed: onAddSection,
+                icon: const Icon(Icons.add_business_outlined, size: 20),
+              ),
+            ),
+            const SizedBox(width: 6),
+            SizedBox(
+              width: 46,
+              height: 46,
+              child: IconButton.outlined(
+                tooltip: 'إدارة الأقسام',
+                style: IconButton.styleFrom(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                  ),
+                ),
+                onPressed: onManage,
+                icon: const Icon(Icons.tune_rounded, size: 20),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     // خيارات الفئات تعرض الشجرة كاملة لأي عمق مع ربط كل فرع بجذره الرئيسي
     final rootOfDescendant = <int, int>{};
@@ -2086,29 +2313,6 @@ class _HierarchyFilterBar extends StatelessWidget {
 
     for (final c in visibleRoots) {
       addCategoryTreeOptions(c, c, const [], 0);
-    }
-
-    Future<void> pickSection() async {
-      final pick = await showHierarchySheet(
-        context: context,
-        title: 'اختر القسم',
-        titleIcon: Icons.storefront_outlined,
-        selectedId: sectionId,
-        options: sectionOptions,
-        actions: <HierarchyAction>[
-          HierarchyAction(
-            label: 'قسم جديد',
-            icon: Icons.add_business_outlined,
-            onTap: onAddSection,
-          ),
-          HierarchyAction(
-            label: 'إدارة',
-            icon: Icons.tune_rounded,
-            onTap: onManage,
-          ),
-        ],
-      );
-      if (pick != null) onSection(pick.id);
     }
 
     Future<void> pickRoot() async {
@@ -2579,10 +2783,120 @@ class _CategoryManagerState extends ConsumerState<_CategoryManager> {
 
   @override
   Widget build(BuildContext context) {
+    final isRestaurant = ref.watch(isRestaurantActivityProvider);
     final roots =
         ref.watch(itemCategoryTreeProvider).valueOrNull ?? widget.roots;
     final sections =
         ref.watch(sectionsProvider).valueOrNull ?? widget.sections;
+
+    if (isRestaurant) {
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.restaurant_menu_rounded,
+                  color: AppColors.primaryOf(context),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'الأقسام',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        'نظّم قائمة المطعم والكافيه في أقسام واضحة',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.text3Of(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: () => openSectionForm(context, ref),
+                  icon: const Icon(Icons.add_business_outlined, size: 18),
+                  label: const Text('قسم جديد'),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: sections.isEmpty
+                ? const EmptyState(
+                    icon: Icons.storefront_outlined,
+                    title: 'لا توجد أقسام بعد',
+                    message: 'أضف أول قسم (مثل: المشروبات، المأكولات) ثم أضف الأصناف داخله.',
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(12, 2, 12, 18),
+                    itemCount: sections.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (ctx, i) {
+                      final sec = sections[i];
+                      final tone = toneOf(sec.colorHex.isNotEmpty ? sec.colorHex : '');
+                      return Card(
+                        margin: EdgeInsets.zero,
+                        child: ListTile(
+                          leading: Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: tone.backgroundOf(ctx),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(
+                              IconCatalog.of(sec.effectiveIcon),
+                              color: tone.foregroundOf(ctx),
+                              size: 22,
+                            ),
+                          ),
+                          title: Text(
+                            sec.name,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14.5,
+                            ),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'تعديل القسم',
+                                icon: const Icon(Icons.edit_outlined, size: 19),
+                                onPressed: () =>
+                                    openSectionForm(ctx, ref, section: sec),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'حذف القسم',
+                                icon: Icon(
+                                  Icons.delete_outline,
+                                  size: 19,
+                                  color: AppColors.dangerOf(ctx),
+                                ),
+                                onPressed: () => _deleteSection(sec, 0),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      );
+    }
 
     if (roots.isEmpty && sections.isEmpty) {
       return Column(
@@ -3351,6 +3665,7 @@ Future<bool?> openMoveItemsSheet(
   required List<Item> itemsToMove,
 }) async {
   if (itemsToMove.isEmpty) return false;
+  final isRestaurant = ref.read(isRestaurantActivityProvider);
   final sections = ref.read(sectionsProvider).valueOrNull ?? const <Section>[];
   final roots =
       ref.read(itemCategoryTreeProvider).valueOrNull ?? const <ItemCategory>[];
@@ -3363,9 +3678,11 @@ Future<bool?> openMoveItemsSheet(
   // استنتاج الفئة الرئيسية والفئة الفرعية الحالية للصنف الأول لأي عمق شجري
   final path = getCategoryPath(first.categoryId, roots);
   if (path.isNotEmpty) {
-    selectedRootId = path.first.id;
-    if (path.length > 1) {
-      selectedSubId = path.last.id;
+    if (!isRestaurant) {
+      selectedRootId = path.first.id;
+      if (path.length > 1) {
+        selectedSubId = path.last.id;
+      }
     }
     for (var i = path.length - 1; i >= 0; i--) {
       if (path[i].sectionId != null) {
@@ -3445,15 +3762,15 @@ Future<bool?> openMoveItemsSheet(
                       ? selectedSecId
                       : null,
                   isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: '1. القسم',
-                    prefixIcon: Icon(Icons.storefront_outlined, size: 19),
+                  decoration: InputDecoration(
+                    labelText: isRestaurant ? 'القسم' : '1. القسم',
+                    prefixIcon: const Icon(Icons.storefront_outlined, size: 19),
                     isDense: true,
                   ),
                   items: [
-                    const DropdownMenuItem<int?>(
+                    DropdownMenuItem<int?>(
                       value: null,
-                      child: Text('عام (كل الأقسام)'),
+                      child: Text(isRestaurant ? 'عام (بدون قسم)' : 'عام (كل الأقسام)'),
                     ),
                     for (final sec in sections)
                       DropdownMenuItem<int?>(
@@ -3467,60 +3784,62 @@ Future<bool?> openMoveItemsSheet(
                     selectedSubId = null;
                   }),
                 ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<int?>(
-                  initialValue: selectedRootId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: '2. الفئة الرئيسية',
-                    prefixIcon: Icon(Icons.folder_outlined, size: 19),
-                    isDense: true,
-                  ),
-                  items: [
-                    const DropdownMenuItem<int?>(
-                      value: null,
-                      child: Text('عام (بدون فئة)'),
-                    ),
-                    for (final r in scopedRoots)
-                      DropdownMenuItem<int?>(
-                        value: r.id,
-                        child: Text(r.name),
-                      ),
-                  ],
-                  onChanged: (v) => setModalState(() {
-                    selectedRootId = v;
-                    selectedSubId = null;
-                  }),
-                ),
-                if (descendantEntries.isNotEmpty) ...[
+                if (!isRestaurant) ...[
                   const SizedBox(height: 10),
                   DropdownButtonFormField<int?>(
-                    initialValue: selectedSubId,
+                    initialValue: selectedRootId,
                     isExpanded: true,
                     decoration: const InputDecoration(
-                      labelText: '3. الفئة الفرعية (اختياري)',
-                      prefixIcon: Icon(
-                        Icons.subdirectory_arrow_left_rounded,
-                        size: 19,
-                      ),
+                      labelText: '2. الفئة الرئيسية',
+                      prefixIcon: Icon(Icons.folder_outlined, size: 19),
                       isDense: true,
                     ),
                     items: [
-                      DropdownMenuItem<int?>(
+                      const DropdownMenuItem<int?>(
                         value: null,
-                        child: Text('مباشرة داخل «${activeRoot?.name ?? ""}»'),
+                        child: Text('عام (بدون فئة)'),
                       ),
-                      for (final entry in descendantEntries)
+                      for (final r in scopedRoots)
                         DropdownMenuItem<int?>(
-                          value: entry.category.id,
-                          child: Text(
-                            entry.pathLabel,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          value: r.id,
+                          child: Text(r.name),
                         ),
                     ],
-                    onChanged: (v) => setModalState(() => selectedSubId = v),
+                    onChanged: (v) => setModalState(() {
+                      selectedRootId = v;
+                      selectedSubId = null;
+                    }),
                   ),
+                  if (descendantEntries.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<int?>(
+                      initialValue: selectedSubId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: '3. الفئة الفرعية (اختياري)',
+                        prefixIcon: Icon(
+                          Icons.subdirectory_arrow_left_rounded,
+                          size: 19,
+                        ),
+                        isDense: true,
+                      ),
+                      items: [
+                        DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text('مباشرة داخل «${activeRoot?.name ?? ""}»'),
+                        ),
+                        for (final entry in descendantEntries)
+                          DropdownMenuItem<int?>(
+                            value: entry.category.id,
+                            child: Text(
+                              entry.pathLabel,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (v) => setModalState(() => selectedSubId = v),
+                    ),
+                  ],
                 ],
                 const SizedBox(height: 16),
                 FilledButton.icon(
@@ -3529,7 +3848,8 @@ Future<bool?> openMoveItemsSheet(
                         .map((e) => e.id)
                         .whereType<int>()
                         .toList();
-                    final targetCatId = selectedSubId ?? selectedRootId;
+                    final targetCatId =
+                        isRestaurant ? null : (selectedSubId ?? selectedRootId);
                     final count = await ref
                         .read(repoProvider)
                         .moveItemsToHierarchy(
@@ -3722,6 +4042,7 @@ class _ItemTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isRestaurant = ref.watch(isRestaurantActivityProvider);
     final isNeg = item.quantity < 0;
     final warn = isNeg
         ? AppColors.dangerOf(context)
@@ -3773,7 +4094,22 @@ class _ItemTile extends ConsumerWidget {
                 ),
                 const SizedBox(width: 4),
               ],
-              if (!selectionMode && PosItemTile.hasDisplayableImage(item))
+              if (isRestaurant)
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: AppColors.primarySoftOf(context),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Icons.restaurant_menu_rounded,
+                    size: 22,
+                    color: AppColors.primaryOf(context),
+                  ),
+                )
+              else if (!selectionMode && PosItemTile.hasDisplayableImage(item))
                 InkWell(
                   borderRadius: BorderRadius.circular(_Thumb.radius),
                   onTap: () {
@@ -3804,7 +4140,7 @@ class _ItemTile extends ConsumerWidget {
                       runSpacing: 3,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (item.sku.isNotEmpty)
+                        if (!isRestaurant && item.sku.isNotEmpty)
                           _Meta(
                             icon: Icons.qr_code_2_rounded,
                             text: item.sku,
@@ -3814,8 +4150,10 @@ class _ItemTile extends ConsumerWidget {
                             icon: Icons.sell_outlined,
                             text: badge,
                           ),
-                        _Meta(icon: Icons.straighten, text: item.unit),
-                        if (item.hasExpiry &&
+                        if (!isRestaurant)
+                          _Meta(icon: Icons.straighten, text: item.unit),
+                        if (!isRestaurant &&
+                            item.hasExpiry &&
                             (item.isExpired || item.isExpiringSoon()))
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -3863,14 +4201,14 @@ class _ItemTile extends ConsumerWidget {
                           spacing: 12,
                           runSpacing: 2,
                           children: [
-                            if (canSeeCost)
+                            if (canSeeCost && !isRestaurant)
                               _Price(
                                 label: 'شراء',
                                 value: Fmt.money(item.buyPrice, 0),
                                 color: AppColors.infoOf(context),
                               ),
                             _Price(
-                              label: 'بيع',
+                              label: isRestaurant ? 'السعر' : 'بيع',
                               value: Fmt.money(item.sellPrice, 0),
                               color: AppColors.greenOf(context),
                             ),
@@ -3884,24 +4222,26 @@ class _ItemTile extends ConsumerWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Pill(warnText, color: warn),
-                  const SizedBox(height: 8),
-                  Text(
-                    Fmt.qty(item.quantity),
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w900,
-                      color: isNeg ? const Color(0xFFDC2626) : warn,
-                    ),
-                  ),
-                  if (item.minQuantity > 0)
+                  if (!isRestaurant) ...[
+                    Pill(warnText, color: warn),
+                    const SizedBox(height: 8),
                     Text(
-                      'حد ${Fmt.money(item.minQuantity, 0)}',
+                      Fmt.qty(item.quantity),
                       style: TextStyle(
-                        fontSize: 10.5,
-                        color: AppColors.text3Of(context),
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                        color: isNeg ? const Color(0xFFDC2626) : warn,
                       ),
                     ),
+                    if (item.minQuantity > 0)
+                      Text(
+                        'حد ${Fmt.money(item.minQuantity, 0)}',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: AppColors.text3Of(context),
+                        ),
+                      ),
+                  ],
                   if (canEditItems) ...[
                     const SizedBox(height: 4),
                     Row(
@@ -3914,7 +4254,9 @@ class _ItemTile extends ConsumerWidget {
                             minWidth: 28,
                             minHeight: 28,
                           ),
-                          tooltip: 'نقل إلى قسم / فئة',
+                          tooltip: isRestaurant
+                              ? 'نقل إلى قسم'
+                              : 'نقل إلى قسم / فئة',
                           onPressed: () => openMoveItemsSheet(
                             context,
                             ref,
@@ -3996,6 +4338,7 @@ class _ItemGridCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isRestaurant = ref.watch(isRestaurantActivityProvider);
     final isNeg = item.quantity < 0;
     final isOut = item.quantity <= 0;
     final isLow = item.minQuantity > 0 && item.quantity <= item.minQuantity;
@@ -4018,6 +4361,99 @@ class _ItemGridCard extends ConsumerWidget {
       user: me,
       deviceRole: devRole,
     );
+
+    if (isRestaurant) {
+      return Container(
+        decoration: BoxDecoration(
+          color: AppColors.surfaceOf(context),
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          boxShadow: AppShadows.card(scheme),
+          border: selected
+              ? Border.all(color: AppColors.primaryOf(context), width: 2)
+              : Border.all(color: AppColors.borderOf(context)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: selectionMode
+              ? onToggleSelect
+              : canEditItems
+                  ? () => openItemForm(context, ref, item: item)
+                  : () => _itemQuickMenu(context, ref, item),
+          onLongPress: canEditItems ? onStartSelect : null,
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    if (selectionMode)
+                      Icon(
+                        selected
+                            ? Icons.check_circle_rounded
+                            : Icons.circle_outlined,
+                        size: 18,
+                        color: selected
+                            ? AppColors.primaryOf(context)
+                            : AppColors.text3Of(context),
+                      )
+                    else
+                      InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => _itemQuickMenu(context, ref, item),
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: Icon(
+                            Icons.more_vert,
+                            size: 16,
+                            color: AppColors.text2Of(context),
+                          ),
+                        ),
+                      ),
+                    const Spacer(),
+                    if (badge.isNotEmpty)
+                      Flexible(
+                        child: Text(
+                          badge,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.text3Of(context),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const Spacer(),
+                Text(
+                  item.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    height: 1.2,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  Fmt.money(item.sellPrice, 0),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.greenOf(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Container(
       decoration: BoxDecoration(
@@ -4187,6 +4623,7 @@ class _ItemGridCard extends ConsumerWidget {
 
 /// قائمة الخيارات السريعة لبطاقة الصنف في المخزون.
 void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
+  final isRestaurant = ref.read(isRestaurantActivityProvider);
   final isOwner = ref.read(isOwnerProvider).valueOrNull ?? true;
   final wsMode = ref.read(workspaceModeProvider).valueOrNull ?? 'standalone';
   final me = ref.read(currentUserProvider).valueOrNull;
@@ -4238,7 +4675,7 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
                 ],
               ),
             ),
-            if (PosItemTile.hasDisplayableImage(item))
+            if (!isRestaurant && PosItemTile.hasDisplayableImage(item))
               ListTile(
                 leading: Icon(Icons.zoom_in_rounded,
                     color: AppColors.primaryOf(ctx)),
@@ -4261,7 +4698,7 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
               ListTile(
                 leading: Icon(Icons.drive_file_move_outlined,
                     color: AppColors.primaryOf(ctx)),
-                title: const Text('نقل إلى قسم / فئة'),
+                title: Text(isRestaurant ? 'نقل إلى قسم' : 'نقل إلى قسم / فئة'),
                 onTap: () {
                   Navigator.pop(ctx);
                   openMoveItemsSheet(context, ref, itemsToMove: <Item>[item]);
@@ -4276,7 +4713,8 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
                 Navigator.pop(ctx);
                 // (قانون المخزون) منع السالب: تُمرَّر سياسة النفاد صراحةً.
                 final st = ref.read(settingsProvider).valueOrNull ?? const {};
-                final allowNegative = st['allowNegativeStock'] == '1';
+                final allowNegative =
+                    (st['allowNegativeStock'] == '1') || isRestaurant;
                 final ok = ref
                     .read(posDraftProvider.notifier)
                     .addItem(item, allowNegative: allowNegative);
@@ -4287,26 +4725,27 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
                 );
               },
             ),
-            ListTile(
-              leading: Icon(Icons.history_rounded,
-                  color: AppColors.accentOf(ctx)),
-              title: const Text('تتبع حركات الصنف'),
-              subtitle: const Text('سجل كامل للكمية الافتتاحية والحركات'),
-              onTap: () {
-                Navigator.pop(ctx);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ItemStockHistoryScreen(
-                      itemId: item.id ?? 0,
-                      itemName: item.name,
-                      currentQty: item.quantity,
-                      unit: item.unit,
+            if (!isRestaurant)
+              ListTile(
+                leading: Icon(Icons.history_rounded,
+                    color: AppColors.accentOf(ctx)),
+                title: const Text('تتبع حركات الصنف'),
+                subtitle: const Text('سجل كامل للكمية الافتتاحية والحركات'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ItemStockHistoryScreen(
+                        itemId: item.id ?? 0,
+                        itemName: item.name,
+                        currentQty: item.quantity,
+                        unit: item.unit,
+                      ),
                     ),
-                  ),
-                );
-              },
-            ),
+                  );
+                },
+              ),
             if (canEditItems)
               ListTile(
                 leading: Icon(
@@ -4825,6 +5264,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
   }
 
   Future<void> _save() async {
+    final isRestaurant = ref.read(isRestaurantActivityProvider);
     // (3.98.39) الحقول الإجبارية أربعة فقط: الاسم، سعر الشراء، سعر البيع،
     // الكمية. الباركود/الفئة/الوحدة/حد التنبيه/الملاحظات اختيارية تماماً
     // ولا يجوز أن تمنع الحفظ أو تُنتج «تعارض بيانات» عند تركها فارغة.
@@ -4853,56 +5293,61 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
       showSnack(context, 'سعر البيع لا يمكن أن يكون سالباً', error: true);
       return;
     }
-    // سعر الشراء: مطلوب كتابته، ويُقبل الصفر (تكلفة غير معروفة/هدية).
-    if (_buy.text.trim().isEmpty || Fmt.parseAmount(_buy.text) == null) {
-      setState(() => _error = 'سعر الشراء مطلوب (اكتب 0 إن لم تكن هناك تكلفة)');
-      showSnack(
-        context,
-        'يرجى إدخال سعر الشراء أو التكلفة (اكتب 0 إن لم تكن هناك تكلفة)',
-        error: true,
-      );
-      return;
-    }
-    if (_buyV < 0) {
-      setState(() => _error = 'سعر الشراء لا يمكن أن يكون سالباً');
-      showSnack(context, 'سعر الشراء لا يمكن أن يكون سالباً', error: true);
-      return;
-    }
-    final parsedQty = Fmt.parseAmount(_qty.text);
-    if (_qty.text.trim().isEmpty || parsedQty == null) {
-      setState(() => _error = 'الكمية مطلوبة');
-      showSnack(
-        context,
-        'يرجى إدخال كمية الصنف قبل الحفظ (اكتب 0 إن لم يكن لديك رصيد)',
-        error: true,
-      );
-      return;
-    }
-    if (parsedQty < 0) {
-      setState(() => _error = 'الكمية لا يمكن أن تكون سالبة');
-      showSnack(context, 'الكمية لا يمكن أن تكون سالبة', error: true);
-      return;
-    }
-
-    final rawSku = _sku.text.trim();
-    if (rawSku.isNotEmpty) {
-      final numSku = int.tryParse(rawSku);
-      if (rawSku.length < 5 || (numSku != null && numSku < 10000)) {
-        setState(() {
-          _skuError = 'الباركود اليدوي 5 خانات فأكثر (من 10000 فما فوق)';
-        });
+    double parsedQty = widget.item?.quantity ?? 0;
+    String rawSku = widget.item?.sku ?? '';
+    if (!isRestaurant) {
+      // سعر الشراء: مطلوب كتابته، ويُقبل الصفر (تكلفة غير معروفة/هدية).
+      if (_buy.text.trim().isEmpty || Fmt.parseAmount(_buy.text) == null) {
+        setState(() => _error = 'سعر الشراء مطلوب (اكتب 0 إن لم تكن هناك تكلفة)');
         showSnack(
           context,
-          'الباركود اليدوي يجب ألا يقل عن 5 خانات (يبدأ من 10000 فما فوق) لمنع التداخل مع الرقم التسلسلي للصنف.',
+          'يرجى إدخال سعر الشراء أو التكلفة (اكتب 0 إن لم تكن هناك تكلفة)',
           error: true,
         );
         return;
+      }
+      if (_buyV < 0) {
+        setState(() => _error = 'سعر الشراء لا يمكن أن يكون سالباً');
+        showSnack(context, 'سعر الشراء لا يمكن أن يكون سالباً', error: true);
+        return;
+      }
+      final qVal = Fmt.parseAmount(_qty.text);
+      if (_qty.text.trim().isEmpty || qVal == null) {
+        setState(() => _error = 'الكمية مطلوبة');
+        showSnack(
+          context,
+          'يرجى إدخال كمية الصنف قبل الحفظ (اكتب 0 إن لم يكن لديك رصيد)',
+          error: true,
+        );
+        return;
+      }
+      if (qVal < 0) {
+        setState(() => _error = 'الكمية لا يمكن أن تكون سالبة');
+        showSnack(context, 'الكمية لا يمكن أن تكون سالبة', error: true);
+        return;
+      }
+      parsedQty = qVal;
+
+      rawSku = _sku.text.trim();
+      if (rawSku.isNotEmpty) {
+        final numSku = int.tryParse(rawSku);
+        if (rawSku.length < 5 || (numSku != null && numSku < 10000)) {
+          setState(() {
+            _skuError = 'الباركود اليدوي 5 خانات فأكثر (من 10000 فما فوق)';
+          });
+          showSnack(
+            context,
+            'الباركود اليدوي يجب ألا يقل عن 5 خانات (يبدأ من 10000 فما فوق) لمنع التداخل مع الرقم التسلسلي للصنف.',
+            error: true,
+          );
+          return;
+        }
       }
     }
 
     final repo = ref.read(repoProvider);
     ItemCategory? category;
-    if (_categoryId != null) {
+    if (!isRestaurant && _categoryId != null) {
       final categories = await repo.itemCategories();
       category =
           categories.where((value) => value.id == _categoryId).firstOrNull;
@@ -4913,27 +5358,39 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
     final effectiveSectionId = _sectionId == kGeneralSectionId
         ? null
         : (_sectionId ?? category?.sectionId);
+    final keepLegacyCategory = isRestaurant &&
+        base != null &&
+        base.sectionId == effectiveSectionId;
     setState(() => _saving = true);
     await HapticFeedback.mediumImpact();
     final it =
         (base ?? Item(name: name, createdAt: now, updatedAt: now)).copyWith(
       name: name,
-      categoryId: category?.id,
+      categoryId: isRestaurant
+          ? (keepLegacyCategory ? base.categoryId : null)
+          : category?.id,
       sectionId: effectiveSectionId,
-      image: _image ?? '',
+      image: isRestaurant ? (base?.image ?? '') : (_image ?? ''),
       sku: rawSku,
-      unit: _unit.text.trim().isEmpty ? 'حبة' : _unit.text.trim(),
-      buyPrice: _buyV,
+      unit: isRestaurant
+          ? (base?.unit ?? 'حبة')
+          : (_unit.text.trim().isEmpty ? 'حبة' : _unit.text.trim()),
+      buyPrice: isRestaurant ? (base?.buyPrice ?? 0) : _buyV,
       sellPrice: _sellV,
       quantity: parsedQty,
-      minQuantity: Fmt.parseAmount(_min.text) ?? 0,
-      excludeFromShortages: !_includeInShortages,
-      expiryDate: _expiryDate.trim(),
-      category: category?.name ?? 'عام',
+      minQuantity:
+          isRestaurant ? (base?.minQuantity ?? 0) : (Fmt.parseAmount(_min.text) ?? 0),
+      excludeFromShortages: isRestaurant
+          ? (base?.excludeFromShortages ?? false)
+          : !_includeInShortages,
+      expiryDate: isRestaurant ? (base?.expiryDate ?? '') : _expiryDate.trim(),
+      category: isRestaurant
+          ? (keepLegacyCategory ? base.category : 'عام')
+          : (category?.name ?? 'عام'),
       notes: _notes.text.trim(),
     );
     try {
-      await repo.saveItem(it, enforceMinBarcodeLength: true);
+      await repo.saveItem(it, enforceMinBarcodeLength: !isRestaurant);
       bump(ref);
       if (mounted) Navigator.pop(context);
     } catch (e, st) {
@@ -4953,7 +5410,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
     }
   }
 
-  /// اختيار صورة الصنف (من المعرض أو الكاميرا):
+  /// اختيار صورة الصنف (من المعرض أو الكاميرا) مع خطوة اقتصاص مباشرة قبل الحفظ:
   /// عند تفعيل مزامنة الصور السحابية للمنشأة تُحفظ الصورة بدون ضغط، وإلا تُضغط بدقة 350×350 (80٪).
   Future<void> _pickImage([ImageSource source = ImageSource.gallery]) async {
     try {
@@ -4972,10 +5429,16 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
               maxHeight: 350,
               imageQuality: 80,
             );
-      if (picked == null) return;
+      if (picked == null || !mounted) return;
+      final croppedPath = await showImageCropDialog(
+        context,
+        sourcePath: picked.path,
+        title: 'اقتصاص صورة الصنف',
+      );
+      if (croppedPath == null || croppedPath.isEmpty || !mounted) return;
       final rel = allowMediaSync
-          ? await MediaPaths.saveRawItemImage(picked.path)
-          : await MediaPaths.saveCompressedItemImage(picked.path);
+          ? await MediaPaths.saveRawItemImage(croppedPath)
+          : await MediaPaths.saveCompressedItemImage(croppedPath);
       if (rel.isNotEmpty && mounted) {
         setState(() => _image = rel);
       }
@@ -5091,6 +5554,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
 
   @override
   Widget build(BuildContext context) {
+    final isRestaurant = ref.watch(isRestaurantActivityProvider);
     final categoriesState = ref.watch(itemCategoriesProvider);
     final profit = _sellV - _buyV;
     final displayPlu = widget.item?.plu ?? _nextPlu;
@@ -5119,7 +5583,9 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
             Row(
               children: [
                 Icon(
-                  Icons.inventory_2_outlined,
+                  isRestaurant
+                      ? Icons.restaurant_menu_rounded
+                      : Icons.inventory_2_outlined,
                   size: 18,
                   color: AppColors.primaryOf(context),
                 ),
@@ -5171,7 +5637,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-            // ══ الصف 1: القسم والفئة جنباً إلى جنب مع زر (+) مدمج ══
+            // ══ الصف 1: القسم (والفئة لغير المطاعم) جنباً إلى جنب مع زر (+) مدمج ══
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -5236,69 +5702,71 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                     },
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<int?>(
-                          initialValue: validCatId,
-                          isExpanded: true,
-                          decoration: InputDecoration(
-                            labelText: 'الفئة',
-                            errorText: _categoryError,
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 9,
-                            ),
-                          ),
-                          items: [
-                            const DropdownMenuItem<int?>(
-                              value: null,
-                              child: Text(
-                                'عام',
-                                style: TextStyle(fontSize: 12.5),
+                if (!isRestaurant) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<int?>(
+                            initialValue: validCatId,
+                            isExpanded: true,
+                            decoration: InputDecoration(
+                              labelText: 'الفئة',
+                              errorText: _categoryError,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 9,
                               ),
                             ),
-                            ...sortCategoriesHierarchically(scopedCats).map(
-                              (entry) => DropdownMenuItem<int?>(
-                                value: entry.category.id,
+                            items: [
+                              const DropdownMenuItem<int?>(
+                                value: null,
                                 child: Text(
-                                  entry.pathLabel,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 12.5),
+                                  'عام',
+                                  style: TextStyle(fontSize: 12.5),
                                 ),
                               ),
-                            ),
-                          ],
-                          onChanged: (value) {
-                            setState(() {
-                              _categoryId = value;
-                              _categoryError = null;
-                            });
-                          },
+                              ...sortCategoriesHierarchically(scopedCats).map(
+                                (entry) => DropdownMenuItem<int?>(
+                                  value: entry.category.id,
+                                  child: Text(
+                                    entry.pathLabel,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12.5),
+                                  ),
+                                ),
+                              ),
+                            ],
+                            onChanged: (value) {
+                              setState(() {
+                                _categoryId = value;
+                                _categoryError = null;
+                              });
+                            },
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      SizedBox(
-                        width: 34,
-                        height: 38,
-                        child: IconButton.filledTonal(
-                          padding: EdgeInsets.zero,
-                          tooltip: 'إضافة فئة جديدة',
-                          onPressed: _addCategory,
-                          icon: const Icon(Icons.add, size: 18),
+                        const SizedBox(width: 4),
+                        SizedBox(
+                          width: 34,
+                          height: 38,
+                          child: IconButton.filledTonal(
+                            padding: EdgeInsets.zero,
+                            tooltip: 'إضافة فئة جديدة',
+                            onPressed: _addCategory,
+                            icon: const Icon(Icons.add, size: 18),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
             const SizedBox(height: 8),
 
-            // ══ الصف 2: اسم الصنف وبجانبه أيقونة صغيرة للصورة (بدون الدائرة الكبيرة) ══
+            // ══ الصف 2: اسم الصنف وبجانبه أيقونة صغيرة للصورة (مخفية للمطاعم) ══
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -5321,313 +5789,341 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                     },
                   ),
                 ),
-                const SizedBox(width: 8),
-                Tooltip(
-                  message: hasImage ? 'تغيير أو حذف صورة الصنف' : 'إضافة صورة للصنف',
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(11),
-                    onTap: _showImageOptionsSheet,
-                    onLongPress: hasImage
-                        ? () {
-                            final previewItem = Item(
-                              name: _name.text.trim().isEmpty
-                                  ? 'صورة المنتج'
-                                  : _name.text.trim(),
-                              image: (_image ?? '').trim(),
-                              createdAt: DateTime.now(),
-                              updatedAt: DateTime.now(),
-                            );
-                            if (PosItemTile.hasDisplayableImage(previewItem)) {
-                              HapticFeedback.mediumImpact();
-                              showPosItemImagePreviewDialog(
-                                context,
-                                item: previewItem,
+                if (!isRestaurant) ...[
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: hasImage ? 'تغيير أو حذف صورة الصنف' : 'إضافة صورة للصنف',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(11),
+                      onTap: _showImageOptionsSheet,
+                      onLongPress: hasImage
+                          ? () {
+                              final previewItem = Item(
+                                name: _name.text.trim().isEmpty
+                                    ? 'صورة المنتج'
+                                    : _name.text.trim(),
+                                image: (_image ?? '').trim(),
+                                createdAt: DateTime.now(),
+                                updatedAt: DateTime.now(),
                               );
+                              if (PosItemTile.hasDisplayableImage(previewItem)) {
+                                HapticFeedback.mediumImpact();
+                                showPosItemImagePreviewDialog(
+                                  context,
+                                  item: previewItem,
+                                );
+                              }
                             }
-                          }
-                        : null,
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: AppColors.primarySoftOf(context),
-                        borderRadius: BorderRadius.circular(11),
-                        border: Border.all(
-                          color: hasImage
-                              ? AppColors.primaryOf(context)
-                              : AppColors.borderOf(context),
+                          : null,
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: AppColors.primarySoftOf(context),
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(
+                            color: hasImage
+                                ? AppColors.primaryOf(context)
+                                : AppColors.borderOf(context),
+                          ),
                         ),
+                        clipBehavior: Clip.antiAlias,
+                        child: hasImage
+                            ? Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  Image(
+                                    image: ResizeImage(
+                                      FileImage(
+                                        File(MediaPaths.toAbsolute(_image!)),
+                                      ),
+                                      width: crispCacheWidth(context, 48),
+                                    ),
+                                    fit: BoxFit.cover,
+                                  ),
+                                  PositionedDirectional(
+                                    bottom: 2,
+                                    end: 2,
+                                    child: Container(
+                                      padding: const EdgeInsets.all(2),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(alpha: 0.6),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(
+                                        Icons.photo_camera_outlined,
+                                        size: 10,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Icon(
+                                Icons.add_a_photo_outlined,
+                                size: 20,
+                                color: AppColors.primaryOf(context),
+                              ),
                       ),
-                      clipBehavior: Clip.antiAlias,
-                      child: hasImage
-                          ? Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                Image(
-                                  image: ResizeImage(
-                                    FileImage(
-                                      File(MediaPaths.toAbsolute(_image!)),
-                                    ),
-                                    width: crispCacheWidth(context, 48),
-                                  ),
-                                  fit: BoxFit.cover,
-                                ),
-                                PositionedDirectional(
-                                  bottom: 2,
-                                  end: 2,
-                                  child: Container(
-                                    padding: const EdgeInsets.all(2),
-                                    decoration: BoxDecoration(
-                                      color: Colors.black.withValues(alpha: 0.6),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Icon(
-                                      Icons.photo_camera_outlined,
-                                      size: 10,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            )
-                          : Icon(
-                              Icons.add_a_photo_outlined,
-                              size: 20,
-                              color: AppColors.primaryOf(context),
-                            ),
                     ),
                   ),
-                ),
+                ],
               ],
             ),
             const SizedBox(height: 8),
 
-            // ══ الصف 3: الباركود (مع زر + للتوليد التلقائي وزر المسح) وبجانبه حقل الوحدة النحيف ══
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  flex: 7,
-                  child: TextField(
-                    controller: _sku,
-                    decoration: InputDecoration(
-                      // (3.98.35) تسمية قصيرة + خط أصغر + أيقونات أضيق حتى
-                      // لا تظهر «الباركود (5 خانات ...» مقطوعة بعلامة (...).
-                      labelText: 'الباركود',
-                      hintText: '5 خانات فأكثر',
-                      errorText: _skuError,
-                      isDense: true,
-                      labelStyle: const TextStyle(fontSize: 11.5),
-                      floatingLabelStyle: const TextStyle(fontSize: 11),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 10,
+            // ══ الصف 3: الباركود والوحدة (لغير المطاعم) ══
+            if (!isRestaurant) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 7,
+                    child: TextField(
+                      controller: _sku,
+                      decoration: InputDecoration(
+                        // (3.98.35) تسمية قصيرة + خط أصغر + أيقونات أضيق حتى
+                        // لا تظهر «الباركود (5 خانات ...» مقطوعة بعلامة (...).
+                        labelText: 'الباركود',
+                        hintText: '5 خانات فأكثر',
+                        errorText: _skuError,
+                        isDense: true,
+                        labelStyle: const TextStyle(fontSize: 11.5),
+                        floatingLabelStyle: const TextStyle(fontSize: 11),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 10,
+                        ),
+                        prefixIcon: const Icon(Icons.qr_code, size: 16),
+                        prefixIconConstraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 28,
+                        ),
+                        suffixIconConstraints: const BoxConstraints(
+                          minWidth: 52,
+                          minHeight: 28,
+                        ),
+                        suffixIcon: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 26,
+                                minHeight: 26,
+                              ),
+                              tooltip: 'توليد باركود تلقائي (+)',
+                              icon: Icon(
+                                Icons.add_circle_outline,
+                                size: 17,
+                                color: AppColors.primaryOf(context),
+                              ),
+                              onPressed: _generateAutoBarcode,
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 26,
+                                minHeight: 26,
+                              ),
+                              tooltip: 'مسح الباركود بالكاميرا',
+                              icon: const Icon(Icons.barcode_reader, size: 17),
+                              onPressed: () async {
+                                final code = await scanBarcode(context);
+                                if (code != null && code.isNotEmpty) {
+                                  setState(() {
+                                    _sku.text = code;
+                                    _skuError = null;
+                                  });
+                                }
+                              },
+                            ),
+                          ],
+                        ),
                       ),
-                      prefixIcon: const Icon(Icons.qr_code, size: 16),
-                      prefixIconConstraints: const BoxConstraints(
-                        minWidth: 28,
-                        minHeight: 28,
+                      onChanged: (_) {
+                        if (_skuError != null) setState(() => _skuError = null);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 3,
+                    child: TextField(
+                      controller: _unit,
+                      decoration: const InputDecoration(
+                        labelText: 'الوحدة',
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 10,
+                        ),
                       ),
-                      suffixIconConstraints: const BoxConstraints(
-                        minWidth: 52,
-                        minHeight: 28,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
+
+            // ══ الصف 4: سعر الشراء وسعر البيع وربح الوحدة (للمطاعم: سعر البيع فقط) ══
+            if (isRestaurant)
+              _AmountField(
+                controller: _sell,
+                label: 'سعر البيع',
+                icon: Icons.sell_outlined,
+                words: false,
+                thousandsSeparator: true,
+                compact: true,
+              )
+            else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 4,
+                    child: _AmountField(
+                      controller: _buy,
+                      label: 'سعر الشراء',
+                      icon: Icons.shopping_cart_outlined,
+                      words: false,
+                      thousandsSeparator: true,
+                      compact: true,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 4,
+                    child: _AmountField(
+                      controller: _sell,
+                      label: 'سعر البيع',
+                      icon: Icons.sell_outlined,
+                      words: false,
+                      thousandsSeparator: true,
+                      compact: true,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 3,
+                    child: Container(
+                      height: 42,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 3,
                       ),
-                      suffixIcon: Row(
-                        mainAxisSize: MainAxisSize.min,
+                      decoration: BoxDecoration(
+                        color: profit >= 0
+                            ? AppColors.greenSoftOf(context)
+                            : AppColors.dangerSoftOf(context),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: (profit >= 0
+                                  ? AppColors.greenOf(context)
+                                  : AppColors.dangerOf(context))
+                              .withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 26,
-                              minHeight: 26,
+                          Text(
+                            'ربح الوحدة',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.text2Of(context),
                             ),
-                            tooltip: 'توليد باركود تلقائي (+)',
-                            icon: Icon(
-                              Icons.add_circle_outline,
-                              size: 17,
-                              color: AppColors.primaryOf(context),
-                            ),
-                            onPressed: _generateAutoBarcode,
                           ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 26,
-                              minHeight: 26,
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              Fmt.money(profit, 0),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                                color: profit >= 0
+                                    ? AppColors.greenOf(context)
+                                    : AppColors.dangerOf(context),
+                              ),
                             ),
-                            tooltip: 'مسح الباركود بالكاميرا',
-                            icon: const Icon(Icons.barcode_reader, size: 17),
-                            onPressed: () async {
-                              final code = await scanBarcode(context);
-                              if (code != null && code.isNotEmpty) {
-                                setState(() {
-                                  _sku.text = code;
-                                  _skuError = null;
-                                });
-                              }
-                            },
                           ),
                         ],
                       ),
                     ),
-                    onChanged: (_) {
-                      if (_skuError != null) setState(() => _skuError = null);
-                    },
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  flex: 3,
-                  child: TextField(
-                    controller: _unit,
-                    decoration: const InputDecoration(
-                      labelText: 'الوحدة',
-                      isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 10,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+                ],
+              ),
             const SizedBox(height: 8),
 
-            // ══ الصف 4: سعر الشراء، سعر البيع، وربح الوحدة كمربع ثالث صغير في نفس الصف ══
-            // (إلغاء التفقيط بالحروف واستبداله بفرز الأصفار والآلاف تلقائياً 1,000,000)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  flex: 4,
-                  child: _AmountField(
-                    controller: _buy,
-                    label: 'سعر الشراء',
-                    icon: Icons.shopping_cart_outlined,
-                    words: false,
-                    thousandsSeparator: true,
-                    compact: true,
+            // ══ الصف 5: الكمية، حد التنبيه، والملاحظات (للمطاعم: الملاحظات فقط) ══
+            if (isRestaurant)
+              TextField(
+                controller: _notes,
+                maxLines: 1,
+                decoration: const InputDecoration(
+                  labelText: 'ملاحظات',
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 10,
                   ),
                 ),
-                const SizedBox(width: 6),
-                Expanded(
-                  flex: 4,
-                  child: _AmountField(
-                    controller: _sell,
-                    label: 'سعر البيع',
-                    icon: Icons.sell_outlined,
-                    words: false,
-                    thousandsSeparator: true,
-                    compact: true,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  flex: 3,
-                  child: Container(
-                    height: 42,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: profit >= 0
-                          ? AppColors.greenSoftOf(context)
-                          : AppColors.dangerSoftOf(context),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: (profit >= 0
-                                ? AppColors.greenOf(context)
-                                : AppColors.dangerOf(context))
-                            .withValues(alpha: 0.35),
-                      ),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          'ربح الوحدة',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.text2Of(context),
-                          ),
-                        ),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            Fmt.money(profit, 0),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w900,
-                              color: profit >= 0
-                                  ? AppColors.greenOf(context)
-                                  : AppColors.dangerOf(context),
-                            ),
-                          ),
-                        ),
-                      ],
+              )
+            else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: _AmountField(
+                      controller: _qty,
+                      label: 'الكمية',
+                      icon: Icons.inventory_outlined,
+                      compact: true,
                     ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-
-            // ══ الصف 5: الكمية، حد التنبيه، والملاحظات في صف مدمج واحد ══
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: _AmountField(
-                    controller: _qty,
-                    label: 'الكمية',
-                    icon: Icons.inventory_outlined,
-                    compact: true,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  flex: 3,
-                  child: _AmountField(
-                    controller: _min,
-                    label: 'حد التنبيه',
-                    icon: Icons.warning_amber_outlined,
-                    compact: true,
-                    leadingWidget: Tooltip(
-                      message: _includeInShortages
-                          ? 'مفعّل في قائمة النواقص (اضغط للاستبعاد)'
-                          : 'مستبعد نهائياً من قائمة النواقص (اضغط للتفعيل)',
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(20),
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          setState(
-                            () => _includeInShortages = !_includeInShortages,
-                          );
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            width: 13,
-                            height: 13,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: _includeInShortages
-                                  ? const Color(0xFF10B981)
-                                  : Colors.transparent,
-                              border: Border.all(
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 3,
+                    child: _AmountField(
+                      controller: _min,
+                      label: 'حد التنبيه',
+                      icon: Icons.warning_amber_outlined,
+                      compact: true,
+                      leadingWidget: Tooltip(
+                        message: _includeInShortages
+                            ? 'مفعّل في قائمة النواقص (اضغط للاستبعاد)'
+                            : 'مستبعد نهائياً من قائمة النواقص (اضغط للتفعيل)',
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(20),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(
+                              () => _includeInShortages = !_includeInShortages,
+                            );
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              width: 13,
+                              height: 13,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
                                 color: _includeInShortages
                                     ? const Color(0xFF10B981)
-                                    : AppColors.text3Of(context),
-                                width: 1.6,
+                                    : Colors.transparent,
+                                border: Border.all(
+                                  color: _includeInShortages
+                                      ? const Color(0xFF10B981)
+                                      : AppColors.text3Of(context),
+                                  width: 1.6,
+                                ),
                               ),
                             ),
                           ),
@@ -5635,27 +6131,26 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  flex: 4,
-                  child: TextField(
-                    controller: _notes,
-                    maxLines: 1,
-                    decoration: const InputDecoration(
-                      labelText: 'ملاحظات',
-                      isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 10,
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 4,
+                    child: TextField(
+                      controller: _notes,
+                      maxLines: 1,
+                      decoration: const InputDecoration(
+                        labelText: 'ملاحظات',
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 10,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
             const SizedBox(height: 8),
-            if (!_isElectronicsActivity) ...[
+            if (!_isElectronicsActivity && !isRestaurant) ...[
             // ══ حقل اختياري ومختصر لتاريخ الصلاحية (لا يثقل الأصناف بدون صلاحية) ══
             InkWell(
               borderRadius: BorderRadius.circular(10),
@@ -5873,7 +6368,7 @@ class _BrandSheet extends StatelessWidget {
 }
 
 /// (2026-09-24) منتقيا الأيقونة واللون مع معاينة فورية لشكل الكرت.
-class _BrandPickers extends StatelessWidget {
+class _BrandPickers extends ConsumerWidget {
   const _BrandPickers({
     required this.iconKey,
     required this.color,
@@ -5891,7 +6386,8 @@ class _BrandPickers extends StatelessWidget {
       IconCatalog.resolveTone(colorHex: color, iconKey: iconKey);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isRestaurant = ref.watch(isRestaurantActivityProvider);
     final tone = _tone;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -5905,6 +6401,7 @@ class _BrandPickers extends StatelessWidget {
                 final picked = await showIconPicker(
                   context,
                   initialKey: iconKey,
+                  restaurantOnly: isRestaurant,
                 );
                 if (picked != null) onIcon(picked);
               },

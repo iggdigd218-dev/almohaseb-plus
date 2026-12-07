@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/app_version.dart';
+import '../core/business_activity.dart';
 import '../core/db_init.dart' show isDesktop;
 import '../core/factory_reset.dart';
 import '../core/l10n.dart';
@@ -418,6 +419,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
       data: (st) {
         _hydrate(st);
+        final isRestaurant =
+            isRestaurantBusinessActivity(st['businessActivity']);
         // جهاز العضو داخل مجموعة لا يعدّل بيانات المؤسسة — المجموعة حساب
         // واحد وبياناتها بيد المدير فقط، لذا نخفي القسم بالكامل.
         final wsMode =
@@ -603,39 +606,46 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   },
                                 ),
                               ),
-                              const Divider(height: 1),
-                              SwitchListTile(
-                                contentPadding: EdgeInsets.zero,
-                                secondary:
-                                    const Icon(Icons.inventory_2_outlined),
-                                title: const Text('تنبيه انخفاض المخزون'),
-                                subtitle: const Text(
-                                  'تحذير عند بيع صنف وصل لحد إعادة الطلب',
+                              if (!isRestaurant) ...[
+                                const Divider(height: 1),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  secondary:
+                                      const Icon(Icons.inventory_2_outlined),
+                                  title: const Text('تنبيه انخفاض المخزون'),
+                                  subtitle: const Text(
+                                    'تحذير عند بيع صنف وصل لحد إعادة الطلب',
+                                  ),
+                                  value: (st['warnLowStock'] ?? '1') == '1',
+                                  onChanged: (v) async {
+                                    await ref
+                                        .read(repoProvider)
+                                        .setSyncedSetting(
+                                            'warnLowStock', v ? '1' : '0');
+                                    bump(ref);
+                                  },
                                 ),
-                                value: (st['warnLowStock'] ?? '1') == '1',
-                                onChanged: (v) async {
-                                  await ref.read(repoProvider).setSyncedSetting(
-                                      'warnLowStock', v ? '1' : '0');
-                                  bump(ref);
-                                },
-                              ),
-                              SwitchListTile(
-                                contentPadding: EdgeInsets.zero,
-                                secondary:
-                                    const Icon(Icons.trending_down_rounded),
-                                title: const Text(
-                                    'السماح بالبيع عند نفاد الرصيد الدفتري'),
-                                subtitle: const Text(
-                                  'تفعيل: يسمح ببيع صنف نفد رصيده (حركة سالبة مع '
-                                  'تنبيه). تعطيل: نقطة البيع تمنع الإضافة عند النفاد.',
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  secondary:
+                                      const Icon(Icons.trending_down_rounded),
+                                  title: const Text(
+                                      'السماح بالبيع عند نفاد الرصيد الدفتري'),
+                                  subtitle: const Text(
+                                    'تفعيل: يسمح ببيع صنف نفد رصيده (حركة سالبة مع '
+                                    'تنبيه). تعطيل: نقطة البيع تمنع الإضافة عند النفاد.',
+                                  ),
+                                  value:
+                                      (st['allowNegativeStock'] ?? '0') == '1',
+                                  onChanged: (v) async {
+                                    await ref
+                                        .read(repoProvider)
+                                        .setSyncedSetting(
+                                            'allowNegativeStock', v ? '1' : '0');
+                                    bump(ref);
+                                  },
                                 ),
-                                value: (st['allowNegativeStock'] ?? '0') == '1',
-                                onChanged: (v) async {
-                                  await ref.read(repoProvider).setSyncedSetting(
-                                      'allowNegativeStock', v ? '1' : '0');
-                                  bump(ref);
-                                },
-                              ),
+                              ],
                               // القفل التاريخي للتدقيق: منع غير المدير من تعديل/حذف
                               // سجلات مالية أقدم من المدة المحددة (0 = معطل).
                               ListTile(
@@ -1252,8 +1262,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ],
                           // (PR-2) صيانة المخزون — للمالك/المدير أو الوضع
                           // المستقل: إعادة مطابقة الأرصدة من السجل التاريخي
-                          // ودفع التصحيحات للسحابة فوراً.
-                          if (canEditOrg) ...[
+                          // ودفع التصحيحات للسحابة فوراً (مخفي لنشاط المطاعم).
+                          if (canEditOrg && !isRestaurant) ...[
                             const SizedBox(height: 18),
                             const _Collapsible(
                               title: 'صيانة المخزون',

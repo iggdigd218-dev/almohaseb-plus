@@ -11,6 +11,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/business_activity.dart';
 import '../core/format.dart';
 import '../core/icon_catalog.dart';
 import '../core/media_paths.dart';
@@ -138,17 +139,22 @@ class PosItemTile extends StatelessWidget {
         : (isLow ? AppColors.accentOf(context) : AppColors.greenOf(context));
 
     final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final actionBlue = AppColors.primaryOf(context);
 
     return Opacity(
       opacity: enabled ? 1 : .58,
       child: Container(
         decoration: BoxDecoration(
-          color: AppColors.surfaceOf(context),
-          borderRadius: BorderRadius.circular(14),
+          color: dark ? AppColors.surfaceOf(context) : Colors.white,
+          borderRadius: BorderRadius.circular(13),
           boxShadow: AppShadows.card(scheme),
           border: Border.all(
-            color: inCart > 0 ? actionBlue : AppColors.borderOf(context),
+            color: inCart > 0
+                ? actionBlue
+                : (dark
+                    ? AppColors.borderOf(context)
+                    : const Color(0xFFE2E8F0)),
             width: inCart > 0 ? 1.8 : 0.9,
           ),
         ),
@@ -168,7 +174,7 @@ class PosItemTile extends StatelessWidget {
                 children: [
                   // 1) منطقة الصورة أو الأيقونة الملونة تملأ صدر البطاقة بالكامل (حجم كبير وواضح).
                   Expanded(
-                    flex: 8,
+                    flex: 7,
                     child: _buildThumb(context),
                   ),
                   // 2) تفاصيل الصنف المدمجة أسفل الصورة مباشرة دون فراغات مهدرة.
@@ -184,8 +190,8 @@ class PosItemTile extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 11.0,
                             height: 1.15,
                             color: AppColors.textOf(context),
                           ),
@@ -358,12 +364,12 @@ class PosItemsGrid extends StatelessWidget {
                 : MediaQuery.sizeOf(context).width;
         final cross = crossAxisCountFor(availWidth);
         return GridView.builder(
-          padding: const EdgeInsets.fromLTRB(10, 4, 10, 96),
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 96),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: cross,
-            childAspectRatio: cross >= 6 ? .84 : .76,
-            crossAxisSpacing: 8,
-            mainAxisSpacing: 8,
+            childAspectRatio: cross >= 6 ? .88 : .82,
+            crossAxisSpacing: 6,
+            mainAxisSpacing: 6,
           ),
           itemCount: items.length,
           itemBuilder: (context, i) {
@@ -380,6 +386,165 @@ class PosItemsGrid extends StatelessWidget {
               isFavorite: isFavorite?.call(it) ?? false,
               tone: toneFor?.call(it),
               fallbackIcon: iconFor?.call(it),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+/// شبكة مربعات المطاعم والكافيهات والمأكولات:
+/// - مربعات متلاصقة بنسبة 1:1 (بدون فراغات بينها) يفصلها خط رفيع واضح.
+/// - خالية تماماً من الصور ومن شارات الكمية/المخزون.
+/// - خط واضح وعريض لاسم الصنف في المنتصف + السعر بوضوح.
+/// - نظام شطرنجي متعدد الألوان داخل القسم الواحد بحيث يجاور كل مربع ملون مربعات بيضاء من الجهات الأربع.
+class RestaurantPosItemsGrid extends StatelessWidget {
+  const RestaurantPosItemsGrid({
+    super.key,
+    required this.items,
+    required this.symbol,
+    required this.quantityInCart,
+    required this.onAdd,
+    this.sectionSeed = 0,
+  });
+
+  final List<Item> items;
+  final String symbol;
+  final double Function(Item item) quantityInCart;
+  final void Function(Item item) onAdd;
+  final int sectionSeed;
+
+  static int crossAxisCountFor(double width) {
+    if (width >= 1200) return 6;
+    if (width >= 900) return 5;
+    if (width >= 600) return 4;
+    return 3;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final lineColor = dark ? AppColors.borderOf(context) : const Color(0xFFCBD5E1);
+    final actionBlue = AppColors.primaryOf(context);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availWidth =
+            constraints.maxWidth.isFinite && constraints.maxWidth > 0
+                ? constraints.maxWidth
+                : MediaQuery.sizeOf(context).width;
+        final cross = crossAxisCountFor(availWidth);
+
+        return GridView.builder(
+          padding: const EdgeInsets.only(bottom: 96),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: cross,
+            childAspectRatio: 1.0,
+            crossAxisSpacing: 0,
+            mainAxisSpacing: 0,
+          ),
+          itemCount: items.length,
+          itemBuilder: (context, i) {
+            final item = items[i];
+            final inCart = quantityInCart(item);
+            final price = item.sellPrice > 0 ? item.sellPrice : item.buyPrice;
+            final tileBg = posRestaurantCheckerboardCellColor(
+              index: i,
+              columns: cross,
+              seed: sectionSeed,
+              isDark: dark,
+            );
+
+            return Material(
+              color: tileBg,
+              child: InkWell(
+                onTap: () {
+                  HapticFeedback.lightImpact();
+                  onAdd(item);
+                },
+                child: Container(
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: inCart > 0 ? actionBlue : lineColor,
+                      width: inCart > 0 ? 1.8 : 0.5,
+                    ),
+                  ),
+                  child: Stack(
+                    children: [
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 8),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                item.name,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: cross >= 5 ? 13.0 : 12.5,
+                                  height: 1.22,
+                                  color: dark
+                                      ? Colors.white
+                                      : const Color(0xFF0F172A),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  '${Fmt.money(price)} $symbol',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: cross >= 5 ? 12.0 : 11.5,
+                                    color: dark
+                                        ? const Color(0xFF93C5FD)
+                                        : const Color(0xFF1D4ED8),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (inCart > 0)
+                        PositionedDirectional(
+                          top: 4,
+                          end: 4,
+                          child: Container(
+                            constraints: const BoxConstraints(
+                              minWidth: 20,
+                              minHeight: 20,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: actionBlue,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              Fmt.money(inCart),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 10.5,
+                                height: 1.0,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             );
           },
         );

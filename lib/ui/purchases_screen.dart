@@ -207,6 +207,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                           itemBuilder: (_, i) {
                             final it = filtered[i];
                             final inCart = _lines.any((l) => l.item.id == it.id);
+                            final isRestaurant =
+                                ref.read(isRestaurantActivityProvider);
                             return ListTile(
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
@@ -224,7 +226,9 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                                 ),
                               ),
                               subtitle: Text(
-                                'متوفر: ${Fmt.qty(it.quantity)} ${it.unit} · شراء حالي: ${Fmt.money(it.buyPrice, 0)}',
+                                isRestaurant
+                                    ? 'شراء حالي: ${Fmt.money(it.buyPrice, 0)}'
+                                    : 'متوفر: ${Fmt.qty(it.quantity)} ${it.unit} · شراء حالي: ${Fmt.money(it.buyPrice, 0)}',
                                 style: const TextStyle(fontSize: 12),
                               ),
                               trailing: FilledButton.tonal(
@@ -809,43 +813,45 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                 ],
               ],
             ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                ActionChip(
-                  visualDensity: VisualDensity.compact,
-                  avatar: const Icon(Icons.event_outlined, size: 15),
-                  label: Text(
-                    l.expiryDate.isEmpty
-                        ? 'صلاحية (اختياري)'
-                        : 'صلاحية: ${l.expiryDate}',
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                  onPressed: () async {
-                    final initial = safeParseNullableDateTime(l.expiryDate) ??
-                        DateTime.now().add(const Duration(days: 180));
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: initial,
-                      firstDate: DateTime(2020),
-                      lastDate: DateTime(2100),
-                    );
-                    if (picked != null && mounted) {
-                      setState(() {
-                        l.expiryDate =
-                            '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
-                      });
-                    }
-                  },
-                ),
-                if (l.expiryDate.isNotEmpty)
-                  IconButton(
+            if (!ref.watch(isRestaurantActivityProvider)) ...[
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  ActionChip(
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.close, size: 15),
-                    onPressed: () => setState(() => l.expiryDate = ''),
+                    avatar: const Icon(Icons.event_outlined, size: 15),
+                    label: Text(
+                      l.expiryDate.isEmpty
+                          ? 'صلاحية (اختياري)'
+                          : 'صلاحية: ${l.expiryDate}',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    onPressed: () async {
+                      final initial = safeParseNullableDateTime(l.expiryDate) ??
+                          DateTime.now().add(const Duration(days: 180));
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: initial,
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2100),
+                      );
+                      if (picked != null && mounted) {
+                        setState(() {
+                          l.expiryDate =
+                              '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                        });
+                      }
+                    },
                   ),
-              ],
-            ),
+                  if (l.expiryDate.isNotEmpty)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.close, size: 15),
+                      onPressed: () => setState(() => l.expiryDate = ''),
+                    ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

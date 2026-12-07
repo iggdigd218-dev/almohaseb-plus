@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/accounting.dart';
+import '../core/business_activity.dart';
 import '../core/l10n.dart';
 import '../core/shell_nav.dart';
 import '../core/desktop.dart';
@@ -238,6 +239,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       _maybeNudgeProfileCompletion();
       // (المتطلب 2-ب) فحص وعرض إشعار الحصاد اليومي الذكي إن تحققت شروطه.
       _maybeShowDailyHarvest();
+      unawaited(_maybeConfirmRestaurantTemplate());
       unawaited(_runMaintenanceScans());
     });
     // (دفعة 58) المستمع العالمي لطلبات الانضمام — للمدير فقط.
@@ -385,6 +387,74 @@ class _HomeShellState extends ConsumerState<HomeShell>
     } catch (_) {}
   }
 
+  /// إشعار لمرة واحدة للمنشآت القائمة التي نشاطها «مطعم/كافيه» لتوضيح القالب المخصص
+  /// دون تعديل صامت أو قفل الاستخدام.
+  Future<void> _maybeConfirmRestaurantTemplate() async {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      if (!mounted) return;
+      final repo = ref.read(repoProvider);
+      final st = await repo.settings();
+      if (!isRestaurantBusinessActivity(st['businessActivity'])) return;
+      if ((st['restaurant.template.confirmed'] ?? '') == '1') return;
+
+      final existingItems = await repo.items();
+      final existingSections = await repo.sections();
+      if (existingItems.isEmpty && existingSections.isEmpty) {
+        await repo.setSetting('restaurant.template.confirmed', '1');
+        return;
+      }
+
+      while (mounted && _isAnotherModalOpen) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+      if (!mounted) return;
+      _modalBusy = true;
+      try {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Row(
+              children: [
+                Icon(Icons.restaurant_menu_rounded),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'قالب المطاعم والكافيهات المحدّث',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+            content: const Text(
+              'تم تفعيل واجهة نقطة البيع وإدارة الأصناف المخصّصة لنشاط المطاعم والكافيهات:\n'
+              '• شبكة مربعات سريعة متعددة الألوان بدون صور.\n'
+              '• البيع المباشر غير المقيّد بدون تعقيد الكميات أو الصلاحية.\n'
+              '• الحفاظ الكامل على أصنافك وأقسامك الحالية دون أي تعديل قسري.',
+              style: TextStyle(fontSize: 13.5, height: 1.5),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('لاحقاً'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  await repo.setSetting('restaurant.template.confirmed', '1');
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+                child: const Text('اعتماد وتأكيد'),
+              ),
+            ],
+          ),
+        );
+      } finally {
+        _modalBusy = false;
+      }
+    } catch (_) {}
+  }
+
   Future<void> _runMaintenanceScans() async {
     if (Platform.environment.containsKey('FLUTTER_TEST')) return;
     final now = DateTime.now();
@@ -395,8 +465,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
     _lastMaintenanceScanAt = now;
     try {
       final repo = ref.read(repoProvider);
+      final st = await repo.settings();
+      final isRestaurant =
+          isRestaurantBusinessActivity(st['businessActivity']);
       final dueCount = await repo.scanAndNotifyDueReminders();
-      final expCount = await repo.scanAndNotifyExpiringItems();
+      final expCount =
+          isRestaurant ? 0 : await repo.scanAndNotifyExpiringItems();
       await AutoBackupService.scheduleLocalAutoBackupIfDue(repo);
       if (mounted && (dueCount > 0 || expCount > 0)) {
         ref.invalidate(notificationsProvider);
