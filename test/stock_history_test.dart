@@ -236,6 +236,7 @@ void main() {
       late Database db;
       late Repo repo;
       late int itemId;
+      late ProviderContainer container;
 
       await tester.runAsync(() async {
         final res = await openTestRepo('nexora_stock_hist_ui_');
@@ -251,11 +252,11 @@ void main() {
             updatedAt: now,
           ),
         );
+        container = ProviderContainer(
+          overrides: [repoProvider.overrideWithValue(repo)],
+        );
+        await container.read(stockMoveHistoryProvider(itemId).future);
       });
-
-      final container = ProviderContainer(
-        overrides: [repoProvider.overrideWithValue(repo)],
-      );
 
       try {
         await tester.pumpWidget(
@@ -272,18 +273,14 @@ void main() {
             ),
           ),
         );
-
-        await tester.runAsync(
-          () => container.read(stockMoveHistoryProvider(itemId).future),
-        );
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 50));
 
         expect(find.text('الكمية الافتتاحية'), findsNWidgets(2));
         expect(find.text('0'), findsOneWidget);
         expect(find.text('لا توجد حركات مسجلة'), findsOneWidget);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 15));
         container.dispose();
         await tester.runAsync(() async {
           await db.close();
