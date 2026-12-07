@@ -35,6 +35,8 @@ import 'hierarchy_filter.dart';
 import 'calculator.dart';
 import 'item_conflict_dialog.dart';
 import 'item_stock_history.dart';
+import 'pos_items_grid.dart'
+    show PosItemTile, showPosItemImagePreviewDialog;
 import 'widgets.dart';
 
 /// مزود عام لتفعيل تبويب «قسم النواقص» مباشرة عند فتح شاشة المخزون.
@@ -3771,7 +3773,17 @@ class _ItemTile extends ConsumerWidget {
                 ),
                 const SizedBox(width: 4),
               ],
-              _Thumb(image: item.image),
+              if (!selectionMode && PosItemTile.hasDisplayableImage(item))
+                InkWell(
+                  borderRadius: BorderRadius.circular(_Thumb.radius),
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    showPosItemImagePreviewDialog(context, item: item);
+                  },
+                  child: _Thumb(image: item.image),
+                )
+              else
+                _Thumb(image: item.image),
               const SizedBox(width: 11),
               Expanded(
                 child: Column(
@@ -4226,6 +4238,16 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
                 ],
               ),
             ),
+            if (PosItemTile.hasDisplayableImage(item))
+              ListTile(
+                leading: Icon(Icons.zoom_in_rounded,
+                    color: AppColors.primaryOf(ctx)),
+                title: const Text('معاينة الصورة'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showPosItemImagePreviewDialog(context, item: item);
+                },
+              ),
             if (canEditItems) ...[
               ListTile(
                 leading: Icon(Icons.edit_outlined,
@@ -4961,7 +4983,18 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
   }
 
   Future<void> _showImageOptionsSheet() async {
-    final hasCurrentImage = (_image ?? '').trim().isNotEmpty;
+    final currentImg = (_image ?? '').trim();
+    final hasCurrentImage = currentImg.isNotEmpty;
+    final previewItem = hasCurrentImage
+        ? Item(
+            name: _name.text.trim().isEmpty
+                ? 'صورة المنتج'
+                : _name.text.trim(),
+            image: currentImg,
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          )
+        : null;
     await showModalBottomSheet<void>(
       context: context,
       useSafeArea: true,
@@ -4973,6 +5006,25 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (previewItem != null &&
+                  PosItemTile.hasDisplayableImage(previewItem))
+                ListTile(
+                  leading: Icon(
+                    Icons.zoom_in_rounded,
+                    color: AppColors.primaryOf(ctx),
+                  ),
+                  title: Text(
+                    L10n.of(ctx).tr(
+                      'معاينة الصورة',
+                      'Preview Image',
+                    ),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    showPosItemImagePreviewDialog(context, item: previewItem);
+                  },
+                ),
               ListTile(
                 leading: Icon(
                   Icons.photo_library_outlined,
@@ -5275,6 +5327,25 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                   child: InkWell(
                     borderRadius: BorderRadius.circular(11),
                     onTap: _showImageOptionsSheet,
+                    onLongPress: hasImage
+                        ? () {
+                            final previewItem = Item(
+                              name: _name.text.trim().isEmpty
+                                  ? 'صورة المنتج'
+                                  : _name.text.trim(),
+                              image: (_image ?? '').trim(),
+                              createdAt: DateTime.now(),
+                              updatedAt: DateTime.now(),
+                            );
+                            if (PosItemTile.hasDisplayableImage(previewItem)) {
+                              HapticFeedback.mediumImpact();
+                              showPosItemImagePreviewDialog(
+                                context,
+                                item: previewItem,
+                              );
+                            }
+                          }
+                        : null,
                     child: Container(
                       width: 36,
                       height: 36,

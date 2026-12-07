@@ -6,6 +6,7 @@
 library;
 
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -59,6 +60,16 @@ class PosItemTile extends StatelessWidget {
       );
 
   IconData get _resolvedIcon => fallbackIcon ?? Icons.inventory_2_outlined;
+
+  /// يتحقق من وجود صورة صالحة قابلة للمعاينة (رابط شبكة أو ملف محلي موجود فعلاً).
+  static bool hasDisplayableImage(Item item) {
+    final img = item.image.trim();
+    if (img.isEmpty) return false;
+    if (img.startsWith('http://') || img.startsWith('https://')) {
+      return true;
+    }
+    return MediaPaths.exists(img);
+  }
 
   String _rawQtyCount(double q) {
     if (q == 0) return '0';
@@ -311,6 +322,7 @@ class PosItemsGrid extends StatelessWidget {
     required this.canAdd,
     required this.onAdd,
     this.onLongPress,
+    this.canLongPress,
     this.isFavorite,
     this.toneFor,
     this.iconFor,
@@ -327,6 +339,7 @@ class PosItemsGrid extends StatelessWidget {
 
   final void Function(Item item) onAdd;
   final void Function(Item item)? onLongPress;
+  final bool Function(Item item)? canLongPress;
   final bool Function(Item item)? isFavorite;
   final AppTone Function(Item item)? toneFor;
   final IconData Function(Item item)? iconFor;
@@ -355,13 +368,15 @@ class PosItemsGrid extends StatelessWidget {
           itemCount: items.length,
           itemBuilder: (context, i) {
             final it = items[i];
+            final allowLongPress =
+                onLongPress != null && (canLongPress?.call(it) ?? true);
             return PosItemTile(
               item: it,
               symbol: symbol,
               inCart: quantityInCart(it),
               enabled: canAdd(it),
               onAdd: () => onAdd(it),
-              onLongPress: onLongPress == null ? null : () => onLongPress!(it),
+              onLongPress: allowLongPress ? () => onLongPress!(it) : null,
               isFavorite: isFavorite?.call(it) ?? false,
               tone: toneFor?.call(it),
               fallbackIcon: iconFor?.call(it),
@@ -369,6 +384,260 @@ class PosItemsGrid extends StatelessWidget {
           },
         );
       },
+    );
+  }
+}
+
+/// نافذة منبثقة وسط الشاشة لمعاينة صورة الصنف بدقة عالية مع دعم التكبير والتحريك
+/// والخروج الفوري عند لمس أي مكان خارج النافذة.
+Future<void> showPosItemImagePreviewDialog(
+  BuildContext context, {
+  required Item item,
+}) async {
+  if (!PosItemTile.hasDisplayableImage(item)) return;
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierColor: Colors.black.withValues(alpha: 0.56),
+    builder: (ctx) => _PosItemImagePreviewDialog(item: item),
+  );
+}
+
+class _PosItemImagePreviewDialog extends StatefulWidget {
+  const _PosItemImagePreviewDialog({required this.item});
+
+  final Item item;
+
+  @override
+  State<_PosItemImagePreviewDialog> createState() =>
+      _PosItemImagePreviewDialogState();
+}
+
+class _PosItemImagePreviewDialogState extends State<_PosItemImagePreviewDialog>
+    with SingleTickerProviderStateMixin {
+  final TransformationController _txCtrl = TransformationController();
+  late final AnimationController _animCtrl;
+  Animation<Matrix4>? _matrixAnim;
+  TapDownDetails? _doubleTapDetails;
+  bool _isZoomed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _animCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+    )..addListener(() {
+        if (_matrixAnim != null) {
+          _txCtrl.value = _matrixAnim!.value;
+        }
+      });
+    _txCtrl.addListener(_onMatrixChanged);
+  }
+
+  void _onMatrixChanged() {
+    final zoomedNow = _txCtrl.value.getMaxScaleOnAxis() > 1.05;
+    if (zoomedNow != _isZoomed && mounted) {
+      setState(() => _isZoomed = zoomedNow);
+    }
+  }
+
+  @override
+  void dispose() {
+    _txCtrl.removeListener(_onMatrixChanged);
+    _txCtrl.dispose();
+    _animCtrl.dispose();
+    super.dispose();
+  }
+
+  void _animateTo(Matrix4 target) {
+    _matrixAnim = Matrix4Tween(
+      begin: _txCtrl.value,
+      end: target,
+    ).animate(CurvedAnimation(parent: _animCtrl, curve: Curves.easeOutCubic));
+    _animCtrl.forward(from: 0);
+  }
+
+  void _toggleZoom(double boxW, double boxH, [Offset? localFocal]) {
+    if (_isZoomed) {
+      _animateTo(Matrix4.identity());
+      return;
+    }
+    const scale = 2.4;
+    final focal = localFocal ?? Offset(boxW / 2, boxH / 2);
+    final rawTx = -focal.dx * (scale - 1.0);
+    final rawTy = -focal.dy * (scale - 1.0);
+    final tx = rawTx.clamp(-(boxW * (scale - 1.0)), 0.0);
+    final ty = rawTy.clamp(-(boxH * (scale - 1.0)), 0.0);
+    final target = Matrix4.diagonal3Values(scale, scale, 1.0)
+      ..setTranslationRaw(tx, ty, 0.0);
+    _animateTo(target);
+  }
+
+  Widget _buildFullImage(BuildContext context) {
+    final raw = widget.item.image.trim();
+    final highResWidth = crispCacheWidth(context, 1000);
+    final fallback = Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.broken_image_outlined,
+            size: 42,
+            color: AppColors.text3Of(context),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'تعذر عرض الصورة',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.text2Of(context),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      return Image.network(
+        raw,
+        fit: BoxFit.contain,
+        cacheWidth: highResWidth,
+        filterQuality: FilterQuality.high,
+        gaplessPlayback: true,
+        loadingBuilder: (ctx, child, progress) {
+          if (progress == null) return child;
+          return const Center(
+            child: SizedBox(
+              width: 28,
+              height: 28,
+              child: CircularProgressIndicator(strokeWidth: 2.4),
+            ),
+          );
+        },
+        errorBuilder: (_, __, ___) => fallback,
+      );
+    }
+
+    if (MediaPaths.exists(raw)) {
+      return Image.file(
+        File(MediaPaths.toAbsolute(raw)),
+        fit: BoxFit.contain,
+        cacheWidth: highResWidth,
+        filterQuality: FilterQuality.high,
+        gaplessPlayback: true,
+        errorBuilder: (_, __, ___) => fallback,
+      );
+    }
+
+    return fallback;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final isCompact = size.width < 600;
+    final cardWidth = (isCompact ? size.width * 0.84 : size.width * 0.52)
+        .clamp(240.0, 450.0);
+    final maxImageHeight = (size.height * 0.54).clamp(220.0, 460.0);
+    final imageBoxHeight = math.min(cardWidth, maxImageHeight);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final imageCanvasBg =
+        isDark ? const Color(0xFF0B1220) : const Color(0xFFF8FAFC);
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: cardWidth),
+        child: Material(
+          color: AppColors.surfaceOf(context),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(
+              color: AppColors.borderOf(context),
+              width: 1,
+            ),
+          ),
+          elevation: 16,
+          shadowColor: Colors.black.withValues(alpha: 0.35),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // رأس النافذة: اسم الصنف بوضوح + زر تكبير/إعادة ضبط سريع
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 10, 14, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.item.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          height: 1.25,
+                          color: AppColors.textOf(context),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: _isZoomed
+                          ? 'إعادة الحجم الطبيعي'
+                          : 'تكبير الصورة',
+                      icon: Icon(
+                        _isZoomed
+                            ? Icons.zoom_out_map_rounded
+                            : Icons.zoom_in_rounded,
+                        size: 20,
+                        color: AppColors.primaryOf(context),
+                      ),
+                      onPressed: () =>
+                          _toggleZoom(cardWidth, imageBoxHeight),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(height: 1, thickness: 1, color: AppColors.borderOf(context)),
+              // منطقة عرض الصورة مع دعم التكبير والتحريك باللمس والنقر المزدوج
+              Container(
+                width: cardWidth,
+                height: imageBoxHeight,
+                color: imageCanvasBg,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onDoubleTapDown: (d) => _doubleTapDetails = d,
+                  onDoubleTap: () => _toggleZoom(
+                    cardWidth,
+                    imageBoxHeight,
+                    _doubleTapDetails?.localPosition,
+                  ),
+                  child: InteractiveViewer(
+                    transformationController: _txCtrl,
+                    minScale: 1.0,
+                    maxScale: 4.5,
+                    panEnabled: true,
+                    scaleEnabled: true,
+                    clipBehavior: Clip.hardEdge,
+                    child: SizedBox(
+                      width: cardWidth,
+                      height: imageBoxHeight,
+                      child: _buildFullImage(context),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
