@@ -1188,46 +1188,58 @@ class _PosScreenState extends ConsumerState<PosScreen>
                         child: Row(
                           children: [
                             Expanded(
-                              child: Column(
-                                crossAxisAlignment:
-                                    CrossAxisAlignment.start,
-                                children: [
-                                  Text(e.item.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 13.5)),
-                                  const SizedBox(height: 2),
-                                  InkWell(
-                                    onTap: () async {
-                                      await _editUnitPrice(e);
-                                      setState(() {});
-                                    },
-                                    borderRadius: BorderRadius.circular(4),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(vertical: 2),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            '${Fmt.money(e.unitPrice)} × ${Fmt.money(e.quantity)} = ${Fmt.money(e.total)} ${cur.symbol}',
-                                            style: TextStyle(
-                                                fontSize: 12,
-                                                color:
-                                                    AppColors.text2Of(context)),
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Icon(
-                                            Icons.edit_outlined,
-                                            size: 13,
-                                            color: AppColors.text2Of(context).withValues(alpha: 0.7),
-                                          ),
-                                        ],
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onLongPress: PosItemTile.hasDisplayableImage(e.item)
+                                    ? () {
+                                        HapticFeedback.mediumImpact();
+                                        showPosItemImagePreviewDialog(
+                                          context,
+                                          item: e.item,
+                                        );
+                                      }
+                                    : null,
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Text(e.item.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13.5)),
+                                    const SizedBox(height: 2),
+                                    InkWell(
+                                      onTap: () async {
+                                        await _editUnitPrice(e);
+                                        setState(() {});
+                                      },
+                                      borderRadius: BorderRadius.circular(4),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 2),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              '${Fmt.money(e.unitPrice)} × ${Fmt.money(e.quantity)} = ${Fmt.money(e.total)} ${cur.symbol}',
+                                              style: TextStyle(
+                                                  fontSize: 12,
+                                                  color:
+                                                      AppColors.text2Of(context)),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Icon(
+                                              Icons.edit_outlined,
+                                              size: 13,
+                                              color: AppColors.text2Of(context).withValues(alpha: 0.7),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                             // محدد كمية مباشر: − / كمية قابلة للنقر / +
@@ -3140,55 +3152,67 @@ class _PosScreenState extends ConsumerState<PosScreen>
                       Row(
                         children: [
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  entry.item.name,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                if (_isRestaurantActivity)
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onLongPress: PosItemTile.hasDisplayableImage(entry.item)
+                                  ? () {
+                                      HapticFeedback.mediumImpact();
+                                      showPosItemImagePreviewDialog(
+                                        context,
+                                        item: entry.item,
+                                      );
+                                    }
+                                  : null,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
                                   Text(
-                                    'الكمية الحالية: ${Fmt.money(entry.quantity)} ${entry.item.unit}',
-                                    style: TextStyle(
-                                      fontSize: 12,
+                                    entry.item.name,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
                                       fontWeight: FontWeight.w600,
-                                      color: AppColors.primaryOf(context),
                                     ),
                                   ),
-                                InkWell(
-                                  onTap: () async {
-                                    await _editUnitPrice(entry);
-                                    setSheetState(() {});
-                                    setState(() {});
-                                  },
-                                  borderRadius: BorderRadius.circular(4),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 2),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          '${Fmt.money(entry.unitPrice)} ${cur.symbol} / ${entry.item.unit}',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            color: AppColors.text2Of(context),
+                                  if (_isRestaurantActivity)
+                                    Text(
+                                      'الكمية الحالية: ${Fmt.money(entry.quantity)} ${entry.item.unit}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.primaryOf(context),
+                                      ),
+                                    ),
+                                  InkWell(
+                                    onTap: () async {
+                                      await _editUnitPrice(entry);
+                                      setSheetState(() {});
+                                      setState(() {});
+                                    },
+                                    borderRadius: BorderRadius.circular(4),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(vertical: 2),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            '${Fmt.money(entry.unitPrice)} ${cur.symbol} / ${entry.item.unit}',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: AppColors.text2Of(context),
+                                            ),
                                           ),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Icon(
-                                          Icons.edit_outlined,
-                                          size: 13,
-                                          color: AppColors.text2Of(context).withValues(alpha: 0.7),
-                                        ),
-                                      ],
+                                          const SizedBox(width: 4),
+                                          Icon(
+                                            Icons.edit_outlined,
+                                            size: 13,
+                                            color: AppColors.text2Of(context).withValues(alpha: 0.7),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                           Row(
