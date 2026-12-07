@@ -12,6 +12,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexora_app/core/accounting.dart';
@@ -60,6 +61,10 @@ void main() {
 
   setUpAll(() async {
     Sfx.setMuted(true);
+    await (FontLoader('AppNaskh')
+          ..addFont(rootBundle.load('assets/fonts/NotoNaskhArabic-Regular.ttf'))
+          ..addFont(rootBundle.load('assets/fonts/NotoNaskhArabic-Bold.ttf')))
+        .load();
     tmp = await Directory.systemTemp.createTemp('nexora_pos_rest_test_');
     db = await databaseFactory.openDatabase(
       '${tmp.path}/test.db',

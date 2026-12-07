@@ -888,106 +888,140 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                   .titleSmall
                                   ?.copyWith(fontWeight: FontWeight.w800),
                             ),
-                            const Spacer(),
-                            TextButton.icon(
-                              key: const ValueKey('pos_toggle_show_items_btn'),
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 4),
-                                textStyle: const TextStyle(
-                                    fontSize: 11.5, fontWeight: FontWeight.w700),
-                              ),
-                              onPressed: _toggleShowItemsMode,
-                              icon: Icon(
-                                _showItemsMode
-                                    ? Icons.visibility_off_outlined
-                                    : Icons.grid_view_rounded,
-                                size: 15,
-                              ),
-                              label: Text(
-                                  _showItemsMode ? 'إخفاء الأصناف' : 'عرض الأصناف'),
-                            ),
-                            TextButton.icon(
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 4),
-                                textStyle: const TextStyle(
-                                    fontSize: 11.5, fontWeight: FontWeight.w700),
-                              ),
-                              onPressed: _quickHoldAndNewBill,
-                              onLongPress: _promptHoldInvoice,
-                              icon: const Icon(Icons.post_add_rounded, size: 15),
-                              label: Text(_cart.isNotEmpty
-                                  ? 'تعليق / جديد'
-                                  : 'فاتورة جديدة'),
-                            ),
-                            if (held.isNotEmpty)
-                              TextButton.icon(
-                                style: TextButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 4),
-                                  textStyle: const TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700),
-                                ),
-                                onPressed: () => _showHeldSheet(),
-                                icon: const Icon(Icons.pause_circle_outline,
-                                    size: 15),
-                                label: Text('معلّقة (${held.length})'),
-                              ),
-                            TextButton.icon(
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 4),
-                                textStyle: const TextStyle(
-                                    fontSize: 11.5, fontWeight: FontWeight.w700),
-                              ),
-                              onPressed: () => showModalBottomSheet(
-                                context: context,
-                                isScrollControlled: true,
-                                useSafeArea: true,
-                                builder: (_) => const FractionallySizedBox(
-                                  heightFactor: 0.85,
-                                  child: _PosHistoryTab(),
-                                ),
-                              ),
-                              icon: const Icon(Icons.history_edu_outlined,
-                                  size: 15),
-                              label: const Text('سجل المبيعات'),
-                            ),
-                            Consumer(
-                              builder: (ctx, rref, _) {
-                                final perms = rref
-                                    .watch(effectivePermissionsProvider)
-                                    .valueOrNull;
-                                final user =
-                                    rref.watch(currentUserProvider).valueOrNull;
-                                final canViewSales =
-                                    (perms?.canViewSalesSummary ?? false) ||
-                                        (user?.can('can_view_sales_summary') ??
-                                            false);
-                                if (!canViewSales) {
-                                  return const SizedBox.shrink();
-                                }
-                                return TextButton.icon(
-                                  style: TextButton.styleFrom(
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 4),
-                                    textStyle: const TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w700),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Align(
+                                alignment: AlignmentDirectional.centerEnd,
+                                child: SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      TextButton.icon(
+                                        key: const ValueKey(
+                                            'pos_toggle_show_items_btn'),
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 4),
+                                          textStyle: const TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700),
+                                        ),
+                                        onPressed: _toggleShowItemsMode,
+                                        icon: Icon(
+                                          _showItemsMode
+                                              ? Icons.visibility_off_outlined
+                                              : Icons.grid_view_rounded,
+                                          size: 15,
+                                        ),
+                                        label: Text(_showItemsMode
+                                            ? 'إخفاء الأصناف'
+                                            : 'عرض الأصناف'),
+                                      ),
+                                      TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 4),
+                                          textStyle: const TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700),
+                                        ),
+                                        onPressed: _quickHoldAndNewBill,
+                                        onLongPress: _promptHoldInvoice,
+                                        icon: const Icon(
+                                            Icons.post_add_rounded,
+                                            size: 15),
+                                        label: Text(_cart.isNotEmpty
+                                            ? 'تعليق / جديد'
+                                            : 'فاتورة جديدة'),
+                                      ),
+                                      if (held.isNotEmpty)
+                                        TextButton.icon(
+                                          style: TextButton.styleFrom(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 8, vertical: 4),
+                                            textStyle: const TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700),
+                                          ),
+                                          onPressed: () => _showHeldSheet(),
+                                          icon: const Icon(
+                                              Icons.pause_circle_outline,
+                                              size: 15),
+                                          label:
+                                              Text('معلّقة (${held.length})'),
+                                        ),
+                                      TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 4),
+                                          textStyle: const TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700),
+                                        ),
+                                        onPressed: () => showModalBottomSheet(
+                                          context: context,
+                                          isScrollControlled: true,
+                                          useSafeArea: true,
+                                          builder: (_) =>
+                                              const FractionallySizedBox(
+                                            heightFactor: 0.85,
+                                            child: _PosHistoryTab(),
+                                          ),
+                                        ),
+                                        icon: const Icon(
+                                            Icons.history_edu_outlined,
+                                            size: 15),
+                                        label: const Text('سجل المبيعات'),
+                                      ),
+                                      Consumer(
+                                        builder: (ctx, rref, _) {
+                                          final perms = rref
+                                              .watch(
+                                                  effectivePermissionsProvider)
+                                              .valueOrNull;
+                                          final user = rref
+                                              .watch(currentUserProvider)
+                                              .valueOrNull;
+                                          final canViewSales =
+                                              (perms?.canViewSalesSummary ??
+                                                      false) ||
+                                                  (user?.can(
+                                                          'can_view_sales_summary') ??
+                                                      false);
+                                          if (!canViewSales) {
+                                            return const SizedBox.shrink();
+                                          }
+                                          return TextButton.icon(
+                                            style: TextButton.styleFrom(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 4),
+                                              textStyle: const TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w700),
+                                            ),
+                                            onPressed:
+                                                _openPosSalesSummarySheet,
+                                            icon: const Icon(
+                                                Icons.bar_chart_rounded,
+                                                size: 15),
+                                            label: const Text('ملخص المبيعات'),
+                                          );
+                                        },
+                                      ),
+                                    ],
                                   ),
-                                  onPressed: _openPosSalesSummarySheet,
-                                  icon: const Icon(Icons.bar_chart_rounded,
-                                      size: 15),
-                                  label: const Text('ملخص المبيعات'),
-                                );
-                              },
+                                ),
+                              ),
                             ),
                           ],
                         ),
@@ -2279,14 +2313,18 @@ class _PosScreenState extends ConsumerState<PosScreen>
                     color: AppColors.primaryOf(context),
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    'سلة البيع الحالية ($_itemCount)',
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w800,
+                  Expanded(
+                    child: Text(
+                      'سلة البيع الحالية ($_itemCount)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 8),
                   TextButton.icon(
                     style: TextButton.styleFrom(
                       visualDensity: VisualDensity.compact,
@@ -3418,7 +3456,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
           children: [
             // جهة اليمين (في RTL): مربع فاتح لأيقونة الفاتورة + "عدد الأصناف" والعدد
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
               decoration: BoxDecoration(
                 color: dark ? const Color(0xFF1E293B) : const Color(0xFFF3F6FB),
                 borderRadius: BorderRadius.circular(10),
@@ -3431,10 +3469,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
                 children: [
                   const Icon(
                     Icons.receipt_long_outlined,
-                    size: 20,
+                    size: 19,
                     color: Color(0xFF2563EB),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.end,
@@ -3460,7 +3498,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                 ],
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 8),
 
             // المنتصف: "الإجمالي" وقيمة المبلغ + زر حذف السلة بجانب الإجمالي
             Expanded(
@@ -3496,7 +3534,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                     ),
                   ),
                   if (_cart.isNotEmpty) ...[
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 4),
                     Tooltip(
                       message: 'حذف وإفراغ السلة',
                       child: Material(
@@ -3506,10 +3544,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
                         child: InkWell(
                           onTap: _clearCart,
                           child: Padding(
-                            padding: const EdgeInsets.all(7),
+                            padding: const EdgeInsets.all(6),
                             child: Icon(
                               Icons.delete_outline_rounded,
-                              size: 20,
+                              size: 19,
                               color: AppColors.dangerOf(context),
                             ),
                           ),
@@ -3520,31 +3558,31 @@ class _PosScreenState extends ConsumerState<PosScreen>
                 ],
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             Container(
               width: 1,
               height: 30,
               color: dark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
 
             // جهة اليسار (في RTL): زر أزرق بارز "عرض السلة (0)" مع أيقونة عربة التسوق
             SizedBox(
-              height: 44,
+              height: 42,
               child: FilledButton.icon(
                 onPressed: _openCheckoutSheet,
-                icon: const Icon(Icons.shopping_cart_outlined, size: 18),
+                icon: const Icon(Icons.shopping_cart_outlined, size: 17),
                 label: Text(
                   'عرض السلة ($_itemCount)',
                   style: const TextStyle(
-                    fontSize: 13.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
                 style: FilledButton.styleFrom(
                   backgroundColor: const Color(0xFF0D6EFD),
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
