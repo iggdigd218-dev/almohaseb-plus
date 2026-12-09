@@ -62,8 +62,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
     final latestTxDates =
         ref.watch(accountLatestTxDatesProvider).valueOrNull ?? const {};
     final customCategories =
-        ref.watch(customAccountCategoriesProvider).valueOrNull ??
-            const <String>[];
+        ref.watch(customAccountCategoriesProvider);
 
     return Column(
       children: [
