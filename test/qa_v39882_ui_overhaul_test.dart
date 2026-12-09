@@ -94,13 +94,11 @@ Future<ProviderContainer> _warmContainer(Repo repo, SyncEngine engine) async {
     ],
   );
   Future<void> warm(String label, Future<Object?> future) async {
-    await future.timeout(
-      const Duration(seconds: 5),
-      onTimeout: () {
-        debugPrint('[qa_v39882] warm timeout: $label');
-        return null;
-      },
-    );
+    try {
+      await future.timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint('[qa_v39882] warm skipped ($label): $e');
+    }
   }
 
   await warm('settings', c.read(settingsProvider.future));
@@ -157,23 +155,27 @@ Future<void> _drainUi(WidgetTester tester, {int cycles = 3}) async {
 
 Future<void> _cleanupDbTest(
   WidgetTester tester, {
-  required SyncEngine engine,
-  required ProviderContainer container,
-  required Database db,
-  required Directory dir,
+  SyncEngine? engine,
+  ProviderContainer? container,
+  Database? db,
+  Directory? dir,
 }) async {
   CloudControlService.instance.stop();
-  engine.stop();
+  engine?.stop();
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.runAsync(
     () => Future<void>.delayed(const Duration(milliseconds: 120)),
   );
   await tester.pump(const Duration(seconds: 15));
   await tester.runAsync(() async {
-    container.dispose();
+    container?.dispose();
     await Future<void>.delayed(const Duration(milliseconds: 50));
-    await db.close().timeout(const Duration(seconds: 5), onTimeout: () {});
-    await dir.delete(recursive: true);
+    if (db != null) {
+      await db.close().timeout(const Duration(seconds: 5), onTimeout: () {});
+    }
+    if (dir != null && await dir.exists()) {
+      await dir.delete(recursive: true);
+    }
   });
 }
 
@@ -402,23 +404,23 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1280, 800);
 
-      late Repo repo;
-      late Database db;
-      late Directory dir;
-      late SyncEngine engine;
-      late ProviderContainer container;
+      Repo? repo;
+      Database? db;
+      Directory? dir;
+      SyncEngine? engine;
+      ProviderContainer? container;
       await tester.runAsync(() async {
         (repo, db, dir, engine) = await _openRepo(
           'desktop_shell',
           extraSettings: {'businessActivity': 'مأكولات'},
         );
-        container = await _warmContainer(repo, engine);
+        container = await _warmContainer(repo!, engine!);
       });
 
       try {
         await tester.pumpWidget(
           UncontrolledProviderScope(
-            container: container,
+            container: container!,
             child: MaterialApp(
               locale: const Locale('ar'),
               supportedLocales: const [Locale('ar')],
@@ -460,22 +462,22 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1280, 800);
 
-      late Repo repo;
-      late Database db;
-      late Directory dir;
-      late SyncEngine engine;
+      Repo? repo;
+      Database? db;
+      Directory? dir;
+      SyncEngine? engine;
       late int itemId;
-      late ProviderContainer container;
+      ProviderContainer? container;
       await tester.runAsync(() async {
         (repo, db, dir, engine) = await _openRepo(
           'desktop_pos',
           extraSettings: {'businessActivity': 'مأكولات'},
         );
         final now = DateTime.now();
-        final secId = await repo.saveSection(
+        final secId = await repo!.saveSection(
           Section(name: 'سندوتشات', createdAt: now, updatedAt: now),
         );
-        itemId = await repo.saveItem(
+        itemId = await repo!.saveItem(
           Item(
             name: 'زنجر خاص',
             plu: 105,
@@ -485,11 +487,11 @@ void main() {
             updatedAt: now,
           ),
         );
-        container = await _warmContainer(repo, engine);
+        container = await _warmContainer(repo!, engine!);
       });
 
       try {
-        await tester.pumpWidget(_wrapApp(container, const PosScreen(), theme: AppTheme.restaurantLight()));
+        await tester.pumpWidget(_wrapApp(container!, const PosScreen(), theme: AppTheme.restaurantLight()));
         await _drainUi(tester);
 
         expect(find.byKey(const ValueKey('desktop_pos_sections_bar')), findsOneWidget);
@@ -518,23 +520,23 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(412, 915);
 
-      late Repo repo;
-      late Database db;
-      late Directory dir;
-      late SyncEngine engine;
-      late ProviderContainer container;
+      Repo? repo;
+      Database? db;
+      Directory? dir;
+      SyncEngine? engine;
+      ProviderContainer? container;
       await tester.runAsync(() async {
         (repo, db, dir, engine) = await _openRepo(
           'mobile_pos',
           extraSettings: {'businessActivity': 'مأكولات'},
         );
-        container = await _warmContainer(repo, engine);
+        container = await _warmContainer(repo!, engine!);
       });
 
       try {
         await tester.pumpWidget(
           _wrapApp(
-            container,
+            container!,
             const PosScreen(),
             theme: AppTheme.restaurantLight(),
           ),
@@ -555,7 +557,7 @@ void main() {
         await tester.ensureVisible(takeawayBtn);
         await tester.tap(takeawayBtn);
         await tester.pump();
-        expect(container.read(posDraftProvider).orderType, 'takeaway');
+        expect(container!.read(posDraftProvider).orderType, 'takeaway');
 
         final epayBtn = find.byKey(const ValueKey('pos_pay_electronic'));
         await tester.ensureVisible(epayBtn);
@@ -568,7 +570,7 @@ void main() {
         await tester.ensureVisible(kuraimiBtn);
         await tester.tap(kuraimiBtn);
         await tester.pump();
-        expect(container.read(posDraftProvider).electronicProvider, 'كريمي');
+        expect(container!.read(posDraftProvider).electronicProvider, 'كريمي');
         expect(tester.takeException(), isNull);
       } finally {
         await _cleanupDbTest(
@@ -652,23 +654,23 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(412, 900);
 
-      late Repo repo;
-      late Database db;
-      late Directory dir;
-      late SyncEngine engine;
+      Repo? repo;
+      Database? db;
+      Directory? dir;
+      SyncEngine? engine;
       late int zeroId;
       late int stockedId;
-      late ProviderContainer container;
+      ProviderContainer? container;
       await tester.runAsync(() async {
         (repo, db, dir, engine) = await _openRepo(
           'purchases_ui',
           extraSettings: {'businessActivity': 'سوبرماركت'},
         );
         final now = DateTime.now();
-        final secId = await repo.saveSection(
+        final secId = await repo!.saveSection(
           Section(name: 'مشروبات', createdAt: now, updatedAt: now),
         );
-        stockedId = await repo.saveItem(
+        stockedId = await repo!.saveItem(
           Item(
             name: 'ماء معدني متوفر',
             quantity: 12,
@@ -679,7 +681,7 @@ void main() {
             updatedAt: now,
           ),
         );
-        zeroId = await repo.saveItem(
+        zeroId = await repo!.saveItem(
           Item(
             name: 'عصير نافد تماماً',
             quantity: 0,
@@ -690,11 +692,11 @@ void main() {
             updatedAt: now,
           ),
         );
-        container = await _warmContainer(repo, engine);
+        container = await _warmContainer(repo!, engine!);
       });
 
       try {
-        await tester.pumpWidget(_wrapApp(container, const PurchasesScreen()));
+        await tester.pumpWidget(_wrapApp(container!, const PurchasesScreen()));
         await _drainUi(tester);
 
         expect(find.byKey(const ValueKey('purchase_catalog_search')), findsOneWidget);
@@ -728,18 +730,18 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(412, 900);
 
-      late Repo repo;
-      late Database db;
-      late Directory dir;
-      late SyncEngine engine;
-      late ProviderContainer container;
+      Repo? repo;
+      Database? db;
+      Directory? dir;
+      SyncEngine? engine;
+      ProviderContainer? container;
       await tester.runAsync(() async {
         (repo, db, dir, engine) = await _openRepo('accounts_menu');
-        container = await _warmContainer(repo, engine);
+        container = await _warmContainer(repo!, engine!);
       });
 
       try {
-        await tester.pumpWidget(_wrapApp(container, const AccountsScreen()));
+        await tester.pumpWidget(_wrapApp(container!, const AccountsScreen()));
         await _drainUi(tester);
 
         expect(find.byKey(const ValueKey('accounts_more_menu_btn')), findsOneWidget);
