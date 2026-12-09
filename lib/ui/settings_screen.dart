@@ -3135,7 +3135,7 @@ class _OsReadinessRow extends StatelessWidget {
             ),
           ),
           if (granted)
-            Text(
+            const Text(
               'مفعّل',
               style: TextStyle(
                 fontSize: 11.5,
