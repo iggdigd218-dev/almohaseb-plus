@@ -1535,9 +1535,6 @@ class _ReportView extends ConsumerWidget {
   }) async {
     // (2026-09-24) تحميل موحّد عبر خدمة الخطوط: مصدر واحد، تخزين مؤقت،
     // ورسالة خطأ صريحة إن تعذّر التحميل بدل PDF صامت بلا حروف عربية.
-    final fonts = await PdfFonts.load();
-    final regular = fonts.base;
-    final bold = fonts.bold;
     final cleanTitle = PdfFonts.sanitize(
       context.tr(reportDisplayTitle(tab, selectedCard)),
     );
@@ -1553,6 +1550,9 @@ class _ReportView extends ConsumerWidget {
               .toList(growable: false),
         )
         .toList(growable: false);
+    final fonts = await PdfFonts.load();
+    final regular = fonts.base;
+    final bold = fonts.bold;
 
     final doc = pw.Document(
       // الثيم على المستند نفسه: يضمن الخط العربي لأي صفحة تُضاف لاحقاً

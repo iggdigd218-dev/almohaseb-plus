@@ -187,9 +187,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(find.byType(TxForm), findsNothing);
-      // (تحديث الواجهة 2026-09-19) شاشة العمليات تُفتح من الشريط الجانبي
-      // ببلاطة «سجل الفواتير اليومية» — بعد الحفظ من الرئيسية.
-      final txTile = find.text('سجل الفواتير اليومية');
+      // (تحديث الواجهة) شاشة العمليات تُفتح من شريط التنقل العلوي لسطح المكتب.
+      final txTile = find.byKey(const ValueKey('desktop_nav_transactions'));
       await _waitFor(tester, txTile);
       await tester.ensureVisible(txTile);
       // (إصلاح CI 2026-09-22) pumpAndSettle لا يستقر على آلات CI البطيئة

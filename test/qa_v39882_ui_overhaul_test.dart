@@ -17,8 +17,9 @@ import 'package:nexora_app/core/theme.dart';
 import 'package:nexora_app/core/thermal_invoice_doc.dart';
 import 'package:nexora_app/data/pos_cart.dart';
 import 'package:nexora_app/data/providers.dart';
-import 'package:nexora_app/data/purchase_cart.dart';
 import 'package:nexora_app/data/repository.dart';
+import 'package:nexora_app/data/sync/cloud_control_service.dart';
+import 'package:nexora_app/data/sync/subscription_guard.dart';
 import 'package:nexora_app/data/sync/sync_engine.dart';
 import 'package:nexora_app/ui/accounts_screen.dart';
 import 'package:nexora_app/ui/home_shell.dart';
@@ -63,14 +64,23 @@ Future<(Repo, Database, Directory, SyncEngine)> _openRepo(
   await AppDatabase.migrateToV24(db);
   await AppDatabase.migrateToV25(db);
   await AppDatabase.migrateToV26(db);
+  await AppDatabase.migrateToV27(db);
+  await AppDatabase.migrateToV29(db);
+  await AppDatabase.migrateToV30(db);
+  await AppDatabase.migrateToV31(db);
+  await AppDatabase.migrateToV32(db);
+  await AppDatabase.ensureLatestColumns(db);
   final repo = Repo(databaseProvider: () async => db);
   await repo.initSyncInfra();
-  await repo.saveSettings({
+  final initialSettings = <String, String>{
     'orgName': 'مطعم التجربة',
     'orgAddress': 'صنعاء - شارع حدة',
     'defaultCurrency': 'YER',
     ...extraSettings,
-  });
+  };
+  for (final e in initialSettings.entries) {
+    await repo.setSetting(e.key, e.value);
+  }
   final engine = SyncEngine(repo: repo, dbProvider: () async => db);
   return (repo, db, dir, engine);
 }
@@ -80,25 +90,93 @@ Future<ProviderContainer> _warmContainer(Repo repo, SyncEngine engine) async {
     overrides: [
       repoProvider.overrideWithValue(repo),
       syncEngineProvider.overrideWithValue(engine),
+      subscriptionProvider.overrideWith((ref) async => SubscriptionState.none),
     ],
   );
-  await Future.wait([
-    c.read(settingsProvider.future),
-    c.read(accountsProvider.future),
-    c.read(allAccountsProvider.future),
-    c.read(currenciesProvider.future),
-    c.read(currentUserProvider.future),
-    c.read(effectivePermissionsProvider.future),
-    c.read(itemsProvider.future),
-    c.read(sectionsProvider.future),
-    c.read(itemCategoriesProvider.future),
-    c.read(txPageProvider.future),
-    c.read(reportDataProvider.future),
-    c.read(accountLatestTxDatesProvider.future),
-    c.read(customAccountCategoriesProvider.future),
-    c.read(countsProvider.future),
-  ]);
+  Future<void> warm(String label, Future<Object?> future) async {
+    try {
+      await future.timeout(const Duration(seconds: 5));
+    } catch (e) {
+      debugPrint('[qa_v39882] warm skipped ($label): $e');
+    }
+  }
+
+  await warm('settings', c.read(settingsProvider.future));
+  await warm('currencies', c.read(currenciesProvider.future));
+  await warm('currentUser', c.read(currentUserProvider.future));
+  await warm('isOwner', c.read(isOwnerProvider.future));
+  await warm('effectivePermissions', c.read(effectivePermissionsProvider.future));
+  await warm('canManageGroup', c.read(canManageGroupProvider.future));
+  await warm('googleLinked', c.read(googleLinkedProvider.future));
+  await warm('workspaceMode', c.read(workspaceModeProvider.future));
+  await warm('deviceRole', c.read(deviceRoleProvider.future));
+  await warm('accounts', c.read(accountsProvider.future));
+  await warm('allAccounts', c.read(allAccountsProvider.future));
+  await warm('accountTxCounts', c.read(accountTxCountsProvider.future));
+  await warm('accountLatestTxDates', c.read(accountLatestTxDatesProvider.future));
+  await warm('sections', c.read(sectionsProvider.future));
+  await warm('itemCategories', c.read(itemCategoriesProvider.future));
+  await warm('itemCategoryTree', c.read(itemCategoryTreeProvider.future));
+  await warm('items', c.read(itemsProvider.future));
+  await warm('inventorySummary', c.read(inventorySummaryProvider.future));
+  await warm('summary', c.read(summaryProvider.future));
+  await warm('txPage', c.read(txPageProvider.future));
+  await warm('reportData', c.read(reportDataProvider.future));
+  await warm('counts', c.read(countsProvider.future));
+  await warm('users', c.read(usersProvider.future));
+  await warm('devices', c.read(devicesProvider.future));
+  await warm('ownDeviceName', c.read(ownDeviceNameProvider.future));
+  await warm('ownerDisplayName', c.read(ownerDisplayNameProvider.future));
+  await warm('drawerPhoto', c.read(drawerPhotoProvider.future));
+  await warm('pendingItemConflicts', c.read(pendingItemConflictsProvider.future));
+  await warm('pendingRemindersCount', c.read(pendingRemindersCountProvider.future));
+  await warm('notifications', c.read(notificationsProvider.future));
+  await warm('unreadCount', c.read(unreadCountProvider.future));
+  await warm('unreadChat', c.read(unreadChatProvider.future));
+  await warm('purchaseInvoices', c.read(purchaseInvoicesProvider.future));
+  await warm('expiryAlerts', c.read(expiryAlertsProvider.future));
+  await warm('reminders', c.read(remindersProvider.future));
+  await warm('alerts', c.read(alertsProvider.future));
+  await warm('recentTx', c.read(recentTxProvider.future));
+  await warm('vouchers', c.read(vouchersProvider.future));
+  await warm('subscription', c.read(subscriptionProvider.future));
+  c.read(customAccountCategoriesProvider);
   return c;
+}
+
+Future<void> _drainUi(WidgetTester tester, {int cycles = 3}) async {
+  for (var i = 0; i < cycles; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 60)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _cleanupDbTest(
+  WidgetTester tester, {
+  SyncEngine? engine,
+  ProviderContainer? container,
+  Database? db,
+  Directory? dir,
+}) async {
+  CloudControlService.instance.stop();
+  engine?.stop();
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 120)),
+  );
+  await tester.pump(const Duration(seconds: 15));
+  await tester.runAsync(() async {
+    container?.dispose();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    if (db != null) {
+      await db.close().timeout(const Duration(seconds: 5), onTimeout: () {});
+    }
+    if (dir != null && await dir.exists()) {
+      await dir.delete(recursive: true);
+    }
+  });
 }
 
 Widget _wrapApp(
@@ -155,17 +233,31 @@ void main() {
         PosDraft.electronicProviders,
         const <String>['جيب', 'جوالي', 'ون كاش', 'كريمي', 'حاسب'],
       );
-      final n1 = PosDraftNotifier('ws_test_1');
+      final now = DateTime(2026, 12, 8, 12, 0);
+      final n1 = PosDraftNotifier();
+      n1.addItem(
+        Item(
+          id: 1,
+          name: 'شاورما',
+          sellPrice: 1000,
+          quantity: 5,
+          createdAt: now,
+          updatedAt: now,
+        ),
+        allowNegative: true,
+      );
       n1.setOrderType('takeaway');
-      n1.setPaymentMode('electronic');
+      n1.setPayment('electronic');
       n1.setElectronicProvider('جيب');
+      expect(n1.holdCurrentDraft(), isNotNull);
       await Future<void>.delayed(const Duration(milliseconds: 80));
 
-      final n2 = PosDraftNotifier('ws_test_1');
+      final n2 = PosDraftNotifier();
       await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(n2.resumeDraft(0), isNotNull);
       expect(n2.state.orderType, 'takeaway');
       expect(n2.state.orderTypeLabel, 'سفري');
-      expect(n2.state.paymentMode, 'electronic');
+      expect(n2.state.payment, 'electronic');
       expect(n2.state.electronicProvider, 'جيب');
     });
 
@@ -189,6 +281,8 @@ void main() {
           InvoiceLine(name: 'شاورما عربي', quantity: 3, unitPrice: 1500),
         ],
         orgName: 'مطعم الذواقة',
+        orgPhone: '777000111',
+        footer: 'شكراً لزيارتكم',
         orgAddress: 'شارع الزبيري',
         orgActivity: 'مأكولات',
       );
@@ -226,8 +320,14 @@ void main() {
 
         final txId = await repo.savePurchaseInvoice(
           supplierId: supplierId,
-          lines: [
-            (itemId: -1, itemName: 'جبن كريمي جديد', unit: 'علبة', quantity: 10, unitPrice: 400),
+          lines: const [
+            PurchaseLineInput(
+              itemId: -1,
+              name: 'جبن كريمي جديد',
+              unit: 'علبة',
+              quantity: 10,
+              buyPrice: 400,
+            ),
           ],
           pendingNewItems: [draftItem],
           currency: 'YER',
@@ -304,16 +404,23 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1280, 800);
 
-      final (repo, db, dir, engine) = await _openRepo(
-        'desktop_shell',
-        extraSettings: {'businessActivity': 'مأكولات'},
-      );
-      final container = await _warmContainer(repo, engine);
+      Repo? repo;
+      Database? db;
+      Directory? dir;
+      SyncEngine? engine;
+      ProviderContainer? container;
+      await tester.runAsync(() async {
+        (repo, db, dir, engine) = await _openRepo(
+          'desktop_shell',
+          extraSettings: {'businessActivity': 'مأكولات'},
+        );
+        container = await _warmContainer(repo!, engine!);
+      });
 
       try {
         await tester.pumpWidget(
           UncontrolledProviderScope(
-            container: container,
+            container: container!,
             child: MaterialApp(
               locale: const Locale('ar'),
               supportedLocales: const [Locale('ar')],
@@ -330,8 +437,7 @@ void main() {
             ),
           ),
         );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
+        await _drainUi(tester);
 
         expect(find.byKey(const ValueKey('desktop_top_bar')), findsOneWidget);
         expect(find.byType(NavigationRail), findsNothing);
@@ -339,14 +445,13 @@ void main() {
         expect(scaffold.drawer, isNull);
         expect(tester.takeException(), isNull);
       } finally {
-        engine.stop();
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(seconds: 15));
-        container.dispose();
-        await tester.runAsync(() async {
-          await db.close();
-          await dir.delete(recursive: true);
-        });
+        await _cleanupDbTest(
+          tester,
+          engine: engine,
+          container: container,
+          db: db,
+          dir: dir,
+        );
       }
     });
 
@@ -357,17 +462,22 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1280, 800);
 
-      final (repo, db, dir, engine) = await _openRepo(
-        'desktop_pos',
-        extraSettings: {'businessActivity': 'مأكولات'},
-      );
+      Repo? repo;
+      Database? db;
+      Directory? dir;
+      SyncEngine? engine;
       late int itemId;
+      ProviderContainer? container;
       await tester.runAsync(() async {
+        (repo, db, dir, engine) = await _openRepo(
+          'desktop_pos',
+          extraSettings: {'businessActivity': 'مأكولات'},
+        );
         final now = DateTime.now();
-        final secId = await repo.saveSection(
+        final secId = await repo!.saveSection(
           Section(name: 'سندوتشات', createdAt: now, updatedAt: now),
         );
-        itemId = await repo.saveItem(
+        itemId = await repo!.saveItem(
           Item(
             name: 'زنجر خاص',
             plu: 105,
@@ -377,13 +487,12 @@ void main() {
             updatedAt: now,
           ),
         );
+        container = await _warmContainer(repo!, engine!);
       });
-      final container = await _warmContainer(repo, engine);
 
       try {
-        await tester.pumpWidget(_wrapApp(container, const PosScreen(), theme: AppTheme.restaurantLight()));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpWidget(_wrapApp(container!, const PosScreen(), theme: AppTheme.restaurantLight()));
+        await _drainUi(tester);
 
         expect(find.byKey(const ValueKey('desktop_pos_sections_bar')), findsOneWidget);
         expect(find.byKey(const ValueKey('desktop_pos_tools_column')), findsOneWidget);
@@ -394,14 +503,13 @@ void main() {
         expect(heldSize.height, greaterThan(heldSize.width));
         expect(tester.takeException(), isNull);
       } finally {
-        engine.stop();
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(seconds: 15));
-        container.dispose();
-        await tester.runAsync(() async {
-          await db.close();
-          await dir.delete(recursive: true);
-        });
+        await _cleanupDbTest(
+          tester,
+          engine: engine,
+          container: container,
+          db: db,
+          dir: dir,
+        );
       }
     });
 
@@ -412,51 +520,66 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(412, 915);
 
-      final (repo, db, dir, engine) = await _openRepo(
-        'mobile_pos',
-        extraSettings: {'businessActivity': 'مأكولات'},
-      );
-      final container = await _warmContainer(repo, engine);
+      Repo? repo;
+      Database? db;
+      Directory? dir;
+      SyncEngine? engine;
+      ProviderContainer? container;
+      await tester.runAsync(() async {
+        (repo, db, dir, engine) = await _openRepo(
+          'mobile_pos',
+          extraSettings: {'businessActivity': 'مأكولات'},
+        );
+        container = await _warmContainer(repo!, engine!);
+      });
 
       try {
         await tester.pumpWidget(
           _wrapApp(
-            container,
-            PosScreen(onOpenDrawer: () {}),
+            container!,
+            const PosScreen(),
             theme: AppTheme.restaurantLight(),
           ),
         );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
+        await _drainUi(tester);
 
         final menuPos = tester.getCenter(find.byKey(const ValueKey('pos_main_menu_btn')));
         final retPos = tester.getCenter(find.byKey(const ValueKey('pos_returns_history_btn')));
         expect((menuPos.dy - retPos.dy).abs(), lessThan(8));
 
-        expect(find.byKey(const ValueKey('pos_order_type_takeaway')), findsOneWidget);
-        expect(find.byKey(const ValueKey('pos_order_type_dine_in')), findsOneWidget);
-        await tester.tap(find.byKey(const ValueKey('pos_order_type_takeaway')));
+        await tester.tap(find.text('عرض السلة (0)'));
         await tester.pump();
-        expect(container.read(posDraftProvider).orderType, 'takeaway');
+        await tester.pump(const Duration(milliseconds: 300));
 
-        await tester.tap(find.byKey(const ValueKey('pos_pay_electronic')));
+        final takeawayBtn = find.byKey(const ValueKey('pos_order_type_takeaway'));
+        expect(takeawayBtn, findsOneWidget);
+        expect(find.byKey(const ValueKey('pos_order_type_dine_in')), findsOneWidget);
+        await tester.ensureVisible(takeawayBtn);
+        await tester.tap(takeawayBtn);
+        await tester.pump();
+        expect(container!.read(posDraftProvider).orderType, 'takeaway');
+
+        final epayBtn = find.byKey(const ValueKey('pos_pay_electronic'));
+        await tester.ensureVisible(epayBtn);
+        await tester.tap(epayBtn);
         await tester.pump();
         for (final ch in PosDraft.electronicProviders) {
           expect(find.byKey(ValueKey('pos_elec_$ch')), findsOneWidget);
         }
-        await tester.tap(find.byKey(const ValueKey('pos_elec_كريمي')));
+        final kuraimiBtn = find.byKey(const ValueKey('pos_elec_كريمي'));
+        await tester.ensureVisible(kuraimiBtn);
+        await tester.tap(kuraimiBtn);
         await tester.pump();
-        expect(container.read(posDraftProvider).electronicProvider, 'كريمي');
+        expect(container!.read(posDraftProvider).electronicProvider, 'كريمي');
         expect(tester.takeException(), isNull);
       } finally {
-        engine.stop();
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(seconds: 15));
-        container.dispose();
-        await tester.runAsync(() async {
-          await db.close();
-          await dir.delete(recursive: true);
-        });
+        await _cleanupDbTest(
+          tester,
+          engine: engine,
+          container: container,
+          db: db,
+          dir: dir,
+        );
       }
     });
 
@@ -487,6 +610,7 @@ void main() {
                 name: 'المالك',
                 role: UserRole.admin,
                 createdAt: now,
+                updatedAt: now,
               ),
             ),
           ),
@@ -494,13 +618,13 @@ void main() {
           currenciesProvider.overrideWith((ref) => Future.value(kDefaultCurrencies)),
           txPageProvider.overrideWith(
             (ref) => Future.value(
-              TxPage(
-                items: const [],
-                accounts: const {},
-                totals: const {},
-                count: 0,
-                itemsSummaryByTxId: const {},
-                executorByTxId: const {},
+              const TxPage(
+                items: [],
+                accounts: {},
+                inflowByCurrency: {},
+                outflowByCurrency: {},
+                itemsSummaryByTxId: {},
+                executorByTxId: {},
               ),
             ),
           ),
@@ -530,18 +654,23 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(412, 900);
 
-      final (repo, db, dir, engine) = await _openRepo(
-        'purchases_ui',
-        extraSettings: {'businessActivity': 'سوبرماركت'},
-      );
+      Repo? repo;
+      Database? db;
+      Directory? dir;
+      SyncEngine? engine;
       late int zeroId;
       late int stockedId;
+      ProviderContainer? container;
       await tester.runAsync(() async {
+        (repo, db, dir, engine) = await _openRepo(
+          'purchases_ui',
+          extraSettings: {'businessActivity': 'سوبرماركت'},
+        );
         final now = DateTime.now();
-        final secId = await repo.saveSection(
+        final secId = await repo!.saveSection(
           Section(name: 'مشروبات', createdAt: now, updatedAt: now),
         );
-        stockedId = await repo.saveItem(
+        stockedId = await repo!.saveItem(
           Item(
             name: 'ماء معدني متوفر',
             quantity: 12,
@@ -552,7 +681,7 @@ void main() {
             updatedAt: now,
           ),
         );
-        zeroId = await repo.saveItem(
+        zeroId = await repo!.saveItem(
           Item(
             name: 'عصير نافد تماماً',
             quantity: 0,
@@ -563,13 +692,12 @@ void main() {
             updatedAt: now,
           ),
         );
+        container = await _warmContainer(repo!, engine!);
       });
-      final container = await _warmContainer(repo, engine);
 
       try {
-        await tester.pumpWidget(_wrapApp(container, const PurchasesScreen()));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpWidget(_wrapApp(container!, const PurchasesScreen()));
+        await _drainUi(tester);
 
         expect(find.byKey(const ValueKey('purchase_catalog_search')), findsOneWidget);
         expect(find.byKey(const ValueKey('purchase_new_item_btn')), findsOneWidget);
@@ -585,14 +713,13 @@ void main() {
         expect(zeroY, lessThan(stockedY));
         expect(tester.takeException(), isNull);
       } finally {
-        engine.stop();
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(seconds: 15));
-        container.dispose();
-        await tester.runAsync(() async {
-          await db.close();
-          await dir.delete(recursive: true);
-        });
+        await _cleanupDbTest(
+          tester,
+          engine: engine,
+          container: container,
+          db: db,
+          dir: dir,
+        );
       }
     });
 
@@ -603,13 +730,19 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(412, 900);
 
-      final (repo, db, dir, engine) = await _openRepo('accounts_menu');
-      final container = await _warmContainer(repo, engine);
+      Repo? repo;
+      Database? db;
+      Directory? dir;
+      SyncEngine? engine;
+      ProviderContainer? container;
+      await tester.runAsync(() async {
+        (repo, db, dir, engine) = await _openRepo('accounts_menu');
+        container = await _warmContainer(repo!, engine!);
+      });
 
       try {
-        await tester.pumpWidget(_wrapApp(container, const AccountsScreen()));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpWidget(_wrapApp(container!, const AccountsScreen()));
+        await _drainUi(tester);
 
         expect(find.byKey(const ValueKey('accounts_more_menu_btn')), findsOneWidget);
         expect(find.byKey(const ValueKey('accounts_add_btn')), findsNothing);
@@ -623,17 +756,22 @@ void main() {
         expect(find.text('ترتيب حسب'), findsOneWidget);
         expect(find.text('بحث'), findsOneWidget);
         expect(find.text('إضافة تصنيف جديد'), findsOneWidget);
-        expect(find.text('إضافة حساب جديد'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(PopupMenuItem<String>),
+            matching: find.text('إضافة حساب جديد'),
+          ),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
       } finally {
-        engine.stop();
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(seconds: 15));
-        container.dispose();
-        await tester.runAsync(() async {
-          await db.close();
-          await dir.delete(recursive: true);
-        });
+        await _cleanupDbTest(
+          tester,
+          engine: engine,
+          container: container,
+          db: db,
+          dir: dir,
+        );
       }
     });
 

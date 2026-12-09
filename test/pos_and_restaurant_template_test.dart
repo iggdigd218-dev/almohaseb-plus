@@ -491,9 +491,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.byType(RestaurantSectionsStrip), findsOneWidget);
+      expect(find.byKey(const ValueKey('desktop_pos_sections_bar')), findsOneWidget);
       expect(find.byType(RestaurantPosItemsGrid), findsOneWidget);
-      expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
+      expect(find.byKey(const ValueKey('desktop_pos_tools_column')), findsOneWidget);
+      expect(find.byIcon(Icons.menu_rounded), findsNothing);
       // شريط رأس سطح المكتب في المطاعم لا يعرض أزرار تعليق/سجل/ملخص/نقطة البيع الإضافية
       expect(find.text('نقطة البيع'), findsNothing);
       expect(find.text('سجل المبيعات'), findsNothing);

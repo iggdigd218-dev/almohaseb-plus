@@ -1084,7 +1084,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                       colorHex: sections[i].colorHex,
                       iconKey: sections[i].iconKey,
                       fallbackSeed: sections[i].id ?? i,
-                    ),
+                    ).foreground,
                     dark: dark,
                     onTap: () =>
                         setState(() => _selectedSectionId = sections[i].id),

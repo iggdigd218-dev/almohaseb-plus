@@ -1014,7 +1014,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                         colorHex: sec.colorHex,
                         iconKey: sec.iconKey,
                         fallbackSeed: sec.id ?? i,
-                      )
+                      ).foreground
                     : secColors[i % secColors.length];
                 return buildChip(
                   chipKey: ValueKey('desktop_sec_${sec.id}'),
@@ -4094,14 +4094,29 @@ class _PosScreenState extends ConsumerState<PosScreen>
                       children: [
                       Row(
                         children: [
-                          const Text(
-                            'إتمام الفاتورة 🛒',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
+                          const Expanded(
+                            child: Text(
+                              'إتمام الفاتورة 🛒',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                          const Spacer(),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.close, size: 20),
+                            onPressed: () => Navigator.pop(context),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
                           // زر فاتورة جديدة (+): يعلّق الفاتورة الحالية تلقائياً ويفتح سلة جديدة فارغة
                           FilledButton.tonalIcon(
                             style: FilledButton.styleFrom(
@@ -4126,7 +4141,6 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             icon: const Icon(Icons.add_circle_outline_rounded, size: 15),
                             label: const Text('فاتورة جديدة (+)'),
                           ),
-                          const SizedBox(width: 6),
                           // زر / شارة الفواتير المعلقة ⏸️ المعلقة (X)
                           OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(
@@ -4146,12 +4160,6 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             },
                             icon: const Icon(Icons.pause_circle_outline_rounded, size: 15),
                             label: Text('⏸️ المعلقة ($heldCount)'),
-                          ),
-                          const SizedBox(width: 2),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.close, size: 20),
-                            onPressed: () => Navigator.pop(context),
                           ),
                         ],
                       ),
@@ -5145,7 +5153,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
           description: 'فاتورة نقدية مدفوعة رقم #$refNum',
           reference: refNum,
           notes:
-              '${orderTypeLine}اسم العميل: $cashCustomerName\nطريقة الدفع: مدفوع نقداً\nالمبلغ المدفوع: ${Fmt.money(_netTotal)} ${cur.symbol}\nالمتبقي: 0.00 ${cur.symbol}$discountNote$supNote',
+              '$orderTypeLineاسم العميل: $cashCustomerName\nطريقة الدفع: مدفوع نقداً\nالمبلغ المدفوع: ${Fmt.money(_netTotal)} ${cur.symbol}\nالمتبقي: 0.00 ${cur.symbol}$discountNote$supNote',
           createdByUserId: creatorId,
           cashierName: cashierName,
           createdAt: now,
@@ -5168,7 +5176,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
           description: 'فاتورة إلكترونية ($provider) رقم #$refNum',
           reference: refNum,
           notes:
-              '${orderTypeLine}اسم العميل: $cashCustomerName\nطريقة الدفع: الدفع الإلكتروني ($provider)\n[PAY_CHANNEL:$provider]\nالمبلغ المدفوع: ${Fmt.money(_netTotal)} ${cur.symbol}\nالمتبقي: 0.00 ${cur.symbol}$discountNote$supNote',
+              '$orderTypeLineاسم العميل: $cashCustomerName\nطريقة الدفع: الدفع الإلكتروني ($provider)\n[PAY_CHANNEL:$provider]\nالمبلغ المدفوع: ${Fmt.money(_netTotal)} ${cur.symbol}\nالمتبقي: 0.00 ${cur.symbol}$discountNote$supNote',
           createdByUserId: creatorId,
           cashierName: cashierName,
           createdAt: now,
@@ -5187,7 +5195,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
           description: 'فاتورة مبيعات آجلة',
           reference: refNum,
           notes:
-              '${orderTypeLine}طريقة الدفع: آجل (على الحساب)\nالمبلغ المدفوع: 0.00 ${cur.symbol}\nالمبلغ المتبقي: ${Fmt.money(_netTotal)} ${cur.symbol}$discountNote$supNote',
+              '$orderTypeLineطريقة الدفع: آجل (على الحساب)\nالمبلغ المدفوع: 0.00 ${cur.symbol}\nالمبلغ المتبقي: ${Fmt.money(_netTotal)} ${cur.symbol}$discountNote$supNote',
           createdByUserId: creatorId,
           cashierName: cashierName,
           createdAt: now,
@@ -5211,7 +5219,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
               'فاتورة مبيعات جزئية (إجمالي ${Fmt.money(_netTotal)} ${cur.symbol} — مدفوع ${Fmt.money(paid)} ${cur.symbol} — متبقي ${Fmt.money(remainder)} ${cur.symbol})',
           reference: refNum,
           notes:
-              '${orderTypeLine}طريقة الدفع: جزئي (مقدم + آجل)\nالمبلغ المدفوع: ${Fmt.money(paid)} ${cur.symbol}\nالمبلغ المتبقي: ${Fmt.money(remainder)} ${cur.symbol}$discountNote$supNote',
+              '$orderTypeLineطريقة الدفع: جزئي (مقدم + آجل)\nالمبلغ المدفوع: ${Fmt.money(paid)} ${cur.symbol}\nالمبلغ المتبقي: ${Fmt.money(remainder)} ${cur.symbol}$discountNote$supNote',
           createdByUserId: creatorId,
           cashierName: cashierName,
           createdAt: now,

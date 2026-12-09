@@ -12199,13 +12199,12 @@ class Repo {
             plu: nextPlu,
             sectionId: secId,
             quantity: 0.0,
-            createdAt: nowDt,
-            updatedAt: nowDt,
           );
           final itemMap = toInsert.toMap()
             ..['id'] = realItemId
-            ..['workspace_id'] = requireWorkspaceId
-            ..['sync_state'] = syncState;
+            ..['created_at'] = now
+            ..['updated_at'] = now
+            ..['workspace_id'] = requireWorkspaceId;
           await txn.insert('items', itemMap);
           try {
             final effectiveWs = (_workspaceId ?? '').trim().isEmpty

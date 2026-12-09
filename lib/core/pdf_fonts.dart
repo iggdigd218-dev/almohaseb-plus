@@ -113,8 +113,11 @@ class PdfFonts {
         .replaceAll('←', ' - ')
         // إزالة كافة الرموز التعبيرية والأيقونات الهندسية غير المدعومة في خط NotoNaskhArabic لمنع ظهور ☒
         .replaceAll(
-          RegExp('[\u2190-\u21FF\u2300-\u23FF\u25A0-\u27BF\u2B00-\u2BFF'
-              '\uFE00-\uFE0F\uFFFD\uE000-\uF8FF\u{10000}-\u{10FFFF}]', unicode: true),
+          RegExp(
+            r'[\u2190-\u21FF\u2300-\u23FF\u25A0-\u27BF\u2B00-\u2BFF'
+            r'\uFE00-\uFE0F\uFFFD\uE000-\uF8FF\u{10000}-\u{10FFFF}]',
+            unicode: true,
+          ),
           '',
         )
         .replaceAll(RegExp(r'[ \t]{2,}'), ' ')
