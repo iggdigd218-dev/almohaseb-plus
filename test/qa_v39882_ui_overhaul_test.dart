@@ -157,38 +157,32 @@ void main() {
         PosDraft.electronicProviders,
         const <String>['جيب', 'جوالي', 'ون كاش', 'كريمي', 'حاسب'],
       );
-      final prevWs = AppDatabase.activeWorkspaceId;
-      AppDatabase.activeWorkspaceId = 'ws_test_1';
-      try {
-        final now = DateTime(2026, 12, 8, 12, 0);
-        final n1 = PosDraftNotifier();
-        n1.addItem(
-          Item(
-            id: 1,
-            name: 'شاورما',
-            sellPrice: 1000,
-            quantity: 5,
-            createdAt: now,
-            updatedAt: now,
-          ),
-          allowNegative: true,
-        );
-        n1.setOrderType('takeaway');
-        n1.setPayment('electronic');
-        n1.setElectronicProvider('جيب');
-        expect(n1.holdCurrentDraft(), isNotNull);
-        await Future<void>.delayed(const Duration(milliseconds: 80));
+      final now = DateTime(2026, 12, 8, 12, 0);
+      final n1 = PosDraftNotifier();
+      n1.addItem(
+        Item(
+          id: 1,
+          name: 'شاورما',
+          sellPrice: 1000,
+          quantity: 5,
+          createdAt: now,
+          updatedAt: now,
+        ),
+        allowNegative: true,
+      );
+      n1.setOrderType('takeaway');
+      n1.setPayment('electronic');
+      n1.setElectronicProvider('جيب');
+      expect(n1.holdCurrentDraft(), isNotNull);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
 
-        final n2 = PosDraftNotifier();
-        await Future<void>.delayed(const Duration(milliseconds: 80));
-        expect(n2.resumeDraft(0), isNotNull);
-        expect(n2.state.orderType, 'takeaway');
-        expect(n2.state.orderTypeLabel, 'سفري');
-        expect(n2.state.payment, 'electronic');
-        expect(n2.state.electronicProvider, 'جيب');
-      } finally {
-        AppDatabase.activeWorkspaceId = prevWs;
-      }
+      final n2 = PosDraftNotifier();
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(n2.resumeDraft(0), isNotNull);
+      expect(n2.state.orderType, 'takeaway');
+      expect(n2.state.orderTypeLabel, 'سفري');
+      expect(n2.state.payment, 'electronic');
+      expect(n2.state.electronicProvider, 'جيب');
     });
 
     test('ThermalInvoiceDoc includes orderType and electronic channel cleanly', () async {
