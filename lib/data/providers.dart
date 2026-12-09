@@ -14,6 +14,8 @@ import '../core/media_paths.dart';
 import '../core/models.dart';
 import '../core/rbac.dart';
 import 'repository.dart';
+import 'daily_harvest_service.dart';
+import 'shift_service.dart';
 import 'device_license.dart';
 import 'sync/subscription_guard.dart';
 import 'sync/sync_engine.dart';
@@ -54,10 +56,22 @@ final settingsProvider = FutureProvider<Map<String, String>>((ref) async {
 /// مفتاح الإعداد الذي يتحكم في إظهار/تفعيل «وضع المحاسبة» لنشاط المطاعم والمأكولات.
 const String kRestaurantAccountingModeKey = 'restaurant.accountingMode';
 
+/// مفتاح تفعيل طباعة فواتير الأقسام المقسّمة + الفاتورة المجمّعة في المطاعم والكافيهات.
+const String kRestaurantSplitPrintBySectionKey = 'restaurant.splitPrintBySection';
+
+/// مفتاح ترتيب طباعة فواتير الأقسام ('sections_first' أو 'customer_first').
+const String kRestaurantSplitPrintOrderKey = 'restaurant.splitPrintOrder';
+
 /// هل النشاط التجاري الحالي ينتمي لقالب المطاعم والكافيهات والمأكولات؟
 final isRestaurantActivityProvider = Provider<bool>((ref) {
   final st = ref.watch(settingsProvider).valueOrNull;
   return isRestaurantBusinessActivity(st?['businessActivity']);
+});
+
+/// هل يدعم النشاط التجاري الحالي نظام الوحدات المتعددة ومعامل التحويل؟
+final supportsMultiUnitProvider = Provider<bool>((ref) {
+  final st = ref.watch(settingsProvider).valueOrNull;
+  return supportsMultiUnitBusinessActivity(st?['businessActivity']);
 });
 
 /// هل «وضع المحاسبة» مفعّل؟
@@ -1228,6 +1242,40 @@ final effectivePermissionsProvider =
   ref.watch(refreshProvider);
   ref.watch(currentUserProvider);
   return ref.watch(repoProvider).effectivePermissions();
+});
+
+/// قائمة المستخدمين المخصصين أو المتاحين للجهاز الحالي.
+final deviceUsersProvider = FutureProvider<List<AppUser>>((ref) async {
+  ref.watch(refreshProvider);
+  return ref.watch(repoProvider).usersForDevice();
+});
+
+/// الوردية المفتوحة الحالية للمشغّل النشط على هذا الجهاز.
+final activeShiftProvider = FutureProvider<WorkShift?>((ref) async {
+  ref.watch(refreshProvider);
+  final repo = ref.read(repoProvider);
+  final user = await ref.watch(currentUserProvider.future);
+  if (user == null) return null;
+  final db = await repo.database;
+  return ShiftService.ensureOpenShift(
+    db,
+    workspaceId: repo.requireWorkspaceId,
+    deviceId: repo.deviceId ?? '',
+    user: user,
+  );
+});
+
+/// سجل الورديات الأخيرة في المنشأة.
+final shiftsHistoryProvider = FutureProvider<List<WorkShift>>((ref) async {
+  ref.watch(refreshProvider);
+  final repo = ref.read(repoProvider);
+  return ShiftService.listShifts(repo, limit: 80);
+});
+
+/// إعدادات إشعار المبيعات اليومية ونهاية الدوام.
+final dailyNotifyConfigProvider = FutureProvider<DailyNotifyConfig>((ref) async {
+  ref.watch(refreshProvider);
+  return DailyHarvestService.loadConfig(ref.read(repoProvider));
 });
 
 // ---------- شاشة العمليات المتزامنة ----------

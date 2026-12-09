@@ -249,6 +249,7 @@ class SnapshotApply {
         'conversations',
         'messages',
         'users',
+        'work_shifts',
         'trash',
         'activity',
         'sync_queue',

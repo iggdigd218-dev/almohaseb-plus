@@ -5164,6 +5164,30 @@ Future<Item?> openDraftItemForm(
   );
 }
 
+class _UnitRowControllers {
+  final TextEditingController nameCtrl;
+  final TextEditingController factorCtrl;
+  final TextEditingController priceCtrl;
+  final TextEditingController barcodeCtrl;
+
+  _UnitRowControllers({
+    String name = '',
+    String factor = '',
+    String price = '',
+    String barcode = '',
+  })  : nameCtrl = TextEditingController(text: name),
+        factorCtrl = TextEditingController(text: factor),
+        priceCtrl = TextEditingController(text: price),
+        barcodeCtrl = TextEditingController(text: barcode);
+
+  void dispose() {
+    nameCtrl.dispose();
+    factorCtrl.dispose();
+    priceCtrl.dispose();
+    barcodeCtrl.dispose();
+  }
+}
+
 class _ItemForm extends ConsumerStatefulWidget {
   final Item? item;
   final int? presetSectionId;
@@ -5189,6 +5213,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
   late final TextEditingController _qty;
   late final TextEditingController _min;
   late final TextEditingController _notes;
+  final List<_UnitRowControllers> _unitRows = <_UnitRowControllers>[];
   int? _categoryId;
   int? _sectionId;
   String? _image;
@@ -5219,6 +5244,16 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
     _qty = TextEditingController(text: i == null ? '' : _n(i.quantity));
     _min = TextEditingController(text: i == null ? '' : _n(i.minQuantity));
     _notes = TextEditingController(text: i?.notes ?? '');
+    for (final u in (i?.units ?? const <ItemUnit>[])) {
+      _unitRows.add(
+        _UnitRowControllers(
+          name: u.name,
+          factor: _n(u.normalizedFactor),
+          price: _fmtNum(u.sellPrice),
+          barcode: u.barcode,
+        ),
+      );
+    }
     for (final c in [_buy, _sell]) {
       c.addListener(() => setState(() {}));
     }
@@ -5253,7 +5288,51 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
     for (final c in [_name, _sku, _unit, _buy, _sell, _qty, _min, _notes]) {
       c.dispose();
     }
+    for (final row in _unitRows) {
+      row.dispose();
+    }
     super.dispose();
+  }
+
+  void _addUnitRow() {
+    setState(() {
+      _unitRows.add(_UnitRowControllers());
+    });
+  }
+
+  void _removeUnitRow(int index) {
+    if (index < 0 || index >= _unitRows.length) return;
+    final removed = _unitRows[index];
+    setState(() {
+      _unitRows.removeAt(index);
+    });
+    removed.dispose();
+  }
+
+  Future<void> _generateUnitBarcode(int index) async {
+    if (index < 0 || index >= _unitRows.length) return;
+    final localUsed = <String>{
+      if (_sku.text.trim().isNotEmpty) _sku.text.trim().toLowerCase(),
+      for (var k = 0; k < _unitRows.length; k++)
+        if (k != index && _unitRows[k].barcodeCtrl.text.trim().isNotEmpty)
+          _unitRows[k].barcodeCtrl.text.trim().toLowerCase(),
+    };
+    var code = await ref
+        .read(repoProvider)
+        .generateUniqueItemBarcode();
+    var tries = 0;
+    while (localUsed.contains(code.toLowerCase()) && tries < 20) {
+      tries++;
+      final ms = (DateTime.now().microsecondsSinceEpoch + index * 37 + tries)
+          .toString()
+          .padLeft(8, '0');
+      code = '63${ms.substring(ms.length - 10)}';
+    }
+    if (!mounted || index >= _unitRows.length) return;
+    setState(() {
+      _unitRows[index].barcodeCtrl.text = code;
+      _error = null;
+    });
   }
 
   double get _buyV => Fmt.parseAmount(_buy.text) ?? 0;
@@ -5291,6 +5370,8 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
 
   Future<void> _save() async {
     final isRestaurant = ref.read(isRestaurantActivityProvider);
+    final supportsMultiUnit =
+        !isRestaurant && ref.read(supportsMultiUnitProvider);
     // (3.98.39) الحقول الإجبارية أربعة فقط: الاسم، سعر الشراء، سعر البيع،
     // الكمية. الباركود/الفئة/الوحدة/حد التنبيه/الملاحظات اختيارية تماماً
     // ولا يجوز أن تمنع الحفظ أو تُنتج «تعارض بيانات» عند تركها فارغة.
@@ -5321,6 +5402,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
     }
     double parsedQty = widget.item?.quantity ?? 0;
     String rawSku = widget.item?.sku ?? '';
+    final parsedUnits = <ItemUnit>[];
     if (!isRestaurant) {
       // سعر الشراء: مطلوب كتابته، ويُقبل الصفر (تكلفة غير معروفة/هدية).
       if (_buy.text.trim().isEmpty || Fmt.parseAmount(_buy.text) == null) {
@@ -5371,6 +5453,69 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
           return;
         }
       }
+
+      if (supportsMultiUnit && _unitRows.isNotEmpty) {
+        final seenNames = <String>{};
+        final seenBarcodes = <String>{
+          if (rawSku.isNotEmpty) rawSku.toLowerCase(),
+        };
+        for (var idx = 0; idx < _unitRows.length; idx++) {
+          final row = _unitRows[idx];
+          final uName = row.nameCtrl.text.trim();
+          final uFactor = Fmt.parseAmount(row.factorCtrl.text);
+          final uPrice = Fmt.parseAmount(row.priceCtrl.text);
+          final uBarcode = row.barcodeCtrl.text.trim();
+          if (uName.isEmpty) {
+            final msg = 'يرجى كتابة اسم الوحدة في وحدة التعبئة رقم ${idx + 1}';
+            setState(() => _error = msg);
+            showSnack(context, msg, error: true);
+            return;
+          }
+          if (!seenNames.add(uName.toLowerCase())) {
+            final msg = 'اسم وحدة التعبئة «$uName» مكرر داخل نفس الصنف';
+            setState(() => _error = msg);
+            showSnack(context, msg, error: true);
+            return;
+          }
+          if (uFactor == null || !uFactor.isFinite || uFactor <= 1.0001) {
+            final msg = 'أدخل عدد الحبات داخل وحدة «$uName» يدوياً (أكبر من 1)';
+            setState(() => _error = msg);
+            showSnack(context, msg, error: true);
+            return;
+          }
+          if (row.priceCtrl.text.trim().isEmpty || uPrice == null || uPrice < 0) {
+            final msg = 'يرجى إدخال سعر بيع صحيح لوحدة «$uName»';
+            setState(() => _error = msg);
+            showSnack(context, msg, error: true);
+            return;
+          }
+          if (uBarcode.isNotEmpty) {
+            final numBc = int.tryParse(uBarcode);
+            if (uBarcode.length < 5 || (numBc != null && numBc < 10000)) {
+              final msg =
+                  'باركود وحدة «$uName» يجب أن يكون 5 خانات فأكثر (من 10000 فما فوق)';
+              setState(() => _error = msg);
+              showSnack(context, msg, error: true);
+              return;
+            }
+            if (!seenBarcodes.add(uBarcode.toLowerCase())) {
+              final msg =
+                  'باركود «$uBarcode» مكرر مع الباركود الأساسي أو وحدة أخرى';
+              setState(() => _error = msg);
+              showSnack(context, msg, error: true);
+              return;
+            }
+          }
+          parsedUnits.add(
+            ItemUnit(
+              name: uName,
+              conversionFactor: uFactor,
+              sellPrice: uPrice,
+              barcode: uBarcode,
+            ),
+          );
+        }
+      }
     }
 
     final repo = ref.read(repoProvider);
@@ -5416,6 +5561,9 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
           ? (keepLegacyCategory ? base.category : 'عام')
           : (category?.name ?? 'عام'),
       notes: _notes.text.trim(),
+      units: supportsMultiUnit
+          ? parsedUnits
+          : (base?.units ?? const <ItemUnit>[]),
     );
     if (widget.draftOnly) {
       final tempId = -DateTime.now().microsecondsSinceEpoch;
@@ -5990,10 +6138,16 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                     flex: 3,
                     child: TextField(
                       controller: _unit,
-                      decoration: const InputDecoration(
-                        labelText: 'الوحدة',
+                      decoration: InputDecoration(
+                        labelText: ref.watch(supportsMultiUnitProvider)
+                            ? 'الوحدة الصغرى'
+                            : 'الوحدة',
+                        helperText: ref.watch(supportsMultiUnitProvider)
+                            ? 'معامل التحويل = 1'
+                            : null,
+                        helperStyle: const TextStyle(fontSize: 9.5),
                         isDense: true,
-                        contentPadding: EdgeInsets.symmetric(
+                        contentPadding: const EdgeInsets.symmetric(
                           horizontal: 10,
                           vertical: 10,
                         ),
@@ -6187,6 +6341,251 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                 ],
               ),
             const SizedBox(height: 8),
+            if (!isRestaurant && ref.watch(supportsMultiUnitProvider)) ...[
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.surface2Of(context),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.borderOf(context)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.layers_outlined,
+                          size: 17,
+                          color: AppColors.primaryOf(context),
+                        ),
+                        const SizedBox(width: 6),
+                        const Expanded(
+                          child: Text(
+                            'وحدات التعبئة الإضافية',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        FilledButton.tonalIcon(
+                          key: const ValueKey('add_item_unit_btn'),
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                          ),
+                          onPressed: _addUnitRow,
+                          icon: const Icon(Icons.add_rounded, size: 16),
+                          label: const Text(
+                            '+ إضافة وحدة تعبئة',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_unitRows.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'اختياري: أضف باكت أو كرتون مع عدد الحبات وسعر البيع وباركود مستقل لكل وحدة (المخزون يُحسب بالوحدة الصغرى دائماً).',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: AppColors.text2Of(context),
+                          ),
+                        ),
+                      )
+                    else ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4, bottom: 6),
+                        child: Text(
+                          'تُخصم الحركات من المخزون بالوحدة الصغرى (${_unit.text.trim().isEmpty ? 'حبة' : _unit.text.trim()})؛ أي تعديل لاحق للمعامل يسري على الحركات الجديدة فقط.',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: AppColors.text2Of(context),
+                          ),
+                        ),
+                      ),
+                      for (var ui = 0; ui < _unitRows.length; ui++)
+                        Container(
+                          key: ValueKey('item_unit_row_$ui'),
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceOf(context),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: AppColors.borderOf(context),
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    flex: 5,
+                                    child: TextField(
+                                      controller: _unitRows[ui].nameCtrl,
+                                      decoration: const InputDecoration(
+                                        labelText: 'اسم الوحدة (باكت/كرتون)',
+                                        isDense: true,
+                                        contentPadding: EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 9,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    flex: 4,
+                                    child: TextField(
+                                      controller: _unitRows[ui].factorCtrl,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                      decoration: InputDecoration(
+                                        labelText:
+                                            'عدد ${_unit.text.trim().isEmpty ? 'الحبات' : _unit.text.trim()}',
+                                        hintText: 'يدوياً',
+                                        isDense: true,
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 9,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'حذف الوحدة',
+                                    visualDensity: VisualDensity.compact,
+                                    icon: Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 18,
+                                      color: AppColors.dangerOf(context),
+                                    ),
+                                    onPressed: () => _removeUnitRow(ui),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    flex: 4,
+                                    child: TextField(
+                                      controller: _unitRows[ui].priceCtrl,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                      inputFormatters: const [
+                                        ThousandsFormatter(),
+                                      ],
+                                      decoration: const InputDecoration(
+                                        labelText: 'سعر بيع الوحدة',
+                                        isDense: true,
+                                        contentPadding: EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 9,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    flex: 6,
+                                    child: TextField(
+                                      controller: _unitRows[ui].barcodeCtrl,
+                                      decoration: InputDecoration(
+                                        labelText: 'باركود الوحدة (اختياري)',
+                                        isDense: true,
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 9,
+                                        ),
+                                        suffixIconConstraints:
+                                            const BoxConstraints(
+                                          minWidth: 52,
+                                          minHeight: 28,
+                                        ),
+                                        suffixIcon: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            IconButton(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              padding: EdgeInsets.zero,
+                                              constraints: const BoxConstraints(
+                                                minWidth: 26,
+                                                minHeight: 26,
+                                              ),
+                                              tooltip: 'توليد باركود للوحدة',
+                                              icon: Icon(
+                                                Icons.add_circle_outline,
+                                                size: 17,
+                                                color: AppColors.primaryOf(
+                                                  context,
+                                                ),
+                                              ),
+                                              onPressed: () =>
+                                                  _generateUnitBarcode(ui),
+                                            ),
+                                            IconButton(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              padding: EdgeInsets.zero,
+                                              constraints: const BoxConstraints(
+                                                minWidth: 26,
+                                                minHeight: 26,
+                                              ),
+                                              tooltip: 'مسح باركود الوحدة',
+                                              icon: const Icon(
+                                                Icons.barcode_reader,
+                                                size: 17,
+                                              ),
+                                              onPressed: () async {
+                                                final code = await scanBarcode(
+                                                  context,
+                                                );
+                                                if (code != null &&
+                                                    code.isNotEmpty &&
+                                                    mounted &&
+                                                    ui < _unitRows.length) {
+                                                  setState(() {
+                                                    _unitRows[ui]
+                                                        .barcodeCtrl
+                                                        .text = code;
+                                                    _error = null;
+                                                  });
+                                                }
+                                              },
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
             if (!_isElectronicsActivity && !isRestaurant) ...[
             // ══ حقل اختياري ومختصر لتاريخ الصلاحية (لا يثقل الأصناف بدون صلاحية) ══
             InkWell(

@@ -2326,7 +2326,7 @@ async function startServer() {
       const resolveModel = (m: string): string => {
         if (m === 'gemini-3.1-flash-lite' || m === 'fast') return 'gemini-3.1-flash-lite';
         if (m === 'gemini-3.1-pro-preview' || m === 'pro') return 'gemini-3.1-pro-preview';
-        return 'gemini-3.8-flash';
+        return 'gemini-4-hydrogen';
       };
 
       const targetModel = resolveModel(String(requestedModel));
@@ -2355,9 +2355,9 @@ async function startServer() {
         const response = await chat.sendMessage({ message: message.trim() });
         replyText = response.text || '';
       } catch (primaryErr: any) {
-        // If gemini-3.1-pro-preview fails on a standard key, gracefully fall back to gemini-3.8-flash
-        if (activeModel !== 'gemini-3.8-flash') {
-          activeModel = 'gemini-3.8-flash';
+        // If gemini-3.1-pro-preview fails on a standard key, gracefully fall back to gemini-4-hydrogen
+        if (activeModel !== 'gemini-4-hydrogen') {
+          activeModel = 'gemini-4-hydrogen';
           const fallbackChat = ai.chats.create({
             model: activeModel,
             config: {
@@ -2379,6 +2379,62 @@ async function startServer() {
       });
     } catch (e: any) {
       console.error('Gemini chat error:', e);
+      // Smart contextual fallback when Gemini API key is missing or offline
+      // matches Flutter client's local financial snapshot logic from PR #95
+      const p = String(req.body?.message || '').toLowerCase();
+      let fallbackText = '';
+      try {
+        const totalSales = db.prepare(`SELECT COALESCE(SUM(amount),0) as total FROM transactions WHERE type IN ('debit','inflow','revenue') AND deleted_at=''`).get() as any;
+        const totalDebts = db.prepare(`SELECT COALESCE(SUM(amount),0) as total FROM transactions WHERE type='debit' AND deleted_at=''`).get() as any;
+        const totalCredits = db.prepare(`SELECT COALESCE(SUM(amount),0) as total FROM transactions WHERE type='credit' AND deleted_at=''`).get() as any;
+        const lowStock = db.prepare(`SELECT name, quantity, min_quantity FROM items WHERE quantity <= min_quantity AND deleted_at='' LIMIT 6`).all() as any[];
+        const debtors = db.prepare(`
+          SELECT a.name, a.currency,
+                 COALESCE(SUM(CASE WHEN t.type='debit' THEN t.amount WHEN t.type='credit' THEN -t.amount ELSE 0 END),0) + a.opening_balance as balance
+          FROM accounts a
+          LEFT JOIN transactions t ON t.account_id = a.id AND t.deleted_at=''
+          WHERE a.deleted_at=''
+          GROUP BY a.id HAVING balance > 0 ORDER BY balance DESC LIMIT 5
+        `).all() as any[];
+
+        if (p.includes('رصيد') || p.includes('نقدي') || p.includes('سيولة') || p.includes('صافي') || p.includes('المركز')) {
+          const recv = Number(totalDebts?.total || 0);
+          const pay = Number(totalCredits?.total || 0);
+          fallbackText = `💵 **المركز النقدي للمنشأة حالياً:**\n\n• إجمالي المدين (لنا): ${recv.toLocaleString()} ر.ي\n• إجمالي الدائن (علينا): ${pay.toLocaleString()} ر.ي\n• الصافي: ${(recv - pay).toLocaleString()} ر.ي\n\nالمبالغ مستخرجة من قاعدة البيانات المحلية الحية.`;
+        } else if (p.includes('مدين') || p.includes('ديون') || p.includes('عميل')) {
+          if (debtors.length === 0) {
+            fallbackText = '📭 **لا توجد مديونيات مستحقة حالياً.** جميع الحسابات مسددة بالكامل.';
+          } else {
+            fallbackText = `📋 **أعلى الحسابات المدينة (الديون المستحقة):**\n\n` +
+              debtors.map((d) => `• ${d.name}: ${Number(d.balance).toLocaleString()} ${d.currency || 'YER'}`).join('\n') +
+              `\n\n💡 يُنصح بمتابعة التحصيل الدوري لتحسين التدفق النقدي.`;
+          }
+        } else if (p.includes('مخزون') || p.includes('نفاد') || p.includes('نواقص') || p.includes('أصناف')) {
+          if (lowStock.length === 0) {
+            fallbackText = '✅ **حالة المخزون سليمة.** لا توجد أصناف وصلت إلى حد التنبيه أو نفدت.';
+          } else {
+            fallbackText = `📦 **الأصناف التي أوشكت على النفاد:**\n\n` +
+              lowStock.map((s) => `• ${s.name}: المتبقي ${s.quantity} (حد التنبيه ${s.min_quantity})`).join('\n') +
+              `\n\n💡 راجع هذه الأصناف وأطلق طلبات شراء قبل نفاد الكمية.`;
+          }
+        } else {
+          fallbackText = `📊 **تحليل المحاسب الذكي لبيانات منشأتك الحالية:**\n\n` +
+            `• إجمالي المبيعات: ${Number(totalSales?.total || 0).toLocaleString()} ر.ي\n` +
+            `• إجمالي الديون لنا: ${Number(totalDebts?.total || 0).toLocaleString()} ر.ي\n` +
+            `• إجمالي الالتزامات علينا: ${Number(totalCredits?.total || 0).toLocaleString()} ر.ي\n` +
+            `• أصناف حرجة بالمخزون: ${lowStock.length} أصناف\n\n` +
+            `💡 يمكنك الاستفسار عن تفاصيل الحسابات، الأرصدة، أو صياغة رسائل التحصيل في أي وقت.`;
+        }
+      } catch {}
+
+      if (fallbackText) {
+        return res.json({
+          reply: fallbackText,
+          modelUsed: 'local-finance-context',
+          role: req.body?.role || 'accountant',
+        });
+      }
+
       res.status(500).json({
         error: e?.message || 'تعذّر الاتصال بمساعد Gemini الذكي حالياً.',
       });

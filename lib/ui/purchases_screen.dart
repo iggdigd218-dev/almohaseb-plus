@@ -100,132 +100,222 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
     final sellCtrl = TextEditingController(text: _fmtNum(line.sellPrice));
     String expiry = line.expiryDate;
     final isRestaurant = ref.read(isRestaurantActivityProvider);
+    final supportsMultiUnit =
+        !isRestaurant && ref.read(supportsMultiUnitProvider);
     final updateSell = ref.read(purchaseDraftProvider).updateSell;
+    final hasExtraUnits = supportsMultiUnit && line.item.units.isNotEmpty;
+    var selectedUnitName = line.resolvedUnitName;
+    var selectedFactor = line.effectiveUnitFactor;
+    var selectedUnitIdx = -1;
+    if (hasExtraUnits) {
+      for (var k = 0; k < line.item.units.length; k++) {
+        final u = line.item.units[k];
+        if ((u.normalizedFactor - selectedFactor).abs() < 1e-6 &&
+            u.name.trim() == selectedUnitName) {
+          selectedUnitIdx = k;
+          break;
+        }
+      }
+    }
 
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  line.item.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-                ),
-              ),
-              if (line.isPendingNew)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AppColors.primarySoftOf(ctx),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+        builder: (ctx, setDlg) {
+          final parsedQtyNow = Fmt.parseAmount(qtyCtrl.text) ?? 0.0;
+          return AlertDialog(
+            title: Row(
+              children: [
+                Expanded(
                   child: Text(
-                    'صنف جديد',
-                    style: TextStyle(
-                      fontSize: 10,
+                    line.item.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
                       fontWeight: FontWeight.w800,
-                      color: AppColors.primaryOf(ctx),
                     ),
                   ),
                 ),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: qtyCtrl,
-                  autofocus: true,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(
-                    labelText: 'الكمية المشتراة (${line.item.unit})',
-                    isDense: true,
+                if (line.isPendingNew)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primarySoftOf(ctx),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'صنف جديد',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.primaryOf(ctx),
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: buyCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: const [ThousandsFormatter()],
-                  decoration: const InputDecoration(
-                    labelText: 'سعر الشراء للوحدة',
-                    isDense: true,
-                  ),
-                ),
-                if (updateSell || line.isPendingNew) ...[
-                  const SizedBox(height: 10),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (hasExtraUnits) ...[
+                    DropdownButtonFormField<int>(
+                      initialValue: selectedUnitIdx,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'وحدة الشراء',
+                        isDense: true,
+                      ),
+                      items: [
+                        DropdownMenuItem<int>(
+                          value: -1,
+                          child: Text('${line.item.unit} (الوحدة الصغرى × 1)'),
+                        ),
+                        for (var k = 0; k < line.item.units.length; k++)
+                          DropdownMenuItem<int>(
+                            value: k,
+                            child: Text(
+                              '${line.item.units[k].name} (${Fmt.qty(line.item.units[k].normalizedFactor)} ${line.item.unit})',
+                            ),
+                          ),
+                      ],
+                      onChanged: (val) {
+                        if (val == null) return;
+                        setDlg(() {
+                          selectedUnitIdx = val;
+                          if (val < 0) {
+                            selectedUnitName = line.item.unit.trim().isEmpty
+                                ? 'حبة'
+                                : line.item.unit.trim();
+                            selectedFactor = 1.0;
+                            buyCtrl.text = _fmtNum(line.item.buyPrice);
+                            sellCtrl.text = _fmtNum(line.item.sellPrice);
+                          } else {
+                            final u = line.item.units[val];
+                            selectedUnitName = u.name;
+                            selectedFactor = u.normalizedFactor;
+                            buyCtrl.text = _fmtNum(
+                              line.item.buyPrice * u.normalizedFactor,
+                            );
+                            sellCtrl.text = _fmtNum(u.sellPrice);
+                          }
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                  ],
                   TextField(
-                    controller: sellCtrl,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    inputFormatters: const [ThousandsFormatter()],
-                    decoration: const InputDecoration(
-                      labelText: 'سعر البيع',
+                    controller: qtyCtrl,
+                    autofocus: true,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (_) => setDlg(() {}),
+                    decoration: InputDecoration(
+                      labelText: 'الكمية المشتراة ($selectedUnitName)',
                       isDense: true,
                     ),
                   ),
-                ],
-                if (!isRestaurant) ...[
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ActionChip(
-                          avatar: const Icon(Icons.event_outlined, size: 16),
-                          label: Text(
-                            expiry.isEmpty
-                                ? 'تاريخ الصلاحية (اختياري)'
-                                : 'الصلاحية: $expiry',
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                          onPressed: () async {
-                            final initial = safeParseNullableDateTime(expiry) ??
-                                DateTime.now().add(const Duration(days: 180));
-                            final picked = await showDatePicker(
-                              context: ctx,
-                              initialDate: initial,
-                              firstDate: DateTime(2020),
-                              lastDate: DateTime(2100),
-                            );
-                            if (picked != null) {
-                              setDlg(() {
-                                expiry =
-                                    '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
-                              });
-                            }
-                          },
+                  if (selectedFactor > 1.0001)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'سيُضاف للمخزون: ${Fmt.qty(parsedQtyNow * selectedFactor)} ${line.item.unit}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primaryOf(ctx),
                         ),
                       ),
-                      if (expiry.isNotEmpty)
-                        IconButton(
-                          icon: const Icon(Icons.close, size: 16),
-                          onPressed: () => setDlg(() => expiry = ''),
-                        ),
-                    ],
+                    ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: buyCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: const [ThousandsFormatter()],
+                    decoration: InputDecoration(
+                      labelText: 'سعر الشراء ($selectedUnitName)',
+                      isDense: true,
+                    ),
                   ),
+                  if (updateSell || line.isPendingNew) ...[
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: sellCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      inputFormatters: const [ThousandsFormatter()],
+                      decoration: InputDecoration(
+                        labelText: 'سعر البيع ($selectedUnitName)',
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                  if (!isRestaurant) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ActionChip(
+                            avatar: const Icon(Icons.event_outlined, size: 16),
+                            label: Text(
+                              expiry.isEmpty
+                                  ? 'تاريخ الصلاحية (اختياري)'
+                                  : 'الصلاحية: $expiry',
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            onPressed: () async {
+                              final initial =
+                                  safeParseNullableDateTime(expiry) ??
+                                      DateTime.now().add(
+                                        const Duration(days: 180),
+                                      );
+                              final picked = await showDatePicker(
+                                context: ctx,
+                                initialDate: initial,
+                                firstDate: DateTime(2020),
+                                lastDate: DateTime(2100),
+                              );
+                              if (picked != null) {
+                                setDlg(() {
+                                  expiry =
+                                      '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                                });
+                              }
+                            },
+                          ),
+                        ),
+                        if (expiry.isNotEmpty)
+                          IconButton(
+                            icon: const Icon(Icons.close, size: 16),
+                            onPressed: () => setDlg(() => expiry = ''),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('تحديث السطر'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('تحديث السطر'),
+              ),
+            ],
+          );
+        },
       ),
     );
 
@@ -251,6 +341,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
           buyPrice: newBuy,
           sellPrice: newSell ?? line.sellPrice,
           expiryDate: expiry,
+          unitName: selectedUnitName,
+          unitFactor: selectedFactor,
         );
   }
 
@@ -287,7 +379,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
       inputs.add(PurchaseLineInput(
         itemId: l.item.id!,
         name: l.item.name,
-        unit: l.item.unit,
+        unit: l.resolvedUnitName,
+        unitFactor: l.effectiveUnitFactor,
         quantity: l.quantity,
         buyPrice: l.buyPrice,
         sellPrice: draft.updateSell ? l.sellPrice : null,
@@ -549,7 +642,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                                               ),
                                               const SizedBox(height: 2),
                                               Text(
-                                                '${Fmt.qty(l.quantity)} ${l.item.unit} × ${Fmt.moneyFor(l.buyPrice, activeCur)} ${activeCur.symbol} · اضغط للتعديل',
+                                                '${Fmt.qty(l.quantity)} ${l.resolvedUnitName}${l.effectiveUnitFactor > 1.0001 ? ' (${Fmt.qty(l.baseQuantity)} ${l.item.unit})' : ''} × ${Fmt.moneyFor(l.buyPrice, activeCur)} ${activeCur.symbol} · اضغط للتعديل',
                                                 style: TextStyle(
                                                   fontSize: 11.5,
                                                   color:
@@ -727,6 +820,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
     // تصفية وترتيب الأصناف المباشرة:
     // 1) تصفية حسب البحث أو القسم (بدون فئات).
     // 2) ترتيب النافد (quantity <= 0) أولاً ثم تصاعدياً حسب الرصيد المتبقي.
+    final supportsMultiUnit =
+        !isRestaurant && ref.watch(supportsMultiUnitProvider);
     final q = _catalogQuery.trim();
     final filteredCatalog = allItems.where((it) {
       if (q.isNotEmpty) {
@@ -734,6 +829,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
               query: q,
               name: it.name,
               sku: it.sku,
+              extraBarcodes: it.unitBarcodes,
               category: it.category,
               notes: it.notes,
               plu: it.plu,
@@ -762,10 +858,13 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
         return a.name.compareTo(b.name);
       });
 
-    final lineQtyByItemId = <int, double>{
-      for (final l in draft.lines)
-        if (l.item.id != null) l.item.id!: l.quantity,
-    };
+    final lineQtyByItemId = <int, double>{};
+    for (final l in draft.lines) {
+      final id = l.item.id;
+      if (id != null) {
+        lineQtyByItemId[id] = (lineQtyByItemId[id] ?? 0) + l.baseQuantity;
+      }
+    }
 
     return Column(
       children: [
@@ -1033,7 +1132,21 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                         error: true);
                     return;
                   }
-                  draftCtl.addOrIncrementItem(found.first);
+                  final firstItem = found.first;
+                  final match = firstItem.matchBarcode(code);
+                  if (supportsMultiUnit && match.unit != null) {
+                    draftCtl.addOrIncrementItem(
+                      firstItem,
+                      unitName: match.unit!.name,
+                      unitFactor: match.unit!.normalizedFactor,
+                      buyPrice: firstItem.buyPrice > 0
+                          ? firstItem.buyPrice * match.unit!.normalizedFactor
+                          : null,
+                      sellPrice: match.unit!.sellPrice,
+                    );
+                  } else {
+                    draftCtl.addOrIncrementItem(firstItem);
+                  }
                   Sfx.click();
                 },
                 icon: const Icon(Icons.qr_code_scanner_rounded, size: 19),

@@ -99,12 +99,12 @@ export function App() {
   const [currentFacility, setCurrentFacility] = useState<Facility | null>(null);
   const [expulsionNotice, setExpulsionNotice] = useState<string | null>(null);
 
-  // Check and show version 3.95.2 changelog once
+  // Check and show version 3.98.70 changelog once
   useEffect(() => {
     const seen = localStorage.getItem('nexora_version_changelog_seen');
-    if (seen !== '3.95.2') {
+    if (seen !== '3.98.70') {
       setIsChangelogModalOpen(true);
-      localStorage.setItem('nexora_version_changelog_seen', '3.95.2');
+      localStorage.setItem('nexora_version_changelog_seen', '3.98.70');
     }
   }, []);
 

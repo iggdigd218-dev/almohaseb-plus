@@ -21,6 +21,19 @@ class ShellNav {
   /// المخزون.
   static const String inventory = 'inventory';
 
+  /// شاشة المستخدمين والورديات.
+  static const String users = 'users';
+
+  /// التبديل السريع لوضع المحاسبة (في نشاط مأكولات).
+  static const String toggleAccounting = 'toggle_accounting';
+
+  /// شاشات القائمة الجانبية اليسرى (⋮).
+  static const String group = 'group';
+  static const String backup = 'backup';
+  static const String trash = 'trash';
+  static const String activity = 'activity';
+  static const String settings = 'settings';
+
   static void go(String target) {
     if (target.isEmpty) return;
     // إعادة إطلاق نفس الهدف: إفراغ القيمة أولاً حتى يُلتقط التغيير.

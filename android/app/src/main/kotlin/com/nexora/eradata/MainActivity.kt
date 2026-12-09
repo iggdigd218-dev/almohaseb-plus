@@ -271,6 +271,136 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(pendingNotifyTap)
                         pendingNotifyTap = null
                     }
+                    // مزامنة جدولة إشعار المبيعات اليومية وإشعار انتهاء الدوام مع منبّه أندرويد.
+                    "syncNotifySchedule" -> {
+                        val prefs = getSharedPreferences(
+                            NotificationHelper.PREFS_NAME, MODE_PRIVATE
+                        )
+                        prefs.edit()
+                            .putString("dbPath", call.argument<String>("dbPath") ?: "")
+                            .putString(
+                                "workspaceId",
+                                call.argument<String>("workspaceId") ?: "default"
+                            )
+                            .putBoolean(
+                                "dailyEnabled",
+                                call.argument<Boolean>("dailyEnabled") ?: true
+                            )
+                            .putInt(
+                                "dailyHour",
+                                (call.argument<Number>("dailyHour") ?: 0).toInt()
+                            )
+                            .putInt(
+                                "dailyMinute",
+                                (call.argument<Number>("dailyMinute") ?: 0).toInt()
+                            )
+                            .putBoolean(
+                                "shiftEnabled",
+                                call.argument<Boolean>("shiftEnabled") ?: true
+                            )
+                            .putInt(
+                                "shiftHour",
+                                (call.argument<Number>("shiftHour") ?: -1).toInt()
+                            )
+                            .putInt(
+                                "shiftMinute",
+                                (call.argument<Number>("shiftMinute") ?: 0).toInt()
+                            )
+                            .putInt(
+                                "activeUserId",
+                                (call.argument<Number>("activeUserId") ?: -1).toInt()
+                            )
+                            .putString(
+                                "activeUserName",
+                                call.argument<String>("activeUserName") ?: ""
+                            )
+                            .putString(
+                                "deviceId",
+                                call.argument<String>("deviceId") ?: ""
+                            )
+                            .putBoolean(
+                                "isManager",
+                                call.argument<Boolean>("isManager") ?: true
+                            )
+                            .putString(
+                                "currencySymbol",
+                                call.argument<String>("currencySymbol") ?: "ر.ي"
+                            )
+                            .putInt(
+                                "currencyDecimals",
+                                (call.argument<Number>("currencyDecimals") ?: 0).toInt()
+                            )
+                            .putString(
+                                "soundName",
+                                call.argument<String>("soundName") ?: "nexora_alert"
+                            )
+                            .apply()
+                        NotificationHelper.scheduleDailyAndShiftAlarms(this)
+                        result.success(true)
+                    }
+                    "cancelNotifySchedule" -> {
+                        val prefs = getSharedPreferences(
+                            NotificationHelper.PREFS_NAME, MODE_PRIVATE
+                        )
+                        prefs.edit()
+                            .putBoolean("dailyEnabled", false)
+                            .putBoolean("shiftEnabled", false)
+                            .apply()
+                        NotificationHelper.scheduleDailyAndShiftAlarms(this)
+                        result.success(true)
+                    }
+                    "consumeNativeFiredDailyDates" -> {
+                        val prefs = getSharedPreferences(
+                            NotificationHelper.PREFS_NAME, MODE_PRIVATE
+                        )
+                        val raw = prefs.getString("pending_fired_daily_dates", "") ?: ""
+                        prefs.edit().remove("pending_fired_daily_dates").apply()
+                        val dates = raw.split(",")
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                        result.success(dates)
+                    }
+                    "canScheduleExactAlarms" -> {
+                        result.success(NotificationHelper.canScheduleExactAlarms(this))
+                    }
+                    "openExactAlarmSettings" -> {
+                        val ok = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                            launch(
+                                Intent(
+                                    android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                    Uri.parse("package:$packageName"),
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            ) || launch(
+                                Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:$packageName"),
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } else {
+                            true
+                        }
+                        result.success(ok)
+                    }
+                    "openAppNotificationSettings" -> {
+                        val ok = if (android.os.Build.VERSION.SDK_INT >= 26) {
+                            launch(
+                                Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(
+                                        android.provider.Settings.EXTRA_APP_PACKAGE,
+                                        packageName
+                                    )
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } else {
+                            launch(
+                                Intent(
+                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:$packageName"),
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                        result.success(ok)
+                    }
                     // إيقاف ومسح الإشعار الدائم للخدمة الخلفية:
                     "keepAlive" -> {
                         getSharedPreferences("nexora_keepalive", MODE_PRIVATE)
@@ -559,8 +689,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     /**
-     * إشعار نظام خارجي بصوت مخصص من res/raw — قناة مستقلة لكل صوت لأن
-     * صوت القناة لا يتغير بعد إنشائها في أندرويد 8+.
+     * إشعار نظام خارجي بصوت مخصص من res/raw عبر NotificationHelper الموحّد.
      */
     private fun showNotification(
         title: String,
@@ -568,72 +697,14 @@ class MainActivity : FlutterFragmentActivity() {
         sound: String,
         entityType: String = "",
         entityId: String = "",
-    ): Boolean = try {
-        val nm = getSystemService(android.content.Context.NOTIFICATION_SERVICE)
-            as android.app.NotificationManager
-        val channelId = "nexora_$sound"
-        // (دفعة 58 — متطلب 7) sound == "silent": إشعار صامت تماماً (كتم شامل).
-        val silent = sound == "silent"
-        val soundUri = Uri.parse("android.resource://$packageName/raw/$sound")
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
-            val ch = android.app.NotificationChannel(
-                channelId,
-                if (silent) "تنبيهات نكسورا (صامتة)" else "تنبيهات نكسورا",
-                if (silent) android.app.NotificationManager.IMPORTANCE_LOW
-                else android.app.NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "إشعارات مهمة بصوت مميز"
-                if (silent) {
-                    enableVibration(false)
-                    setSound(null, null)
-                } else {
-                    enableVibration(true)
-                    vibrationPattern = longArrayOf(0, 350, 150, 350)
-                    setSound(
-                        soundUri,
-                        android.media.AudioAttributes.Builder()
-                            .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
-                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    )
-                }
-            }
-            nm.createNotificationChannel(ch)
-        }
-        val launch = packageManager.getLaunchIntentForPackage(packageName)?.apply {
-            // نقرة الإشعار تحمل بيانات الكيان لفتح السجل المقصود داخل التطبيق.
-            if (entityType.isNotEmpty()) {
-                putExtra("nx_entity_type", entityType)
-                putExtra("nx_entity_id", entityId)
-            }
-        }
-        // requestCode فريد لكل إشعار حتى لا تتشارك الإشعارات نفس الـ extras.
-        val pi = android.app.PendingIntent.getActivity(
-            this, (System.currentTimeMillis() % 100000).toInt(), launch,
-            android.app.PendingIntent.FLAG_UPDATE_CURRENT or
-                android.app.PendingIntent.FLAG_IMMUTABLE
-        )
-        val builder = if (android.os.Build.VERSION.SDK_INT >= 26) {
-            android.app.Notification.Builder(this, channelId)
-        } else {
-            @Suppress("DEPRECATION")
-            android.app.Notification.Builder(this).apply {
-                if (!silent) {
-                    setSound(soundUri)
-                    setVibrate(longArrayOf(0, 350, 150, 350))
-                }
-            }
-        }
-        val notification = builder
-            .setContentTitle(title)
-            .setContentText(body)
-            .setSmallIcon(applicationInfo.icon)
-            .setContentIntent(pi)
-            .setAutoCancel(true)
-            .build()
-        nm.notify((System.currentTimeMillis() % 100000).toInt(), notification)
-        true
-    } catch (e: Exception) { false }
+    ): Boolean = NotificationHelper.showNotification(
+        context = this,
+        title = title,
+        body = body,
+        sound = sound,
+        entityType = entityType,
+        entityId = entityId,
+    )
 
     /** (2026-09-22) مجلد التحديثات العام في الهاتف: Download/Nexora. */
     private fun publicUpdateDir(): File = File(

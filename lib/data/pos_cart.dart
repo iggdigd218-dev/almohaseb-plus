@@ -12,33 +12,64 @@ class CartEntry {
   final Item item;
   final double quantity;
   final double unitPrice;
+  final String unitName;
+  final double unitFactor;
 
   const CartEntry({
     required this.item,
     this.quantity = 1.0,
     required this.unitPrice,
+    this.unitName = '',
+    this.unitFactor = 1.0,
   });
+
+  String get resolvedUnitName {
+    final u = unitName.trim();
+    if (u.isNotEmpty) return u;
+    final iu = item.unit.trim();
+    return iu.isNotEmpty ? iu : 'حبة';
+  }
+
+  double get effectiveUnitFactor =>
+      (unitFactor.isFinite && unitFactor > 0) ? unitFactor : 1.0;
+
+  double get baseQuantity => quantity * effectiveUnitFactor;
 
   double get total => quantity * unitPrice;
 
-  CartEntry copyWith({Item? item, double? quantity, double? unitPrice}) =>
+  CartEntry copyWith({
+    Item? item,
+    double? quantity,
+    double? unitPrice,
+    String? unitName,
+    double? unitFactor,
+  }) =>
       CartEntry(
         item: item ?? this.item,
         quantity: quantity ?? this.quantity,
         unitPrice: unitPrice ?? this.unitPrice,
+        unitName: unitName ?? this.unitName,
+        unitFactor: unitFactor ?? this.unitFactor,
       );
 
   Map<String, dynamic> toJson() => {
         'item': item.toMap(),
         'quantity': quantity,
         'unitPrice': unitPrice,
+        'unitName': unitName,
+        'unitFactor': effectiveUnitFactor,
       };
 
-  factory CartEntry.fromJson(Map<String, dynamic> json) => CartEntry(
-        item: Item.fromMap(Map<String, Object?>.from(json['item'] as Map)),
-        quantity: (json['quantity'] as num?)?.toDouble() ?? 1.0,
-        unitPrice: (json['unitPrice'] as num?)?.toDouble() ?? 0.0,
-      );
+  factory CartEntry.fromJson(Map<String, dynamic> json) {
+    final rawFactor = (json['unitFactor'] as num?)?.toDouble() ?? 1.0;
+    return CartEntry(
+      item: Item.fromMap(Map<String, Object?>.from(json['item'] as Map)),
+      quantity: (json['quantity'] as num?)?.toDouble() ?? 1.0,
+      unitPrice: (json['unitPrice'] as num?)?.toDouble() ?? 0.0,
+      unitName: '${json['unitName'] ?? ''}'.trim(),
+      unitFactor: (rawFactor.isFinite && rawFactor > 0) ? rawFactor : 1.0,
+    );
+  }
 }
 
 /// حالة مسودة فاتورة نقطة البيع كاملة — تعيش في Riverpod لا في حالة
@@ -46,6 +77,7 @@ class CartEntry {
 /// تُصفَّر فقط عند إتمام البيع أو الإفراغ الصريح.
 class PosDraft {
   final Map<int, CartEntry> cart;
+  final List<CartEntry> extraUnitEntries;
   final int? customerId;
   static const List<String> electronicProviders = <String>[
     'جيب',
@@ -69,6 +101,7 @@ class PosDraft {
 
   const PosDraft({
     this.cart = const {},
+    this.extraUnitEntries = const [],
     this.customerId,
     this.payment = 'cash',
     this.electronicProvider = 'جيب',
@@ -83,12 +116,31 @@ class PosDraft {
     this.holdId,
   });
 
+  List<CartEntry> get allEntries => <CartEntry>[
+        ...cart.values,
+        ...extraUnitEntries,
+      ];
+
+  bool get isEmpty => cart.isEmpty && extraUnitEntries.isEmpty;
+  bool get isNotEmpty => !isEmpty;
+
+  double baseQuantityForItem(int itemId) {
+    var sum = 0.0;
+    for (final e in allEntries) {
+      if (e.item.id == itemId) {
+        sum += e.baseQuantity;
+      }
+    }
+    return sum;
+  }
+
   String get orderTypeLabel => orderType == 'takeaway' ? 'سفري' : 'محلي';
 
   static const _sentinel = Object();
 
   PosDraft copyWith({
     Map<int, CartEntry>? cart,
+    List<CartEntry>? extraUnitEntries,
     Object? customerId = _sentinel,
     String? payment,
     String? electronicProvider,
@@ -104,6 +156,7 @@ class PosDraft {
   }) =>
       PosDraft(
         cart: cart ?? this.cart,
+        extraUnitEntries: extraUnitEntries ?? this.extraUnitEntries,
         customerId: identical(customerId, _sentinel)
             ? this.customerId
             : customerId as int?,
@@ -122,6 +175,9 @@ class PosDraft {
 
   Map<String, dynamic> toJson() => {
         'cart': cart.map((k, v) => MapEntry(k.toString(), v.toJson())),
+        if (extraUnitEntries.isNotEmpty)
+          'extraUnitEntries':
+              extraUnitEntries.map((e) => e.toJson()).toList(),
         'customerId': customerId,
         'payment': payment,
         'electronicProvider': electronicProvider,
@@ -145,8 +201,14 @@ class PosDraft {
         cart[id] = CartEntry.fromJson(Map<String, dynamic>.from(v));
       }
     });
+    final rawExtra = json['extraUnitEntries'] as List? ?? const [];
+    final extra = rawExtra
+        .whereType<Map>()
+        .map((m) => CartEntry.fromJson(Map<String, dynamic>.from(m)))
+        .toList();
     return PosDraft(
       cart: cart,
+      extraUnitEntries: extra,
       customerId: json['customerId'] as int?,
       payment: json['payment'] as String? ?? 'cash',
       electronicProvider: json['electronicProvider'] as String? ?? 'جيب',
@@ -165,7 +227,7 @@ class PosDraft {
   }
 
   double get subtotal =>
-      cart.values.fold<double>(0.0, (sum, e) => sum + e.total);
+      allEntries.fold<double>(0.0, (sum, e) => sum + e.total);
 
   /// قيمة الخصم الفعلية وفق النمط: نسبة مئوية من المجموع أو مبلغ مقطوع.
   double get discountValue {
@@ -186,14 +248,14 @@ class PosDraft {
   }
 
   /// إجمالي الكميات الفعلية شاملة الأوزان والكسور العشرية بدقة.
-  double get totalQuantity => cart.values.fold<double>(
+  double get totalQuantity => allEntries.fold<double>(
         0.0,
         (sum, e) => sum + (e.quantity > 0 ? e.quantity : 0.0),
       );
 
   /// عداد الوحدات/الأصناف في السلة: يجبر الكسور والأوزان للأعلى (`ceil`)
   /// لضمان عدم تقريب كمية مثل `1.2` كجم إلى `1` أو `0.4` كجم إلى `0`.
-  int get itemCount => cart.values.fold<int>(
+  int get itemCount => allEntries.fold<int>(
         0,
         (sum, e) => sum + (e.quantity <= 0 ? 0 : e.quantity.ceil()),
       );
@@ -269,28 +331,71 @@ class PosDraftNotifier extends StateNotifier<PosDraft> {
     }
   }
 
+  bool _sameUnit(CartEntry entry, String unitName, double unitFactor) =>
+      (entry.effectiveUnitFactor - unitFactor).abs() < 1e-6 &&
+      entry.resolvedUnitName == unitName;
+
   /// إضافة صنف (أو زيادة كميته). يعيد false إذا مُنع لنفاد الرصيد.
-  /// يضيف الصنف إلى السلة.
   ///
-  /// (2026-09-24) [quantity] يسمح بإضافة دفعة واحدة **بشكل ذرّي** — مطلوب
-  /// لنظام الترقيم السريع (`7*3` + Enter يضيف ثلاث قطع): التحقق من الرصيد
-  /// يتم مرة واحدة على الكمية كاملة، فلا تُضاف قطعتان ثم تفشل الثالثة.
-  bool addItem(Item item, {required bool allowNegative, double quantity = 1}) {
+  /// يدعم الوحدات المتعددة ومعامل التحويل: يتم التحقق دائماً من الرصيد
+  /// بالوحدة الصغرى الأساسية (`quantity * unitFactor`) عبر كافة سطور الصنف.
+  bool addItem(
+    Item item, {
+    required bool allowNegative,
+    double quantity = 1,
+    String? unitName,
+    double unitFactor = 1.0,
+    double? overrideUnitPrice,
+  }) {
     final id = item.id;
     final qty = quantity <= 0 ? 1.0 : quantity;
     if (id == null) return false;
-    final inCart = state.cart[id]?.quantity ?? 0.0;
-    if (!allowNegative && inCart + qty > item.quantity) return false;
-    final next = Map<int, CartEntry>.from(state.cart);
-    next[id] = (next[id] ??
-            CartEntry(
-              item: item,
-              quantity: 0,
-              unitPrice:
-                  item.sellPrice > 0 ? item.sellPrice : item.buyPrice,
-            ))
-        .copyWith(quantity: inCart + qty);
-    state = state.copyWith(cart: next);
+    final factor = (unitFactor.isFinite && unitFactor > 0) ? unitFactor : 1.0;
+    final resolvedUnit = (unitName != null && unitName.trim().isNotEmpty)
+        ? unitName.trim()
+        : (item.unit.trim().isNotEmpty ? item.unit.trim() : 'حبة');
+    final defaultPrice = overrideUnitPrice ??
+        (item.sellPrice > 0 ? item.sellPrice : item.buyPrice);
+
+    final existingBase = state.baseQuantityForItem(id);
+    if (!allowNegative && existingBase + qty * factor > item.quantity + 1e-6) {
+      return false;
+    }
+
+    final nextCart = Map<int, CartEntry>.from(state.cart);
+    final nextExtra = List<CartEntry>.from(state.extraUnitEntries);
+
+    final primary = nextCart[id];
+    if (primary == null) {
+      nextCart[id] = CartEntry(
+        item: item,
+        quantity: qty,
+        unitPrice: defaultPrice,
+        unitName: resolvedUnit,
+        unitFactor: factor,
+      );
+    } else if (_sameUnit(primary, resolvedUnit, factor)) {
+      nextCart[id] = primary.copyWith(quantity: primary.quantity + qty);
+    } else {
+      final extraIdx = nextExtra.indexWhere(
+        (e) => e.item.id == id && _sameUnit(e, resolvedUnit, factor),
+      );
+      if (extraIdx >= 0) {
+        final ex = nextExtra[extraIdx];
+        nextExtra[extraIdx] = ex.copyWith(quantity: ex.quantity + qty);
+      } else {
+        nextExtra.add(
+          CartEntry(
+            item: item,
+            quantity: qty,
+            unitPrice: defaultPrice,
+            unitName: resolvedUnit,
+            unitFactor: factor,
+          ),
+        );
+      }
+    }
+    state = state.copyWith(cart: nextCart, extraUnitEntries: nextExtra);
     return true;
   }
 
@@ -302,7 +407,12 @@ class PosDraftNotifier extends StateNotifier<PosDraft> {
       removeItem(itemId);
       return true;
     }
-    if (!allowNegative && qty > entry.item.quantity) return false;
+    final otherBase =
+        state.baseQuantityForItem(itemId) - entry.baseQuantity;
+    final neededBase = otherBase + qty * entry.effectiveUnitFactor;
+    if (!allowNegative && neededBase > entry.item.quantity + 1e-6) {
+      return false;
+    }
     final next = Map<int, CartEntry>.from(state.cart);
     next[itemId] = entry.copyWith(quantity: qty);
     state = state.copyWith(cart: next);
@@ -319,7 +429,133 @@ class PosDraftNotifier extends StateNotifier<PosDraft> {
 
   void removeItem(int itemId) {
     final next = Map<int, CartEntry>.from(state.cart)..remove(itemId);
-    state = state.copyWith(cart: next);
+    final nextExtra = List<CartEntry>.from(state.extraUnitEntries);
+    final promoteIdx = nextExtra.indexWhere((e) => e.item.id == itemId);
+    if (promoteIdx >= 0) {
+      next[itemId] = nextExtra.removeAt(promoteIdx);
+    }
+    state = state.copyWith(cart: next, extraUnitEntries: nextExtra);
+  }
+
+  /// تحديد كمية سطر حسب فهرسه في [PosDraft.allEntries].
+  bool setEntryQuantity(int index, double qty, {required bool allowNegative}) {
+    final entries = state.allEntries;
+    if (index < 0 || index >= entries.length) return false;
+    final cartLen = state.cart.length;
+    if (index < cartLen) {
+      final itemId = state.cart.keys.elementAt(index);
+      return setQuantity(itemId, qty, allowNegative: allowNegative);
+    }
+    final extraIdx = index - cartLen;
+    final entry = state.extraUnitEntries[extraIdx];
+    final nextExtra = List<CartEntry>.from(state.extraUnitEntries);
+    if (qty <= 0) {
+      nextExtra.removeAt(extraIdx);
+      state = state.copyWith(extraUnitEntries: nextExtra);
+      return true;
+    }
+    final itemId = entry.item.id;
+    if (itemId != null && !allowNegative) {
+      final otherBase =
+          state.baseQuantityForItem(itemId) - entry.baseQuantity;
+      if (otherBase + qty * entry.effectiveUnitFactor >
+          entry.item.quantity + 1e-6) {
+        return false;
+      }
+    }
+    nextExtra[extraIdx] = entry.copyWith(quantity: qty);
+    state = state.copyWith(extraUnitEntries: nextExtra);
+    return true;
+  }
+
+  void setEntryUnitPrice(int index, double price) {
+    if (price <= 0) return;
+    final cartLen = state.cart.length;
+    if (index < 0 || index >= cartLen + state.extraUnitEntries.length) return;
+    if (index < cartLen) {
+      final itemId = state.cart.keys.elementAt(index);
+      setUnitPrice(itemId, price);
+      return;
+    }
+    final extraIdx = index - cartLen;
+    final nextExtra = List<CartEntry>.from(state.extraUnitEntries);
+    nextExtra[extraIdx] = nextExtra[extraIdx].copyWith(unitPrice: price);
+    state = state.copyWith(extraUnitEntries: nextExtra);
+  }
+
+  /// تغيير وحدة البيع لسطر محدد في السلة (مع التحقق من المخزون بالوحدة الصغرى).
+  bool setEntryUnit(
+    int index, {
+    required String unitName,
+    required double unitFactor,
+    required double unitPrice,
+    required bool allowNegative,
+  }) {
+    final entries = state.allEntries;
+    if (index < 0 || index >= entries.length) return false;
+    final entry = entries[index];
+    final factor = (unitFactor.isFinite && unitFactor > 0) ? unitFactor : 1.0;
+    final resolvedUnit = unitName.trim().isNotEmpty
+        ? unitName.trim()
+        : (entry.item.unit.trim().isNotEmpty ? entry.item.unit.trim() : 'حبة');
+    final itemId = entry.item.id;
+    if (itemId != null && !allowNegative) {
+      final otherBase =
+          state.baseQuantityForItem(itemId) - entry.baseQuantity;
+      if (otherBase + entry.quantity * factor > entry.item.quantity + 1e-6) {
+        return false;
+      }
+    }
+
+    final cartLen = state.cart.length;
+    final nextCart = Map<int, CartEntry>.from(state.cart);
+    final nextExtra = List<CartEntry>.from(state.extraUnitEntries);
+    final updated = entry.copyWith(
+      unitName: resolvedUnit,
+      unitFactor: factor,
+      unitPrice: unitPrice >= 0 ? unitPrice : entry.unitPrice,
+    );
+    if (index < cartLen) {
+      final keyId = nextCart.keys.elementAt(index);
+      // دمج تلقائي إذا كانت الوحدة المختارة موجودة أصلاً في السطور الإضافية
+      final dupExtra = nextExtra.indexWhere(
+        (e) => e.item.id == keyId && _sameUnit(e, resolvedUnit, factor),
+      );
+      if (dupExtra >= 0) {
+        final mergedQty = entry.quantity + nextExtra[dupExtra].quantity;
+        nextExtra.removeAt(dupExtra);
+        nextCart[keyId] = updated.copyWith(quantity: mergedQty);
+      } else {
+        nextCart[keyId] = updated;
+      }
+    } else {
+      final extraIdx = index - cartLen;
+      final primary = itemId != null ? nextCart[itemId] : null;
+      if (primary != null && _sameUnit(primary, resolvedUnit, factor)) {
+        nextCart[itemId!] = primary.copyWith(
+          quantity: primary.quantity + entry.quantity,
+        );
+        nextExtra.removeAt(extraIdx);
+      } else {
+        nextExtra[extraIdx] = updated;
+      }
+    }
+    state = state.copyWith(cart: nextCart, extraUnitEntries: nextExtra);
+    return true;
+  }
+
+  void removeEntry(int index) {
+    final cartLen = state.cart.length;
+    if (index < 0 || index >= cartLen + state.extraUnitEntries.length) return;
+    if (index < cartLen) {
+      final itemId = state.cart.keys.elementAt(index);
+      removeItem(itemId);
+      return;
+    }
+    final extraIdx = index - cartLen;
+    final nextExtra = List<CartEntry>.from(state.extraUnitEntries)
+      ..removeAt(extraIdx);
+    state = state.copyWith(extraUnitEntries: nextExtra);
   }
 
   void setCustomer(int? id) => state = state.copyWith(customerId: id);
@@ -343,7 +579,7 @@ class PosDraftNotifier extends StateNotifier<PosDraft> {
 
   /// تعليق السلة الحالية وحفظها في قائمة المسودات المعلقة، وتصفير السلة الحالية.
   PosDraft? holdCurrentDraft({String? label}) {
-    if (state.cart.isEmpty) return null;
+    if (state.isEmpty) return null;
     final now = DateTime.now();
     final customLabel = label?.trim();
     final assignedLabel = (customLabel != null && customLabel.isNotEmpty)
@@ -359,6 +595,9 @@ class PosDraftNotifier extends StateNotifier<PosDraft> {
     clear();
     return held;
   }
+
+  /// قائمة الفواتير المعلقة.
+  List<PosDraft> get heldDrafts => getHeldDrafts();
 
   /// يعيد قائمة الفواتير المعلقة.
   List<PosDraft> getHeldDrafts() {

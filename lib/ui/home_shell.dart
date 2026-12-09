@@ -56,6 +56,8 @@ import 'gemini_assistant_sheet.dart';
 import 'onboarding_screen.dart';
 import 'app_notice.dart';
 import '../core/sfx.dart';
+import '../data/shift_service.dart';
+import 'users_screen.dart';
 import '../core/keep_alive_service.dart';
 import '../data/sync/device_id.dart';
 import '../data/sync/sync_engine.dart';
@@ -206,6 +208,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
   /// استعلامات المزودين أثناء معاملة كتابة مفتوحة فيقفل قاعدة البيانات
   /// (database locked) — التأجيل يترك المعاملة تكتمل أولاً.
   Timer? _activityDebounce;
+  Timer? _dailyShiftScheduleTimer;
 
   /// هل بانر «نافذة الخطر» ظاهر حالياً؟ (لمنع تكرار الصوت مع كل فحص).
   bool _dangerShown = false;
@@ -236,6 +239,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       _maybeNudgeProfileCompletion();
       // (المتطلب 2-ب) فحص وعرض إشعار الحصاد اليومي الذكي إن تحققت شروطه.
       _maybeShowDailyHarvest();
+      unawaited(_scheduleExactNotifyTimer());
       unawaited(_maybeConfirmRestaurantTemplate());
       unawaited(_runMaintenanceScans());
     });
@@ -259,6 +263,10 @@ class _HomeShellState extends ConsumerState<HomeShell>
         ref.invalidate(deviceRoleProvider);
         ref.invalidate(workspaceModeProvider);
         ref.invalidate(devicesProvider);
+        ref.invalidate(deviceUsersProvider);
+        ref.invalidate(activeShiftProvider);
+        ref.invalidate(shiftsHistoryProvider);
+        ref.invalidate(dailyNotifyConfigProvider);
         // (إصلاح مزامنة الكتالوج وإدارة المنتجات) تحديث فوري للأقسام والفئات والأصناف
         ref.invalidate(itemsProvider);
         ref.invalidate(itemCategoriesProvider);
@@ -268,6 +276,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
         ref.invalidate(pendingItemConflictsProvider);
         ref.invalidate(notificationsProvider);
         ref.invalidate(unreadCountProvider);
+        unawaited(DailyHarvestService.syncNativeSchedule(ref.read(repoProvider)));
         // التحقق من مستمع طلبات الانضمام في حال تغيرت مساحة العمل أو الصلاحيات
         _startGlobalJoinWatcher();
       });
@@ -351,13 +360,77 @@ class _HomeShellState extends ConsumerState<HomeShell>
     }
   }
 
-  /// (المتطلب 2-ب) فحص وعرض إشعار الحصاد اليومي الذكي عند توفر أصناف ومبيعات > 0.
+  /// ضبط مؤقت دقيق داخل التطبيق لموعد الإشعار اليومي (الافتراضي 12:00 منتصف الليل)
+  /// وموعد انتهاء الوردية الحالي، مع مزامنة الجدولة المحلية لأندرويد.
+  Future<void> _scheduleExactNotifyTimer() async {
+    _dailyShiftScheduleTimer?.cancel();
+    if (Platform.environment.containsKey('FLUTTER_TEST') || !mounted) return;
+    try {
+      final repo = ref.read(repoProvider);
+      final cfg = await DailyHarvestService.loadConfig(repo);
+      final me = await repo.currentUser();
+      final now = DateTime.now();
+      DateTime? earliest;
+
+      if (cfg.dailyEnabled) {
+        earliest = DailyHarvestService.computeNextTrigger(
+          now,
+          hour: cfg.hour,
+          minute: cfg.minute,
+        );
+      }
+
+      if (cfg.shiftEnabled && (me?.shiftNotify ?? true)) {
+        final shiftTimeRaw = (me?.shiftEndTime.trim().isNotEmpty == true)
+            ? me!.shiftEndTime.trim()
+            : cfg.formattedShiftDefaultTime;
+        final (sh, sm) = DailyHarvestService.parseHourMinute(
+          shiftTimeRaw,
+          fallbackHour: cfg.shiftDefaultHour,
+          fallbackMinute: cfg.shiftDefaultMinute,
+        );
+        final nextShift = DailyHarvestService.computeNextTrigger(
+          now,
+          hour: sh,
+          minute: sm,
+        );
+        if (earliest == null || nextShift.isBefore(earliest)) {
+          earliest = nextShift;
+        }
+      }
+
+      if (earliest == null || !mounted) return;
+      final diff = earliest.difference(now) + const Duration(seconds: 3);
+      final capped = diff > const Duration(hours: 6)
+          ? const Duration(hours: 6)
+          : (diff < const Duration(seconds: 5)
+              ? const Duration(seconds: 5)
+              : diff);
+      _dailyShiftScheduleTimer = Timer(capped, () {
+        if (!mounted) return;
+        unawaited(_maybeShowDailyHarvest());
+      });
+    } catch (_) {}
+  }
+
+  /// (المتطلب 2-ب) فحص وعرض إشعار الحصاد اليومي الذكي عند توفر أصناف ومبيعات > 0،
+  /// مع مزامنة الإشعارات المجدولة والورديات.
   Future<void> _maybeShowDailyHarvest() async {
     if (Platform.environment.containsKey('FLUTTER_TEST')) return;
     try {
       await Future<void>.delayed(const Duration(milliseconds: 900));
       if (!mounted) return;
       final repo = ref.read(repoProvider);
+      await DailyHarvestService.reconcileNativeFiredDaily(repo);
+      final shiftNotified = await ShiftService.checkScheduledShiftEnd(repo);
+      await DailyHarvestService.syncNativeSchedule(repo);
+      unawaited(_scheduleExactNotifyTimer());
+      if (shiftNotified && mounted) {
+        ref.invalidate(notificationsProvider);
+        ref.invalidate(unreadCountProvider);
+        ref.invalidate(activeShiftProvider);
+        ref.invalidate(shiftsHistoryProvider);
+      }
       final summary =
           await DailyHarvestService.checkAndNotify(repo, enforceEndOfDay: true);
       if (summary == null || !summary.shouldShow || !mounted) return;
@@ -497,6 +570,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       _ensureGroupKeepAlive();
       _startGlobalJoinWatcher();
       unawaited(_runMaintenanceScans());
+      unawaited(_maybeShowDailyHarvest());
     }
   }
 
@@ -650,6 +724,15 @@ class _HomeShellState extends ConsumerState<HomeShell>
         return true;
       case 'user':
         _go(AppScreen.group);
+        return true;
+      case 'work_shift':
+        if (mounted) {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const UsersScreen(initialTab: 1),
+            ),
+          );
+        }
         return true;
       case 'cloud_alert':
         await showCloudAlertsSheet(context, ref);
@@ -1242,6 +1325,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _syncTimer?.cancel();
+    _dailyShiftScheduleTimer?.cancel();
     _adminAlertRetryTimer?.cancel();
     _globalJoinWatcher?.stop();
     _activityBus?.cancel();
@@ -1437,6 +1521,25 @@ class _HomeShellState extends ConsumerState<HomeShell>
     }
   }
 
+  Future<void> _toggleRestaurantAccountingMode() async {
+    final current = ref.read(restaurantAccountingModeProvider);
+    final next = !current;
+    await ref.read(repoProvider).setSyncedSetting(
+          kRestaurantAccountingModeKey,
+          next ? '1' : '0',
+        );
+    bump(ref);
+    unawaited(DailyHarvestService.syncNativeSchedule(ref.read(repoProvider)));
+    if (mounted) {
+      showSnack(
+        context,
+        next
+            ? 'تم تفعيل وضع المحاسبة وإظهار القوائم المحاسبية'
+            : 'تم إخفاء وضع المحاسبة والعودة لوضع نقطة البيع',
+      );
+    }
+  }
+
   /// (2026-09-24) يستجيب لطلبات التنقّل القادمة من الشاشات الداخلية.
   void _onShellNavRequest() {
     final target = ShellNav.request.value;
@@ -1446,6 +1549,22 @@ class _HomeShellState extends ConsumerState<HomeShell>
         _go(AppScreen.dashboard);
       case ShellNav.inventory:
         _go(AppScreen.inventory);
+      case ShellNav.users:
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const UsersScreen()),
+        );
+      case ShellNav.toggleAccounting:
+        unawaited(_toggleRestaurantAccountingMode());
+      case ShellNav.group:
+        _go(AppScreen.group);
+      case ShellNav.backup:
+        _go(AppScreen.backup);
+      case ShellNav.trash:
+        _go(AppScreen.trash);
+      case ShellNav.activity:
+        _go(AppScreen.activity);
+      case ShellNav.settings:
+        _go(AppScreen.settings);
     }
   }
 
@@ -1788,21 +1907,46 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final simpleRestaurant = isRestaurant && !accountingMode;
     final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
     final standalone = wsMode == 'standalone';
-    final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? true;
-    final me = ref.watch(currentUserProvider).valueOrNull;
+    final isOwnerAsync = ref.watch(isOwnerProvider).valueOrNull;
+    final isOwner = (wsMode == 'member') ? false : (isOwnerAsync ?? true);
+    final rawMe = ref.watch(currentUserProvider).valueOrNull;
+    final devRole = ref.watch(deviceRoleProvider).valueOrNull?.role;
+    final canManageGroup =
+        ref.watch(canManageGroupProvider).valueOrNull ?? false;
+    final (effectiveRole, me) = DrawerItems.resolveEffectiveIdentity(
+      user: rawMe,
+      deviceRole: devRole,
+      isOwner: isOwner,
+      canManageGroup: canManageGroup,
+    );
     final st = ref.watch(settingsProvider).valueOrNull ?? const <String, String>{};
     final googleLinked = ref.watch(googleLinkedProvider).valueOrNull ?? false;
+    final isLocalStandalone =
+        (wsMode == 'standalone' && !googleLinked) ||
+            (st['account.type'] ?? '') == 'individual';
+    final allowGroupInMenu = !isLocalStandalone &&
+        isOwner &&
+        wsMode != 'member' &&
+        effectiveRole != UserRole.agent &&
+        (googleLinked || wsMode == 'host' || wsMode == 'lan');
+    final effectiveWsMode = isLocalStandalone
+        ? 'standalone'
+        : ((wsMode == 'standalone' && googleLinked) ? 'host' : wsMode);
 
     final allowed = DrawerItems.of(
       user: me,
       isOwner: isOwner,
-      workspaceMode: wsMode,
+      workspaceMode: effectiveWsMode,
       isRestaurant: isRestaurant,
       accountingMode: accountingMode,
     );
+    final systemMenuScreens = DrawerItems.systemMenuScreens(
+      allowed: allowed,
+      allowGroup: allowGroupInMenu,
+    );
     final availableSet = <AppScreen>{
       if (!simpleRestaurant && me?.role != UserRole.cashier) AppScreen.dashboard,
-      ...allowed,
+      ...DrawerItems.drawerBodyScreens(allowed),
       if (!standalone) AppScreen.syncOps,
     };
 
@@ -1814,12 +1958,10 @@ class _HomeShellState extends ConsumerState<HomeShell>
       AppScreen.inventory,
       AppScreen.purchases,
       AppScreen.reports,
-      AppScreen.settings,
     ];
     final topTabs = primaryOrder.where(availableSet.contains).toList();
     final overflowTabs = availableSet
-        .where((s) =>
-            !topTabs.contains(s) && !(s == AppScreen.group && !googleLinked))
+        .where((s) => !topTabs.contains(s))
         .toList();
 
     final hasOrgIcon = (st['org.icon.b64'] ?? '').trim().isNotEmpty;
@@ -2212,20 +2354,17 @@ class _HomeShellState extends ConsumerState<HomeShell>
                   _checkForAppUpdate();
                 } else if (val == 'profile') {
                   showAccountProfileDialog(context, ref);
+                } else if (val == 'users_switch') {
+                  await openUsersSwitcherSheet(context, ref);
                 } else if (val == 'toggle_accounting') {
-                  final next = !accountingMode;
-                  await ref.read(repoProvider).setSyncedSetting(
-                        kRestaurantAccountingModeKey,
-                        next ? '1' : '0',
-                      );
-                  bump(ref);
-                  if (context.mounted) {
-                    showSnack(
-                      context,
-                      next
-                          ? 'تم تفعيل وضع المحاسبة وإظهار القوائم المحاسبية'
-                          : 'تم إخفاء وضع المحاسبة والعودة لوضع نقطة البيع',
-                    );
+                  await _toggleRestaurantAccountingMode();
+                } else if (val.startsWith('screen:')) {
+                  final name = val.substring('screen:'.length);
+                  for (final s in systemMenuScreens) {
+                    if (s.name == name) {
+                      _go(s);
+                      break;
+                    }
                   }
                 }
               },
@@ -2256,6 +2395,56 @@ class _HomeShellState extends ConsumerState<HomeShell>
                       ],
                     ),
                   ),
+                const PopupMenuItem<String>(
+                  value: 'users_switch',
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.switch_account_outlined,
+                        size: 19,
+                        color: Color(0xFF0284C7),
+                      ),
+                      SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          'المستخدمون والورديات',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (systemMenuScreens.isNotEmpty) const PopupMenuDivider(),
+                for (final s in systemMenuScreens)
+                  PopupMenuItem<String>(
+                    value: 'screen:${s.name}',
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _screen == s ? s.activeIcon : s.icon,
+                          size: 19,
+                          color: _screen == s ? activeFg : AppColors.text2Of(c),
+                        ),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            context.tr(s.title),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: _screen == s
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const PopupMenuDivider(),
                 const PopupMenuItem<String>(
                   value: 'profile',
                   child: Row(
@@ -2598,17 +2787,56 @@ class _HomeShellState extends ConsumerState<HomeShell>
               child: Consumer(
                 builder: (ctx, rref, _) {
                   final isDark = Theme.of(ctx).brightness == Brightness.dark;
+                  final stMenu =
+                      rref.watch(settingsProvider).valueOrNull ?? const {};
                   final isRestaurant = rref.watch(isRestaurantActivityProvider);
                   final accountingMode = rref.watch(restaurantAccountingModeProvider);
                   final wsMode =
                       rref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
-                  final isOwner = rref.watch(isOwnerProvider).valueOrNull ?? true;
-                  final me = rref.watch(currentUserProvider).valueOrNull;
+                  final isOwnerAsync = rref.watch(isOwnerProvider).valueOrNull;
+                  final isOwner =
+                      (wsMode == 'member') ? false : (isOwnerAsync ?? true);
+                  final rawMe = rref.watch(currentUserProvider).valueOrNull;
+                  final devRole = rref.watch(deviceRoleProvider).valueOrNull?.role;
+                  final canManageGroup =
+                      rref.watch(canManageGroupProvider).valueOrNull ?? false;
+                  final (effectiveRole, me) =
+                      DrawerItems.resolveEffectiveIdentity(
+                    user: rawMe,
+                    deviceRole: devRole,
+                    isOwner: isOwner,
+                    canManageGroup: canManageGroup,
+                  );
+                  final googleLinked =
+                      rref.watch(googleLinkedProvider).valueOrNull ?? false;
+                  final isLocalStandalone =
+                      (wsMode == 'standalone' && !googleLinked) ||
+                          (stMenu['account.type'] ?? '') == 'individual';
+                  final allowGroupInMenu = !isLocalStandalone &&
+                      isOwner &&
+                      wsMode != 'member' &&
+                      effectiveRole != UserRole.agent &&
+                      (googleLinked || wsMode == 'host' || wsMode == 'lan');
+                  final effectiveWsMode = isLocalStandalone
+                      ? 'standalone'
+                      : ((wsMode == 'standalone' && googleLinked) ? 'host' : wsMode);
+                  final allowed = DrawerItems.of(
+                    user: me,
+                    isOwner: isOwner,
+                    workspaceMode: effectiveWsMode,
+                    isRestaurant: isRestaurant,
+                    accountingMode: accountingMode,
+                  );
+                  final systemMenuScreens = DrawerItems.systemMenuScreens(
+                    allowed: allowed,
+                    allowGroup: allowGroupInMenu,
+                  );
                   final canToggleAccounting = wsMode == 'standalone' ||
                       isOwner ||
                       me?.role == UserRole.admin;
 
                   return PopupMenuButton<String>(
+                    key: const ValueKey('home_more_menu_btn'),
                     tooltip: 'خيارات إضافية',
                     icon: Container(
                       width: 38,
@@ -2636,20 +2864,17 @@ class _HomeShellState extends ConsumerState<HomeShell>
                           debugPrint('HomeShell refresh sync error: $e');
                         }
                         _checkForAppUpdate();
+                      } else if (val == 'users_switch') {
+                        await openUsersSwitcherSheet(context, ref);
                       } else if (val == 'toggle_accounting') {
-                        final next = !accountingMode;
-                        await ref.read(repoProvider).setSyncedSetting(
-                              kRestaurantAccountingModeKey,
-                              next ? '1' : '0',
-                            );
-                        bump(ref);
-                        if (context.mounted) {
-                          showSnack(
-                            context,
-                            next
-                                ? 'تم تفعيل وضع المحاسبة وإظهار القوائم المحاسبية'
-                                : 'تم إخفاء وضع المحاسبة والعودة لوضع نقطة البيع',
-                          );
+                        await _toggleRestaurantAccountingMode();
+                      } else if (val.startsWith('screen:')) {
+                        final name = val.substring('screen:'.length);
+                        for (final s in systemMenuScreens) {
+                          if (s.name == name) {
+                            _go(s);
+                            break;
+                          }
                         }
                       }
                     },
@@ -2680,6 +2905,58 @@ class _HomeShellState extends ConsumerState<HomeShell>
                             ],
                           ),
                         ),
+                      const PopupMenuItem<String>(
+                        value: 'users_switch',
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.switch_account_outlined,
+                              size: 19,
+                              color: Color(0xFF0284C7),
+                            ),
+                            SizedBox(width: 10),
+                            Flexible(
+                              child: Text(
+                                'المستخدمون والورديات',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (systemMenuScreens.isNotEmpty) const PopupMenuDivider(),
+                      for (final s in systemMenuScreens)
+                        PopupMenuItem<String>(
+                          value: 'screen:${s.name}',
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                _screen == s ? s.activeIcon : s.icon,
+                                size: 19,
+                                color: _screen == s
+                                    ? AppColors.primaryOf(c)
+                                    : AppColors.text2Of(c),
+                              ),
+                              const SizedBox(width: 10),
+                              Flexible(
+                                child: Text(
+                                  context.tr(s.title),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontWeight: _screen == s
+                                        ? FontWeight.w800
+                                        : FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      const PopupMenuDivider(),
                       const PopupMenuItem<String>(
                         value: 'refresh',
                         child: Row(
@@ -4000,7 +4277,6 @@ class _Drawer extends ConsumerWidget {
                       isRestaurant: isRestaurant,
                     ),
                   ],
-                  // العناصر الثابتة في كلا الوضعين
                   ..._drawerSection(
                     context,
                     'المنشأة والنظام',
@@ -4017,6 +4293,64 @@ class _Drawer extends ConsumerWidget {
                     dark,
                     onSelect,
                     isRestaurant: isRestaurant,
+                  ),
+                  // مع توفير وصول مباشر لـ «المستخدمون والورديات» من الدرج.
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Text(
+                      context.tr('الموظفون والورديات'),
+                      style: TextStyle(
+                        color: AppColors.text3Of(context),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: .2,
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(14),
+                      child: InkWell(
+                        key: const ValueKey('drawer_users_tile'),
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const UsersScreen(),
+                            ),
+                          );
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 11,
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.badge_outlined,
+                                color: Color(0xFF0284C7),
+                                size: 22,
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Text(
+                                  context.tr('المستخدمون والورديات'),
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textOf(context),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                   if (isMasterAdmin)
                     Padding(
@@ -4325,6 +4659,64 @@ class _DrawerTile extends StatelessWidget {
 /// عناصر الدرج: كل الشاشات ما عدا الموجودة في الشريط السفلي، حتى لا تتكرر
 /// الأيقونة نفسها في مكانين. إدارة المجموعة للمدير فقط.
 class DrawerItems {
+  /// الشاشات النظامية المنقولة من القائمة الجانبية الرئيسية إلى القائمة الجانبية اليسرى (⋮).
+  static const List<AppScreen> systemMenuOrder = <AppScreen>[
+    AppScreen.group,
+    AppScreen.backup,
+    AppScreen.trash,
+    AppScreen.activity,
+    AppScreen.settings,
+  ];
+
+  /// توحيد استنتاج الدور الفعلي والمستخدم الفعلي بين الدرج والقوائم والشريط العلوي.
+  static (UserRole, AppUser?) resolveEffectiveIdentity({
+    AppUser? user,
+    UserRole? deviceRole,
+    required bool isOwner,
+    required bool canManageGroup,
+  }) {
+    final rawRole = user?.role ??
+        deviceRole ??
+        (canManageGroup && !isOwner ? UserRole.agent : null);
+    final effectiveRole = isOwner
+        ? UserRole.admin
+        : ((rawRole == UserRole.admin)
+            ? (canManageGroup ? UserRole.agent : UserRole.cashier)
+            : (rawRole ?? (canManageGroup ? UserRole.agent : UserRole.cashier)));
+    final effectiveUser = (user != null && user.role == effectiveRole)
+        ? user
+        : (user != null
+            ? user.copyWith(
+                role: effectiveRole,
+                permissions: effectiveRole == UserRole.agent
+                    ? defaultPerms(UserRole.agent)
+                    : user.permissions,
+              )
+            : (effectiveRole == UserRole.agent
+                ? AppUser(
+                    name: 'وكيل المدير',
+                    role: UserRole.agent,
+                    permissions: defaultPerms(UserRole.agent),
+                    createdAt: DateTime.now(),
+                    updatedAt: DateTime.now(),
+                  )
+                : null));
+    return (effectiveRole, effectiveUser);
+  }
+
+  /// العناصر المعروضة في القائمة الجانبية اليسرى (⋮) بعد إخراجها من القائمة الرئيسية.
+  static List<AppScreen> systemMenuScreens({
+    required List<AppScreen> allowed,
+    bool allowGroup = true,
+  }) =>
+      systemMenuOrder
+          .where((s) => allowed.contains(s) && (s != AppScreen.group || allowGroup))
+          .toList();
+
+  /// العناصر المتبقية في جسم القائمة الجانبية / التبويبات بعد استبعاد عناصر قائمة (⋮).
+  static List<AppScreen> drawerBodyScreens(List<AppScreen> allowed) =>
+      allowed.where((s) => !systemMenuOrder.contains(s)).toList();
+
   static List<AppScreen> of({
     AppUser? user,
     required bool isOwner,

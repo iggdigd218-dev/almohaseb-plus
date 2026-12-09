@@ -123,6 +123,63 @@ class Sfx {
     return null;
   }
 
+  /// مزامنة جدولة إشعار المبيعات اليومية وإشعار انتهاء الدوام مع منبّه أندرويد الأصلي
+  /// ليصل الإشعار حتى عندما يكون التطبيق مغلقاً تماماً.
+  static Future<void> syncNotifySchedule({
+    required String dbPath,
+    required String workspaceId,
+    required bool dailyEnabled,
+    required int dailyHour,
+    required int dailyMinute,
+    required bool shiftEnabled,
+    required int shiftHour,
+    required int shiftMinute,
+    int? activeUserId,
+    String activeUserName = '',
+    String deviceId = '',
+    bool isManager = true,
+    String currencySymbol = 'ر.ي',
+    int currencyDecimals = 0,
+  }) async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod('syncNotifySchedule', {
+        'dbPath': dbPath,
+        'workspaceId': workspaceId,
+        'dailyEnabled': dailyEnabled,
+        'dailyHour': dailyHour,
+        'dailyMinute': dailyMinute,
+        'shiftEnabled': shiftEnabled,
+        'shiftHour': shiftHour,
+        'shiftMinute': shiftMinute,
+        'activeUserId': activeUserId ?? -1,
+        'activeUserName': activeUserName,
+        'deviceId': deviceId,
+        'isManager': isManager,
+        'currencySymbol': currencySymbol,
+        'currencyDecimals': currencyDecimals,
+        'soundName': _muted || !_soundOn ? 'silent' : 'nexora_alert',
+      });
+    } catch (_) {}
+  }
+
+  /// إرجاع التواريخ التي أطلقها المنبّه الأصلي في الخلفية لتوثيقها في سجل التنبيهات.
+  static Future<List<String>> consumeNativeFiredDailyDates() async {
+    if (!_isAndroid) return const [];
+    try {
+      final res = await _channel.invokeMethod<List<Object?>>(
+        'consumeNativeFiredDailyDates',
+      );
+      if (res == null) return const [];
+      return res
+          .map((e) => '$e'.trim())
+          .where((s) => s.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
   // ============ النجاح ============
 
   /// صوت نجاح عام (حفظ عملية، إضافة/تعديل سجل).

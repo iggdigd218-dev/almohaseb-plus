@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'accounting.dart';
 
 DateTime? _epochToDateTime(num value) {
@@ -375,6 +377,9 @@ class Tx {
   /// معرّف الفاتورة الأصلية في حال كانت العملية مرتجع مبيعات (أضيف في v29).
   final String? originalTxId;
 
+  /// معرّف الوردية المرتبطة بالعملية (أضيف في v34).
+  final int? shiftId;
+
   /// نوع المستند: فارغ/sale للمبيعات والعمليات التقليدية، و'purchase' لفاتورة المشتريات.
   final String docKind;
   final DateTime date;
@@ -404,6 +409,7 @@ class Tx {
     this.createdByUserId,
     this.cashierName = '',
     this.originalTxId,
+    this.shiftId,
     this.docKind = '',
     required this.date,
     required this.createdAt,
@@ -450,12 +456,14 @@ class Tx {
     int? createdByUserId,
     String? cashierName,
     String? originalTxId,
+    int? shiftId,
     String? docKind,
     DateTime? date,
     bool clearAccountId = false,
     bool clearFromId = false,
     bool clearToId = false,
     bool clearOriginalTxId = false,
+    bool clearShiftId = false,
   }) =>
       Tx(
         id: id ?? this.id,
@@ -481,6 +489,7 @@ class Tx {
         cashierName: cashierName ?? this.cashierName,
         originalTxId:
             clearOriginalTxId ? null : (originalTxId ?? this.originalTxId),
+        shiftId: clearShiftId ? null : (shiftId ?? this.shiftId),
         docKind: docKind ?? this.docKind,
         date: date ?? this.date,
         createdAt: createdAt,
@@ -511,6 +520,7 @@ class Tx {
         if (cashierName.isNotEmpty) 'cashier_name': cashierName,
         if (originalTxId != null && originalTxId!.isNotEmpty)
           'original_tx_id': originalTxId,
+        if (shiftId != null) 'shift_id': shiftId,
         if (docKind.isNotEmpty) 'doc_kind': docKind,
         'date': date.toIso8601String(),
         'created_at': createdAt.toIso8601String(),
@@ -545,6 +555,7 @@ class Tx {
                 '${m['original_tx_id']}'.trim().isEmpty)
             ? null
             : '${m['original_tx_id']}'.trim(),
+        shiftId: (m['shift_id'] as num?)?.toInt(),
         docKind: '${m['doc_kind'] ?? ''}'.trim(),
         date: safeParseDateTime(m['date'], fallbackRaw: m['created_at']),
         createdAt: safeParseDateTime(m['created_at'], fallbackRaw: m['date']),
@@ -601,6 +612,7 @@ class InvoiceLine {
   final double total;
   final double costPrice;
   final String costCurrency;
+  final double unitFactor;
 
   const InvoiceLine({
     this.id,
@@ -613,7 +625,13 @@ class InvoiceLine {
     double? total,
     this.costPrice = 0,
     this.costCurrency = '',
+    this.unitFactor = 1.0,
   }) : total = total ?? quantity * unitPrice;
+
+  double get normalizedUnitFactor =>
+      (unitFactor.isFinite && unitFactor > 0) ? unitFactor : 1.0;
+
+  double get baseQuantity => quantity * normalizedUnitFactor;
 
   Map<String, Object?> toMap({int? transactionId}) => {
         if (id != null) 'id': id,
@@ -626,11 +644,14 @@ class InvoiceLine {
         'total': total,
         'cost_price': costPrice,
         'cost_currency': costCurrency,
+        'unit_factor': normalizedUnitFactor,
       };
 
   factory InvoiceLine.fromMap(Map<String, Object?> m) {
     final quantity = ((m['quantity'] ?? 0) as num).toDouble();
     final unitPrice = ((m['unit_price'] ?? 0) as num).toDouble();
+    final rawFactor = ((m['unit_factor'] ?? 1) as num).toDouble();
+    final safeFactor = (rawFactor.isFinite && rawFactor > 0) ? rawFactor : 1.0;
     return InvoiceLine(
       id: (m['id'] as num?)?.toInt(),
       txId: (m['tx_id'] as num?)?.toInt(),
@@ -642,6 +663,7 @@ class InvoiceLine {
       total: ((m['total'] ?? quantity * unitPrice) as num).toDouble(),
       costPrice: ((m['cost_price'] ?? 0) as num).toDouble(),
       costCurrency: '${m['cost_currency'] ?? ''}',
+      unitFactor: safeFactor,
     );
   }
 }
@@ -706,6 +728,7 @@ class Voucher {
   final String status;
   final int? createdByUserId;
   final String cashierName;
+  final int? shiftId;
 
   final DateTime date;
   final DateTime createdAt;
@@ -724,6 +747,7 @@ class Voucher {
     this.status = 'draft',
     this.createdByUserId,
     this.cashierName = '',
+    this.shiftId,
     required this.date,
     required this.createdAt,
     required this.updatedAt,
@@ -759,6 +783,7 @@ class Voucher {
     String? status,
     int? createdByUserId,
     String? cashierName,
+    int? shiftId,
     DateTime? date,
     DateTime? updatedAt,
   }) =>
@@ -775,6 +800,7 @@ class Voucher {
         status: status ?? this.status,
         createdByUserId: createdByUserId ?? this.createdByUserId,
         cashierName: cashierName ?? this.cashierName,
+        shiftId: shiftId ?? this.shiftId,
         date: date ?? this.date,
         createdAt: createdAt,
         updatedAt: updatedAt ?? DateTime.now(),
@@ -793,24 +819,26 @@ class Voucher {
         'status': status,
         if (createdByUserId != null) 'created_by_user_id': createdByUserId,
         if (cashierName.isNotEmpty) 'cashier_name': cashierName,
+        if (shiftId != null) 'shift_id': shiftId,
         'date': date.toIso8601String(),
         'created_at': createdAt.toIso8601String(),
         'updated_at': updatedAt.toIso8601String(),
       };
 
   factory Voucher.fromMap(Map<String, Object?> m) => Voucher(
-        id: m['id'] as int?,
+        id: (m['id'] as num?)?.toInt(),
         number: (m['number'] ?? '') as String,
         kind: VoucherKind.fromCode((m['kind'] ?? 'receipt') as String),
-        accountId: m['account_id'] as int?,
-        txId: m['tx_id'] as int?,
+        accountId: (m['account_id'] as num?)?.toInt(),
+        txId: (m['tx_id'] as num?)?.toInt(),
         amount: ((m['amount'] ?? 0) as num).toDouble(),
         currency: (m['currency'] ?? 'YER') as String,
         statement: (m['statement'] ?? '') as String,
         notes: (m['notes'] ?? '') as String,
         status: (m['status'] ?? 'draft') as String,
-        createdByUserId: m['created_by_user_id'] as int?,
+        createdByUserId: (m['created_by_user_id'] as num?)?.toInt(),
         cashierName: (m['cashier_name'] ?? '') as String,
+        shiftId: (m['shift_id'] as num?)?.toInt(),
         date: safeParseDateTime(m['date'], fallbackRaw: m['created_at']),
         createdAt: safeParseDateTime(m['created_at'], fallbackRaw: m['date']),
         updatedAt: safeParseDateTime(
@@ -947,6 +975,15 @@ class AppUser {
   final bool isMe;
   final bool active;
   final bool canApplyDiscount;
+
+  /// معرف الجهاز المخصص له هذا المستخدم (فارغ = متاح لجميع الأجهزة في المنشأة).
+  final String deviceId;
+
+  /// ميعاد انتهاء الدوام المعتاد بصيغة HH:mm (فارغ = بدون ميعاد ثابت).
+  final String shiftEndTime;
+
+  /// تفعيل إشعار نهاية الدوام/الوردية لهذا المستخدم.
+  final bool shiftNotify;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -961,6 +998,9 @@ class AppUser {
     this.isMe = false,
     this.active = true,
     this.canApplyDiscount = false,
+    this.deviceId = '',
+    this.shiftEndTime = '',
+    this.shiftNotify = true,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -1017,6 +1057,9 @@ class AppUser {
     bool? isMe,
     bool? active,
     bool? canApplyDiscount,
+    String? deviceId,
+    String? shiftEndTime,
+    bool? shiftNotify,
     DateTime? updatedAt,
   }) =>
       AppUser(
@@ -1030,6 +1073,9 @@ class AppUser {
         isMe: isMe ?? this.isMe,
         active: active ?? this.active,
         canApplyDiscount: canApplyDiscount ?? this.canApplyDiscount,
+        deviceId: deviceId ?? this.deviceId,
+        shiftEndTime: shiftEndTime ?? this.shiftEndTime,
+        shiftNotify: shiftNotify ?? this.shiftNotify,
         createdAt: createdAt,
         updatedAt: updatedAt ?? DateTime.now(),
       );
@@ -1048,6 +1094,9 @@ class AppUser {
         'is_me': isMe ? 1 : 0,
         'active': active ? 1 : 0,
         'can_apply_discount': canApplyDiscount ? 1 : 0,
+        'device_id': deviceId,
+        'shift_end_time': shiftEndTime,
+        'shift_notify': shiftNotify ? 1 : 0,
         'created_at': createdAt.toIso8601String(),
         'updated_at': updatedAt.toIso8601String(),
       };
@@ -1063,16 +1112,22 @@ class AppUser {
         ? defaultPerms(role)
         : {for (final p in kPerms) p.key: raw.contains(p.key)};
     return AppUser(
-      id: m['id'] as int?,
+      id: (m['id'] as num?)?.toInt(),
       name: (m['name'] ?? '') as String,
       email: '${m['email'] ?? ''}',
       role: role,
       pin: (m['pin'] ?? '') as String,
       password: (m['password'] ?? '') as String,
       permissions: permsMap,
-      isMe: ((m['is_me'] ?? 0) as int) == 1,
-      active: ((m['active'] ?? 1) as int) == 1,
-      canApplyDiscount: ((m['can_apply_discount'] ?? (discountDefault ? 1 : 0)) as int) == 1,
+      isMe: ((m['is_me'] ?? 0) as num).toInt() == 1,
+      active: ((m['active'] ?? 1) as num).toInt() == 1,
+      canApplyDiscount:
+          ((m['can_apply_discount'] ?? (discountDefault ? 1 : 0)) as num)
+                  .toInt() ==
+              1,
+      deviceId: '${m['device_id'] ?? ''}'.trim(),
+      shiftEndTime: '${m['shift_end_time'] ?? ''}'.trim(),
+      shiftNotify: ((m['shift_notify'] ?? 1) as num).toInt() == 1,
       createdAt: safeParseDateTime(m['created_at'], fallbackRaw: m['updated_at']),
       updatedAt: safeParseDateTime(m['updated_at'], fallbackRaw: m['created_at']),
     );
@@ -1274,6 +1329,154 @@ class Section {
   }
 }
 
+/// وردية عمل / دوام موظف على جهاز معين (v34).
+class WorkShift {
+  final int? id;
+  final String workspaceId;
+  final String deviceId;
+  final int? userId;
+  final String userName;
+  final DateTime openedAt;
+  final DateTime? closedAt;
+  final String plannedEndAt;
+
+  /// 'open' | 'closed' | 'parked'
+  final String status;
+  final double salesTotal;
+  final double returnsTotal;
+  final double netSales;
+  final int invoiceCount;
+  final int? handoverToUserId;
+  final String handoverToUserName;
+  final String notes;
+  final String notifiedAt;
+  final DateTime updatedAt;
+
+  const WorkShift({
+    this.id,
+    this.workspaceId = 'default',
+    this.deviceId = '',
+    this.userId,
+    this.userName = '',
+    required this.openedAt,
+    this.closedAt,
+    this.plannedEndAt = '',
+    this.status = 'open',
+    this.salesTotal = 0,
+    this.returnsTotal = 0,
+    this.netSales = 0,
+    this.invoiceCount = 0,
+    this.handoverToUserId,
+    this.handoverToUserName = '',
+    this.notes = '',
+    this.notifiedAt = '',
+    required this.updatedAt,
+  });
+
+  bool get isOpen => status == 'open';
+  bool get isParked => status == 'parked';
+  bool get isClosed => status == 'closed';
+
+  String get statusLabel => switch (status) {
+        'closed' => 'مغلقة',
+        'parked' => 'معلّقة',
+        _ => 'نشطة',
+      };
+
+  WorkShift copyWith({
+    int? id,
+    String? workspaceId,
+    String? deviceId,
+    int? userId,
+    String? userName,
+    DateTime? openedAt,
+    DateTime? closedAt,
+    bool clearClosedAt = false,
+    String? plannedEndAt,
+    String? status,
+    double? salesTotal,
+    double? returnsTotal,
+    double? netSales,
+    int? invoiceCount,
+    int? handoverToUserId,
+    String? handoverToUserName,
+    String? notes,
+    String? notifiedAt,
+    DateTime? updatedAt,
+  }) =>
+      WorkShift(
+        id: id ?? this.id,
+        workspaceId: workspaceId ?? this.workspaceId,
+        deviceId: deviceId ?? this.deviceId,
+        userId: userId ?? this.userId,
+        userName: userName ?? this.userName,
+        openedAt: openedAt ?? this.openedAt,
+        closedAt: clearClosedAt ? null : (closedAt ?? this.closedAt),
+        plannedEndAt: plannedEndAt ?? this.plannedEndAt,
+        status: status ?? this.status,
+        salesTotal: salesTotal ?? this.salesTotal,
+        returnsTotal: returnsTotal ?? this.returnsTotal,
+        netSales: netSales ?? this.netSales,
+        invoiceCount: invoiceCount ?? this.invoiceCount,
+        handoverToUserId: handoverToUserId ?? this.handoverToUserId,
+        handoverToUserName: handoverToUserName ?? this.handoverToUserName,
+        notes: notes ?? this.notes,
+        notifiedAt: notifiedAt ?? this.notifiedAt,
+        updatedAt: updatedAt ?? DateTime.now(),
+      );
+
+  Map<String, Object?> toMap() => {
+        if (id != null) 'id': id,
+        'workspace_id': workspaceId,
+        'device_id': deviceId,
+        'user_id': userId,
+        'user_name': userName,
+        'opened_at': openedAt.toIso8601String(),
+        'closed_at': closedAt?.toIso8601String() ?? '',
+        'planned_end_at': plannedEndAt,
+        'status': status,
+        'sales_total': salesTotal,
+        'returns_total': returnsTotal,
+        'net_sales': netSales,
+        'invoice_count': invoiceCount,
+        'handover_to_user_id': handoverToUserId,
+        'handover_to_user_name': handoverToUserName,
+        'notes': notes,
+        'notified_at': notifiedAt,
+        'updated_at': updatedAt.toIso8601String(),
+      };
+
+  factory WorkShift.fromMap(Map<String, Object?> m) {
+    final opened = safeParseDateTime(m['opened_at'], fallback: DateTime.now());
+    final rawClosed = '${m['closed_at'] ?? ''}'.trim();
+    return WorkShift(
+      id: (m['id'] as num?)?.toInt(),
+      workspaceId: '${m['workspace_id'] ?? 'default'}'.trim().isEmpty
+          ? 'default'
+          : '${m['workspace_id']}',
+      deviceId: '${m['device_id'] ?? ''}'.trim(),
+      userId: (m['user_id'] as num?)?.toInt(),
+      userName: '${m['user_name'] ?? ''}'.trim(),
+      openedAt: opened,
+      closedAt: rawClosed.isEmpty ? null : safeParseNullableDateTime(rawClosed),
+      plannedEndAt: '${m['planned_end_at'] ?? ''}'.trim(),
+      status: '${m['status'] ?? 'open'}'.trim().isEmpty
+          ? 'open'
+          : '${m['status']}',
+      salesTotal: ((m['sales_total'] ?? 0) as num).toDouble(),
+      returnsTotal: ((m['returns_total'] ?? 0) as num).toDouble(),
+      netSales: ((m['net_sales'] ?? 0) as num).toDouble(),
+      invoiceCount: ((m['invoice_count'] ?? 0) as num).toInt(),
+      handoverToUserId: (m['handover_to_user_id'] as num?)?.toInt(),
+      handoverToUserName: '${m['handover_to_user_name'] ?? ''}'.trim(),
+      notes: '${m['notes'] ?? ''}'.trim(),
+      notifiedAt: '${m['notified_at'] ?? ''}'.trim(),
+      updatedAt: safeParseDateTime(m['updated_at'], fallback: opened),
+    );
+  }
+}
+
+
 class ItemCategory {
   final int? id;
 
@@ -1406,6 +1609,114 @@ class ItemCategory {
   }
 }
 
+/// وحدة تعبئة إضافية لصنف في المخزون (باكت، كرتون، درزن...).
+///
+/// رصيد المخزون الفعلي للصنف يُحفظ دائماً بالوحدة الأساسية الصغرى (معامل التحويل = 1)،
+/// وعند بيع أو شراء وحدة تعبئة يتم ضرب الكمية في [conversionFactor].
+class ItemUnit {
+  final String name;
+  final double conversionFactor;
+  final double sellPrice;
+  final String barcode;
+
+  const ItemUnit({
+    required this.name,
+    required this.conversionFactor,
+    required this.sellPrice,
+    this.barcode = '',
+  });
+
+  double get normalizedFactor =>
+      (conversionFactor.isFinite && conversionFactor > 0)
+          ? conversionFactor
+          : 1.0;
+
+  ItemUnit copyWith({
+    String? name,
+    double? conversionFactor,
+    double? sellPrice,
+    String? barcode,
+  }) =>
+      ItemUnit(
+        name: name ?? this.name,
+        conversionFactor: conversionFactor ?? this.conversionFactor,
+        sellPrice: sellPrice ?? this.sellPrice,
+        barcode: barcode ?? this.barcode,
+      );
+
+  Map<String, Object?> toJson() => {
+        'name': name.trim(),
+        'conversion_factor': normalizedFactor,
+        'sell_price': sellPrice,
+        'barcode': barcode.trim(),
+      };
+
+  factory ItemUnit.fromJson(Map<String, Object?> m) {
+    final factorRaw =
+        m['conversion_factor'] ?? m['conversionFactor'] ?? m['factor'] ?? 1;
+    final priceRaw = m['sell_price'] ?? m['sellPrice'] ?? m['price'] ?? 0;
+    final factor = (factorRaw is num)
+        ? factorRaw.toDouble()
+        : (double.tryParse('$factorRaw'.trim()) ?? 1.0);
+    final price = (priceRaw is num)
+        ? priceRaw.toDouble()
+        : (double.tryParse('$priceRaw'.trim()) ?? 0.0);
+    return ItemUnit(
+      name: '${m['name'] ?? ''}'.trim(),
+      conversionFactor: (factor.isFinite && factor > 0) ? factor : 1.0,
+      sellPrice: (price.isFinite && price >= 0) ? price : 0.0,
+      barcode: '${m['barcode'] ?? ''}'.trim(),
+    );
+  }
+
+  static String encodeList(List<ItemUnit> units) {
+    if (units.isEmpty) return '[]';
+    return jsonEncode([for (final u in units) u.toJson()]);
+  }
+
+  static List<ItemUnit> decodeList(Object? raw) {
+    if (raw == null) return const [];
+    Object? decoded = raw;
+    if (raw is String) {
+      final s = raw.trim();
+      if (s.isEmpty || s == '[]' || s.toLowerCase() == 'null') {
+        return const [];
+      }
+      try {
+        decoded = jsonDecode(s);
+      } catch (_) {
+        return const [];
+      }
+    }
+    if (decoded is! List) return const [];
+    final out = <ItemUnit>[];
+    for (final entry in decoded) {
+      if (entry is Map) {
+        final unit = ItemUnit.fromJson(
+          entry.map((k, v) => MapEntry('$k', v)),
+        );
+        if (unit.name.isNotEmpty) {
+          out.add(unit);
+        }
+      }
+    }
+    return List.unmodifiable(out);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ItemUnit &&
+          other.name == name &&
+          other.conversionFactor == conversionFactor &&
+          other.sellPrice == sellPrice &&
+          other.barcode == barcode;
+
+  @override
+  int get hashCode =>
+      Object.hash(name, conversionFactor, sellPrice, barcode);
+}
+
 /// صنف في المخزون.
 class Item {
   final int? id;
@@ -1436,6 +1747,9 @@ class Item {
 
   /// تاريخ الصلاحية الاختياري بصيغة YYYY-MM-DD (فارغ = بدون تاريخ صلاحية).
   final String expiryDate;
+
+  /// وحدات التعبئة الإضافية لهذا الصنف (باكت، كرتون، درزن...).
+  final List<ItemUnit> units;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -1460,9 +1774,31 @@ class Item {
     this.isActive = true,
     this.excludeFromShortages = false,
     this.expiryDate = '',
+    this.units = const [],
     required this.createdAt,
     required this.updatedAt,
   });
+
+  /// كل باركودات وحدات التعبئة الإضافية غير الفارغة.
+  List<String> get unitBarcodes => [
+        for (final u in units)
+          if (u.barcode.trim().isNotEmpty) u.barcode.trim(),
+      ];
+
+  /// يطابق [code] مع الباركود الأساسي للصنف (`unit == null`) أو أحد باركودات وحدات التعبئة.
+  ({bool matched, ItemUnit? unit}) matchBarcode(String code) {
+    final q = code.trim().toLowerCase();
+    if (q.isEmpty) return (matched: false, unit: null);
+    if (sku.trim().toLowerCase() == q) {
+      return (matched: true, unit: null);
+    }
+    for (final u in units) {
+      if (u.barcode.trim().toLowerCase() == q) {
+        return (matched: true, unit: u);
+      }
+    }
+    return (matched: false, unit: null);
+  }
 
   /// ربح الوحدة الواحدة.
   double get unitProfit => sellPrice - buyPrice;
@@ -1532,6 +1868,7 @@ class Item {
     bool? isActive,
     bool? excludeFromShortages,
     String? expiryDate,
+    List<ItemUnit>? units,
   }) =>
       Item(
         id: id ?? this.id,
@@ -1554,6 +1891,7 @@ class Item {
         isActive: isActive ?? this.isActive,
         excludeFromShortages: excludeFromShortages ?? this.excludeFromShortages,
         expiryDate: expiryDate ?? this.expiryDate,
+        units: units ?? this.units,
         createdAt: createdAt,
         updatedAt: DateTime.now(),
       );
@@ -1579,6 +1917,7 @@ class Item {
         'is_active': isActive ? 1 : 0,
         'exclude_from_shortages': excludeFromShortages ? 1 : 0,
         'expiry_date': expiryDate,
+        'units_json': ItemUnit.encodeList(units),
         'created_at': createdAt.toIso8601String(),
         'updated_at': updatedAt.toIso8601String(),
       };
@@ -1613,6 +1952,7 @@ class Item {
       excludeFromShortages:
           ((m['exclude_from_shortages'] ?? 0) as num).toInt() == 1,
       expiryDate: '${m['expiry_date'] ?? ''}'.trim(),
+      units: ItemUnit.decodeList(m['units_json'] ?? m['units']),
       createdAt: created,
       updatedAt: safeParseDateTime(m['updated_at'], fallback: created),
     );

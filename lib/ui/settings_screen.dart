@@ -7,11 +7,13 @@ import '../core/app_version.dart';
 import '../core/business_activity.dart';
 import '../core/db_init.dart' show isDesktop;
 import '../core/factory_reset.dart';
+import '../core/keep_alive_service.dart';
 import '../core/l10n.dart';
 import '../core/models.dart';
 import '../core/security.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
+import '../data/daily_harvest_service.dart';
 import '../data/providers.dart';
 import '../data/repository.dart';
 import '../data/sync/auto_backup.dart';
@@ -594,6 +596,79 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   },
                                 ),
                                 const Divider(height: 1),
+                                SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  secondary: Icon(
+                                    Icons.receipt_long_rounded,
+                                    color: AppColors.primaryOf(context),
+                                  ),
+                                  title: const Text(
+                                    'تقسيم الفواتير الحرارية حسب الأقسام + فاتورة الزبون',
+                                  ),
+                                  subtitle: const Text(
+                                    'عند وجود أصناف من أكثر من قسم في الفاتورة، يتم إصدار تذكرة مستقلة لكل قسم مع إرفاق فاتورة الزبون المجمّعة بشكل تسلسلي دون تكرار خصم المخزون',
+                                  ),
+                                  value: (st[kRestaurantSplitPrintBySectionKey] ?? '1') != '0',
+                                  onChanged: (v) async {
+                                    await ref
+                                        .read(repoProvider)
+                                        .setSyncedSetting(
+                                          kRestaurantSplitPrintBySectionKey,
+                                          v ? '1' : '0',
+                                        );
+                                    bump(ref);
+                                    if (context.mounted) {
+                                      showSnack(
+                                        context,
+                                        v
+                                            ? 'تم تفعيل التقسيم التلقائي للفواتير حسب الأقسام'
+                                            : 'تم إيقاف التقسيم والاكتفاء بفاتورة الزبون المجمّعة',
+                                      );
+                                    }
+                                  },
+                                ),
+                                if ((st[kRestaurantSplitPrintBySectionKey] ?? '1') != '0') ...[
+                                  const Divider(height: 1),
+                                  ListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: const Icon(Icons.low_priority_rounded),
+                                    title: const Text('ترتيب الطباعة التسلسلية'),
+                                    subtitle: Text(
+                                      (st[kRestaurantSplitPrintOrderKey] ?? 'sections_first') ==
+                                              'customer_first'
+                                          ? 'الترتيب المعتمد: تُطبع فاتورة الزبون المجمّعة أولاً ثم تذاكر الأقسام بالتتابع'
+                                          : 'الترتيب المعتمد: تُطبع تذاكر الأقسام أولاً بالتتابع ثم فاتورة الزبون المجمّعة في النهاية',
+                                    ),
+                                    trailing: DropdownButton<String>(
+                                      value: (st[kRestaurantSplitPrintOrderKey] ?? 'sections_first') ==
+                                              'customer_first'
+                                          ? 'customer_first'
+                                          : 'sections_first',
+                                      underline: const SizedBox.shrink(),
+                                      items: const [
+                                        DropdownMenuItem(
+                                          value: 'sections_first',
+                                          child: Text('الأقسام أولاً ثم الزبون'),
+                                        ),
+                                        DropdownMenuItem(
+                                          value: 'customer_first',
+                                          child: Text('الزبون أولاً ثم الأقسام'),
+                                        ),
+                                      ],
+                                      onChanged: (v) async {
+                                        if (v == null) return;
+                                        await ref
+                                            .read(repoProvider)
+                                            .setSyncedSetting(
+                                              kRestaurantSplitPrintOrderKey,
+                                              v,
+                                            );
+                                        bump(ref);
+                                      },
+                                    ),
+                                  ),
+                                ],
+                                const Divider(height: 1),
                               ],
                               ListTile(
                                 contentPadding: EdgeInsets.zero,
@@ -955,6 +1030,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             ),
                             const SizedBox(height: 12),
                           ],
+                          const _Collapsible(
+                            title: 'إشعارات المبيعات والورديات وجاهزية الخلفية',
+                            icon: Icons.notifications_active_outlined,
+                            color: Color(0xFF0284C7),
+                            children: [_DailyAndShiftNotificationsSection()],
+                          ),
+                          const SizedBox(height: 18),
                           // (الزر العائم) أندرويد فقط: فقاعة الاستعلام والبيع
                           // السريع فوق التطبيقات الأخرى + بلاطة الستارة.
                           if (PlatformInfo.isAndroid) ...[
@@ -1467,7 +1549,7 @@ class _SettingsHome extends ConsumerWidget {
     ),
     (
       'النظام والمزامنة',
-      'المزامنة وربط الأجهزة والاشتراك والدعم والتحديث',
+      'الإشعارات اليومية والورديات والمزامنة وربط الأجهزة والتحديث',
       Icons.hub_outlined,
       Color(0xFFEA580C),
       3,
@@ -2727,6 +2809,353 @@ class _InventoryMaintenanceCard extends ConsumerWidget {
         ),
         trailing: const Icon(Icons.chevron_left),
         onTap: () => _run(context, ref),
+      ),
+    );
+  }
+}
+
+/// قسم إعدادات إشعارات المبيعات اليومية والورديات وجاهزية العمل في الخلفية.
+class _DailyAndShiftNotificationsSection extends ConsumerStatefulWidget {
+  const _DailyAndShiftNotificationsSection();
+
+  @override
+  ConsumerState<_DailyAndShiftNotificationsSection> createState() =>
+      _DailyAndShiftNotificationsSectionState();
+}
+
+class _DailyAndShiftNotificationsSectionState
+    extends ConsumerState<_DailyAndShiftNotificationsSection> {
+  bool _notifPerm = true;
+  bool _batteryExempt = true;
+  bool _exactAlarmOk = true;
+  bool _checkingOs = false;
+  bool _testingNow = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshOsReadiness();
+  }
+
+  Future<void> _refreshOsReadiness() async {
+    if (!PlatformInfo.isAndroid) return;
+    if (mounted) setState(() => _checkingOs = true);
+    try {
+      final hasN = await NexKeepAlive.hasPermission(NexKeepAlive.permNotifications);
+      final batt = await NexKeepAlive.isBatteryExempt();
+      final exact = await NexKeepAlive.canScheduleExactAlarms();
+      if (mounted) {
+        setState(() {
+          _notifPerm = hasN;
+          _batteryExempt = batt;
+          _exactAlarmOk = exact;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _checkingOs = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cfgAsync = ref.watch(dailyNotifyConfigProvider);
+    final cfg = cfgAsync.valueOrNull ?? const DailyNotifyConfig();
+    final repo = ref.read(repoProvider);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          key: const ValueKey('settings_daily_notify_switch'),
+          contentPadding: EdgeInsets.zero,
+          secondary: const Icon(Icons.trending_up_rounded, color: Color(0xFF10B981)),
+          title: const Text('إشعار إجمالي المبيعات اليومية'),
+          subtitle: Text(
+            cfg.dailyEnabled
+                ? 'مفعّل — يُرسل ملخص المبيعات عند ${cfg.arabicDailyTimeLabel} بالتوقيت المحلي (لا يظهر إذا كانت المبيعات صفراً)'
+                : 'معطّل حالياً — لن يتم إرسال ملخص المبيعات اليومي',
+            style: const TextStyle(fontSize: 11.5, height: 1.45),
+          ),
+          value: cfg.dailyEnabled,
+          onChanged: (v) async {
+            await DailyHarvestService.saveConfig(repo, dailyEnabled: v);
+            await DailyHarvestService.syncNativeSchedule(repo);
+            ref.invalidate(dailyNotifyConfigProvider);
+            bump(ref);
+            Sfx.tap();
+          },
+        ),
+        if (cfg.dailyEnabled) ...[
+          ListTile(
+            key: const ValueKey('settings_daily_notify_time_tile'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.nightlight_round, color: Color(0xFF6366F1)),
+            title: const Text('وقت إشعار المبيعات اليومية'),
+            subtitle: Text(
+              'الموعد الحالي: ${cfg.arabicDailyTimeLabel} (${cfg.formattedDailyTime}) • '
+              'الافتراضي 12:00 منتصف الليل لإغلاق اليوم كاملاً دون تبكير.',
+              style: const TextStyle(fontSize: 11.5, height: 1.45),
+            ),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () async {
+              final picked = await showTimePicker(
+                context: context,
+                initialTime: TimeOfDay(hour: cfg.hour, minute: cfg.minute),
+              );
+              if (picked == null) return;
+              final formatted =
+                  '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+              await DailyHarvestService.saveConfig(repo, dailyTime: formatted);
+              await DailyHarvestService.syncNativeSchedule(repo);
+              ref.invalidate(dailyNotifyConfigProvider);
+              bump(ref);
+              Sfx.success();
+              if (context.mounted) {
+                showSnack(
+                  context,
+                  'تم ضبط إشعار المبيعات اليومية عند ${DailyHarvestService.formatArabicClock(picked.hour, picked.minute)} ✅',
+                );
+              }
+            },
+          ),
+          if (cfg.hour != 0 || cfg.minute != 0)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: () async {
+                  await DailyHarvestService.saveConfig(
+                    repo,
+                    dailyTime: DailyHarvestService.kDefaultDailyTime,
+                  );
+                  await DailyHarvestService.syncNativeSchedule(repo);
+                  ref.invalidate(dailyNotifyConfigProvider);
+                  bump(ref);
+                  Sfx.tap();
+                },
+                icon: const Icon(Icons.restore_rounded, size: 17),
+                label: const Text('إعادة للوقت الافتراضي (12:00 منتصف الليل)'),
+              ),
+            ),
+        ],
+        const Divider(height: 1),
+        SwitchListTile(
+          key: const ValueKey('settings_shift_notify_switch'),
+          contentPadding: EdgeInsets.zero,
+          secondary: const Icon(Icons.schedule_rounded, color: Color(0xFF0284C7)),
+          title: const Text('إشعار نهاية كل دوام / وردية'),
+          subtitle: const Text(
+            'يُصدر ملخص مبيعات الموظف عند إغلاق الوردية أو حلول موعد انتهاء دوامه.',
+            style: TextStyle(fontSize: 11.5, height: 1.45),
+          ),
+          value: cfg.shiftEnabled,
+          onChanged: (v) async {
+            await DailyHarvestService.saveConfig(repo, shiftEnabled: v);
+            await DailyHarvestService.syncNativeSchedule(repo);
+            ref.invalidate(dailyNotifyConfigProvider);
+            bump(ref);
+            Sfx.tap();
+          },
+        ),
+        if (cfg.shiftEnabled)
+          ListTile(
+            key: const ValueKey('settings_shift_default_end_tile'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.access_time_filled_rounded, color: Color(0xFF0EA5E9)),
+            title: const Text('الوقت الافتراضي لنهاية الدوام'),
+            subtitle: Text(
+              'الموعد الافتراضي: ${cfg.arabicShiftTimeLabel} (${cfg.formattedShiftDefaultTime}) '
+              '— ويمكن تخصيص وقت مستقل لكل موظف من شاشة المستخدمين.',
+              style: const TextStyle(fontSize: 11.5, height: 1.45),
+            ),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () async {
+              final picked = await showTimePicker(
+                context: context,
+                initialTime: TimeOfDay(
+                  hour: cfg.shiftDefaultHour,
+                  minute: cfg.shiftDefaultMinute,
+                ),
+              );
+              if (picked == null) return;
+              final formatted =
+                  '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+              await DailyHarvestService.saveConfig(
+                repo,
+                shiftDefaultEnd: formatted,
+              );
+              await DailyHarvestService.syncNativeSchedule(repo);
+              ref.invalidate(dailyNotifyConfigProvider);
+              bump(ref);
+              Sfx.success();
+            },
+          ),
+        const SizedBox(height: 6),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _testingNow
+                ? null
+                : () async {
+                    setState(() => _testingNow = true);
+                    try {
+                      final summary = await DailyHarvestService.checkAndNotify(
+                        repo,
+                        force: true,
+                      );
+                      if (!context.mounted) return;
+                      if (summary == null || !summary.shouldShow) {
+                        showSnack(
+                          context,
+                          'لا توجد مبيعات مسجلة لليوم بعد (أو لا توجد أصناف) — لن يظهر الإشعار عند تساوي الصفر.',
+                        );
+                      } else {
+                        ref.invalidate(notificationsProvider);
+                        ref.invalidate(unreadCountProvider);
+                        await DailyHarvestService.showHarvestDialog(context, summary);
+                      }
+                    } finally {
+                      if (mounted) setState(() => _testingNow = false);
+                    }
+                  },
+            icon: const Icon(Icons.notifications_none_rounded, size: 18),
+            label: Text(
+              _testingNow ? 'جارٍ التقييم…' : 'معاينة ملخص المبيعات اليومي الآن',
+            ),
+          ),
+        ),
+        if (PlatformInfo.isAndroid) ...[
+          const SizedBox(height: 14),
+          const Divider(height: 1),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Icon(Icons.verified_user_outlined,
+                  size: 18, color: Color(0xFF059669)),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'جاهزية وصول الإشعارات حتى عند إغلاق التطبيق',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                ),
+              ),
+              IconButton(
+                tooltip: 'تحديث الحالة',
+                onPressed: _checkingOs ? null : _refreshOsReadiness,
+                icon: _checkingOs
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh_rounded, size: 18),
+              ),
+            ],
+          ),
+          _OsReadinessRow(
+            title: 'إذن إشعارات النظام',
+            granted: _notifPerm,
+            actionLabel: 'منح الإذن',
+            onAction: () async {
+              final granted = await NexKeepAlive.requestPermission(
+                NexKeepAlive.permNotifications,
+              );
+              if (!granted) {
+                await NexKeepAlive.openAppNotificationSettings();
+              }
+              await Future<void>.delayed(const Duration(milliseconds: 400));
+              await _refreshOsReadiness();
+            },
+          ),
+          _OsReadinessRow(
+            title: 'إعفاء تحسينات البطارية (توفير الطاقة)',
+            granted: _batteryExempt,
+            actionLabel: 'استثناء البطارية',
+            onAction: () async {
+              await NexKeepAlive.requestBatteryExempt();
+              await Future<void>.delayed(const Duration(milliseconds: 500));
+              await _refreshOsReadiness();
+            },
+          ),
+          _OsReadinessRow(
+            title: 'المنبّهات الدقيقة في الخلفية',
+            granted: _exactAlarmOk,
+            actionLabel: 'تفعيل من النظام',
+            onAction: () async {
+              await NexKeepAlive.openExactAlarmSettings();
+              await Future<void>.delayed(const Duration(milliseconds: 500));
+              await _refreshOsReadiness();
+            },
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'ملاحظة للأجهزة ذات إدارة الطاقة الصارمة (شاومي، هواوي، سامسونج، أوبو): تفعيل استثناء البطارية والسماح بالتشغيل التلقائي يضمن وصول إشعار منتصف الليل ونهاية الدوام حتى بعد إغلاق التطبيق.',
+            style: TextStyle(
+              fontSize: 11,
+              height: 1.45,
+              color: AppColors.text3Of(context),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _OsReadinessRow extends StatelessWidget {
+  final String title;
+  final bool granted;
+  final String actionLabel;
+  final VoidCallback onAction;
+
+  const _OsReadinessRow({
+    required this.title,
+    required this.granted,
+    required this.actionLabel,
+    required this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const okColor = Color(0xFF059669);
+    const warnColor = Color(0xFFD97706);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Icon(
+            granted ? Icons.check_circle_rounded : Icons.warning_amber_rounded,
+            size: 18,
+            color: granted ? okColor : warnColor,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              title,
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
+          ),
+          if (granted)
+            const Text(
+              'مفعّل',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                color: okColor,
+              ),
+            )
+          else
+            TextButton(
+              onPressed: onAction,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+              ),
+              child: Text(
+                actionLabel,
+                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+              ),
+            ),
+        ],
       ),
     );
   }
