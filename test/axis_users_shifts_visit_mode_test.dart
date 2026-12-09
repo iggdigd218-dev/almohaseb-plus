@@ -17,6 +17,7 @@ import 'package:nexora_app/data/providers.dart';
 import 'package:nexora_app/data/repository.dart';
 import 'package:nexora_app/data/shift_service.dart';
 import 'package:nexora_app/data/sync/cloud_control_service.dart';
+import 'package:nexora_app/data/sync/subscription_guard.dart';
 import 'package:nexora_app/data/sync/sync_engine.dart';
 import 'package:nexora_app/ui/home_shell.dart';
 import 'package:nexora_app/ui/users_screen.dart';
@@ -249,7 +250,7 @@ void main() {
         final devRows = await db.query('devices');
         expect(devRows.length, 1);
         final lic = await DeviceLicense.check(repo);
-        expect(lic.activeCount, 1);
+        expect(lic.connectedDevices, 1);
 
         // محاولة إضافة مستخدم ثالث على نفس الجهاز تُرفض
         await expectLater(

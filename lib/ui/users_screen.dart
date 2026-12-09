@@ -1213,6 +1213,7 @@ Future<bool> _performUserSwitchFlow(
 ) async {
   final repo = ref.read(repoProvider);
   final activeOp = await repo.activeShiftOperatorUser();
+  if (!context.mounted) return false;
   if (activeOp?.id != null && target.id == activeOp!.id) return false;
 
   final ok = await _verifyTargetUserCredentials(
