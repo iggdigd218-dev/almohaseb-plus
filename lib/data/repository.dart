@@ -186,6 +186,7 @@ class Repo {
     File sourceDbFile, {
     String? workspaceId,
   }) async {
+    _ensureNotVisitMode();
     if (!await canAccessBackupAndRestore()) {
       throw const BackupImportException(
         'عملية استبدال قاعدة البيانات محصورة بمدير المنشأة فقط.',
@@ -254,7 +255,32 @@ class Repo {
   String? _workspaceId;
   int? _currentUserId;
   int? _activeOperatorUserId;
+  AppUser? _visitUser;
   static const String _kActiveOperatorMetaKey = 'local.activeOperatorUserId';
+
+  /// هل الجلسة حالياً في وضع الزيارة المؤقت (معاينة للقراءة فقط دون إغلاق وردية المشغّل).
+  bool get isVisitMode => _visitUser != null;
+
+  /// بيانات المستخدم الزائر الحالي إن كان وضع الزيارة مفعّلاً.
+  AppUser? get visitUser => _visitUser;
+
+  /// تفعيل وضع الزيارة المؤقت في الذاكرة فقط دون تعديل جداول المستخدمين أو الورديات.
+  void enterVisitMode(AppUser visitor) {
+    _visitUser = visitor.copyWith(isMe: true);
+  }
+
+  /// إنهاء وضع الزيارة المؤقت والعودة الفورية لهوية المشغّل الفعلي.
+  void exitVisitMode() {
+    _visitUser = null;
+  }
+
+  void _ensureNotVisitMode() {
+    if (_visitUser != null) {
+      throw StateError(
+        'أنت في وضع الزيارة (معاينة للقراءة فقط) — أنهِ وضع الزيارة أو نفّذ تسليم الوردية قبل إجراء أي تعديل.',
+      );
+    }
+  }
 
   /// تهيئة البنية التحتية للمزامنة (تُستدعى مرة واحدة عند بدء التطبيق).
   Future<void> initSyncInfra() async {
@@ -1074,6 +1100,7 @@ class Repo {
   /// العودة إلى الوضع المستقل (يُستخدم فقط بعد طرد المدير لنا أو كخطة استرداد).
   /// ملاحظة: لا يستطيع العضو طلب الخروج بنفسه — الطرد بيد المدير فقط.
   Future<void> _resetToStandalone({bool expelled = false}) async {
+    exitVisitMode();
     String oldWs = (_workspaceId ?? '').trim();
     try {
       final stPrev = await settings();
@@ -1430,6 +1457,7 @@ class Repo {
     }
     _currentUserId = null;
     _activeOperatorUserId = null;
+    exitVisitMode();
     try {
       final me = await currentUser();
       _currentUserId = me?.id;
@@ -1440,6 +1468,7 @@ class Repo {
   /// مسح كل البيانات المحلية على العضو الجديد ليستبدلها بنسخة المضيف.
   /// العملية داخل transaction لضمان النزاهة.
   Future<void> wipeLocalDataForJoin() async {
+    exitVisitMode();
     final db = await _db;
     await db.transaction((txn) async {
       const entityTables = [
@@ -1620,6 +1649,7 @@ class Repo {
   }
 
   Future<int> saveAccount(Account a) async {
+    _ensureNotVisitMode();
     await _ensureCan(a.id == null ? 'add_tx' : 'edit_tx');
     final db = await _db;
     final id = await db.transaction<int>((txn) async {
@@ -1668,6 +1698,7 @@ class Repo {
 
   /// الأرشفة بدل الحذف — كما في نسخة الويب.
   Future<void> archiveAccount(int id, bool archived) async {
+    _ensureNotVisitMode();
     final db = await _db;
     final now = DateTime.now().toIso8601String();
     await db.transaction((txn) async {
@@ -1710,6 +1741,7 @@ class Repo {
     required bool suspended,
     String reason = '',
   }) async {
+    _ensureNotVisitMode();
     if (!await isWorkspaceOwner()) {
       throw StateError(
         'إيقاف أو إعادة تفعيل البيع الآجل متاح لمدير المنشأة فقط.',
@@ -1783,6 +1815,7 @@ class Repo {
     int accountId, {
     String note = '',
   }) async {
+    _ensureNotVisitMode();
     final acc = await account(accountId);
     if (acc == null) throw StateError('الحساب غير موجود.');
     final me = await currentUser();
@@ -1921,6 +1954,7 @@ class Repo {
   /// حذف ناعم (soft delete): لا يُحذف السجل فعليًا، بل يوضع deleted_at.
   /// يُضاف سجل متوافق مع جدول trash القديم لاستمرار عمل شاشة سلة المحذوفات.
   Future<void> deleteAccount(int id) async {
+    _ensureNotVisitMode();
     await _ensureCan('delete_tx');
     final db = await _db;
     final now = DateTime.now().toIso8601String();
@@ -2065,6 +2099,7 @@ class Repo {
   }
 
   Future<void> updateTxImage(int id, String path) async {
+    _ensureNotVisitMode();
     await _ensureCan('edit_tx');
     final db = await _db;
     final mode = await workspaceMode();
@@ -2144,6 +2179,7 @@ class Repo {
     List<StockMove>? stockMoves,
     Tx? companionTx,
   }) async {
+    _ensureNotVisitMode();
     // معرّف الحساب 0 يعني "بدون حساب" (بيع نقدي لعميل عابر). نخزّنه NULL
     // حتى لا يكسر قيد المفتاح الأجنبي (FOREIGN KEY 787).
     final t = (tx.accountId == 0 || tx.fromId == 0 || tx.toId == 0)
@@ -3294,6 +3330,7 @@ class Repo {
     bool? refundCash,
     String reason = '',
   }) async {
+    _ensureNotVisitMode();
     await _ensureCan('add_tx');
     if (originalTx.id == null) {
       throw ArgumentError('الفاتورة الأصلية غير صالحة لإجراء المرتجع.');
@@ -3654,6 +3691,7 @@ class Repo {
   }
 
   Future<void> deleteTx(int id) async {
+    _ensureNotVisitMode();
     await _ensureNotAuditLocked(id);
     await _ensureCan('delete_tx');
     final db = await _db;
@@ -3954,6 +3992,7 @@ class Repo {
   }
 
   Future<void> saveCurrency(CurrencyDef c, {double rate = 1}) async {
+    _ensureNotVisitMode();
     await _ensureCan('manage_currencies');
     // (سلامة الحساب) سعر صرف غير منتهٍ وموجب حصراً: الصفر يُنتج قسمة على
     // صفر، والسالب يُعكس إشارة التحويل، و NaN/Infinity يفسد كل المبالغ
@@ -3992,6 +4031,7 @@ class Repo {
   }
 
   Future<void> deleteCurrency(String code) async {
+    _ensureNotVisitMode();
     await _ensureCan('manage_currencies');
     _decimalsCache = null;
     final db = await _db;
@@ -4034,6 +4074,7 @@ class Repo {
 
   /// تعيين رمز مشرف نقطة البيع (POS Master PIN) مشفراً بملح عشوائي (v2$) ومزامنته.
   Future<void> setPosMasterPin(String pin) async {
+    _ensureNotVisitMode();
     if (!await isWorkspaceOwner() && !await can('manage_users')) {
       throw StateError('تعيين رمز مشرف نقطة البيع متاح للمدير فقط.');
     }
@@ -4120,6 +4161,7 @@ class Repo {
   /// يُستخدم لهوية المؤسسة المشتركة (أيقونة المؤسسة) التي يراها
   /// الأعضاء كما يراها المدير دون أن يملكو تعديلها.
   Future<void> setSyncedSetting(String key, String value) async {
+    _ensureNotVisitMode();
     // (W-1 ذرّية) الإعداد وعملية مزامنته في معاملة واحدة — ينجحان معاً
     // أو يفشلان معاً: لا انحراف صامت بإعداد محلي لا يصل بقية الأجهزة.
     final db = await _db;
@@ -4154,6 +4196,7 @@ class Repo {
       ((await settings())[accountModeKey] ?? '') == 'individual';
 
   Future<void> setAccountMode({required bool individual}) async {
+    _ensureNotVisitMode();
     await setSetting(accountModeKey, individual ? 'individual' : 'enterprise');
   }
 
@@ -4855,6 +4898,7 @@ class Repo {
   }
 
   Future<int> saveVoucher(Voucher v) async {
+    _ensureNotVisitMode();
     final db = await _db;
     List<Map<String, Object?>> prev = const [];
     if (v.id == null) {
@@ -5188,6 +5232,7 @@ class Repo {
   }
 
   Future<void> deleteVoucher(int id) async {
+    _ensureNotVisitMode();
     await _ensureCan('delete_tx');
     final db = await _db;
     final nowIso = DateTime.now().toIso8601String();
@@ -5301,6 +5346,7 @@ class Repo {
   /// - في جهاز العضو: يُبقي `deviceAssignedUser` / `users.is_me` كسقف صلاحيات، ويحفظ المشغّل المختار محلياً.
   /// - في جهاز المالك/المستقل: يُحدّث المشغّل النشط محلياً و`is_me` (بدون مزامنته للأجهزة الأخرى).
   Future<void> setActiveOperatorUser(AppUser user) async {
+    _ensureNotVisitMode();
     final db = await _db;
     final uid = user.id;
     _activeOperatorUserId = uid;
@@ -5394,10 +5440,34 @@ class Repo {
     return out;
   }
 
-  Future<AppUser?> currentUser() async {
+  /// المشغّل الفعلي صاحب الجلسة/الوردية على هذا الجهاز (يتجاهل هوية وضع الزيارة المؤقت).
+  Future<AppUser?> activeShiftOperatorUser() =>
+      _resolveCurrentUser(allowVisitMode: false);
+
+  Future<AppUser?> currentUser() => _resolveCurrentUser(allowVisitMode: true);
+
+  Future<AppUser?> _resolveCurrentUser({required bool allowVisitMode}) async {
     final mode = await workspaceMode();
     final isOwner = await isWorkspaceOwner();
     final db = await _db;
+
+    if (allowVisitMode && _visitUser != null) {
+      final visitor = _visitUser!;
+      if (mode == 'member' && !isOwner) {
+        final assigned = await deviceAssignedUser();
+        final ceilingRole = assigned?.role ?? UserRole.cashier;
+        final ceilingPerms = assigned?.permissions ?? defaultPerms(ceilingRole);
+        final canDiscountCeiling = (assigned?.canApplyDiscount ?? false) &&
+            (visitor.canApplyDiscount || visitor.id == assigned?.id);
+        return visitor.copyWith(
+          role: ceilingRole,
+          permissions: ceilingPerms,
+          canApplyDiscount: canDiscountCeiling,
+          isMe: true,
+        );
+      }
+      return visitor.copyWith(isMe: true);
+    }
 
     // ══ في وضع العضو: السقف الصارم هو صلاحيات الجهاز الممنوحة من المدير،
     // مع السماح بتبديل اسم/هوية الموظف المسجّل لهذا الجهاز لتتبّع ورديته ومبيعاته ══
@@ -5673,6 +5743,7 @@ class Repo {
 
   /// يمنع المستخدم غير المصرّح من إجراء حُرج. المدير يمر دائمًا.
   Future<void> _ensureCan(String perm) async {
+    _ensureNotVisitMode();
     final allowed = await can(perm).timeout(
       const Duration(seconds: 3),
       onTimeout: () => false,
@@ -5685,6 +5756,7 @@ class Repo {
 
   /// يفرض أن الإجراء الإداري/السيادي (الأجهزة، الأدوار، الدعوات) يتم من جهاز المالك فقط.
   Future<void> _ensureOwnerDeviceForManagement() async {
+    _ensureNotVisitMode();
     await _ensureCan('manage_users');
     if (!(await isWorkspaceOwner())) {
       throw StateError('إدارة الأجهزة والمجموعة متاحة لمالك المنشأة فقط.');
@@ -5715,6 +5787,7 @@ class Repo {
   }
 
   Future<int> saveUser(AppUser u) async {
+    _ensureNotVisitMode();
     final db = await _db;
     AppUser? existing;
     if (u.id != null) {
@@ -5738,8 +5811,84 @@ class Repo {
     }
     await _guardSingleAdmin(existing, effective);
 
-    // فحص الصلاحية والملكية بعد تحديد المستخدم الفعلي
-    if (!isFirstBootstrap) await _ensureOwnerDeviceForManagement();
+    // تحصين حساب المدير والمستخدم الحالي: قفل الدور ومنع إيقاف «حساب نشط»
+    final currentOp = isFirstBootstrap ? null : await activeShiftOperatorUser();
+    if (existing != null && existing.role == UserRole.admin) {
+      if (effective.role != UserRole.admin) {
+        throw StateError('لا يمكن تغيير دور حساب المدير.');
+      }
+      if (!effective.active) {
+        throw StateError('لا يمكن إيقاف حساب المدير.');
+      }
+    }
+    if (existing != null &&
+        !effective.active &&
+        currentOp?.id != null &&
+        currentOp!.id == existing.id) {
+      throw StateError('لا يمكن إيقاف الحساب النشط حالياً.');
+    }
+
+    // فحص الصلاحية: يسمح للمستخدم بتعديل بياناته غير الحساسة (الاسم/PIN/وقت الدوام) فقط؛
+    // وأي إضافة أو تعديل لمستخدم آخر أو تغيير للدور/الجهاز/التفعيل يتطلب جهاز المالك.
+    final ownDevId = (_deviceId ?? '').trim().isNotEmpty
+        ? _deviceId!.trim()
+        : (await settings())['sync.deviceId']?.trim() ?? '';
+    final targetDev = effective.deviceId.trim().isNotEmpty
+        ? effective.deviceId.trim()
+        : ownDevId;
+    final oldTargetDev = existing == null
+        ? null
+        : (existing.deviceId.trim().isNotEmpty
+            ? existing.deviceId.trim()
+            : ownDevId);
+    final isSelfUpdate = existing != null &&
+        currentOp?.id != null &&
+        existing.id == currentOp!.id;
+    final isPrivilegedMutation = existing == null ||
+        !isSelfUpdate ||
+        effective.role != existing.role ||
+        effective.active != existing.active ||
+        (oldTargetDev != null && targetDev != oldTargetDev) ||
+        effective.canApplyDiscount != existing.canApplyDiscount ||
+        !mapEquals(effective.permissions, existing.permissions);
+    if (!isFirstBootstrap && isPrivilegedMutation) {
+      await _ensureOwnerDeviceForManagement();
+    }
+
+    // فرض الحد الأقصى: مستخدمان اثنان فقط لكل جهاز (بمقعد جهاز واحد دون زيادة مقاعد)
+    if (!isFirstBootstrap &&
+        (effective.id == null || oldTargetDev != targetDev)) {
+      final otherDeviceAssignedUids = <int>{};
+      try {
+        final devRows = await db.query('devices', columns: ['id', 'user_id']);
+        for (final r in devRows) {
+          final dId = '${r['id'] ?? ''}'.trim();
+          final uId = (r['user_id'] as num?)?.toInt();
+          if (uId != null && dId.isNotEmpty && dId != targetDev) {
+            otherDeviceAssignedUids.add(uId);
+          }
+        }
+      } catch (_) {}
+      final countOnDevice = allUsers.where((other) {
+        if (other.id != null && other.id == effective.id) return false;
+        final oDev = other.deviceId.trim();
+        if (targetDev.isEmpty) {
+          return oDev.isEmpty &&
+              (other.id == null || !otherDeviceAssignedUids.contains(other.id!));
+        }
+        if (oDev == targetDev) return true;
+        if (oDev.isEmpty && targetDev == ownDevId) {
+          return other.id == null ||
+              !otherDeviceAssignedUids.contains(other.id!);
+        }
+        return false;
+      }).length;
+      if (countOnDevice >= 2) {
+        throw StateError(
+          'الحد الأقصى هو مستخدمان اثنان فقط لكل جهاز (بمقعد جهاز واحد).',
+        );
+      }
+    }
 
     // (W-1 ذرّية) صف المستخدم وعملية مزامنته وصف الصلاحيات المطابق في
     // معاملة واحدة — لا يُنشأ مستخدم بلا صلاحيات (أو بلا عملية تُبلّغ
@@ -5809,6 +5958,7 @@ class Repo {
   }
 
   Future<void> deleteUser(int id) async {
+    _ensureNotVisitMode();
     await _ensureOwnerDeviceForManagement();
     final db = await _db;
     final r = await db.query('users', where: 'id = ?', whereArgs: [id]);
@@ -5849,6 +5999,7 @@ class Repo {
 
   /// يجعل مستخدمًا واحدًا هو المستخدم الحالي.
   Future<void> setCurrentUser(int id) async {
+    _ensureNotVisitMode();
     final db = await _db;
     _currentUserId = id;
     await db.update('users', {'is_me': 0});
@@ -6180,6 +6331,7 @@ class Repo {
   /// هوية المنشأة السحابية (`owner_name`) وطابور مزامنة `profile.owner_name`
   /// حتى لا يعود الاسم القديم من السحابة.
   Future<void> renameSelfDevice(String name) async {
+    _ensureNotVisitMode();
     final n = name.trim();
     if (n.isEmpty) return;
     if (_deviceId == null) await initSyncInfra(); // ضمان تسجيل الجهاز أولاً.
@@ -7399,6 +7551,7 @@ class Repo {
   /// يرسل رسالة في دردشة المجموعة ويزامنها فورياً لكل الأجهزة.
   /// متاحة لكل جهاز مقترن حتى بلا صلاحيات — قناة تواصل العضو مع المدير.
   Future<int> sendGroupMessage(String body, {String payload = ''}) async {
+    _ensureNotVisitMode();
     final db = await _db;
     await groupConversation();
     final now = DateTime.now().toIso8601String();
@@ -7550,6 +7703,7 @@ class Repo {
     required String kind,
     String caption = '',
   }) async {
+    _ensureNotVisitMode();
     if (bytes.isEmpty) throw StateError('الملف فارغ.');
     // 6 MB خام ≈ 8 MB بعد base64 — حد ناقل LAN.
     if (bytes.length > 6 * 1024 * 1024) {
@@ -7620,6 +7774,7 @@ class Repo {
     required String kind,
     String caption = '',
   }) async {
+    _ensureNotVisitMode();
     if (bytes.isEmpty) throw StateError('الملف فارغ.');
     final db = await _db;
     final now = DateTime.now().toIso8601String();
@@ -7722,6 +7877,7 @@ class Repo {
   }
 
   Future<int> sendMessage(ChatMessage m) async {
+    _ensureNotVisitMode();
     final db = await _db;
     final id = await db.insert('messages', m.toMap());
     await db.update(
@@ -7737,6 +7893,7 @@ class Repo {
   /// تُمحى فيزيائياً — عملية delete_message تُقيَّد في سجل العمليات وتنتشر
   /// لكل الأجهزة (apply_remote يسوّم deleted_at تلقائياً عند وجود العمود).
   Future<void> deleteMessage(int id) async {
+    _ensureNotVisitMode();
     final db = await _db;
     final now = DateTime.now().toIso8601String();
     final rows =
@@ -7772,6 +7929,7 @@ class Repo {
   /// deleted_at/deleted_by في معاملة واحدة، وتُبث عملية delete_conversation
   /// متماثلة للأقران (كلٌّ منهم يسوّم نسخته المحلية بنفس الطريقة).
   Future<void> deleteConversation(int id) async {
+    _ensureNotVisitMode();
     final db = await _db;
     final now = DateTime.now().toIso8601String();
     final rows = await db.query('conversations',
@@ -7955,6 +8113,7 @@ class Repo {
   }
 
   Future<void> addCategory(String name) async {
+    _ensureNotVisitMode();
     final db = await _db;
     final row = {
       'id': newGlobalId(),
@@ -7978,6 +8137,7 @@ class Repo {
   }
 
   Future<void> deleteCategory(String name) async {
+    _ensureNotVisitMode();
     final db = await _db;
     final rows = await db.query('categories',
         columns: ['id'], where: 'name = ?', whereArgs: [name]);
@@ -8756,6 +8916,7 @@ class Repo {
     Map<String, Object?> backup, {
     bool allowCrossFingerprint = false,
   }) async {
+    _ensureNotVisitMode();
     if (!await canAccessBackupAndRestore()) {
       throw const BackupImportException(
         'عمليات الاستيراد والاستعادة متاحة حصراً لمدير المنشأة أو الحساب الفردي.',
@@ -10051,6 +10212,7 @@ class Repo {
     int? sectionId,
     int? categoryId,
   }) async {
+    _ensureNotVisitMode();
     if (itemIds.isEmpty) return 0;
     await _ensureCan('edit_tx');
     final db = await _db;
@@ -10286,6 +10448,7 @@ class Repo {
     Item it, {
     bool enforceMinBarcodeLength = false,
   }) async {
+    _ensureNotVisitMode();
     final perms = await effectivePermissions().timeout(
       const Duration(seconds: 3),
       onTimeout: () => EffectivePermissions.none(''),

@@ -38,6 +38,12 @@ void _invalidateAfterLogout(WidgetRef ref, ProviderContainer? container) {
     try {
       container.invalidate(googleLinkedProvider);
       container.invalidate(currentUserProvider);
+      container.invalidate(activeShiftOperatorProvider);
+      container.invalidate(isVisitModeProvider);
+      container.invalidate(visitModeUserProvider);
+      container.invalidate(deviceUsersProvider);
+      container.invalidate(activeShiftProvider);
+      container.invalidate(shiftsHistoryProvider);
       container.invalidate(deviceRoleProvider);
       container.invalidate(effectivePermissionsProvider);
       container.invalidate(canManageGroupProvider);
@@ -54,6 +60,12 @@ void _invalidateAfterLogout(WidgetRef ref, ProviderContainer? container) {
     if (!ref.context.mounted) return;
     ref.invalidate(googleLinkedProvider);
     ref.invalidate(currentUserProvider);
+    ref.invalidate(activeShiftOperatorProvider);
+    ref.invalidate(isVisitModeProvider);
+    ref.invalidate(visitModeUserProvider);
+    ref.invalidate(deviceUsersProvider);
+    ref.invalidate(activeShiftProvider);
+    ref.invalidate(shiftsHistoryProvider);
     ref.invalidate(deviceRoleProvider);
     ref.invalidate(effectivePermissionsProvider);
     ref.invalidate(canManageGroupProvider);
@@ -431,7 +443,8 @@ Future<void> performCompleteSessionPurge(
   ProviderContainer? container,
   String? redirectNotice,
 }) async {
-  // 0) إيقاف محرك المزامنة النشط فوراً لمنع تسريب أي عمليات خلفية
+  // 0) إنهاء وضع الزيارة (إن وجد) وإيقاف محرك المزامنة النشط فوراً لمنع تسريب أي عمليات خلفية
+  repo.exitVisitMode();
   try {
     final engine = container != null
         ? container.read(syncEngineProvider)

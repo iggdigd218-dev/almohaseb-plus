@@ -294,7 +294,7 @@ class ShiftService {
     final db = await repo.database;
     final wsId = repo.requireWorkspaceId;
     final devId = repo.deviceId ?? '';
-    final previousUser = await repo.currentUser();
+    final previousUser = await repo.activeShiftOperatorUser();
     final now = DateTime.now();
     final nowIso = now.toIso8601String();
 
@@ -402,6 +402,9 @@ class ShiftService {
       }
     }
 
+    // الخروج من وضع الزيارة (إن كان مفعّلاً) قبل تثبيت المشغّل الجديد للوردية الرسمية
+    repo.exitVisitMode();
+
     // تبديل المشغل الفعّال على هذا الجهاز فقط دون تجاوز صلاحيات الجهاز في وضع العضو
     await repo.setActiveOperatorUser(targetUser);
 
@@ -434,6 +437,11 @@ class ShiftService {
     Repo repo, {
     String notes = '',
   }) async {
+    if (repo.isVisitMode) {
+      throw StateError(
+        'لا يمكن إغلاق وردية المشغّل أثناء وضع الزيارة (معاينة للقراءة فقط).',
+      );
+    }
     final db = await repo.database;
     final wsId = repo.requireWorkspaceId;
     final devId = repo.deviceId ?? '';
@@ -544,6 +552,7 @@ class ShiftService {
   /// فحص ميعاد انتهاء الدوام المجدول للمستخدم الحالي وإطلاق إشعار نهاية الدوام مرة واحدة.
   static Future<bool> checkScheduledShiftEnd(Repo repo) async {
     try {
+      if (repo.isVisitMode) return false;
       final cfg = await DailyHarvestService.loadConfig(repo);
       if (!cfg.shiftEnabled) return false;
       final me = await repo.currentUser();

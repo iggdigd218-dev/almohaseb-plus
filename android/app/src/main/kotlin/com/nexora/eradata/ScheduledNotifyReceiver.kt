@@ -189,7 +189,7 @@ class ScheduledNotifyReceiver : BroadcastReceiver() {
 
     private fun handleShiftAlarm(context: Context) {
         val prefs = context.getSharedPreferences(NotificationHelper.PREFS_NAME, Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("shiftEnabled", true)) return
+        if (!prefs.getBoolean("shiftEnabled", false)) return
         val dbPath = prefs.getString("dbPath", "")?.trim() ?: ""
         if (dbPath.isEmpty() || !File(dbPath).exists()) return
 

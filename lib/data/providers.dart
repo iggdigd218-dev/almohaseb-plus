@@ -1244,6 +1244,24 @@ final effectivePermissionsProvider =
   return ref.watch(repoProvider).effectivePermissions();
 });
 
+/// حالة وضع الزيارة المؤقت (معاينة بدون إغلاق وردية المشغّل أو السماح بالتعديل).
+final isVisitModeProvider = Provider<bool>((ref) {
+  ref.watch(refreshProvider);
+  return ref.read(repoProvider).isVisitMode;
+});
+
+/// بيانات المستخدم الزائر في وضع المعاينة (إن كان نشطاً).
+final visitModeUserProvider = Provider<AppUser?>((ref) {
+  ref.watch(refreshProvider);
+  return ref.read(repoProvider).visitUser;
+});
+
+/// المشغّل الفعلي صاحب الوردية المفتوحة على هذا الجهاز (يتجاوز هوية الزائر).
+final activeShiftOperatorProvider = FutureProvider<AppUser?>((ref) async {
+  ref.watch(refreshProvider);
+  return ref.watch(repoProvider).activeShiftOperatorUser();
+});
+
 /// قائمة المستخدمين المخصصين أو المتاحين للجهاز الحالي.
 final deviceUsersProvider = FutureProvider<List<AppUser>>((ref) async {
   ref.watch(refreshProvider);
@@ -1254,9 +1272,18 @@ final deviceUsersProvider = FutureProvider<List<AppUser>>((ref) async {
 final activeShiftProvider = FutureProvider<WorkShift?>((ref) async {
   ref.watch(refreshProvider);
   final repo = ref.read(repoProvider);
+  final db = await repo.database;
+  if (repo.isVisitMode) {
+    final op = await repo.activeShiftOperatorUser();
+    return ShiftService.getOpenShift(
+      db,
+      workspaceId: repo.requireWorkspaceId,
+      deviceId: repo.deviceId ?? '',
+      userId: op?.id,
+    );
+  }
   final user = await ref.watch(currentUserProvider.future);
   if (user == null) return null;
-  final db = await repo.database;
   return ShiftService.ensureOpenShift(
     db,
     workspaceId: repo.requireWorkspaceId,
