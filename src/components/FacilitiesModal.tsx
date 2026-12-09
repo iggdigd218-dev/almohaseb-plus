@@ -317,13 +317,19 @@ export const FacilitiesModal: React.FC<FacilitiesModalProps> = ({
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
                     النشاط التجاري
                   </label>
-                  <input
-                    type="text"
+                  <select
                     value={formActivity}
                     onChange={(e) => setFormActivity(e.target.value)}
-                    placeholder="مثال: تجزئة ومواد غذائية"
                     className="w-full text-xs p-2.5 bg-white border border-slate-200 rounded-xl focus:border-sky-500 focus:outline-none"
-                  />
+                  >
+                    <option value="">اختر النشاط التجاري...</option>
+                    <option value="مطعم / كافيه">مطعم / كافيه</option>
+                    <option value="إلكترونيات وصيانة">إلكترونيات وصيانة</option>
+                    <option value="سوبرماركت / بقالة">سوبرماركت / بقالة</option>
+                    <option value="صيدلية / مستلزمات طبية">صيدلية / مستلزمات طبية</option>
+                    <option value="ملابس وأزياء">ملابس وأزياء</option>
+                    <option value="نشاط تجاري عام">نشاط تجاري عام</option>
+                  </select>
                 </div>
 
                 <div>

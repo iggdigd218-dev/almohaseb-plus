@@ -16,6 +16,15 @@ const Color kRestaurantTextSecondary = Color(0xFF57534E);
 const Color kRestaurantBorder = Color(0xFFE7DFD3);
 const Color kRestaurantBorderSubtle = Color(0xFFFFF7ED);
 
+String _normalizeActivityText(String? raw) => (raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replaceAll('أ', 'ا')
+    .replaceAll('إ', 'ا')
+    .replaceAll('آ', 'ا')
+    .replaceAll('ة', 'ه')
+    .replaceAll('ى', 'ي');
+
 /// الكلمات المفتاحية التي تحدّد أنشطة المطاعم والكافيهات والمأكولات والمشروبات.
 const List<String> kRestaurantActivityKeywords = <String>[
   'مطعم',
@@ -43,30 +52,91 @@ const List<String> kRestaurantActivityKeywords = <String>[
   'food',
 ];
 
+/// الكلمات المفتاحية لنشاط الملابس والأزياء (تُخفى عنه الوحدات المتعددة تماماً).
+const List<String> kClothingActivityKeywords = <String>[
+  'ملابس',
+  'ازياء',
+  'أزياء',
+  'بوتيك',
+  'احذيه',
+  'أحذية',
+  'اقمشه',
+  'أقمشة',
+  'عبايات',
+  'فساتين',
+  'fashion',
+  'clothing',
+  'apparel',
+  'boutique',
+  'garment',
+  'shoes',
+];
+
+/// الكلمات المفتاحية للأنشطة المفعَّل فيها نظام الوحدات المتعددة:
+/// سوبرماركت/بقالة، صيدلية/مستلزمات طبية، إلكترونيات وصيانة، نشاط تجاري عام.
+const List<String> kMultiUnitActivityKeywords = <String>[
+  'سوبرماركت',
+  'بقاله',
+  'بقالة',
+  'تموين',
+  'غذائ',
+  'صيدلي',
+  'طبيه',
+  'طبية',
+  'دواء',
+  'ادويه',
+  'الكترونيات',
+  'إلكترونيات',
+  'صيانه',
+  'صيانة',
+  'هواتف',
+  'نشاط تجاري عام',
+  'تجاره عامه',
+  'تجارة عامة',
+  'supermarket',
+  'grocery',
+  'pharmacy',
+  'medical',
+  'electronics',
+  'general',
+];
+
 /// يعيد `true` فقط إذا كان النشاط التجاري المصنّف للمؤسسة ينتمي لقطاع
 /// المطاعم والكافيهات والمأكولات والمشروبات.
 ///
 /// جميع الأنشطة التجارية الأخرى تبقى `false` تماماً لتحافظ على الواجهة
 /// التجارية والمنطق المخزني الكامل دون أي تغيير.
 bool isRestaurantBusinessActivity(String? raw) {
-  final normalized = (raw ?? '')
-      .trim()
-      .toLowerCase()
-      .replaceAll('أ', 'ا')
-      .replaceAll('إ', 'ا')
-      .replaceAll('آ', 'ا')
-      .replaceAll('ة', 'ه')
-      .replaceAll('ى', 'ي');
+  final normalized = _normalizeActivityText(raw);
   if (normalized.isEmpty) return false;
   for (final kw in kRestaurantActivityKeywords) {
-    final normKw = kw
-        .toLowerCase()
-        .replaceAll('أ', 'ا')
-        .replaceAll('إ', 'ا')
-        .replaceAll('آ', 'ا')
-        .replaceAll('ة', 'ه')
-        .replaceAll('ى', 'ي');
-    if (normalized.contains(normKw)) return true;
+    if (normalized.contains(_normalizeActivityText(kw))) return true;
+  }
+  return false;
+}
+
+/// يعيد `true` إذا كان النشاط التجاري ينتمي للملابس والأزياء.
+bool isClothingBusinessActivity(String? raw) {
+  final normalized = _normalizeActivityText(raw);
+  if (normalized.isEmpty) return false;
+  for (final kw in kClothingActivityKeywords) {
+    if (normalized.contains(_normalizeActivityText(kw))) return true;
+  }
+  return false;
+}
+
+/// هل يدعم النشاط التجاري نظام الوحدات المتعددة (حبة / باكت / كرتون)؟
+///
+/// - مفعّل فقط في: سوبرماركت/بقالة، صيدلية/مستلزمات طبية، إلكترونيات وصيانة، نشاط تجاري عام.
+/// - مخفي تماماً في: مطعم/كافيه، وملابس وأزياء.
+bool supportsMultiUnitBusinessActivity(String? raw) {
+  if (isRestaurantBusinessActivity(raw) || isClothingBusinessActivity(raw)) {
+    return false;
+  }
+  final normalized = _normalizeActivityText(raw);
+  if (normalized.isEmpty) return false;
+  for (final kw in kMultiUnitActivityKeywords) {
+    if (normalized.contains(_normalizeActivityText(kw))) return true;
   }
   return false;
 }

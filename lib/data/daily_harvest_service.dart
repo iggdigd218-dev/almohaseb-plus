@@ -15,6 +15,37 @@ enum DailyHarvestLevel {
   calm,
 }
 
+/// إعدادات إشعارات المبيعات اليومية والورديات.
+class DailyNotifyConfig {
+  final bool dailyEnabled;
+  final int hour;
+  final int minute;
+  final bool shiftEnabled;
+  final int shiftDefaultHour;
+  final int shiftDefaultMinute;
+
+  const DailyNotifyConfig({
+    this.dailyEnabled = true,
+    this.hour = 0,
+    this.minute = 0,
+    this.shiftEnabled = true,
+    this.shiftDefaultHour = 23,
+    this.shiftDefaultMinute = 0,
+  });
+
+  String get formattedDailyTime =>
+      '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
+
+  String get formattedShiftDefaultTime =>
+      '${shiftDefaultHour.toString().padLeft(2, '0')}:${shiftDefaultMinute.toString().padLeft(2, '0')}';
+
+  String get arabicDailyTimeLabel =>
+      DailyHarvestService.formatArabicClock(hour, minute);
+
+  String get arabicShiftTimeLabel =>
+      DailyHarvestService.formatArabicClock(shiftDefaultHour, shiftDefaultMinute);
+}
+
 /// نتيجة تقييم ملخص المبيعات اليومية (الحصاد اليومي الذكي).
 class DailyHarvestSummary {
   final String dateKey;
@@ -49,16 +80,173 @@ class DailyHarvestSummary {
       itemsCount > 0 && totalSales > 0 && invoiceCount > 0;
 }
 
-/// خدمة إشعار ملخص المبيعات اليومية (داخلي + خارجي + سجل التنبيهات).
+/// خدمة إشعار ملخص المبيعات اليومية (داخلي + خارجي + جدولة منتصف الليل المحلية).
 class DailyHarvestService {
   DailyHarvestService._();
 
   static const String kLastShownPrefsKey = 'daily_sales_summary.last_shown_date';
+  static const String kDailyEnabledKey = 'daily_notify.enabled';
+  static const String kDailyTimeKey = 'daily_notify.time';
+  static const String kShiftEnabledKey = 'shift_notify.enabled';
+  static const String kShiftDefaultEndKey = 'shift_notify.default_end';
 
-  static String formatDateKey(DateTime dt) =>
-      '${dt.year.toString().padLeft(4, '0')}-'
-      '${dt.month.toString().padLeft(2, '0')}-'
-      '${dt.day.toString().padLeft(2, '0')}';
+  /// الوقت الافتراضي الرسمي لإشعار نهاية اليوم: 12:00 منتصف الليل بالتوقيت المحلي.
+  static const String kDefaultDailyTime = '00:00';
+  static const String kDefaultShiftEndTime = '23:00';
+
+  static String formatDateKey(DateTime dt) {
+    final local = dt.isUtc ? dt.toLocal() : dt;
+    return '${local.year.toString().padLeft(4, '0')}-'
+        '${local.month.toString().padLeft(2, '0')}-'
+        '${local.day.toString().padLeft(2, '0')}';
+  }
+
+  /// تحليل نص وقت `HH:mm` بأمان مع التراجع للوقت الافتراضي عند أي صيغة ناقصة.
+  static (int, int) parseHourMinute(
+    String? raw, {
+    int fallbackHour = 0,
+    int fallbackMinute = 0,
+  }) {
+    final s = (raw ?? '').trim();
+    if (s.isEmpty) return (fallbackHour, fallbackMinute);
+    final parts = s.split(':');
+    if (parts.length < 2) return (fallbackHour, fallbackMinute);
+    final h = int.tryParse(parts[0].trim());
+    final m = int.tryParse(parts[1].trim());
+    if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) {
+      return (fallbackHour, fallbackMinute);
+    }
+    return (h, m);
+  }
+
+  static String formatArabicClock(int hour, int minute) {
+    final period = hour < 12 ? 'صباحاً' : 'مساءً';
+    final h12 = hour % 12 == 0 ? 12 : hour % 12;
+    final mm = minute.toString().padLeft(2, '0');
+    if (hour == 0 && minute == 0) {
+      return '12:00 منتصف الليل';
+    }
+    return '$h12:$mm $period';
+  }
+
+  static Future<DailyNotifyConfig> loadConfig(Repo repo) async {
+    try {
+      final st = await repo.settings();
+      final dailyEnabled = (st[kDailyEnabledKey] ?? '1').trim() != '0';
+      final (h, m) = parseHourMinute(
+        st[kDailyTimeKey] ?? kDefaultDailyTime,
+        fallbackHour: 0,
+        fallbackMinute: 0,
+      );
+      final shiftEnabled = (st[kShiftEnabledKey] ?? '1').trim() != '0';
+      final (sh, sm) = parseHourMinute(
+        st[kShiftDefaultEndKey] ?? kDefaultShiftEndTime,
+        fallbackHour: 23,
+        fallbackMinute: 0,
+      );
+      return DailyNotifyConfig(
+        dailyEnabled: dailyEnabled,
+        hour: h,
+        minute: m,
+        shiftEnabled: shiftEnabled,
+        shiftDefaultHour: sh,
+        shiftDefaultMinute: sm,
+      );
+    } catch (_) {
+      return const DailyNotifyConfig();
+    }
+  }
+
+  static Future<void> saveConfig(
+    Repo repo, {
+    bool? dailyEnabled,
+    String? dailyTime,
+    bool? shiftEnabled,
+    String? shiftDefaultEnd,
+  }) async {
+    if (dailyEnabled != null) {
+      await repo.setSetting(kDailyEnabledKey, dailyEnabled ? '1' : '0');
+    }
+    if (dailyTime != null) {
+      final (h, m) = parseHourMinute(dailyTime, fallbackHour: 0, fallbackMinute: 0);
+      final normalized =
+          '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+      await repo.setSetting(kDailyTimeKey, normalized);
+    }
+    if (shiftEnabled != null) {
+      await repo.setSetting(kShiftEnabledKey, shiftEnabled ? '1' : '0');
+    }
+    if (shiftDefaultEnd != null) {
+      final (h, m) = parseHourMinute(
+        shiftDefaultEnd,
+        fallbackHour: 23,
+        fallbackMinute: 0,
+      );
+      final normalized =
+          '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+      await repo.setSetting(kShiftDefaultEndKey, normalized);
+    }
+  }
+
+  /// يحسب موعد الإطلاق المحلي القادم لإشعار نهاية اليوم انطلاقاً من [now].
+  static DateTime computeNextTrigger(
+    DateTime now, {
+    required int hour,
+    required int minute,
+  }) {
+    final local = now.isUtc ? now.toLocal() : now;
+    final candidate = DateTime(
+      local.year,
+      local.month,
+      local.day,
+      hour.clamp(0, 23),
+      minute.clamp(0, 59),
+    );
+    return candidate.isAfter(local)
+        ? candidate
+        : candidate.add(const Duration(days: 1));
+  }
+
+  /// يحدد اليوم التجاري الواجب تلخيصه عند وقت محلي [now] ووقت تنبيه [hour]:[minute].
+  ///
+  /// - للأوقات الليلية المبكرة (`00:00` .. `03:59` مثل منتصف الليل `00:00`):
+  ///   دخول ساعة التنبيه اليوم يعني إغلاق **الأمس (`D - 1`)**، فلا يُطلق مبكراً في 6 مساءً.
+  /// - للأوقات النهارية/المسائية (`04:00` .. `23:59`):
+  ///   بعد بلوغ `hour:minute` اليوم يُقيّم **اليوم (`D`)**؛ وقبل بلوغها يُعاد `null`
+  ///   (أو الأمس كتعويض مرة واحدة فقط إن سمح [allowPreviousDayCatchUp]).
+  static DateTime? resolveTargetBusinessDay(
+    DateTime now, {
+    required int hour,
+    required int minute,
+    bool force = false,
+    bool allowPreviousDayCatchUp = false,
+  }) {
+    final local = now.isUtc ? now.toLocal() : now;
+    final today = DateTime(local.year, local.month, local.day);
+    if (force) return today;
+
+    final h = hour.clamp(0, 23);
+    final m = minute.clamp(0, 59);
+    final todayTrigger = DateTime(local.year, local.month, local.day, h, m);
+
+    if (h < 4) {
+      if (!local.isBefore(todayTrigger)) {
+        return today.subtract(const Duration(days: 1));
+      }
+      if (allowPreviousDayCatchUp) {
+        return today.subtract(const Duration(days: 2));
+      }
+      return null;
+    }
+
+    if (!local.isBefore(todayTrigger)) {
+      return today;
+    }
+    if (allowPreviousDayCatchUp) {
+      return today.subtract(const Duration(days: 1));
+    }
+    return null;
+  }
 
   /// بناء النص التشجيعي المتفائل حسب مستوى المبيعات مقارنة باليوم السابق أو المتوسط.
   static (DailyHarvestLevel, String, String) buildEncouragingCopy({
@@ -92,7 +280,7 @@ class DailyHarvestService {
         return (
           level,
           unifiedTitle,
-          'أداء يومي ممتاز؛ تحققت اليوم مبيعات بقيمة $formattedAmount عبر $invoiceCount عملية.. استمرارية متميزة وجهد مثمر!',
+          'أداء يومي ممتاز؛ تحققت مبيعات بقيمة $formattedAmount عبر $invoiceCount عملية.. استمرارية متميزة وجهد مثمر!',
         );
       case DailyHarvestLevel.calm:
         return (
@@ -103,13 +291,14 @@ class DailyHarvestService {
     }
   }
 
-  /// تقييم مبيعات يوم محدد مع مراعاة صلاحية الجهاز (المدير يرى المنشأة كاملة، والعضو يرى مبيعاته فقط).
+  /// تقييم مبيعات يوم محدد مع مراعاة التوقيت المحلي للجهاز وصلاحية المستخدم/الجهاز.
   static Future<DailyHarvestSummary> evaluate(
     Repo repo, {
     DateTime? date,
     bool? isManagerOverride,
   }) async {
-    final target = date ?? DateTime.now();
+    final rawTarget = date ?? DateTime.now();
+    final target = rawTarget.isUtc ? rawTarget.toLocal() : rawTarget;
     final dayStart = DateTime(target.year, target.month, target.day);
     final prevDayStart = dayStart.subtract(const Duration(days: 1));
     final dateKey = formatDateKey(dayStart);
@@ -220,7 +409,9 @@ class DailyHarvestService {
 
     bool belongsToScope(Tx t) {
       if (isManager) return true;
-      // في جهاز العضو (الموظف/الكاشير): يعرض حصيلة مبيعات هذا العضو/الجهاز فقط
+      if (t.createdByUserId != null && myUserId != null) {
+        if (t.createdByUserId == myUserId) return true;
+      }
       if (t.id != null && txOpDeviceMap.containsKey(t.id)) {
         return myDeviceId.isNotEmpty && txOpDeviceMap[t.id] == myDeviceId;
       }
@@ -236,8 +427,12 @@ class DailyHarvestService {
       return t.createdByUserId == null;
     }
 
-    bool isSameCalendarDay(DateTime a, DateTime b) =>
-        a.year == b.year && a.month == b.month && a.day == b.day;
+    bool isSameLocalCalendarDay(DateTime txDt, DateTime localDay) {
+      final d = txDt.isUtc ? txDt.toLocal() : txDt;
+      return d.year == localDay.year &&
+          d.month == localDay.month &&
+          d.day == localDay.day;
+    }
 
     double todaySales = 0.0;
     int todayInvoices = 0;
@@ -245,6 +440,7 @@ class DailyHarvestService {
 
     for (final t in allTxs) {
       if (!belongsToScope(t)) continue;
+      if (t.docKind == 'purchase' || t.docKind == 'purchase_payment') continue;
       final desc = t.description.trim();
       if (desc.startsWith('دفعة مقدمة من فاتورة')) continue;
       final isRet = desc.startsWith('مرتجع ') ||
@@ -256,14 +452,14 @@ class DailyHarvestService {
                   t.accountKind != AccountKind.supplier));
       if (!isSale && !isRet) continue;
 
-      if (isSameCalendarDay(t.date, dayStart)) {
+      if (isSameLocalCalendarDay(t.date, dayStart)) {
         if (isSale) {
           todaySales += t.amount;
           todayInvoices++;
         } else if (isRet) {
           todaySales -= t.amount;
         }
-      } else if (isSameCalendarDay(t.date, prevDayStart)) {
+      } else if (isSameLocalCalendarDay(t.date, prevDayStart)) {
         if (isSale) {
           prevSales += t.amount;
         } else if (isRet) {
@@ -316,25 +512,44 @@ class DailyHarvestService {
     );
   }
 
-  /// يفحص ويُصدر إشعار الحصاد اليومي (في جدول notifications بالعمود `seen` + إشعار نظام خارجي).
-  /// يعيد [DailyHarvestSummary] إذا تم إصدار الإشعار ليتم عرضه في نافذة منبثقة داخل التطبيق،
-  /// أو `null` إذا كانت المبيعات صفراً أو لا توجد أصناف أو سبق عرضه لنفس اليوم.
+  /// يفحص ويُصدر إشعار الحصاد اليومي في الموعد المحدد محلياً (الافتراضي: 12:00 منتصف الليل).
   static Future<DailyHarvestSummary?> checkAndNotify(
     Repo repo, {
     DateTime? date,
+    DateTime? nowOverride,
     bool force = false,
     bool? isManagerOverride,
     bool enforceEndOfDay = false,
+    bool emitSystemNotify = true,
   }) async {
-    final target = date ?? DateTime.now();
-    // عند التفعيل التلقائي من الواجهة (enforceEndOfDay = true): لا تظهر إلا في نهاية اليوم (بعد الساعة 6 مساءً)
-    if (enforceEndOfDay && !force && target.hour < 18) {
-      return null;
+    final cfg = await loadConfig(repo);
+    if (!force && !cfg.dailyEnabled) return null;
+
+    final now = (nowOverride ?? DateTime.now()).isUtc
+        ? (nowOverride ?? DateTime.now()).toLocal()
+        : (nowOverride ?? DateTime.now());
+
+    DateTime targetDay;
+    if (date != null) {
+      final d = date.isUtc ? date.toLocal() : date;
+      targetDay = DateTime(d.year, d.month, d.day);
+    } else if (enforceEndOfDay && !force) {
+      final resolved = resolveTargetBusinessDay(
+        now,
+        hour: cfg.hour,
+        minute: cfg.minute,
+        force: false,
+        allowPreviousDayCatchUp: true,
+      );
+      if (resolved == null) return null;
+      targetDay = resolved;
+    } else {
+      targetDay = DateTime(now.year, now.month, now.day);
     }
 
     final summary = await evaluate(
       repo,
-      date: target,
+      date: targetDay,
       isManagerOverride: isManagerOverride,
     );
     if (!summary.shouldShow) return null;
@@ -375,18 +590,110 @@ class DailyHarvestService {
       debugPrint('DailyHarvestService.checkAndNotify notify error: $e');
     }
 
-    try {
-      await Sfx.systemNotify(
-        title: summary.title,
-        body: summary.message,
-        entityType: 'daily_harvest',
-        entityId: summary.dateKey,
-      );
-    } catch (e) {
-      debugPrint('DailyHarvestService.checkAndNotify systemNotify error: $e');
+    if (emitSystemNotify) {
+      try {
+        await Sfx.systemNotify(
+          title: summary.title,
+          body: summary.message,
+          entityType: 'daily_harvest',
+          entityId: summary.dateKey,
+        );
+      } catch (e) {
+        debugPrint('DailyHarvestService.checkAndNotify systemNotify error: $e');
+      }
     }
 
     return summary;
+  }
+
+  /// استهلاك أي إشعارات يومية أطلقها المنبّه الأصلي (AlarmManager) أثناء إغلاق التطبيق
+  /// لتسجيلها في سجل التنبيهات الداخلي دون تكرار إشعار النظام.
+  static Future<void> reconcileNativeFiredDaily(Repo repo) async {
+    try {
+      final dateKeys = await Sfx.consumeNativeFiredDailyDates();
+      if (dateKeys.isEmpty) return;
+      for (final dk in dateKeys) {
+        final parsed = DateTime.tryParse(dk);
+        if (parsed == null) continue;
+        await checkAndNotify(
+          repo,
+          date: parsed,
+          emitSystemNotify: false,
+        );
+      }
+    } catch (_) {}
+  }
+
+  /// مزامنة إعدادات إشعار المبيعات اليومية وإشعار نهاية الدوام مع منبّه أندرويد الأصلي.
+  static Future<void> syncNativeSchedule(Repo repo) async {
+    try {
+      final db = await repo.database;
+      final dbPath = db.path;
+      if (dbPath.isEmpty || dbPath == ':memory:') return;
+
+      final cfg = await loadConfig(repo);
+      final wsMode = await repo.workspaceMode();
+      final isOwner = await repo.isWorkspaceOwner();
+      final me = await repo.currentUser();
+      final st = await repo.settings();
+
+      var isManager = isOwner ||
+          me == null ||
+          me.role == UserRole.admin ||
+          me.role == UserRole.agent;
+      if (wsMode == 'member' ||
+          (me != null &&
+              (me.role == UserRole.cashier ||
+                  me.role == UserRole.dataentry ||
+                  me.role == UserRole.viewer))) {
+        isManager = false;
+      }
+
+      var curSymbol = 'ر.ي';
+      var curDecimals = 0;
+      try {
+        final curs = await repo.currencies();
+        final defCode = (st['defaultCurrency'] ?? 'YER').trim();
+        if (curs.isNotEmpty) {
+          final defCur = curs.firstWhere(
+            (c) => c.code == defCode,
+            orElse: () => curs.first,
+          );
+          curSymbol = defCur.symbol;
+          curDecimals = defCur.decimal;
+        }
+      } catch (_) {}
+
+      final shiftTimeRaw = (me?.shiftEndTime.trim().isNotEmpty == true)
+          ? me!.shiftEndTime.trim()
+          : cfg.formattedShiftDefaultTime;
+      final (shiftH, shiftM) = parseHourMinute(
+        shiftTimeRaw,
+        fallbackHour: cfg.shiftDefaultHour,
+        fallbackMinute: cfg.shiftDefaultMinute,
+      );
+      final effectiveShiftEnabled =
+          cfg.shiftEnabled && (me?.shiftNotify ?? true);
+
+      await Sfx.syncNotifySchedule(
+        dbPath: dbPath,
+        workspaceId: repo.requireWorkspaceId,
+        dailyEnabled: cfg.dailyEnabled,
+        dailyHour: cfg.hour,
+        dailyMinute: cfg.minute,
+        shiftEnabled: effectiveShiftEnabled,
+        shiftHour: effectiveShiftEnabled ? shiftH : -1,
+        shiftMinute: shiftM,
+        activeUserId: me?.id,
+        activeUserName: me?.name ?? '',
+        deviceId: (repo.deviceId ?? '').trim().isNotEmpty
+            ? repo.deviceId!.trim()
+            : (st['sync.deviceId'] ?? '').trim(),
+        isManager: isManager,
+        currencySymbol: curSymbol,
+        currencyDecimals: curDecimals,
+      );
+    } catch (_) {}
   }
 
   /// عرض نافذة منبثقة أنيقة داخل التطبيق لملخص الحصاد اليومي.
@@ -446,9 +753,9 @@ class DailyHarvestService {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    '${Fmt.money(summary.totalSales, summary.currencyDecimals)} ${summary.currencySymbol} • ${summary.invoiceCount} عملية',
+                    '${Fmt.money(summary.totalSales, summary.currencyDecimals)} ${summary.currencySymbol} • ${summary.invoiceCount} عملية (${summary.dateKey})',
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 13.5,
                       fontWeight: FontWeight.w800,
                       color: accent,
                     ),

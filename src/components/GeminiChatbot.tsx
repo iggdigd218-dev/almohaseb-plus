@@ -56,8 +56,8 @@ const ROLES = [
 
 const MODELS = [
   {
-    id: 'gemini-3.8-flash',
-    label: 'متوازن (Flash)',
+    id: 'gemini-4-hydrogen',
+    label: 'متوازن (Gemini 4)',
     sub: 'للمهام المحاسبية العامة',
     icon: Sparkles,
   },
@@ -90,7 +90,7 @@ export const GeminiChatbot: React.FC<GeminiChatbotProps> = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [selectedRole, setSelectedRole] = useState<string>('accountant');
-  const [selectedModel, setSelectedModel] = useState<string>('gemini-3.8-flash');
+  const [selectedModel, setSelectedModel] = useState<string>('gemini-4-hydrogen');
   const [customInstruction, setCustomInstruction] = useState<string>('');
   const [showRoleConfig, setShowRoleConfig] = useState(false);
   const [input, setInput] = useState('');

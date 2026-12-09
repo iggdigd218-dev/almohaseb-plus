@@ -1,0 +1,37 @@
+{
+  "version": "3.98.70+385",
+  "minSupported": "3.13.0",
+  "sha256": "c65a244c043683fc0e04d60eb6f50899a9134fb1a6ded1f51a236a8563a0052b",
+  "sha256Variants": {
+    "arm64": "c65a244c043683fc0e04d60eb6f50899a9134fb1a6ded1f51a236a8563a0052b",
+    "armv7": "3ce75575973742308e4afe9c5c6b6a4b8b05ff1e1a26071e36c850aa0544e5fa"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.70-385/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.70-385/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.70-385/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.70-385/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-06T03:54:30Z",
+  "notes": "• ضبط قائمة الأنشطة المعتمدة في المنشأة مع دعم المطاعم والكافيهات.\n• إخفاء تاريخ الصلاحية في نشاط الإلكترونيات لتسهيل الإدخال.\n• تحسين بناء الفاتورة الحرارية وعرض النشاط وضبط الشعار والاتصال.\n• عرض الكمية الحالية في السلة لنشاط المطاعم والكافيهات.\n• تبسيط رسالة واتساب طلب الترخيص والتفعيل بكود واحد مباشر."
+}

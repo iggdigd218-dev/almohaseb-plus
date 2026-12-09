@@ -79,6 +79,32 @@ class NexKeepAlive {
     }
   }
 
+  /// هل يُسمح للتطبيق بجدولة المنبّهات الدقيقة في الخلفية (أندرويد 12+)؟
+  static Future<bool> canScheduleExactAlarms() async {
+    if (!_isAndroid) return true;
+    try {
+      return await _channel.invokeMethod('canScheduleExactAlarms') == true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// يفتح شاشة إعدادات النظام لإتاحة «المنبّهات والتذكيرات الدقيقة».
+  static Future<void> openExactAlarmSettings() async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod('openExactAlarmSettings');
+    } catch (_) {}
+  }
+
+  /// يفتح صفحة إعدادات إشعارات التطبيق الرسمية في أندرويد.
+  static Future<void> openAppNotificationSettings() async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod('openAppNotificationSettings');
+    } catch (_) {}
+  }
+
   /// أسماء الأذونات الشائعة.
   static const permNotifications = 'android.permission.POST_NOTIFICATIONS';
   static const permRecordAudio = 'android.permission.RECORD_AUDIO';

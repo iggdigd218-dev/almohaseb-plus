@@ -423,11 +423,12 @@ ${lastReceipt.received ? `المستلم: ${lastReceipt.received.toLocaleString(
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
           <div className="bg-white rounded-3xl p-6 max-w-sm w-full border border-slate-200 shadow-2xl space-y-4 text-right">
             <div className="text-center pb-3 border-b border-dashed border-slate-200">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-2 text-2xl font-bold">
-                ✓
+              <div className="w-10 h-10 rounded-full border border-slate-900 bg-white text-slate-900 flex items-center justify-center mx-auto mb-2 text-sm font-black shadow-xs">
+                ▲
               </div>
               <h3 className="font-extrabold text-base text-slate-900">{businessName}</h3>
-              <p className="text-xs text-slate-400 font-mono">فاتورة مبيعات #{lastReceipt.id}</p>
+              <p className="text-[11px] text-slate-500 font-medium">فاتورة مبيعات حرارية (80مم)</p>
+              <p className="text-xs text-slate-400 font-mono">#{lastReceipt.id}</p>
             </div>
 
             <div className="text-xs space-y-1.5 text-slate-600">
@@ -896,6 +897,9 @@ ${lastReceipt.received ? `المستلم: ${lastReceipt.received.toLocaleString(
                 >
                   <div className="min-w-0 flex-1">
                     <div className="font-bold text-xs text-slate-800 truncate">{c.item.name}</div>
+                    <div className="text-[10px] text-sky-600 font-medium">
+                      الكمية المتوفرة بالمخزن: {c.item.quantity}
+                    </div>
                     <button
                       type="button"
                       onClick={() => {

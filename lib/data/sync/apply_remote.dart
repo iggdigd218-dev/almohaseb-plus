@@ -1467,6 +1467,9 @@ extension ApplyRemoteOp on Repo {
           // محاولة أبدية. نُكمل الأعمدة الإلزامية الناقصة بقيم افتراضية آمنة
           // (النصوص فارغة، الأرقام صفر، التواريخ الآن) بدل الانفجار.
           final insertRow = {...row, primaryKey: op.entityId};
+          if (table == 'users') {
+            insertRow['is_me'] = 0;
+          }
           await nullDanglingSection(txn, table, insertRow);
           if (table == 'items') {
             final isIncomingDeleted = op.opType == OpKind.delete_ ||
@@ -3235,7 +3238,9 @@ extension ApplyRemoteOp on Repo {
         double txReturned = 0.0;
         try {
           final txLines = await db.rawQuery('''
-            SELECT ti.quantity AS qty, t.type AS tx_type,
+            SELECT ti.quantity AS qty,
+                   COALESCE(ti.unit_factor, 1) AS unit_factor,
+                   t.type AS tx_type,
                    COALESCE(t.doc_kind, '') AS doc_kind,
                    COALESCE(t.account_kind, '') AS acc_kind,
                    COALESCE(t.original_tx_id, '') AS orig_id,
@@ -3255,7 +3260,10 @@ extension ApplyRemoteOp on Repo {
               // فواتير المشتريات تُعالج عبر StockKind.purchase في stock_moves ولا تُحتسب كمبيعات
               continue;
             }
-            final q = (tl['qty'] as num?)?.toDouble() ?? 0.0;
+            final rawQty = (tl['qty'] as num?)?.toDouble() ?? 0.0;
+            final rawFactor = (tl['unit_factor'] as num?)?.toDouble() ?? 1.0;
+            final factor = (rawFactor.isFinite && rawFactor > 0) ? rawFactor : 1.0;
+            final q = rawQty * factor;
             if (q <= 0) continue;
             if (hasAdjust && lastAdjustMs > 0) {
               final txDt = safeParseNullableDateTime(tl['tx_created_at']) ??

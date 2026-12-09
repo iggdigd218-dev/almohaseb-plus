@@ -16,6 +16,8 @@
 
     <!-- الإشعارات: أندرويد 13+ يتطلب إذن صريح لعرض الإشعارات -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- جدولة منبّهات إشعار نهاية اليوم ونهاية الدوام بدقة حتى مع إغلاق التطبيق -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
 
     <!-- الاهتزاز: التفاعلات اللمسية (HapticFeedback) عند الحفظ/الدفع/الحذف/الأخطاء -->
     <uses-permission android:name="android.permission.VIBRATE"/>
@@ -113,12 +115,23 @@
             </intent-filter>
         </service>
 
-        <!-- إعادة تشغيل خدمة اليقظة بعد إقلاع الهاتف إن كان الجهاز داخل مجموعة -->
+        <!-- إعادة تشغيل خدمة اليقظة وإعادة جدولة الإشعارات بعد الإقلاع أو التحديث -->
         <receiver
             android:name=".BootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
+
+        <!-- مستقبل منبّهات إشعار المبيعات اليومية وإشعار انتهاء الدوام/الوردية -->
+        <receiver
+            android:name=".ScheduledNotifyReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
             </intent-filter>
         </receiver>
 

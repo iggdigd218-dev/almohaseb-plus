@@ -42,6 +42,7 @@ int itemSearchTier({
   required String query,
   required String name,
   String sku = '',
+  List<String> extraBarcodes = const [],
   String category = '',
   String notes = '',
   Object? plu,
@@ -54,6 +55,7 @@ int itemSearchTier({
     Fmt.normArabic(name).toLowerCase(),
     Fmt.normArabic(category).toLowerCase(),
     Fmt.normArabic(sku).toLowerCase(),
+    for (final b in extraBarcodes) Fmt.normArabic(b).toLowerCase(),
     if (plu != null) Fmt.normArabic('$plu').toLowerCase(),
     if (id != null) Fmt.normArabic('$id').toLowerCase(),
   ].where((s) => s.isNotEmpty).toList();

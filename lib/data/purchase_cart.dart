@@ -14,6 +14,8 @@ class PurchaseDraftLine {
   final double sellPrice;
   final String expiryDate;
   final bool isPendingNew;
+  final String unitName;
+  final double unitFactor;
 
   const PurchaseDraftLine({
     required this.item,
@@ -22,7 +24,21 @@ class PurchaseDraftLine {
     required this.sellPrice,
     this.expiryDate = '',
     this.isPendingNew = false,
+    this.unitName = '',
+    this.unitFactor = 1.0,
   });
+
+  String get resolvedUnitName {
+    final u = unitName.trim();
+    if (u.isNotEmpty) return u;
+    final iu = item.unit.trim();
+    return iu.isNotEmpty ? iu : 'حبة';
+  }
+
+  double get effectiveUnitFactor =>
+      (unitFactor.isFinite && unitFactor > 0) ? unitFactor : 1.0;
+
+  double get baseQuantity => quantity * effectiveUnitFactor;
 
   double get subtotal => quantity * buyPrice;
 
@@ -33,6 +49,8 @@ class PurchaseDraftLine {
     double? sellPrice,
     String? expiryDate,
     bool? isPendingNew,
+    String? unitName,
+    double? unitFactor,
   }) =>
       PurchaseDraftLine(
         item: item ?? this.item,
@@ -41,6 +59,8 @@ class PurchaseDraftLine {
         sellPrice: sellPrice ?? this.sellPrice,
         expiryDate: expiryDate ?? this.expiryDate,
         isPendingNew: isPendingNew ?? this.isPendingNew,
+        unitName: unitName ?? this.unitName,
+        unitFactor: unitFactor ?? this.unitFactor,
       );
 
   Map<String, dynamic> toJson() => {
@@ -50,17 +70,23 @@ class PurchaseDraftLine {
         'sellPrice': sellPrice,
         'expiryDate': expiryDate,
         'isPendingNew': isPendingNew,
+        'unitName': unitName,
+        'unitFactor': effectiveUnitFactor,
       };
 
-  factory PurchaseDraftLine.fromJson(Map<String, dynamic> json) =>
-      PurchaseDraftLine(
-        item: Item.fromMap(Map<String, Object?>.from(json['item'] as Map)),
-        quantity: (json['quantity'] as num?)?.toDouble() ?? 1.0,
-        buyPrice: (json['buyPrice'] as num?)?.toDouble() ?? 0.0,
-        sellPrice: (json['sellPrice'] as num?)?.toDouble() ?? 0.0,
-        expiryDate: json['expiryDate'] as String? ?? '',
-        isPendingNew: json['isPendingNew'] as bool? ?? false,
-      );
+  factory PurchaseDraftLine.fromJson(Map<String, dynamic> json) {
+    final rawFactor = (json['unitFactor'] as num?)?.toDouble() ?? 1.0;
+    return PurchaseDraftLine(
+      item: Item.fromMap(Map<String, Object?>.from(json['item'] as Map)),
+      quantity: (json['quantity'] as num?)?.toDouble() ?? 1.0,
+      buyPrice: (json['buyPrice'] as num?)?.toDouble() ?? 0.0,
+      sellPrice: (json['sellPrice'] as num?)?.toDouble() ?? 0.0,
+      expiryDate: json['expiryDate'] as String? ?? '',
+      isPendingNew: json['isPendingNew'] as bool? ?? false,
+      unitName: '${json['unitName'] ?? ''}'.trim(),
+      unitFactor: (rawFactor.isFinite && rawFactor > 0) ? rawFactor : 1.0,
+    );
+  }
 }
 
 /// مسودة فاتورة المشتريات الدائمة عبر Riverpod و SharedPreferences.
@@ -216,8 +242,23 @@ class PurchaseDraftNotifier extends StateNotifier<PurchaseDraft> {
     });
   }
 
-  void addOrIncrementItem(Item item) {
-    final idx = state.lines.indexWhere((l) => l.item.id == item.id);
+  void addOrIncrementItem(
+    Item item, {
+    String? unitName,
+    double unitFactor = 1.0,
+    double? buyPrice,
+    double? sellPrice,
+  }) {
+    final factor = (unitFactor.isFinite && unitFactor > 0) ? unitFactor : 1.0;
+    final resolvedUnit = (unitName != null && unitName.trim().isNotEmpty)
+        ? unitName.trim()
+        : (item.unit.trim().isNotEmpty ? item.unit.trim() : 'حبة');
+    final idx = state.lines.indexWhere(
+      (l) =>
+          l.item.id == item.id &&
+          (l.effectiveUnitFactor - factor).abs() < 1e-6 &&
+          l.resolvedUnitName == resolvedUnit,
+    );
     final next = List<PurchaseDraftLine>.from(state.lines);
     if (idx >= 0) {
       final ex = next[idx];
@@ -227,9 +268,11 @@ class PurchaseDraftNotifier extends StateNotifier<PurchaseDraft> {
         PurchaseDraftLine(
           item: item,
           quantity: 1,
-          buyPrice: item.buyPrice,
-          sellPrice: item.sellPrice,
+          buyPrice: buyPrice ?? (item.buyPrice * factor),
+          sellPrice: sellPrice ?? item.sellPrice,
           expiryDate: item.expiryDate,
+          unitName: resolvedUnit,
+          unitFactor: factor,
         ),
       );
     }
@@ -250,6 +293,8 @@ class PurchaseDraftNotifier extends StateNotifier<PurchaseDraft> {
           sellPrice: draftItem.sellPrice,
           expiryDate: draftItem.expiryDate,
           isPendingNew: true,
+          unitName: draftItem.unit,
+          unitFactor: 1.0,
         ),
       );
     state = state.copyWith(lines: next, nextTempId: tempId - 1);
@@ -262,6 +307,8 @@ class PurchaseDraftNotifier extends StateNotifier<PurchaseDraft> {
     double? buyPrice,
     double? sellPrice,
     String? expiryDate,
+    String? unitName,
+    double? unitFactor,
   }) {
     if (index < 0 || index >= state.lines.length) return;
     final next = List<PurchaseDraftLine>.from(state.lines);
@@ -270,6 +317,8 @@ class PurchaseDraftNotifier extends StateNotifier<PurchaseDraft> {
       buyPrice: buyPrice,
       sellPrice: sellPrice,
       expiryDate: expiryDate,
+      unitName: unitName,
+      unitFactor: unitFactor,
     );
     state = state.copyWith(lines: next);
     _persist();

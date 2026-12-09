@@ -10,7 +10,7 @@ interface ChangelogModalProps {
 export const ChangelogModal: React.FC<ChangelogModalProps> = ({
   isOpen,
   onClose,
-  version = '3.95.2',
+  version = '3.98.70',
 }) => {
   if (!isOpen) return null;
 
@@ -30,7 +30,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
                   v{version}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">تسريع فوري للافتتاح والاقتران وحماية الجلسات والمقاعد</p>
+              <p className="text-xs text-slate-500 mt-0.5">ضبط الأنشطة، الفاتورة الحرارية، والمحاسب الذكي</p>
             </div>
           </div>
           <button
@@ -48,7 +48,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
               <CheckCircle2 className="w-4 h-4" />
             </div>
             <p className="text-xs text-slate-700 font-medium leading-relaxed">
-              تسريع فوري لإنشاء كود الدعوة والاقتران السحابي (&lt; 50ms) وفك حظر رفع اللقطات المتزامن.
+              تحديد قائمة الأنشطة المعتمدة (مطعم/كافيه، إلكترونيات، سوبرماركت، صيدلية، ملابس، عام) وحمايتها من التعديل العشوائي.
             </p>
           </div>
 
@@ -57,7 +57,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
               <CheckCircle2 className="w-4 h-4" />
             </div>
             <p className="text-xs text-slate-700 font-medium leading-relaxed">
-              منع خروج الأعضاء أو المستخدمين لشاشة البداية عند إعادة فتح التطبيق أو التنقل بين المنشآت.
+              عرض كمية الصنف الحية في الفاتورة المفتوحة لنشاط المطاعم، وإخفاء حقل الصلاحية في نشاط الإلكترونيات لسرعة الإدخال.
             </p>
           </div>
 
@@ -66,7 +66,16 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
               <CheckCircle2 className="w-4 h-4" />
             </div>
             <p className="text-xs text-slate-700 font-medium leading-relaxed">
-              استدامة وحفظ جلسة المستخدم ومساحة العمل بعد الإغلاق مع حماية الصلاحيات.
+              تنسيق مستند الفاتورة الحرارية (80مم) مع إبراز نشاط المنشأة، الشعار الدائري الأنيق، وضبط معلومات الاتصال.
+            </p>
+          </div>
+
+          <div className="flex items-start gap-3">
+            <div className="w-6 h-6 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5">
+              <CheckCircle2 className="w-4 h-4" />
+            </div>
+            <p className="text-xs text-slate-700 font-medium leading-relaxed">
+              تطوير روبوت المحاسب الذكي بردود مدركة للبيانات المالية الفعلية ودمج إشعارات البيع لمنع التكرار.
             </p>
           </div>
         </div>

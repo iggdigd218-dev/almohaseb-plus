@@ -300,6 +300,14 @@ class _NotificationsSheet extends ConsumerWidget {
                                 Icons.check_circle_outline,
                                 AppColors.greenOf(context),
                               ),
+                            'shift_end' => (
+                                Icons.schedule_rounded,
+                                const Color(0xFF0284C7),
+                              ),
+                            'daily_harvest' => (
+                                Icons.trending_up_rounded,
+                                const Color(0xFF10B981),
+                              ),
                             _ => (
                                 Icons.info_outline,
                                 AppColors.infoOf(context),
