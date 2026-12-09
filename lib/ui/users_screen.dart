@@ -88,17 +88,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
           ],
         ),
       ),
-      floatingActionButton: canManageUsers
-          ? FloatingActionButton.extended(
-              key: const ValueKey('users_fab_add'),
-              onPressed: () => _openUserEditor(context, ref),
-              icon: const Icon(Icons.person_add_alt_1_rounded),
-              label: const Text(
-                'مستخدم جديد',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-            )
-          : null,
+
       body: TabBarView(
         controller: _tabs,
         children: [

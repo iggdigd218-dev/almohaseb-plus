@@ -5690,6 +5690,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
     }
   }
 
+  // طباعة الفواتير الحرارية: تستخدم buildThermalInvoicePdf عبر buildSplitThermalPrintJobs
   Future<void> _printThermalInvoiceInBackground(
     int txId,
     Account? account,

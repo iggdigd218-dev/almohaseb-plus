@@ -2748,6 +2748,7 @@ class Repo {
 
     var invoiceCount = 0;
     var returnCount = 0;
+    var totalCostSum = 0.0;
     final grossByCur = <String, double>{};
     final returnsByCur = <String, double>{};
     final netByCur = <String, double>{};
@@ -2900,6 +2901,7 @@ class Repo {
             }
           }
         }
+        totalCostSum += isRet ? -matchedCost : matchedCost;
         final discountFactor =
             (totalRawLineRev > 0 && t.amount < totalRawLineRev)
                 ? (t.amount / totalRawLineRev)
@@ -3159,6 +3161,7 @@ class Repo {
       'cashByCurrency': cashByCur,
       'creditByCurrency': creditByCur,
       if (isOwner) 'profitByCurrency': profitByCur,
+      'totalCost': totalCostSum,
       'timeline': timeline,
       'bySection': buildRankedBreakdown(sectionTotals),
       'byCategory': buildRankedBreakdown(categoryTotals),
@@ -4274,6 +4277,35 @@ class Repo {
           await ensureSelfPermissionRow(roleCode: 'admin');
         }
         return EffectivePermissions.full(email);
+      }
+
+      // البحث في جدول user_permissions ببريد المستخدم أو المعرف (و ببريد الإعدادات فقط إن لم يكن الجهاز للمالك)
+      final db = await _db;
+      final isOwnerDev = await isWorkspaceOwner();
+      final whereParts = <String>[];
+      final whereArgs = <Object?>[];
+      if (userEmail.isNotEmpty) {
+        whereParts.add('user_email = ?');
+        whereArgs.add(userEmail);
+      } else if (!isOwnerDev && settingEmail.isNotEmpty) {
+        whereParts.add('user_email = ?');
+        whereArgs.add(settingEmail);
+      }
+      if (me.id != null) {
+        whereParts.add('(user_id IS NOT NULL AND user_id = ?)');
+        whereArgs.add(me.id);
+      }
+      if (whereParts.isNotEmpty) {
+        final rows = await db.query(
+          'user_permissions',
+          where: whereParts.join(' OR '),
+          whereArgs: whereArgs,
+          orderBy: 'updated_at DESC',
+          limit: 1,
+        );
+        if (rows.isNotEmpty) {
+          return EffectivePermissions.fromRow(rows.first);
+        }
       }
 
       // عند تبديل المشغّل على جهاز المالك إلى موظف (كاشير/محاسب/إدخال/عرض):

@@ -4277,7 +4277,23 @@ class _Drawer extends ConsumerWidget {
                       isRestaurant: isRestaurant,
                     ),
                   ],
-                  // نُقلت عناصر «إدارة الأجهزة» وما تحتها إلى القائمة الجانبية اليسرى (⋮)
+                  ..._drawerSection(
+                    context,
+                    'المنشأة والنظام',
+                    const [
+                      AppScreen.group,
+                      AppScreen.backup,
+                      AppScreen.trash,
+                      AppScreen.activity,
+                      AppScreen.settings,
+                    ],
+                    items,
+                    allowGroupInDrawer,
+                    current,
+                    dark,
+                    onSelect,
+                    isRestaurant: isRestaurant,
+                  ),
                   // مع توفير وصول مباشر لـ «المستخدمون والورديات» من الدرج.
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
