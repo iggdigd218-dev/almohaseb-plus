@@ -2262,6 +2262,7 @@ class Repo {
     // التطبيق ولا تُسرَّب مسارات مطلقة بلا معنى للأجهزة الأخرى في المزامنة.
     final relAttachment = MediaPaths.toRelative(t.attachment);
     final relImage = MediaPaths.toRelative(t.image);
+    final activeOp = await currentUser();
     late final int id;
     final lowStockAlerts = <({int itemId, String name, double qty, double minQty})>[];
     final reactivatedAccounts = <({int accountId, String accountName})>[];
@@ -2322,7 +2323,6 @@ class Repo {
         if (savedRef.isEmpty) {
           savedRef = await _nextSequence(txn, 'counter_tx', table: 'transactions');
         }
-        final activeOp = await currentUser();
         final resolvedShiftId = t.shiftId ??
             await ShiftService.ensureOpenShiftIdInTxn(
               txn,
@@ -2439,21 +2439,20 @@ class Repo {
         if (compRef.isEmpty) {
           compRef = await _nextSequence(txn, 'counter_tx', table: 'transactions');
         }
-        final compActiveOp = await currentUser();
         final compShiftId = companionTx.shiftId ??
             await ShiftService.ensureOpenShiftIdInTxn(
               txn,
               workspaceId: requireWorkspaceId,
               deviceId: _deviceId ?? '',
-              user: compActiveOp,
+              user: activeOp,
             );
         final compToSave = companionTx.copyWith(
           reference: compRef,
           syncState: newSync,
-          createdByUserId: companionTx.createdByUserId ?? compActiveOp?.id ?? _currentUserId,
+          createdByUserId: companionTx.createdByUserId ?? activeOp?.id ?? _currentUserId,
           cashierName: companionTx.cashierName.trim().isNotEmpty
               ? companionTx.cashierName.trim()
-              : (compActiveOp?.name ?? ''),
+              : (activeOp?.name ?? ''),
           shiftId: compShiftId,
         );
         final compMap = compToSave.toMap();
@@ -4881,6 +4880,7 @@ class Repo {
       }
     }
 
+    final activeOp = await currentUser();
     late final int id;
     ({int accountId, String accountName})? reactivated;
     await db.transaction((txn) async {
@@ -5031,7 +5031,6 @@ class Repo {
           }
           if (!updatedExisting) {
             linkedTxId = newGlobalId();
-            final activeOp = await currentUser();
             final resolvedShiftId = v.shiftId ??
                 await ShiftService.ensureOpenShiftIdInTxn(
                   txn,
