@@ -15,23 +15,16 @@ import '../data/providers.dart';
 import '../data/shift_service.dart';
 import 'widgets.dart';
 
-/// فتح صحيفة سريعة لتبديل المستخدم النشط على هذا الجهاز وإدارة الوردية الحالية.
+/// فتح نافذة منبثقة أنيقة في وسط الشاشة لتبديل الوردية أو الدخول في وضع الزيارة الآمن.
 Future<void> openUsersSwitcherSheet(BuildContext context, WidgetRef ref) async {
   Sfx.click();
-  await showModalBottomSheet<void>(
+  await showDialog<void>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
-    backgroundColor: AppColors.surfaceOf(context),
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-    ),
-    builder: (_) => const _QuickUsersSheet(),
+    builder: (_) => const _QuickUsersSwitchDialog(),
   );
 }
 
-/// شاشة إدارة المستخدمين والورديات لكل جهاز/عضو.
+/// شاشة إدارة المستخدم والورديات لكل جهاز/عضو.
 class UsersScreen extends ConsumerStatefulWidget {
   final int initialTab;
   const UsersScreen({super.key, this.initialTab = 0});
@@ -43,7 +36,6 @@ class UsersScreen extends ConsumerStatefulWidget {
 class _UsersScreenState extends ConsumerState<UsersScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
-  bool _showAllWorkspaceUsers = false;
 
   @override
   void initState() {
@@ -62,20 +54,26 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
     final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
     final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? true;
     final me = ref.watch(currentUserProvider).valueOrNull;
-    final canManageUsers = wsMode != 'member' &&
+    final isVisit = ref.watch(isVisitModeProvider);
+    final deviceUsersCount =
+        ref.watch(deviceUsersProvider).valueOrNull?.length ?? 0;
+
+    final canManageUsers = !isVisit &&
+        wsMode != 'member' &&
         (isOwner ||
             wsMode == 'standalone' ||
             me?.role == UserRole.admin ||
             (me?.can('manage_users') ?? false));
+    final canAddMoreOnDevice = canManageUsers && deviceUsersCount < 2;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(context.tr('المستخدمون والورديات')),
         actions: [
-          if (canManageUsers)
+          if (canAddMoreOnDevice)
             IconButton(
               key: const ValueKey('users_add_btn'),
-              tooltip: 'إضافة مستخدم جديد',
+              tooltip: 'إضافة المستخدم الثاني على هذا الجهاز',
               icon: const Icon(Icons.person_add_alt_1_rounded),
               onPressed: () => _openUserEditor(context, ref),
             ),
@@ -83,21 +81,19 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
         bottom: TabBar(
           controller: _tabs,
           tabs: const [
-            Tab(icon: Icon(Icons.people_alt_outlined, size: 18), text: 'المستخدمون'),
+            Tab(icon: Icon(Icons.person_outline_rounded, size: 18), text: 'حسابي'),
             Tab(icon: Icon(Icons.schedule_rounded, size: 18), text: 'سجل الورديات'),
           ],
         ),
       ),
-
       body: TabBarView(
         controller: _tabs,
         children: [
           _UsersTab(
-            canManageUsers: canManageUsers,
-            isOwner: isOwner && wsMode != 'member',
-            showAllWorkspaceUsers: _showAllWorkspaceUsers,
-            onToggleScope: (v) => setState(() => _showAllWorkspaceUsers = v),
-            onEditUser: (u) => _openUserEditor(context, ref, existing: u),
+            isVisitMode: isVisit,
+            onAddSecondUser:
+                canAddMoreOnDevice ? () => _openUserEditor(context, ref) : null,
+            onEditSelf: (u) => _openUserEditor(context, ref, existing: u),
           ),
           const _ShiftsHistoryTab(),
         ],
@@ -106,178 +102,443 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
   }
 }
 
-class _QuickUsersSheet extends ConsumerWidget {
-  const _QuickUsersSheet();
+class _QuickUsersSwitchDialog extends ConsumerWidget {
+  const _QuickUsersSwitchDialog();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final usersAsync = ref.watch(deviceUsersProvider);
     final me = ref.watch(currentUserProvider).valueOrNull;
+    final isVisit = ref.watch(isVisitModeProvider);
+    final activeOp =
+        ref.watch(activeShiftOperatorProvider).valueOrNull ?? (isVisit ? null : me);
     final shiftAsync = ref.watch(activeShiftProvider);
     final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
+    final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? true;
+    final repo = ref.read(repoProvider);
 
-    return DraggableScrollableSheet(
-      initialChildSize: 0.72,
-      minChildSize: 0.48,
-      maxChildSize: 0.92,
-      expand: false,
-      builder: (ctx, scrollController) => Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-            child: Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryOf(ctx).withValues(alpha: .12),
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  child: Icon(
-                    Icons.switch_account_rounded,
-                    color: AppColors.primaryOf(ctx),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'تبديل المستخدم والوردية',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
-                      ),
-                      Text(
-                        'اختر الموظف لتسجيل عملياته وورديته بدقة دون خلط المبيعات',
-                        style: TextStyle(fontSize: 11.5),
-                      ),
-                    ],
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const UsersScreen()),
-                    );
-                  },
-                  icon: const Icon(Icons.manage_accounts_outlined, size: 18),
-                  label: const Text('إدارة'),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: ListView(
-              controller: scrollController,
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
-              children: [
-                if (shiftAsync.valueOrNull case final WorkShift shift)
-                  _ActiveShiftCard(shift: shift, currentUser: me),
-                if (wsMode == 'member')
+    final canManageUsers = !isVisit &&
+        wsMode != 'member' &&
+        (isOwner ||
+            wsMode == 'standalone' ||
+            me?.role == UserRole.admin ||
+            (me?.can('manage_users') ?? false));
+
+    return Dialog(
+      key: const ValueKey('users_switch_popup_dialog'),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      backgroundColor: AppColors.surfaceOf(context),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440, maxHeight: 620),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
+              child: Row(
+                children: [
                   Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(10),
+                    width: 38,
+                    height: 38,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF0284C7).withValues(alpha: .08),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: const Color(0xFF0284C7).withValues(alpha: .28),
-                      ),
+                      color: AppColors.primaryOf(context).withValues(alpha: .12),
+                      borderRadius: BorderRadius.circular(11),
                     ),
-                    child: const Row(
+                    child: Icon(
+                      Icons.switch_account_rounded,
+                      color: AppColors.primaryOf(context),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.shield_outlined,
-                            size: 18, color: Color(0xFF0284C7)),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'جهاز عضو: التبديل يخص هوية الموظف وسجل ورديته ضمن سقف الصلاحيات المعتمدة من المدير لهذا الجهاز.',
-                            style: TextStyle(fontSize: 11.5, height: 1.45),
-                          ),
+                        Text(
+                          'تبديل الوردية ووضع الزيارة',
+                          style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
+                        ),
+                        Text(
+                          'انتقل إلى المستخدم الآخر على هذا الجهاز أو ادخل للمعاينة',
+                          style: TextStyle(fontSize: 11.5),
                         ),
                       ],
                     ),
                   ),
-                usersAsync.when(
-                  loading: () => const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: CircularProgressIndicator()),
+                  IconButton(
+                    tooltip: 'إغلاق',
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    onPressed: () => Navigator.pop(context),
                   ),
-                  error: (e, _) => EmptyState(
-                    icon: Icons.error_outline,
-                    title: 'تعذّر تحميل المستخدمين',
-                    message: '$e',
-                  ),
-                  data: (list) {
-                    if (list.isEmpty) {
-                      return const EmptyState(
-                        icon: Icons.people_outline,
-                        title: 'لا يوجد مستخدمون مسجلون',
-                        message: 'أضف موظفاً أو كاشيراً من زر الإدارة لبدء تتبع الورديات.',
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (isVisit)
+                      Container(
+                        key: const ValueKey('popup_visit_mode_card'),
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF3C7),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFF59E0B)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  Icons.visibility_outlined,
+                                  color: Color(0xFFB45309),
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'وضع الزيارة نشط: ${me?.name ?? ''}',
+                                    style: const TextStyle(
+                                      color: Color(0xFF78350F),
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'وردية «${activeOp?.name ?? 'المشغّل'}» ما زالت مفتوحة، وكل التعديلات محجوبة.',
+                              style: const TextStyle(
+                                color: Color(0xFF92400E),
+                                fontSize: 11.5,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                key: const ValueKey('popup_exit_visit_btn'),
+                                onPressed: () {
+                                  repo.exitVisitMode();
+                                  ref.invalidate(isVisitModeProvider);
+                                  ref.invalidate(visitModeUserProvider);
+                                  ref.invalidate(currentUserProvider);
+                                  ref.invalidate(activeShiftOperatorProvider);
+                                  ref.invalidate(effectivePermissionsProvider);
+                                  ref.invalidate(deviceRoleProvider);
+                                  ref.invalidate(activeShiftProvider);
+                                  ref.invalidate(deviceUsersProvider);
+                                  bump(ref);
+                                  Sfx.tap();
+                                  Navigator.pop(context);
+                                },
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFFD97706),
+                                ),
+                                icon: const Icon(Icons.keyboard_return_rounded, size: 18),
+                                label: Text(
+                                  'إنهاء الزيارة والعودة إلى ${activeOp?.name ?? 'المشغّل'}',
+                                  style: const TextStyle(fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (shiftAsync.valueOrNull case final WorkShift shift)
+                      _ActiveShiftCard(
+                        shift: shift,
+                        currentUser: activeOp,
+                        isVisitMode: isVisit,
+                        compact: true,
+                      ),
+                    usersAsync.when(
+                      loading: () => const Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                      error: (e, _) => EmptyState(
+                        icon: Icons.error_outline,
+                        title: 'تعذّر تحميل مستخدمي الجهاز',
+                        message: '$e',
+                      ),
+                      data: (list) {
+                        final otherUsers = list
+                            .where((u) =>
+                                u.active &&
+                                (activeOp?.id == null || u.id != activeOp!.id))
+                            .toList();
+                        if (otherUsers.isEmpty) {
+                          return Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: AppColors.surface2Of(context),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Column(
+                              children: [
+                                Icon(
+                                  Icons.person_add_disabled_outlined,
+                                  size: 28,
+                                  color: AppColors.text3Of(context),
+                                ),
+                                const SizedBox(height: 6),
+                                const Text(
+                                  'لا يوجد مستخدم آخر مضاف لهذا الجهاز حالياً',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'الحد الأقصى مستخدمان اثنان لكل جهاز (بمقعد واحد).',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.text2Of(context),
+                                  ),
+                                ),
+                                if (canManageUsers && list.length < 2) ...[
+                                  const SizedBox(height: 10),
+                                  FilledButton.tonalIcon(
+                                    onPressed: () {
+                                      Navigator.pop(context);
+                                      _openUserEditor(context, ref);
+                                    },
+                                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                                    label: const Text('إضافة المستخدم الثاني'),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          );
+                        }
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'المستخدم الآخر على هذا الجهاز',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.text2Of(context),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            for (final u in otherUsers)
+                              _SwitchTargetCard(
+                                target: u,
+                                activeOperatorName: activeOp?.name ?? 'المشغّل الحالي',
+                                onCloseShiftAndSwitch: () async {
+                                  final ok = await _performUserSwitchFlow(
+                                    context,
+                                    ref,
+                                    u,
+                                  );
+                                  if (ok && context.mounted) {
+                                    Navigator.pop(context);
+                                  }
+                                },
+                                onEnterVisitMode: () async {
+                                  final ok = await _performVisitModeFlow(
+                                    context,
+                                    ref,
+                                    u,
+                                    activeOperatorName: activeOp?.name ?? 'المشغّل',
+                                  );
+                                  if (ok && context.mounted) {
+                                    Navigator.pop(context);
+                                  }
+                                },
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const UsersScreen()),
                       );
-                    }
-                    return Column(
-                      children: [
-                        for (final u in list)
-                          _UserCardTile(
-                            user: u,
-                            isCurrent: me?.id != null && u.id == me!.id,
-                            canManage: false,
-                            onSwitchTap: () async {
-                              final switched =
-                                  await _performUserSwitchFlow(context, ref, u);
-                              if (switched && ctx.mounted) {
-                                Navigator.pop(ctx);
-                              }
-                            },
+                    },
+                    icon: const Icon(Icons.manage_accounts_outlined, size: 18),
+                    label: const Text('حسابي وسجل الورديات'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('إغلاق'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SwitchTargetCard extends StatelessWidget {
+  final AppUser target;
+  final String activeOperatorName;
+  final VoidCallback onCloseShiftAndSwitch;
+  final VoidCallback onEnterVisitMode;
+
+  const _SwitchTargetCard({
+    required this.target,
+    required this.activeOperatorName,
+    required this.onCloseShiftAndSwitch,
+    required this.onEnterVisitMode,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = AppColors.primaryOf(context);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        side: BorderSide(color: primary.withValues(alpha: .22)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 20,
+                  backgroundColor: primary.withValues(alpha: .12),
+                  child: Text(target.role.icon, style: const TextStyle(fontSize: 18)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              target.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
                           ),
-                      ],
-                    );
-                  },
+                          if (target.password.trim().isNotEmpty ||
+                              target.pin.trim().isNotEmpty) ...[
+                            const SizedBox(width: 5),
+                            Icon(
+                              Icons.lock_outline_rounded,
+                              size: 14,
+                              color: AppColors.text3Of(context),
+                            ),
+                          ],
+                        ],
+                      ),
+                      Text(
+                        target.role.label,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: primary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
-          ),
-        ],
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: ValueKey('switch_close_shift_${target.id ?? target.name}'),
+                onPressed: onCloseShiftAndSwitch,
+                icon: const Icon(Icons.task_alt_rounded, size: 18),
+                label: const Text(
+                  'تسليم وإغلاق الوردية والانتقال',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: ValueKey('enter_visit_mode_${target.id ?? target.name}'),
+                onPressed: onEnterVisitMode,
+                icon: const Icon(Icons.visibility_outlined, size: 18),
+                label: Text(
+                  'دخول في وضع الزيارة (معاينة دون إغلاق وردية $activeOperatorName)',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
 class _UsersTab extends ConsumerWidget {
-  final bool canManageUsers;
-  final bool isOwner;
-  final bool showAllWorkspaceUsers;
-  final ValueChanged<bool> onToggleScope;
-  final void Function(AppUser user) onEditUser;
+  final bool isVisitMode;
+  final VoidCallback? onAddSecondUser;
+  final void Function(AppUser user) onEditSelf;
 
   const _UsersTab({
-    required this.canManageUsers,
-    required this.isOwner,
-    required this.showAllWorkspaceUsers,
-    required this.onToggleScope,
-    required this.onEditUser,
+    required this.isVisitMode,
+    required this.onAddSecondUser,
+    required this.onEditSelf,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final usersAsync = (isOwner && showAllWorkspaceUsers)
-        ? ref.watch(usersProvider)
-        : ref.watch(deviceUsersProvider);
+    final usersAsync = ref.watch(deviceUsersProvider);
     final me = ref.watch(currentUserProvider).valueOrNull;
     final shiftAsync = ref.watch(activeShiftProvider);
-    final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
     final devicesMap = <String, String>{};
-    if (isOwner) {
+    final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? true;
+    final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
+
+    if (isOwner && wsMode != 'member') {
       final devs = ref.watch(devicesProvider).valueOrNull ?? const [];
       for (final d in devs) {
         final id = '${d['id'] ?? ''}'.trim();
         final name = '${d['name'] ?? ''}'.trim();
         if (id.isNotEmpty) {
-          devicesMap[id] = name.isNotEmpty ? name : id;
+          devicesMap[id] = name.isNotEmpty ? 'جهاز: $name' : 'جهاز: $id';
         }
       }
     }
@@ -286,51 +547,10 @@ class _UsersTab extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 96),
       children: [
         if (shiftAsync.valueOrNull case final WorkShift shift)
-          _ActiveShiftCard(shift: shift, currentUser: me),
-        if (wsMode == 'member')
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(11),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0284C7).withValues(alpha: .08),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: const Color(0xFF0284C7).withValues(alpha: .28),
-              ),
-            ),
-            child: const Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.verified_user_outlined,
-                    size: 19, color: Color(0xFF0284C7)),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'تعرض هذه القائمة المستخدمين المخصصين لهذا الجهاز أو المشتركين في المنشأة، مع الالتزام التام بسقف الصلاحيات الممنوحة للجهاز من المدير.',
-                    style: TextStyle(fontSize: 12, height: 1.45),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        if (isOwner && wsMode != 'standalone')
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Row(
-              children: [
-                ChoiceChip(
-                  selected: !showAllWorkspaceUsers,
-                  label: const Text('مستخدمو هذا الجهاز'),
-                  onSelected: (_) => onToggleScope(false),
-                ),
-                const SizedBox(width: 8),
-                ChoiceChip(
-                  selected: showAllWorkspaceUsers,
-                  label: const Text('كل مستخدمي المنشأة'),
-                  onSelected: (_) => onToggleScope(true),
-                ),
-              ],
-            ),
+          _ActiveShiftCard(
+            shift: shift,
+            currentUser: me,
+            isVisitMode: isVisitMode,
           ),
         usersAsync.when(
           loading: () => const Padding(
@@ -339,33 +559,90 @@ class _UsersTab extends ConsumerWidget {
           ),
           error: (e, _) => EmptyState(
             icon: Icons.error_outline,
-            title: 'تعذّر تحميل المستخدمين',
+            title: 'تعذّر تحميل بيانات الحساب',
             message: '$e',
           ),
           data: (list) {
-            if (list.isEmpty) {
-              return EmptyState(
-                icon: Icons.people_outline,
-                title: 'لا يوجد مستخدمون مسجلون',
-                message: canManageUsers
-                    ? 'اضغط على «مستخدم جديد» لإضافة موظف وربطه بجهاز وموعد دوام.'
-                    : 'لم يخصّص المدير مستخدمين إضافيين لهذا الجهاز بعد.',
-              );
-            }
+            final deviceCount = list.length;
+            final selfList = list
+                .where((u) => me?.id != null ? u.id == me!.id : u.isMe)
+                .toList();
+
             return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final u in list)
-                  _UserCardTile(
-                    user: u,
-                    isCurrent: me?.id != null && u.id == me!.id,
-                    canManage: canManageUsers,
-                    deviceLabel: u.deviceId.trim().isEmpty
-                        ? ''
-                        : (devicesMap[u.deviceId.trim()] ?? u.deviceId.trim()),
-                    onSwitchTap: () => _performUserSwitchFlow(context, ref, u),
-                    onEditTap: () => onEditUser(u),
-                    onDeleteTap: () => _confirmDeleteUser(context, ref, u),
+                Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface2Of(context),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: AppColors.primaryOf(context).withValues(alpha: .18),
+                    ),
                   ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.devices_rounded,
+                        size: 20,
+                        color: AppColors.primaryOf(context),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'مستخدمو هذا الجهاز: $deviceCount من 2 (مقعد جهاز واحد)',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'التحكم مقتصر على حسابك الشخصي فقط؛ ويمكن التبديل للوردية أو وضع الزيارة من اسمك أعلى القائمة الجانبية، والصلاحيات تُدار من «إدارة الأجهزة».',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.text2Of(context),
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (onAddSecondUser != null) ...[
+                        const SizedBox(width: 8),
+                        FilledButton.tonalIcon(
+                          key: const ValueKey('users_add_inline_btn'),
+                          onPressed: onAddSecondUser,
+                          icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
+                          label: const Text('إضافة', style: TextStyle(fontSize: 12)),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (selfList.isEmpty)
+                  const EmptyState(
+                    icon: Icons.person_outline,
+                    title: 'لا توجد بيانات حساب مطابقة',
+                    message: 'افتح التبديل من القائمة الجانبية لاختيار حسابك.',
+                  )
+                else
+                  for (final u in selfList)
+                    _UserCardTile(
+                      user: u,
+                      isCurrent: true,
+                      canEditSelf: !isVisitMode &&
+                          (me?.id != null ? u.id == me!.id : u.isMe),
+                      deviceLabel: u.deviceId.trim().isEmpty
+                          ? ''
+                          : (devicesMap[u.deviceId.trim()] ??
+                              'جهاز: ${u.deviceId.trim()}'),
+                      onEditTap: () => onEditSelf(u),
+                    ),
               ],
             );
           },
@@ -378,10 +655,14 @@ class _UsersTab extends ConsumerWidget {
 class _ActiveShiftCard extends ConsumerWidget {
   final WorkShift shift;
   final AppUser? currentUser;
+  final bool isVisitMode;
+  final bool compact;
 
   const _ActiveShiftCard({
     required this.shift,
     required this.currentUser,
+    this.isVisitMode = false,
+    this.compact = false,
   });
 
   @override
@@ -404,7 +685,7 @@ class _ActiveShiftCard extends ConsumerWidget {
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(14),
+      padding: EdgeInsets.all(compact ? 11 : 14),
       decoration: BoxDecoration(
         color: AppColors.surfaceOf(context),
         borderRadius: BorderRadius.circular(AppRadius.card),
@@ -425,7 +706,7 @@ class _ActiveShiftCard extends ConsumerWidget {
               Row(
                 children: [
                   CircleAvatar(
-                    radius: 20,
+                    radius: compact ? 18 : 20,
                     backgroundColor:
                         AppColors.primaryOf(ctx).withValues(alpha: .14),
                     child: Text(role.icon, style: const TextStyle(fontSize: 18)),
@@ -443,7 +724,7 @@ class _ActiveShiftCard extends ConsumerWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  fontSize: 15,
+                                  fontSize: 14.5,
                                   fontWeight: FontWeight.w900,
                                 ),
                               ),
@@ -458,7 +739,7 @@ class _ActiveShiftCard extends ConsumerWidget {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: const Text(
-                                'وردية نشطة',
+                                'وردية مفتوحة',
                                 style: TextStyle(
                                   color: Color(0xFF059669),
                                   fontSize: 10.5,
@@ -471,7 +752,7 @@ class _ActiveShiftCard extends ConsumerWidget {
                         const SizedBox(height: 2),
                         Text(
                           '${role.label} • بدأت ${Fmt.clock(shift.openedAt.isUtc ? shift.openedAt.toLocal() : shift.openedAt)}'
-                          '${shift.plannedEndAt.isNotEmpty ? ' • نهاية الدوام ${shift.plannedEndAt}' : ''}',
+                          '${shift.plannedEndAt.isNotEmpty ? ' • تنبيه اختياري ${shift.plannedEndAt}' : ''}',
                           style: TextStyle(
                             fontSize: 11.5,
                             color: AppColors.text2Of(ctx),
@@ -482,10 +763,10 @@ class _ActiveShiftCard extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                 decoration: BoxDecoration(
                   color: AppColors.surface2Of(ctx),
                   borderRadius: BorderRadius.circular(12),
@@ -507,7 +788,7 @@ class _ActiveShiftCard extends ConsumerWidget {
                           Text(
                             '${Fmt.money(m.netSales, cur.decimal)} ${cur.symbol}',
                             style: TextStyle(
-                              fontSize: 15,
+                              fontSize: 14.5,
                               fontWeight: FontWeight.w900,
                               color: AppColors.primaryOf(ctx),
                             ),
@@ -529,7 +810,7 @@ class _ActiveShiftCard extends ConsumerWidget {
                         Text(
                           '${m.invoiceCount} عملية',
                           style: const TextStyle(
-                            fontSize: 13.5,
+                            fontSize: 13,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
@@ -538,19 +819,21 @@ class _ActiveShiftCard extends ConsumerWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  key: const ValueKey('close_current_shift_btn'),
-                  onPressed: () => _closeCurrentShiftDialog(ctx, ref, cur),
-                  icon: const Icon(Icons.task_alt_rounded, size: 18),
-                  label: const Text(
-                    'إغلاق الوردية الحالية وإصدار الملخص',
-                    style: TextStyle(fontWeight: FontWeight.w800),
+              if (!compact && !isVisitMode) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('close_current_shift_btn'),
+                    onPressed: () => _closeCurrentShiftDialog(ctx, ref, cur),
+                    icon: const Icon(Icons.task_alt_rounded, size: 18),
+                    label: const Text(
+                      'إغلاق الوردية الحالية وإصدار الملخص',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ],
           );
         },
@@ -562,26 +845,23 @@ class _ActiveShiftCard extends ConsumerWidget {
 class _UserCardTile extends StatelessWidget {
   final AppUser user;
   final bool isCurrent;
-  final bool canManage;
+  final bool canEditSelf;
   final String deviceLabel;
-  final VoidCallback onSwitchTap;
   final VoidCallback? onEditTap;
-  final VoidCallback? onDeleteTap;
 
   const _UserCardTile({
     required this.user,
     required this.isCurrent,
-    required this.canManage,
+    required this.canEditSelf,
     this.deviceLabel = '',
-    required this.onSwitchTap,
     this.onEditTap,
-    this.onDeleteTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final primary = AppColors.primaryOf(context);
     return Card(
+      key: ValueKey('user_self_card_${user.id ?? user.name}'),
       margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.card),
@@ -589,148 +869,106 @@ class _UserCardTile extends StatelessWidget {
             ? BorderSide(color: primary, width: 1.5)
             : BorderSide.none,
       ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        onTap: (!user.active || isCurrent) ? null : onSwitchTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 21,
-                backgroundColor: isCurrent
-                    ? primary.withValues(alpha: .16)
-                    : AppColors.surface2Of(context),
-                child: Text(user.role.icon, style: const TextStyle(fontSize: 18)),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            user.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 14.5,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
+        child: Row(
+          children: [
+            CircleAvatar(
+              radius: 21,
+              backgroundColor: isCurrent
+                  ? primary.withValues(alpha: .16)
+                  : AppColors.surface2Of(context),
+              child: Text(user.role.icon, style: const TextStyle(fontSize: 18)),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          user.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      if (isCurrent) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: primary,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            'حسابي النشط',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
                         ),
-                        if (isCurrent) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: primary,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Text(
-                              'النشط الآن',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ],
-                        if (!user.active) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: Colors.red.withValues(alpha: .14),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: const Text(
-                              'موقوف',
-                              style: TextStyle(
-                                color: Colors.red,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ],
-                        if (user.locked || user.pin.isNotEmpty) ...[
-                          const SizedBox(width: 4),
-                          Icon(
-                            Icons.lock_outline_rounded,
-                            size: 14,
-                            color: AppColors.text3Of(context),
-                          ),
-                        ],
                       ],
-                    ),
-                    const SizedBox(height: 3),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 2,
-                      children: [
+                      if (user.locked || user.pin.isNotEmpty) ...[
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.lock_outline_rounded,
+                          size: 14,
+                          color: AppColors.text3Of(context),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 2,
+                    children: [
+                      Text(
+                        user.role.label,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: primary,
+                        ),
+                      ),
+                      if (deviceLabel.isNotEmpty)
                         Text(
-                          user.role.label,
+                          '📱 $deviceLabel',
                           style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: primary,
+                            fontSize: 11,
+                            color: AppColors.text2Of(context),
                           ),
                         ),
-                        if (deviceLabel.isNotEmpty)
-                          Text(
-                            '📱 $deviceLabel',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.text2Of(context),
-                            ),
+                      if (user.shiftEndTime.isNotEmpty)
+                        Text(
+                          '⏰ تنبيه اختياري ${user.shiftEndTime}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.text2Of(context),
                           ),
-                        if (user.shiftEndTime.isNotEmpty)
-                          Text(
-                            '⏰ دوام حتى ${user.shiftEndTime}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.text2Of(context),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
+                        ),
+                    ],
+                  ),
+                ],
               ),
-              if (!isCurrent && user.active)
-                FilledButton.tonal(
-                  onPressed: onSwitchTap,
-                  style: FilledButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                  ),
-                  child: const Text(
-                    'دخول',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-                  ),
-                ),
-              if (canManage) ...[
-                IconButton(
-                  tooltip: 'تعديل',
-                  icon: const Icon(Icons.edit_outlined, size: 19),
-                  onPressed: onEditTap,
-                ),
-                if (!isCurrent && user.id != null)
-                  IconButton(
-                    tooltip: 'حذف',
-                    icon: const Icon(Icons.delete_outline,
-                        size: 19, color: Colors.redAccent),
-                    onPressed: onDeleteTap,
-                  ),
-              ],
-            ],
-          ),
+            ),
+            if (canEditSelf && onEditTap != null)
+              IconButton(
+                key: ValueKey('user_self_edit_btn_${user.id ?? user.name}'),
+                tooltip: 'تعديل إعدادات حسابي',
+                icon: const Icon(Icons.edit_outlined, size: 19),
+                onPressed: onEditTap,
+              ),
+          ],
         ),
       ),
     );
@@ -765,7 +1003,7 @@ class _ShiftsHistoryTab extends ConsumerWidget {
           return const EmptyState(
             icon: Icons.schedule_rounded,
             title: 'لا توجد ورديات مسجلة بعد',
-            message: 'تُفتح وردية تلقائياً عند تسجيل المبيعات أو التبديل بين الموظفين.',
+            message: 'تُفتح وردية تلقائياً عند تسجيل المبيعات أو التبديل بين المستخدمين.',
           );
         }
         return ListView.separated(
@@ -875,81 +1113,127 @@ class _ShiftsHistoryTab extends ConsumerWidget {
   }
 }
 
-/// تدفق تبديل المستخدم: التحقق من كلمة المرور/PIN ثم حوار إغلاق أو تعليق الوردية.
+/// التحقق من بيانات دخول المستخدم الهدف (كلمة المرور القديمة أو رمز PIN).
+Future<bool> _verifyTargetUserCredentials(
+  BuildContext context,
+  AppUser target, {
+  required String actionTitle,
+}) async {
+  final requiresPassword = target.password.trim().isNotEmpty;
+  final requiresPin = !requiresPassword && target.pin.trim().isNotEmpty;
+  if (!requiresPassword && !requiresPin) return true;
+  if (!context.mounted) return false;
+
+  final ctrl = TextEditingController();
+  final verified = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(actionTitle),
+      content: TextField(
+        controller: ctrl,
+        obscureText: true,
+        autofocus: true,
+        keyboardType:
+            requiresPin ? TextInputType.number : TextInputType.text,
+        decoration: InputDecoration(
+          labelText: requiresPassword
+              ? 'أدخل كلمة مرور ${target.name}'
+              : 'أدخل رمز PIN لـ ${target.name}',
+          border: const OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final raw = ctrl.text.trim();
+            final ok = requiresPassword
+                ? Security.verify(raw, target.password)
+                : Security.constantTimeEquals(raw, target.pin.trim());
+            if (!ok) {
+              Sfx.reject();
+              showSnack(ctx, 'بيانات التحقق غير صحيحة', error: true);
+              return;
+            }
+            Navigator.pop(ctx, true);
+          },
+          child: const Text('تأكيد'),
+        ),
+      ],
+    ),
+  );
+  ctrl.dispose();
+  return verified == true;
+}
+
+/// دخول في وضع الزيارة الآمن (معاينة للقراءة فقط بدون إغلاق وردية المشغّل الفعلي).
+Future<bool> _performVisitModeFlow(
+  BuildContext context,
+  WidgetRef ref,
+  AppUser target, {
+  required String activeOperatorName,
+}) async {
+  final ok = await _verifyTargetUserCredentials(
+    context,
+    target,
+    actionTitle: 'تأكيد وضع الزيارة إلى ${target.name}',
+  );
+  if (!ok || !context.mounted) return false;
+
+  final repo = ref.read(repoProvider);
+  repo.enterVisitMode(target);
+  ref.invalidate(isVisitModeProvider);
+  ref.invalidate(visitModeUserProvider);
+  ref.invalidate(currentUserProvider);
+  ref.invalidate(activeShiftOperatorProvider);
+  ref.invalidate(effectivePermissionsProvider);
+  ref.invalidate(deviceRoleProvider);
+  ref.invalidate(activeShiftProvider);
+  ref.invalidate(deviceUsersProvider);
+  bump(ref);
+  Sfx.tap();
+
+  if (context.mounted) {
+    showSnack(
+      context,
+      'تم الدخول في وضع الزيارة لـ «${target.name}» (للعرض فقط) — وردية «$activeOperatorName» ما زالت مفتوحة 👁️',
+    );
+  }
+  return true;
+}
+
+/// تدفق التسليم الأساسي: التحقق من بيانات الهدف ثم إغلاق الوردية الحالية والانتقال للمستخدم الآخر.
 Future<bool> _performUserSwitchFlow(
   BuildContext context,
   WidgetRef ref,
   AppUser target,
 ) async {
   final repo = ref.read(repoProvider);
-  final me = await repo.currentUser();
-  if (me?.id != null && target.id == me!.id) return false;
+  final activeOp = await repo.activeShiftOperatorUser();
+  if (activeOp?.id != null && target.id == activeOp!.id) return false;
 
-  // 1) التحقق من كلمة المرور أو الرمز السري إذا كان مضبوطاً للحساب الهدف
-  final requiresPassword = target.password.trim().isNotEmpty;
-  final requiresPin = !requiresPassword && target.pin.trim().isNotEmpty;
-  if (requiresPassword || requiresPin) {
-    if (!context.mounted) return false;
-    final ctrl = TextEditingController();
-    final verified = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('تأكيد الدخول إلى ${target.name}'),
-        content: TextField(
-          controller: ctrl,
-          obscureText: true,
-          autofocus: true,
-          keyboardType:
-              requiresPin ? TextInputType.number : TextInputType.text,
-          decoration: InputDecoration(
-            labelText: requiresPassword
-                ? 'أدخل كلمة مرور المستخدم'
-                : 'أدخل الرمز السري (PIN)',
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final raw = ctrl.text.trim();
-              final ok = requiresPassword
-                  ? Security.verify(raw, target.password)
-                  : Security.constantTimeEquals(raw, target.pin.trim());
-              if (!ok) {
-                Sfx.reject();
-                showSnack(ctx, 'بيانات التحقق غير صحيحة', error: true);
-                return;
-              }
-              Navigator.pop(ctx, true);
-            },
-            child: const Text('تأكيد'),
-          ),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    if (verified != true) return false;
-  }
+  final ok = await _verifyTargetUserCredentials(
+    context,
+    target,
+    actionTitle: 'تأكيد الانتقال إلى ${target.name}',
+  );
+  if (!ok || !context.mounted) return false;
 
-  // 2) حوار اختيار مصير وردية المستخدم السابق (إغلاق مع ملخص أم تعليق)
-  if (!context.mounted) return false;
   final notesCtrl = TextEditingController();
-  bool closePrev = true;
   final db = await repo.database;
   final wsId = repo.requireWorkspaceId;
   final devId = repo.deviceId ?? '';
   WorkShift? openPrev;
   ShiftMetrics? prevMetrics;
-  if (me != null) {
+  if (activeOp != null) {
     openPrev = await ShiftService.getOpenShift(
       db,
       workspaceId: wsId,
       deviceId: devId,
-      userId: me.id,
+      userId: activeOp.id,
     );
     if (openPrev != null) {
       prevMetrics = await ShiftService.computeShiftMetrics(db, openPrev);
@@ -971,94 +1255,68 @@ Future<bool> _performUserSwitchFlow(
   }
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setS) => AlertDialog(
-        title: Text('التبديل إلى ${target.name}'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (me != null && openPrev != null)
-                Container(
-                  width: double.infinity,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface2Of(ctx),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'الوردية المفتوحة لـ ${me.name}',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w800, fontSize: 12.5),
+    builder: (ctx) => AlertDialog(
+      title: Text('تسليم وإغلاق الوردية ← ${target.name}'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (activeOp != null && openPrev != null)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.surface2Of(ctx),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'إغلاق وردية ${activeOp.name} وبدء دوام جديد لـ ${target.name}',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 12.5),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'الصافي: ${Fmt.money(prevMetrics?.netSales ?? 0, cur.decimal)} ${cur.symbol} • ${prevMetrics?.invoiceCount ?? 0} عملية',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.primaryOf(ctx),
+                        fontWeight: FontWeight.w700,
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'الصافي: ${Fmt.money(prevMetrics?.netSales ?? 0, cur.decimal)} ${cur.symbol} • ${prevMetrics?.invoiceCount ?? 0} عملية',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.primaryOf(ctx),
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              RadioListTile<bool>(
-                contentPadding: EdgeInsets.zero,
-                value: true,
-                groupValue: closePrev,
-                title: const Text(
-                  'إغلاق الوردية السابقة وإصدار إشعار الملخص',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                ),
-                subtitle: const Text(
-                  'تُحتسب مبيعات الموظف السابق وتُغلق ورديته نهائياً',
-                  style: TextStyle(fontSize: 11.5),
-                ),
-                onChanged: (v) => setS(() => closePrev = v ?? true),
-              ),
-              RadioListTile<bool>(
-                contentPadding: EdgeInsets.zero,
-                value: false,
-                groupValue: closePrev,
-                title: const Text(
-                  'تعليق الوردية مؤقتاً (استئناف عند العودة)',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                ),
-                subtitle: const Text(
-                  'يُحتفظ بالوردية مفصولة ليستأنفها الموظف عند رجوعه',
-                  style: TextStyle(fontSize: 11.5),
-                ),
-                onChanged: (v) => setS(() => closePrev = v ?? false),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: notesCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'ملاحظات التسليم (اختياري)',
-                  isDense: true,
-                  border: OutlineInputBorder(),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            const Text(
+              'سيتم إغلاق الوردية الحالية نهائياً واعتمادها ثم فتح وردية جديدة نظيفة للمستخدم القادم.',
+              style: TextStyle(fontSize: 12.5, height: 1.45),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: notesCtrl,
+              decoration: const InputDecoration(
+                labelText: 'ملاحظات التسليم (اختياري)',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('تبديل الآن'),
-          ),
-        ],
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('إغلاق والانتقال الآن'),
+        ),
+      ],
     ),
   );
   final notes = notesCtrl.text.trim();
@@ -1069,11 +1327,14 @@ Future<bool> _performUserSwitchFlow(
     final res = await ShiftService.switchUserWithHandover(
       repo,
       targetUser: target,
-      closePreviousShift: closePrev,
+      closePreviousShift: true,
       notes: notes,
     );
     await DailyHarvestService.syncNativeSchedule(repo);
+    ref.invalidate(isVisitModeProvider);
+    ref.invalidate(visitModeUserProvider);
     ref.invalidate(currentUserProvider);
+    ref.invalidate(activeShiftOperatorProvider);
     ref.invalidate(effectivePermissionsProvider);
     ref.invalidate(deviceRoleProvider);
     ref.invalidate(activeShiftProvider);
@@ -1084,15 +1345,15 @@ Future<bool> _performUserSwitchFlow(
     if (context.mounted) {
       showSnack(
         context,
-        closePrev && res.notificationTitle.isNotEmpty
-            ? 'تم التبديل إلى ${target.name} • ${res.notificationBody}'
-            : 'تم التبديل إلى ${target.name} بنجاح ✅',
+        res.notificationTitle.isNotEmpty
+            ? 'تم الانتقال إلى ${target.name} • ${res.notificationBody}'
+            : 'تم إغلاق الوردية والانتقال إلى ${target.name} بنجاح ✅',
       );
     }
     return true;
   } catch (e) {
     if (context.mounted) {
-      showSnack(context, 'تعذّر تبديل المستخدم: $e', error: true);
+      showSnack(context, 'تعذّر الانتقال: $e', error: true);
     }
     return false;
   }
@@ -1158,43 +1419,6 @@ Future<void> _closeCurrentShiftDialog(
   }
 }
 
-Future<void> _confirmDeleteUser(
-  BuildContext context,
-  WidgetRef ref,
-  AppUser user,
-) async {
-  if (user.id == null) return;
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text('حذف المستخدم ${user.name}'),
-      content: const Text(
-        'سيتم إيقاف هذا المستخدم وإزالته مع الحفاظ على سجل عملياته ووردياته السابقة.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: Colors.red),
-          onPressed: () => Navigator.pop(ctx, true),
-          child: const Text('حذف'),
-        ),
-      ],
-    ),
-  );
-  if (ok != true) return;
-  try {
-    await ref.read(repoProvider).deleteUser(user.id!);
-    bump(ref);
-    Sfx.delete();
-    if (context.mounted) showSnack(context, 'تم حذف المستخدم');
-  } catch (e) {
-    if (context.mounted) showSnack(context, '$e', error: true);
-  }
-}
-
 Future<void> _openUserEditor(
   BuildContext context,
   WidgetRef ref, {
@@ -1203,50 +1427,80 @@ Future<void> _openUserEditor(
   final repo = ref.read(repoProvider);
   final wsMode = await repo.workspaceMode();
   final isOwner = await repo.isWorkspaceOwner();
+  final currentOp = await repo.activeShiftOperatorUser();
+  final ownDevId = (repo.deviceId ?? '').trim();
+
+  // فحص سقف المستخدمين عند الإضافة
+  if (existing == null) {
+    final currentDeviceUsers = await repo.usersForDevice(includeInactive: true);
+    if (currentDeviceUsers.length >= 2) {
+      if (context.mounted) {
+        showSnack(
+          context,
+          'الحد الأقصى هو مستخدمان اثنان فقط لكل جهاز (بمقعد جهاز واحد).',
+          error: true,
+        );
+      }
+      return;
+    }
+  }
+
   List<Map<String, Object?>> devices = const [];
   if (isOwner && wsMode != 'member') {
     try {
       devices = await repo.devices();
     } catch (_) {}
   }
-  final ownDevId = (repo.deviceId ?? '').trim();
 
   if (!context.mounted) return;
   final nameCtrl = TextEditingController(text: existing?.name ?? '');
-  final emailCtrl = TextEditingController(text: existing?.email ?? '');
-  final passCtrl = TextEditingController();
   final pinCtrl = TextEditingController(text: existing?.pin ?? '');
 
+  final isOwnerAdmin = existing?.role == UserRole.admin;
+  final isEditingSelf =
+      existing != null && currentOp?.id != null && existing.id == currentOp!.id;
+  final lockRole = isOwnerAdmin || (existing != null && !isOwner);
+  final lockActive = isOwnerAdmin || isEditingSelf;
+
   var role = existing?.role ?? UserRole.cashier;
-  var active = existing?.active ?? true;
-  var canDiscount = existing?.canApplyDiscount ?? false;
+  var active = lockActive ? true : (existing?.active ?? true);
   var shiftNotify = existing?.shiftNotify ?? true;
   var shiftEndTime = existing?.shiftEndTime ?? '';
-  var deviceId = existing?.deviceId ?? '';
-  final perms = Map<String, bool>.from(
-    existing?.permissions.isNotEmpty == true
-        ? existing!.permissions
-        : defaultPerms(role),
-  );
+  var deviceId = (existing?.deviceId.trim().isNotEmpty == true)
+      ? existing!.deviceId.trim()
+      : ownDevId;
 
-  // التحقق أن deviceId الحالي موجود أو تركه مخصصاً إن لم يعد في القائمة
-  final deviceChoices = <(String, String)>[
-    ('', 'جميع الأجهزة (مشترك في المنشأة)'),
-  ];
+  // قائمة الأجهزة الموضحة بهوية «جهاز: ...» لمنع الالتباس مع أسماء الموظفين
+  final deviceChoices = <(String, String)>[];
+  if (ownDevId.isNotEmpty) {
+    String ownLabel = 'هذا الجهاز (الحالي)';
+    for (final d in devices) {
+      if ('${d['id'] ?? ''}'.trim() == ownDevId) {
+        final dName = '${d['name'] ?? ''}'.trim();
+        if (dName.isNotEmpty) ownLabel = 'هذا الجهاز ($dName)';
+        break;
+      }
+    }
+    deviceChoices.add((ownDevId, ownLabel));
+  }
   for (final d in devices) {
     final id = '${d['id'] ?? ''}'.trim();
-    if (id.isEmpty) continue;
+    if (id.isEmpty || id == ownDevId) continue;
     if ('${d['revoked_at'] ?? ''}'.trim().isNotEmpty) continue;
     final name = '${d['name'] ?? ''}'.trim();
-    final suffix = id == ownDevId ? ' (هذا الجهاز)' : '';
-    deviceChoices.add((id, '${name.isNotEmpty ? name : id}$suffix'));
-  }
-  if (ownDevId.isNotEmpty && !deviceChoices.any((e) => e.$1 == ownDevId)) {
-    deviceChoices.add((ownDevId, 'هذا الجهاز'));
+    deviceChoices.add((id, 'جهاز: ${name.isNotEmpty ? name : id}'));
   }
   if (deviceId.isNotEmpty && !deviceChoices.any((e) => e.$1 == deviceId)) {
-    deviceChoices.add((deviceId, 'جهاز ($deviceId)'));
+    deviceChoices.add((deviceId, 'جهاز: $deviceId'));
   }
+  if (deviceChoices.isEmpty) {
+    deviceChoices.add(('', 'هذا الجهاز (الافتراضي)'));
+    deviceId = '';
+  }
+
+  final roleChoices = isOwnerAdmin
+      ? const [UserRole.admin]
+      : UserRole.values.where((r) => r != UserRole.admin).toList();
 
   final saved = await showModalBottomSheet<bool>(
     context: context,
@@ -1267,7 +1521,7 @@ Future<void> _openUserEditor(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                existing == null ? 'إضافة مستخدم جديد' : 'تعديل المستخدم',
+                existing == null ? 'إضافة المستخدم الثاني للجهاز' : 'تعديل إعدادات حسابي',
                 style:
                     const TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
               ),
@@ -1281,45 +1535,34 @@ Future<void> _openUserEditor(
                 ),
               ),
               const SizedBox(height: 10),
-              TextField(
-                controller: emailCtrl,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  labelText: 'البريد الإلكتروني (اختياري)',
-                  prefixIcon: Icon(Icons.email_outlined),
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
               DropdownButtonFormField<UserRole>(
-                value: role,
-                decoration: const InputDecoration(
+                key: const ValueKey('user_editor_role_dropdown'),
+                value: roleChoices.contains(role) ? role : roleChoices.first,
+                decoration: InputDecoration(
                   labelText: 'الدور الوظيفي',
-                  prefixIcon: Icon(Icons.badge_outlined),
-                  border: OutlineInputBorder(),
+                  helperText: lockRole
+                      ? 'دور المالك والصلاحيات مقفلة ومُدارة من «إدارة الأجهزة»'
+                      : 'تُضبط صلاحيات الأعضاء والأجهزة من شاشة «إدارة الأجهزة»',
+                  prefixIcon: const Icon(Icons.badge_outlined),
+                  border: const OutlineInputBorder(),
                 ),
                 items: [
-                  for (final r in UserRole.values)
+                  for (final r in roleChoices)
                     DropdownMenuItem(
                       value: r,
                       child: Text('${r.icon}  ${r.label}'),
                     ),
                 ],
-                onChanged: (v) {
-                  if (v == null) return;
-                  setS(() {
-                    role = v;
-                    perms
-                      ..clear()
-                      ..addAll(defaultPerms(v));
-                    if (v == UserRole.admin || v == UserRole.agent) {
-                      canDiscount = true;
-                    }
-                  });
-                },
+                onChanged: lockRole
+                    ? null
+                    : (v) {
+                        if (v == null) return;
+                        setS(() => role = v);
+                      },
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
+                key: const ValueKey('user_editor_device_dropdown'),
                 value: deviceId,
                 decoration: const InputDecoration(
                   labelText: 'الجهاز المخصص (عزل الأجهزة)',
@@ -1330,54 +1573,38 @@ Future<void> _openUserEditor(
                   for (final c in deviceChoices)
                     DropdownMenuItem(value: c.$1, child: Text(c.$2)),
                 ],
-                onChanged: (v) => setS(() => deviceId = v ?? ''),
+                onChanged: (isEditingSelf && !isOwner) || devices.length <= 1
+                    ? null
+                    : (v) => setS(() => deviceId = v ?? ownDevId),
               ),
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: pinCtrl,
-                      keyboardType: TextInputType.number,
-                      maxLength: 8,
-                      decoration: const InputDecoration(
-                        labelText: 'رمز PIN (اختياري)',
-                        counterText: '',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: passCtrl,
-                      obscureText: true,
-                      decoration: InputDecoration(
-                        labelText: existing?.locked == true
-                            ? 'كلمة مرور جديدة'
-                            : 'كلمة مرور (اختياري)',
-                        border: const OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                ],
+              TextField(
+                controller: pinCtrl,
+                keyboardType: TextInputType.number,
+                maxLength: 8,
+                decoration: const InputDecoration(
+                  labelText: 'رمز PIN (اختياري)',
+                  prefixIcon: Icon(Icons.pin_outlined),
+                  counterText: '',
+                  border: OutlineInputBorder(),
+                ),
               ),
               const SizedBox(height: 10),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.access_time_rounded),
-                title: const Text('موعد انتهاء الدوام المعتاد'),
+                title: const Text('موعد انتهاء الدوام (إعداد ثانوي اختياري)'),
                 subtitle: Text(
                   shiftEndTime.isEmpty
-                      ? 'يتبع الموعد الافتراضي في الإعدادات'
-                      : 'مجدول عند: $shiftEndTime',
+                      ? 'اختياري — الأساس هو إغلاق الوردية عند تسليمها'
+                      : 'تنبيه اختياري عند: $shiftEndTime',
                 ),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (shiftEndTime.isNotEmpty)
                       IconButton(
-                        tooltip: 'مسح الموعد المخصص',
+                        tooltip: 'مسح الموعد الاختياري',
                         icon: const Icon(Icons.close, size: 18),
                         onPressed: () => setS(() => shiftEndTime = ''),
                       ),
@@ -1406,49 +1633,28 @@ Future<void> _openUserEditor(
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('إشعار نهاية الدوام / الوردية'),
+                title: const Text('تنبيه موعد انتهاء الدوام (اختياري)'),
                 value: shiftNotify,
                 onChanged: (v) => setS(() => shiftNotify = v),
               ),
               SwitchListTile(
+                key: const ValueKey('user_editor_active_switch'),
                 contentPadding: EdgeInsets.zero,
                 title: const Text('حساب نشط'),
+                subtitle: lockActive
+                    ? const Text(
+                        'محمي: لا يمكن إيقاف حساب المالك أو الحساب النشط حالياً',
+                        style: TextStyle(fontSize: 11),
+                      )
+                    : null,
                 value: active,
-                onChanged: (v) => setS(() => active = v),
+                onChanged: lockActive ? null : (v) => setS(() => active = v),
               ),
-              if (role != UserRole.admin) ...[
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('السماح بتطبيق خصم في نقطة البيع'),
-                  value: canDiscount,
-                  onChanged: (v) => setS(() {
-                    canDiscount = v;
-                    perms['can_discount'] = v;
-                  }),
-                ),
-                const Divider(),
-                const Text(
-                  'الصلاحيات التفصيلية',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final p in kPerms)
-                      FilterChip(
-                        selected: perms[p.key] == true,
-                        label: Text(p.label, style: const TextStyle(fontSize: 11.5)),
-                        onSelected: (v) => setS(() => perms[p.key] = v),
-                      ),
-                  ],
-                ),
-              ],
               const SizedBox(height: 14),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
+                  key: const ValueKey('user_editor_save_btn'),
                   onPressed: () {
                     if (nameCtrl.text.trim().isEmpty) {
                       showSnack(ctx, 'يرجى إدخال اسم المستخدم', error: true);
@@ -1471,21 +1677,22 @@ Future<void> _openUserEditor(
   );
 
   final name = nameCtrl.text.trim();
-  final email = emailCtrl.text.trim();
-  final rawPass = passCtrl.text.trim();
   final pin = pinCtrl.text.trim();
   nameCtrl.dispose();
-  emailCtrl.dispose();
-  passCtrl.dispose();
   pinCtrl.dispose();
 
   if (saved != true || name.isEmpty) return;
 
   try {
     final now = DateTime.now();
-    final hashedPass = rawPass.isNotEmpty
-        ? Security.hash(rawPass)
-        : (existing?.password ?? '');
+    final effectiveRole = isOwnerAdmin ? UserRole.admin : role;
+    final effectiveActive = lockActive ? true : active;
+    final preservedPerms = existing?.permissions.isNotEmpty == true
+        ? existing!.permissions
+        : defaultPerms(effectiveRole);
+    final preservedCanDiscount = existing?.canApplyDiscount ??
+        (effectiveRole == UserRole.admin || effectiveRole == UserRole.agent);
+
     final userObj = (existing ??
             AppUser(
               name: name,
@@ -1494,13 +1701,14 @@ Future<void> _openUserEditor(
             ))
         .copyWith(
       name: name,
-      email: email,
-      role: role,
+      email: existing?.email ?? '',
+      role: effectiveRole,
       pin: pin,
-      password: hashedPass,
-      permissions: role == UserRole.admin ? defaultPerms(UserRole.admin) : perms,
-      active: active,
-      canApplyDiscount: role == UserRole.admin || role == UserRole.agent || canDiscount,
+      password: existing?.password ?? '',
+      permissions:
+          effectiveRole == UserRole.admin ? defaultPerms(UserRole.admin) : preservedPerms,
+      active: effectiveActive,
+      canApplyDiscount: preservedCanDiscount,
       deviceId: deviceId,
       shiftEndTime: shiftEndTime,
       shiftNotify: shiftNotify,
@@ -1508,6 +1716,9 @@ Future<void> _openUserEditor(
     );
     await repo.saveUser(userObj);
     await DailyHarvestService.syncNativeSchedule(repo);
+    ref.invalidate(deviceUsersProvider);
+    ref.invalidate(currentUserProvider);
+    ref.invalidate(activeShiftOperatorProvider);
     bump(ref);
     Sfx.success();
     if (context.mounted) {

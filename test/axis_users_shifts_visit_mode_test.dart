@@ -1,0 +1,492 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:nexora_app/core/accounting.dart';
+import 'package:nexora_app/core/cloud_config.dart';
+import 'package:nexora_app/core/database.dart';
+import 'package:nexora_app/core/models.dart';
+import 'package:nexora_app/core/sfx.dart';
+import 'package:nexora_app/core/theme.dart';
+import 'package:nexora_app/data/daily_harvest_service.dart';
+import 'package:nexora_app/data/device_license.dart';
+import 'package:nexora_app/data/providers.dart';
+import 'package:nexora_app/data/repository.dart';
+import 'package:nexora_app/data/shift_service.dart';
+import 'package:nexora_app/data/sync/cloud_control_service.dart';
+import 'package:nexora_app/data/sync/sync_engine.dart';
+import 'package:nexora_app/ui/home_shell.dart';
+import 'package:nexora_app/ui/users_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() {
+  debugDefaultBackendUrlOverride = '';
+  TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
+
+  setUpAll(() async {
+    await initializeDateFormatting('ar');
+    Sfx.setMuted(true);
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  Future<(Database, Repo, SyncEngine, Directory)> openTestRepo(String tag) async {
+    final tmp = await Directory.systemTemp.createTemp('nexora_axes_$tag');
+    final db = await databaseFactory.openDatabase(
+      '${tmp.path}/axes.db',
+      options: OpenDatabaseOptions(
+        onConfigure: (d) => d.execute('PRAGMA foreign_keys = ON'),
+      ),
+    );
+    await AppDatabase.createSchema(db);
+    await AppDatabase.migrateToV34(db);
+    final repo = Repo(databaseProvider: () async => db);
+    await repo.initSyncInfra();
+    await db.update('devices', {'is_owner': 1});
+    final engine = SyncEngine(repo: repo, dbProvider: () async => db);
+    return (db, repo, engine, tmp);
+  }
+
+  Future<void> disposeTestRepo(
+    Database db,
+    SyncEngine engine,
+    Directory tmp,
+  ) async {
+    CloudControlService.instance.stop();
+    engine.stop();
+    try {
+      await db.close();
+    } catch (_) {}
+    try {
+      if (await tmp.exists()) await tmp.delete(recursive: true);
+    } catch (_) {}
+  }
+
+  Future<void> settle(WidgetTester tester, {int cycles = 12}) async {
+    for (var i = 0; i < cycles; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 40)),
+      );
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+  }
+
+  group('المحور 1: منطق الورديات، التوقيت الثانوي، ووضع الزيارة الآمن', () {
+    test('تنبيه نهاية الدوام حسب الوقت معطل افتراضياً (إعداد ثانوي اختياري)', () async {
+      final (db, repo, engine, tmp) = await openTestRepo('default_shift_opt_in');
+      try {
+        const defaultCfg = DailyNotifyConfig();
+        expect(defaultCfg.shiftEnabled, isFalse);
+
+        final loaded = await DailyHarvestService.loadConfig(repo);
+        expect(loaded.shiftEnabled, isFalse);
+        expect(loaded.dailyEnabled, isTrue);
+
+        await DailyHarvestService.saveConfig(repo, shiftEnabled: true);
+        final afterSave = await DailyHarvestService.loadConfig(repo);
+        expect(afterSave.shiftEnabled, isTrue);
+      } finally {
+        await disposeTestRepo(db, engine, tmp);
+      }
+    });
+
+    test('وضع الزيارة يحفظ وردية المشغّل الفعلي ويمنع أي كتابة أو تعديل', () async {
+      final (db, repo, engine, tmp) = await openTestRepo('visit_mode_guard');
+      try {
+        final devId = repo.requireDeviceId;
+        final ownerId = await repo.saveUser(AppUser(
+          name: 'المدير الرئيسي',
+          role: UserRole.admin,
+          deviceId: devId,
+          isMe: true,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+        final cashierId = await repo.saveUser(AppUser(
+          name: 'كاشير المساء',
+          role: UserRole.cashier,
+          deviceId: devId,
+          pin: '1234',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+
+        final owner = (await repo.userById(ownerId))!;
+        final cashier = (await repo.userById(cashierId))!;
+
+        final ownerShift = await ShiftService.ensureOpenShift(
+          db,
+          workspaceId: repo.requireWorkspaceId,
+          deviceId: devId,
+          user: owner,
+        );
+        expect(ownerShift.status, 'open');
+
+        // دخول في وضع الزيارة بصلاحية الكاشير
+        repo.enterVisitMode(cashier);
+        expect(repo.isVisitMode, isTrue);
+        expect((await repo.currentUser())?.id, cashierId);
+        expect((await repo.activeShiftOperatorUser())?.id, ownerId);
+
+        // وردية المشغّل الأصلي تبقى مفتوحة دون تعليق أو إغلاق
+        final openAfterVisit = await ShiftService.getOpenShift(
+          db,
+          workspaceId: repo.requireWorkspaceId,
+          deviceId: devId,
+        );
+        expect(openAfterVisit?.id, ownerShift.id);
+        expect(openAfterVisit?.userId, ownerId);
+        expect(openAfterVisit?.status, 'open');
+
+        // تنبيه الجدولة لا يعمل أثناء وضع الزيارة
+        expect(await ShiftService.checkScheduledShiftEnd(repo), isFalse);
+
+        // حظر جميع التعديلات أثناء وضع الزيارة
+        await expectLater(
+          repo.saveAccount(Account(
+            name: 'حساب مرفوض',
+            kind: AccountKind.customer,
+            currency: 'YER',
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          )),
+          throwsA(isA<StateError>()),
+        );
+        await expectLater(
+          repo.saveTx(Tx(
+            type: OpType.revenue,
+            amount: 500,
+            currency: 'YER',
+            date: DateTime.now(),
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          )),
+          throwsA(isA<StateError>()),
+        );
+        await expectLater(
+          repo.saveItem(Item(
+            name: 'صنف مرفوض',
+            sellPrice: 100,
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          )),
+          throwsA(isA<StateError>()),
+        );
+        await expectLater(
+          repo.saveUser(cashier.copyWith(name: 'اسم مرفوض')),
+          throwsA(isA<StateError>()),
+        );
+        await expectLater(
+          repo.setCurrentUser(cashierId),
+          throwsA(isA<StateError>()),
+        );
+        await expectLater(
+          repo.setActiveOperatorUser(cashier),
+          throwsA(isA<StateError>()),
+        );
+        await expectLater(
+          repo.setSyncedSetting('businessName', 'اسم مرفوض'),
+          throwsA(isA<StateError>()),
+        );
+        await expectLater(
+          ShiftService.closeCurrentShiftAndNotify(repo),
+          throwsA(isA<StateError>()),
+        );
+
+        // إنهاء وضع الزيارة يعيد المشغّل الأصلي فوراً
+        repo.exitVisitMode();
+        expect(repo.isVisitMode, isFalse);
+        expect((await repo.currentUser())?.id, ownerId);
+
+        // الانتقال الرسمي من الزيارة يغلق الوردية السابقة ويفتح وردية جديدة
+        repo.enterVisitMode(cashier);
+        final res = await ShiftService.switchUserWithHandover(
+          repo,
+          targetUser: cashier,
+          closePreviousShift: true,
+          notes: 'تسليم المساء',
+        );
+        expect(repo.isVisitMode, isFalse);
+        expect(res.closedShift.status, 'closed');
+        expect(res.closedShift.userId, ownerId);
+        expect(res.nextShift?.status, 'open');
+        expect(res.nextShift?.userId, cashierId);
+        expect((await repo.activeShiftOperatorUser())?.id, cashierId);
+      } finally {
+        await disposeTestRepo(db, engine, tmp);
+      }
+    });
+  });
+
+  group('المحور 2: سقف المستخدمين، تحصين المالك، ومقعد الجهاز الواحد', () {
+    test('سقف مستخدمَين للجهاز الواحد مع حفظ مقعد جهاز واحد وتحصين المالك', () async {
+      final (db, repo, engine, tmp) = await openTestRepo('user_cap_hardening');
+      try {
+        final devId = repo.requireDeviceId;
+        final ownerId = await repo.saveUser(AppUser(
+          name: 'المالك',
+          role: UserRole.admin,
+          deviceId: devId,
+          isMe: true,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+        final cashierId = await repo.saveUser(AppUser(
+          name: 'موظف 2',
+          role: UserRole.cashier,
+          deviceId: devId,
+          pin: '1122',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+
+        // مقعد جهاز واحد لم يتغير عند إضافة المستخدم الثاني
+        final devRows = await db.query('devices');
+        expect(devRows.length, 1);
+        final lic = await DeviceLicense.check(repo);
+        expect(lic.activeCount, 1);
+
+        // محاولة إضافة مستخدم ثالث على نفس الجهاز تُرفض
+        await expectLater(
+          repo.saveUser(AppUser(
+            name: 'موظف 3',
+            role: UserRole.cashier,
+            deviceId: devId,
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          )),
+          throwsA(isA<StateError>()),
+        );
+
+        // تعديل بيانات المستخدم الثاني نفسها (الاسم/PIN) ينجح حتى عند الوصول للسقف
+        final cashier = (await repo.userById(cashierId))!;
+        await repo.saveUser(cashier.copyWith(name: 'موظف 2 المحدّث', pin: '5566'));
+        expect((await repo.userById(cashierId))?.name, 'موظف 2 المحدّث');
+
+        // تحصين المالك: لا يمكن خفض دوره أو إيقافه
+        final owner = (await repo.userById(ownerId))!;
+        await expectLater(
+          repo.saveUser(owner.copyWith(role: UserRole.cashier)),
+          throwsA(isA<StateError>()),
+        );
+        await expectLater(
+          repo.saveUser(owner.copyWith(active: false)),
+          throwsA(isA<StateError>()),
+        );
+
+        // عند تسجيل دخول الموظف الثاني: يستطيع تعديل بياناته الشخصية فقط ولا يستطيع ترقية دوره
+        await repo.setCurrentUser(cashierId);
+        final updatedCashier = (await repo.userById(cashierId))!;
+        await repo.saveUser(updatedCashier.copyWith(pin: '9988'));
+        expect((await repo.userById(cashierId))?.pin, '9988');
+
+        await expectLater(
+          repo.saveUser(updatedCashier.copyWith(role: UserRole.admin)),
+          throwsA(isA<StateError>()),
+        );
+      } finally {
+        await disposeTestRepo(db, engine, tmp);
+      }
+    });
+
+    testWidgets('واجهة UsersScreen تعرض الحساب الشخصي فقط وتزيل الحقول الملغاة', (tester) async {
+      final (db, repo, engine, tmp) = await openTestRepo('users_ui_self_only');
+      ProviderContainer? container;
+      try {
+        final devId = repo.requireDeviceId;
+        final ownerId = await repo.saveUser(AppUser(
+          name: 'حسابي المالك',
+          email: 'owner@keep.test',
+          role: UserRole.admin,
+          deviceId: devId,
+          isMe: true,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+        await repo.saveUser(AppUser(
+          name: 'الكاشير المخفي في القائمة',
+          role: UserRole.cashier,
+          deviceId: devId,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+
+        container = ProviderContainer(
+          overrides: [
+            repoProvider.overrideWithValue(repo),
+            syncEngineProvider.overrideWithValue(engine),
+            subscriptionProvider.overrideWith((ref) async => SubscriptionState.none),
+          ],
+        );
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              locale: const Locale('ar'),
+              supportedLocales: const [Locale('ar')],
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              theme: AppTheme.light(),
+              home: const Directionality(
+                textDirection: TextDirection.rtl,
+                child: UsersScreen(),
+              ),
+            ),
+          ),
+        );
+        await settle(tester);
+
+        // يعرض الحساب الشخصي فقط دون المستخدم الآخر ودون زر دخول أو زر إضافة ثالث
+        expect(find.byKey(ValueKey('user_self_card_$ownerId')), findsOneWidget);
+        expect(find.text('الكاشير المخفي في القائمة'), findsNothing);
+        expect(find.text('دخول'), findsNothing);
+        expect(find.byKey(const ValueKey('users_add_btn')), findsNothing);
+        expect(find.textContaining('2 من 2'), findsOneWidget);
+
+        // فتح محرر الحساب الشخصي والتأكد من تنظيف الحقول وحماية حساب المالك
+        await tester.tap(find.byKey(ValueKey('user_self_edit_btn_$ownerId')));
+        await settle(tester);
+
+        expect(find.text('رمز PIN (اختياري)'), findsOneWidget);
+        expect(find.text('موعد انتهاء الدوام (إعداد ثانوي اختياري)'), findsOneWidget);
+        expect(find.text('البريد الإلكتروني (اختياري)'), findsNothing);
+        expect(find.text('كلمة مرور (اختياري)'), findsNothing);
+        expect(find.text('الصلاحيات التفصيلية'), findsNothing);
+
+        final activeSwitch = tester.widget<SwitchListTile>(
+          find.byKey(const ValueKey('user_editor_active_switch')),
+        );
+        expect(activeSwitch.onChanged, isNull);
+
+        // حفظ التعديل يؤكد بقاء البريد الأصلي غير ممسوح
+        await tester.tap(find.byKey(const ValueKey('user_editor_save_btn')));
+        await settle(tester);
+        expect((await repo.userById(ownerId))?.email, 'owner@keep.test');
+      } finally {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        CloudControlService.instance.stop();
+        engine.stop();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        );
+        await tester.pump(const Duration(seconds: 15));
+        await tester.runAsync(() async {
+          container?.dispose();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await db.close();
+          if (await tmp.exists()) await tmp.delete(recursive: true);
+        });
+      }
+    });
+  });
+
+  group('المحور 1 (واجهة): القائمة الجانبية ووضع الزيارة في HomeShell', () {
+    testWidgets('الضغط على اسم المستخدم بالدرج يفتح نافذة التبديل ووضع الزيارة مع الشريط الواضح', (tester) async {
+      final (db, repo, engine, tmp) = await openTestRepo('drawer_visit_ui');
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 1600);
+      try {
+        final devId = repo.requireDeviceId;
+        final ownerId = await repo.saveUser(AppUser(
+          name: 'مدير المتجر',
+          role: UserRole.admin,
+          deviceId: devId,
+          isMe: true,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+        final cashierId = await repo.saveUser(AppUser(
+          name: 'بائع المساء',
+          role: UserRole.cashier,
+          deviceId: devId,
+          pin: '2468',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              repoProvider.overrideWithValue(repo),
+              syncEngineProvider.overrideWithValue(engine),
+              subscriptionProvider.overrideWith((ref) async => SubscriptionState.none),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              locale: const Locale('ar'),
+              supportedLocales: const [Locale('ar')],
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              home: const HomeShell(),
+            ),
+          ),
+        );
+        await settle(tester);
+
+        // فتح القائمة الجانبية
+        await tester.tap(find.byIcon(Icons.menu).first);
+        await settle(tester);
+
+        // الضغط على منطقة اسم المستخدم يفتح نافذة التبديل والزيارة
+        await tester.tap(find.byKey(const ValueKey('drawer_user_switch_tap')));
+        await settle(tester);
+
+        expect(find.byKey(const ValueKey('users_switch_popup_dialog')), findsOneWidget);
+        expect(find.text('بائع المساء'), findsWidgets);
+        expect(
+          find.byKey(ValueKey('switch_close_shift_$cashierId')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(ValueKey('enter_visit_mode_$cashierId')),
+          findsOneWidget,
+        );
+
+        // اختيار وضع الزيارة + إدخال PIN الصحيح
+        await tester.tap(find.byKey(ValueKey('enter_visit_mode_$cashierId')));
+        await settle(tester);
+
+        await tester.enterText(find.byType(TextField).last, '2468');
+        await tester.tap(find.text('تأكيد'));
+        await settle(tester);
+
+        expect(repo.isVisitMode, isTrue);
+        expect((await repo.activeShiftOperatorUser())?.id, ownerId);
+
+        // إغلاق الدرج (النقر على الحاجز يسار الشاشة في RTL) لرؤية شريط وضع الزيارة الدائم أعلى الشاشة
+        await tester.tapAt(const Offset(40, 800));
+        await settle(tester);
+
+        expect(find.byKey(const ValueKey('visit_mode_banner')), findsOneWidget);
+        expect(find.byKey(const ValueKey('exit_visit_mode_btn')), findsOneWidget);
+
+        // إنهاء وضع الزيارة من الشريط يعيد الوضع الطبيعي فوراً
+        await tester.tap(find.byKey(const ValueKey('exit_visit_mode_btn')));
+        await settle(tester);
+
+        expect(repo.isVisitMode, isFalse);
+        expect(find.byKey(const ValueKey('visit_mode_banner')), findsNothing);
+      } finally {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        CloudControlService.instance.stop();
+        engine.stop();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        );
+        await tester.pump(const Duration(seconds: 15));
+        await tester.runAsync(() async {
+          await db.close();
+          if (await tmp.exists()) await tmp.delete(recursive: true);
+        });
+      }
+    });
+  });
+}

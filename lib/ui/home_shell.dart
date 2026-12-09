@@ -3003,6 +3003,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                 return const TrialCountdownBanner();
               },
             ),
+            const _VisitModeBanner(),
             if (_screen != AppScreen.inventory) const ItemConflictBanner(),
             Expanded(
               child: desktop ? _desktopBodyFrame(_body()) : _body(),
@@ -3023,6 +3024,98 @@ class _HomeShellState extends ConsumerState<HomeShell>
           },
         );
       },
+    );
+  }
+}
+
+class _VisitModeBanner extends ConsumerWidget {
+  const _VisitModeBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isVisit = ref.watch(isVisitModeProvider);
+    if (!isVisit) return const SizedBox.shrink();
+    final visitor = ref.watch(visitModeUserProvider);
+    final op = ref.watch(activeShiftOperatorProvider).valueOrNull;
+    final repo = ref.read(repoProvider);
+
+    return Material(
+      key: const ValueKey('visit_mode_banner'),
+      color: const Color(0xFFFEF3C7),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: const BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: Color(0xFFF59E0B), width: 1.2),
+          ),
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.visibility_outlined,
+              size: 19,
+              color: Color(0xFFB45309),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'وضع الزيارة (للعرض فقط): ${visitor?.name ?? ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFF78350F),
+                      fontWeight: FontWeight.w900,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  Text(
+                    'وردية «${op?.name ?? 'المشغّل'}» مفتوحة — لا يُسمح بأي تعديل أو حفظ أثناء الزيارة',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFF92400E),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.tonal(
+              key: const ValueKey('exit_visit_mode_btn'),
+              onPressed: () {
+                repo.exitVisitMode();
+                ref.invalidate(isVisitModeProvider);
+                ref.invalidate(visitModeUserProvider);
+                ref.invalidate(currentUserProvider);
+                ref.invalidate(activeShiftOperatorProvider);
+                ref.invalidate(effectivePermissionsProvider);
+                ref.invalidate(deviceRoleProvider);
+                ref.invalidate(activeShiftProvider);
+                ref.invalidate(deviceUsersProvider);
+                bump(ref);
+                Sfx.tap();
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFF59E0B),
+                foregroundColor: Colors.white,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              ),
+              child: const Text(
+                'إنهاء الزيارة',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -3879,9 +3972,11 @@ class _Drawer extends ConsumerWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // اسم المستخدم / الجهاز المحدد (موحّد من جدول الروستر)
+                            // اسم المستخدم / الجهاز المحدد — الضغط عليه يفتح نافذة التبديل ووضع الزيارة
                             Consumer(
                               builder: (ctx, rref, _) {
+                                final isVisitMode =
+                                    rref.watch(isVisitModeProvider);
                                 final devName = rref
                                     .watch(ownDeviceNameProvider)
                                     .valueOrNull
@@ -3896,44 +3991,74 @@ class _Drawer extends ConsumerWidget {
                                         ? ''
                                         : rawUserName;
                                 // (3.98.39 / الملاحظة 1) اسم المالك المخصّص
-                                // (profile.owner_name) مصدر ثالث موثوق: لا
-                                // يعود الدرج إلى «المدير 🫡» أو «المحاسب» بعد
-                                // إعادة المزامنة.
+                                // (profile.owner_name) مصدر ثالث موثوق لحساب المدير.
                                 final ownerName = rref
                                     .watch(ownerDisplayNameProvider)
                                     .valueOrNull
                                     ?.trim();
                                 final isOwnerOrStandalone =
                                     wsMode != 'member';
-                                final label = isOwnerOrStandalone
-                                    ? (ownerName != null && ownerName.isNotEmpty
-                                        ? ownerName
-                                        : (devName != null && devName.isNotEmpty
-                                            ? devName
+                                final isActiveAdmin = !isVisitMode &&
+                                    (user == null || user.role == UserRole.admin);
+                                final label = isVisitMode
+                                    ? (safeUserName.isNotEmpty
+                                        ? safeUserName
+                                        : (devName ?? 'زائر'))
+                                    : isOwnerOrStandalone
+                                        ? (isActiveAdmin
+                                            ? (ownerName != null && ownerName.isNotEmpty
+                                                ? ownerName
+                                                : (devName != null && devName.isNotEmpty
+                                                    ? devName
+                                                    : (safeUserName.isNotEmpty
+                                                        ? safeUserName
+                                                        : 'المدير')))
                                             : (safeUserName.isNotEmpty
                                                 ? safeUserName
-                                                : 'المدير')))
-                                    : (devName != null && devName.isNotEmpty
-                                        ? devName
+                                                : (devName ?? 'المستخدم')))
                                         : (safeUserName.isNotEmpty
                                             ? safeUserName
-                                            : 'المحاسب'));
+                                            : (devName != null && devName.isNotEmpty
+                                                ? devName
+                                                : 'المحاسب'));
                                 return Row(
                                   children: [
                                     Flexible(
-                                      child: Text(
-                                        label,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 16,
+                                      child: InkWell(
+                                        key: const ValueKey('drawer_user_switch_tap'),
+                                        borderRadius: BorderRadius.circular(10),
+                                        onTap: () => openUsersSwitcherSheet(ctx, rref),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 2, vertical: 2),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  label,
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 16,
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              const Icon(
+                                                Icons.swap_horiz_rounded,
+                                                size: 16,
+                                                color: Colors.white70,
+                                              ),
+                                            ],
+                                          ),
                                         ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
-                                    if (isMasterAdmin) ...[
-                                      const SizedBox(width: 6),
+                                    if (isMasterAdmin && !isVisitMode) ...[
+                                      const SizedBox(width: 4),
                                       InkWell(
                                         borderRadius: BorderRadius.circular(12),
                                         onTap: () =>
@@ -3953,32 +4078,80 @@ class _Drawer extends ConsumerWidget {
                               },
                             ),
                             const SizedBox(height: 4),
-                            // شارة الدور المنقولة حصرياً لرأس القائمة الجانبية بجوار الاسم
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: roleColor.withValues(alpha: .22),
-                                borderRadius: BorderRadius.circular(16),
-                                border: Border.all(color: roleColor.withValues(alpha: .4)),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(roleIcon, size: 12, color: roleColor),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    roleLabel,
-                                    style: TextStyle(
-                                      color: roleColor,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
+                            // شارة الدور المنقولة حصرياً لرأس القائمة الجانبية بجوار الاسم + شارة وضع الزيارة عند تفعيله
+                            Consumer(
+                              builder: (ctx, rref, _) {
+                                final isVisitMode =
+                                    rref.watch(isVisitModeProvider);
+                                return Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: roleColor.withValues(alpha: .22),
+                                        borderRadius: BorderRadius.circular(16),
+                                        border: Border.all(
+                                            color: roleColor.withValues(alpha: .4)),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(roleIcon, size: 12, color: roleColor),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            roleLabel,
+                                            style: TextStyle(
+                                              color: roleColor,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              ),
+                                    if (isVisitMode)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF59E0B)
+                                              .withValues(alpha: .25),
+                                          borderRadius: BorderRadius.circular(16),
+                                          border: Border.all(
+                                            color: const Color(0xFFFCD34D),
+                                          ),
+                                        ),
+                                        child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.visibility_outlined,
+                                              size: 11.5,
+                                              color: Color(0xFFFEF3C7),
+                                            ),
+                                            SizedBox(width: 4),
+                                            Text(
+                                              'وضع الزيارة (للعرض فقط)',
+                                              style: TextStyle(
+                                                color: Color(0xFFFEF3C7),
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                );
+                              },
                             ),
                             // بيانات المنشأة — محمية وغير قابلة للتعديل لغير المدير العام
                             Consumer(

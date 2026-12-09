@@ -28,7 +28,7 @@ class DailyNotifyConfig {
     this.dailyEnabled = true,
     this.hour = 0,
     this.minute = 0,
-    this.shiftEnabled = true,
+    this.shiftEnabled = false,
     this.shiftDefaultHour = 23,
     this.shiftDefaultMinute = 0,
   });
@@ -138,7 +138,7 @@ class DailyHarvestService {
         fallbackHour: 0,
         fallbackMinute: 0,
       );
-      final shiftEnabled = (st[kShiftEnabledKey] ?? '1').trim() != '0';
+      final shiftEnabled = (st[kShiftEnabledKey] ?? '0').trim() == '1';
       final (sh, sm) = parseHourMinute(
         st[kShiftDefaultEndKey] ?? kDefaultShiftEndTime,
         fallbackHour: 23,
