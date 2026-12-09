@@ -756,7 +756,13 @@ void main() {
         expect(find.text('ترتيب حسب'), findsOneWidget);
         expect(find.text('بحث'), findsOneWidget);
         expect(find.text('إضافة تصنيف جديد'), findsOneWidget);
-        expect(find.text('إضافة حساب جديد'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(PopupMenuItem<String>),
+            matching: find.text('إضافة حساب جديد'),
+          ),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
       } finally {
         await _cleanupDbTest(
