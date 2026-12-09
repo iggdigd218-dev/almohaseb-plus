@@ -49,17 +49,7 @@ jobs:
 
       - name: Static analysis
         run: |
-          # يفشل فقط إن وُجد خطأ حقيقي (error)؛ التحذيرات القديمة لا توقف البناء.
-          set +e
-          flutter analyze 2>&1 | tee /tmp/analyze.txt
-          CODE=${PIPESTATUS[0]}
-          if grep -qE "^\s*error •" /tmp/analyze.txt; then
-            echo "::error::يوجد أخطاء تحليل تمنع البناء."
-            exit 1
-          fi
-          if [ "$CODE" != "0" ]; then
-            echo "⚠️ التحليل أعاد كود $CODE بدون أخطاء حقيقية (تحذيرات قديمة) — يُستكمل."
-          fi
+          flutter analyze
           exit 0
 
   # (دفعة 65) الاختبارات تُشغَّل في مسارات متوازية مستقلة: أربع وظائف
