@@ -816,7 +816,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                                 fontSize: 12,
                                 fontWeight: FontWeight.w800,
                                 color: i == visualIndex
-                                    ? Colors.white
+                                    ? Theme.of(context).colorScheme.onPrimary
                                     : AppColors.text2Of(context),
                               ),
                             ),
@@ -1033,8 +1033,18 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
         const SizedBox(height: 16),
         DropdownButtonFormField<String>(
           value: _activity.isEmpty ? null : _activity,
-          dropdownColor: AppColors.surfaceOf(context),
+          dropdownColor: Theme.of(context).colorScheme.surface,
+          menuMaxHeight: 360,
           iconEnabledColor: AppColors.textOf(context),
+          hint: Text(
+            'اختر نشاط المنشأة',
+            style: TextStyle(
+              fontFamily: uiFontFamily,
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.text2Of(context),
+            ),
+          ),
           selectedItemBuilder: (ctx) => _businessActivities
               .map(
                 (a) => Align(
@@ -1047,7 +1057,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                       fontFamily: uiFontFamily,
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.textOf(ctx),
+                      color: Theme.of(ctx).colorScheme.onSurface,
                     ),
                   ),
                 ),
@@ -1062,8 +1072,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                     style: TextStyle(
                       fontFamily: uiFontFamily,
                       fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textOf(context),
+                      fontWeight: FontWeight.w700,
+                      color: Theme.of(context).colorScheme.onSurface,
                     ),
                   ),
                 ),
@@ -1074,10 +1084,10 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               : (v) => setState(() => _activity = v ?? ''),
           decoration: InputDecoration(
             labelText: 'نوع النشاط التجاري *',
-            hintText: 'اختر نشاط المنشأة',
-            hintStyle: TextStyle(
+            labelStyle: TextStyle(
               fontFamily: uiFontFamily,
-              fontSize: 13.5,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
               color: AppColors.text2Of(context),
             ),
             prefixIcon: const Icon(Icons.category_rounded),
@@ -1088,7 +1098,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
             fontFamily: uiFontFamily,
             fontSize: 14,
             fontWeight: FontWeight.w700,
-            color: AppColors.textOf(context),
+            color: Theme.of(context).colorScheme.onSurface,
           ),
           validator: (v) {
             if ((v ?? '').trim().isEmpty) {
@@ -1731,10 +1741,10 @@ class _WorkspaceManagerDialogState
                                       color: primary,
                                       borderRadius: BorderRadius.circular(8),
                                     ),
-                                    child: const Text(
+                                    child: Text(
                                       'النشطة حالياً',
                                       style: TextStyle(
-                                        color: Colors.white,
+                                        color: Theme.of(context).colorScheme.onPrimary,
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.bold,
                                       ),

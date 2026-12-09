@@ -1,14 +1,20 @@
 import 'package:flutter/material.dart';
 
-/// الهوية البصرية الرسمية لنشاط «مأكولات» (مطعم / كافيه).
+/// الهوية البصرية الرسمية لنشاط «مأكولات» (مطعم / كافيه): برتقالي ذهبي مشرق وتباين عالٍ.
 const String kRestaurantLabel = 'مأكولات';
-const Color kRestaurantPrimary = Color(0xFFD95D1E);
-const Color kRestaurantPrimaryDark = Color(0xFFB44712);
-const Color kRestaurantPrimarySoft = Color(0xFFFFF3EC);
+const Color kRestaurantPrimary = Color(0xFFF39C12);
+const Color kRestaurantPrimaryAmber = Color(0xFFF59E0B);
+const Color kRestaurantPrimaryDark = Color(0xFFB45309);
+const Color kRestaurantPrimaryLight = Color(0xFFFBBF24);
+const Color kRestaurantPrimaryPeach = Color(0xFFFDBA74);
+const Color kRestaurantPrimarySoft = Color(0xFFFFF7ED);
+const Color kRestaurantSurfaceWarm = Color(0xFFFFFDF9);
+const Color kRestaurantChipWarm = Color(0xFFFDEBD0);
+const Color kRestaurantOnPrimary = Color(0xFF18181B);
 const Color kRestaurantText = Color(0xFF18181B);
-const Color kRestaurantTextSecondary = Color(0xFF64748B);
-const Color kRestaurantBorder = Color(0xFFE5E7EB);
-const Color kRestaurantBorderSubtle = Color(0xFFF1F5F9);
+const Color kRestaurantTextSecondary = Color(0xFF57534E);
+const Color kRestaurantBorder = Color(0xFFE7DFD3);
+const Color kRestaurantBorderSubtle = Color(0xFFFFF7ED);
 
 /// الكلمات المفتاحية التي تحدّد أنشطة المطاعم والكافيهات والمأكولات والمشروبات.
 const List<String> kRestaurantActivityKeywords = <String>[

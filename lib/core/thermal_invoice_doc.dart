@@ -164,6 +164,8 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
   String? paidVal;
   String? remainVal;
   String? discountVal;
+  String? orderTypeVal;
+  String? paymentMethodVal;
   for (final l in tx.notes.split('\n')) {
     final t = l.trim();
     if (t.startsWith('المبلغ المدفوع:')) {
@@ -175,6 +177,12 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
     } else if (t.startsWith('الخصم:')) {
       discountVal = PdfFonts.sanitize(
           t.substring('الخصم:'.length).trim());
+    } else if (t.startsWith('نوع الطلب:')) {
+      orderTypeVal = PdfFonts.sanitize(
+          t.substring('نوع الطلب:'.length).trim());
+    } else if (t.startsWith('طريقة الدفع:')) {
+      paymentMethodVal = PdfFonts.sanitize(
+          t.substring('طريقة الدفع:'.length).trim());
     }
   }
 
@@ -329,9 +337,11 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                 children: [
                   pw.Text(
                     PdfFonts.sanitize(
-                      tx.type == OpType.revenue
-                          ? 'فاتورة نقدية مدفوعة'
-                          : 'فاتورة مبيعات',
+                      paymentMethodVal != null && paymentMethodVal.contains('إلكتروني')
+                          ? paymentMethodVal
+                          : (tx.type == OpType.revenue
+                              ? 'فاتورة نقدية مدفوعة'
+                              : 'فاتورة مبيعات'),
                     ),
                     style: pw.TextStyle(
                       fontSize: 9,
@@ -353,13 +363,34 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                     ),
                 ],
               ),
-              if (cleanAccountName.isNotEmpty)
-                pw.Align(
-                  alignment: pw.Alignment.centerRight,
-                  child: pw.Text(
-                    'العميل: $cleanAccountName',
-                    style: const pw.TextStyle(fontSize: 8.5),
-                  ),
+              if (cleanAccountName.isNotEmpty || (orderTypeVal != null && orderTypeVal.isNotEmpty))
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    if (cleanAccountName.isNotEmpty)
+                      pw.Text(
+                        'العميل: $cleanAccountName',
+                        style: const pw.TextStyle(fontSize: 8.5),
+                      )
+                    else
+                      pw.SizedBox(),
+                    if (orderTypeVal != null && orderTypeVal.isNotEmpty)
+                      pw.Container(
+                        padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                        decoration: pw.BoxDecoration(
+                          border: pw.Border.all(color: PdfColors.black, width: 0.6),
+                          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(3)),
+                        ),
+                        child: pw.Text(
+                          'الطلب: $orderTypeVal',
+                          style: pw.TextStyle(
+                            fontSize: 8,
+                            font: fonts.bold,
+                            fontWeight: pw.FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               pw.SizedBox(height: 3),
               // 3) جدول المبيعات الفعلي المقسم بأعمدة (م، الصنف، الكمية، السعر، الإجمالي)

@@ -219,9 +219,8 @@ void main() {
         expect(rows.single.accountId, accountId);
         expect(await repo.balanceOf((await repo.account(accountId))!), 1500);
       });
-      // عرض 1000 > عتبة سطح المكتب (900): الشريط السفلي استُبدل بشريط
-      // جانبي (Rail) — ننقر عنوان «دفتر الحسابات والديون» فيه.
-      await tester.tap(find.text('دفتر الحسابات والديون'));
+      // عرض 1000 > عتبة سطح المكتب (900): الشريط العلوي الأفقي — ننقر تبويب الحسابات.
+      await tester.tap(find.byKey(const ValueKey('desktop_nav_accounts')));
       await _drain(tester);
       expect(find.textContaining('1,500'), findsWidgets);
       expect(tester.takeException(), isNull);

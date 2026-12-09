@@ -19,16 +19,16 @@ import '../data/sync/subscription_guard.dart' show Feature, kWatermarkText;
 
 /// أنواع التقارير — نقل حرفي لـ `REPORT_TABS` في نسخة الويب.
 enum ReportTab {
-  summary('📋 ملخص إجمالي المبالغ'),
-  detail('🧾 تفصيل العمليات'),
-  categories('🗂️ التصنيفات'),
-  period('🗓️ يومي/أسبوعي/شهري/سنوي'),
-  account('👤 حسب عميل/مورد'),
-  currency('💱 حسب العملة'),
-  pl('📈 إيرادات ومصروفات'),
-  topDebt('💸 أكثر الحسابات مديونية'),
-  topActive('⚡ أكثر الحسابات نشاطًا'),
-  overdue('⏰ تجاوز حد الائتمان');
+  summary('ملخص إجمالي المبالغ'),
+  detail('تفصيل العمليات'),
+  categories('التصنيفات'),
+  period('يومي/أسبوعي/شهري/سنوي'),
+  account('حسب عميل/مورد'),
+  currency('حسب العملة'),
+  pl('إيرادات ومصروفات'),
+  topDebt('أكثر الحسابات مديونية'),
+  topActive('أكثر الحسابات نشاطًا'),
+  overdue('تجاوز حد الائتمان');
 
   const ReportTab(this.label);
   final String label;
@@ -196,8 +196,18 @@ class _ScopeBar extends ConsumerWidget {
           builder: (ctx, rref, _) {
             final scope = rref.watch(reportScopeProvider);
             final tab = rref.watch(reportTabProvider);
-            final unit = rref.watch(periodUnitProvider);
             final userList = rref.watch(usersProvider).valueOrNull ?? [];
+            final now = DateTime.now();
+            bool sameDay(DateTime a, DateTime b) =>
+                a.year == b.year && a.month == b.month && a.day == b.day;
+            final isToday = sameDay(scope.from, now) && sameDay(scope.to, now);
+            final isThisMonth = sameDay(scope.from, DateTime(now.year, now.month, 1)) &&
+                sameDay(scope.to, now);
+            final isLast30 =
+                sameDay(scope.from, now.subtract(const Duration(days: 30))) &&
+                    sameDay(scope.to, now);
+            final isThisYear = sameDay(scope.from, DateTime(now.year, 1, 1)) &&
+                sameDay(scope.to, DateTime(now.year, 12, 31));
 
             return SafeArea(
               child: ConstrainedBox(
@@ -285,34 +295,9 @@ class _ScopeBar extends ConsumerWidget {
                         );
                       }).toList(),
                     ),
-                    if (tab == ReportTab.period) ...[
-                      const SizedBox(height: 14),
-                      Text(
-                        'وحدة تجميع الفترة',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.text2Of(ctx),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: PeriodUnit.values.map((u) {
-                          return ChoiceChip(
-                            selected: unit == u,
-                            label: Text(u.label),
-                            onSelected: (_) => rref
-                                .read(periodUnitProvider.notifier)
-                                .state = u,
-                          );
-                        }).toList(),
-                      ),
-                    ],
                     const SizedBox(height: 14),
                     Text(
-                      'فترات سريعة',
+                      ctx.tr('نطاق التاريخ'),
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w800,
@@ -324,9 +309,10 @@ class _ScopeBar extends ConsumerWidget {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        ActionChip(
-                          label: const Text('اليوم'),
-                          onPressed: () {
+                        ChoiceChip(
+                          selected: isToday,
+                          label: Text(ctx.tr('اليوم')),
+                          onSelected: (_) {
                             final n = DateTime.now();
                             setScope(
                               scope.copyWith(
@@ -337,9 +323,10 @@ class _ScopeBar extends ConsumerWidget {
                             );
                           },
                         ),
-                        ActionChip(
-                          label: const Text('هذا الشهر'),
-                          onPressed: () {
+                        ChoiceChip(
+                          selected: isThisMonth,
+                          label: Text(ctx.tr('هذا الشهر')),
+                          onSelected: (_) {
                             final n = DateTime.now();
                             setScope(
                               scope.copyWith(
@@ -350,22 +337,26 @@ class _ScopeBar extends ConsumerWidget {
                             );
                           },
                         ),
-                        ActionChip(
-                          label: const Text('آخر ٣٠ يومًا'),
-                          onPressed: () {
+                        ChoiceChip(
+                          selected: isLast30,
+                          label: Text(ctx.tr('آخر 30 يوماً')),
+                          onSelected: (_) {
                             final n = DateTime.now();
+                            final fromDay = n.subtract(const Duration(days: 30));
                             setScope(
                               scope.copyWith(
-                                from: n.subtract(const Duration(days: 30)),
+                                from: DateTime(
+                                    fromDay.year, fromDay.month, fromDay.day),
                                 to: DateTime(
                                     n.year, n.month, n.day, 23, 59, 59),
                               ),
                             );
                           },
                         ),
-                        ActionChip(
-                          label: const Text('هذه السنة'),
-                          onPressed: () {
+                        ChoiceChip(
+                          selected: isThisYear,
+                          label: Text(ctx.tr('هذه السنة')),
+                          onSelected: (_) {
                             final n = DateTime.now();
                             setScope(
                               scope.copyWith(
@@ -373,6 +364,29 @@ class _ScopeBar extends ConsumerWidget {
                                 to: DateTime(n.year, 12, 31, 23, 59, 59),
                               ),
                             );
+                          },
+                        ),
+                        ActionChip(
+                          avatar: const Icon(Icons.date_range_rounded, size: 16),
+                          label: Text(ctx.tr('تاريخ مخصص')),
+                          onPressed: () async {
+                            final r = await showDateRangePicker(
+                              context: ctx,
+                              firstDate: DateTime(2015),
+                              lastDate: DateTime(2100),
+                              initialDateRange:
+                                  DateTimeRange(start: scope.from, end: scope.to),
+                            );
+                            if (r != null) {
+                              setScope(
+                                scope.copyWith(
+                                  from: DateTime(
+                                      r.start.year, r.start.month, r.start.day),
+                                  to: DateTime(r.end.year, r.end.month, r.end.day,
+                                      23, 59, 59),
+                                ),
+                              );
+                            }
                           },
                         ),
                       ],
@@ -445,7 +459,8 @@ class _ScopeBar extends ConsumerWidget {
                                 ),
                                 for (final a in accounts)
                                   ListTile(
-                                    title: Text('${a.kind.icon}  ${a.name}'),
+                                    title: Text(a.name),
+                                    subtitle: Text(a.kind.label),
                                     onTap: () => Navigator.pop(ctx, a.id),
                                   ),
                               ],
@@ -586,7 +601,7 @@ class _ScopeBar extends ConsumerWidget {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        '${Fmt.date(s.from)} → ${Fmt.date(s.to)}',
+                        '${Fmt.date(s.from)} - ${Fmt.date(s.to)}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -731,7 +746,7 @@ ReportTable buildCardDetailTable(
         rows: debtors
             .map(
               (a) => [
-                '${a.kind.icon} ${a.name}',
+                a.name,
                 a.kind.label,
                 Fmt.money(d.balances[a.id!] ?? 0),
                 sym(a.currency),
@@ -753,7 +768,7 @@ ReportTable buildCardDetailTable(
         rows: creditors
             .map(
               (a) => [
-                '${a.kind.icon} ${a.name}',
+                a.name,
                 a.kind.label,
                 Fmt.money((d.balances[a.id!] ?? 0).abs()),
                 sym(a.currency),
@@ -1015,7 +1030,7 @@ ReportTable buildReport(
         rows: d.accounts
             .map(
               (a) => [
-                '${a.kind.icon} ${a.name}',
+                a.name,
                 a.kind.label,
                 '${d.txCount[a.id!] ?? 0}',
                 Fmt.money(d.balances[a.id!] ?? 0),
@@ -1132,7 +1147,7 @@ ReportTable buildReport(
             .map(
               (e) => [
                 '${e.key + 1}',
-                '${e.value.$1.kind.icon} ${e.value.$1.name}',
+                e.value.$1.name,
                 Fmt.money(e.value.$2),
                 sym(e.value.$1.currency),
               ],
@@ -1156,7 +1171,7 @@ ReportTable buildReport(
             .map(
               (e) => [
                 '${e.key + 1}',
-                '${e.value.$1.kind.icon} ${e.value.$1.name}',
+                e.value.$1.name,
                 '${e.value.$2}',
                 Fmt.money(d.balances[e.value.$1.id!] ?? 0),
               ],
@@ -1172,7 +1187,7 @@ ReportTable buildReport(
         final bal = d.balances[a.id!] ?? 0;
         if (limit != null && limit > 0 && bal.abs() > limit) {
           rows.add([
-            '${a.kind.icon} ${a.name}',
+            a.name,
             Fmt.money(bal),
             Fmt.money(limit),
             Fmt.money(bal.abs() - limit),
@@ -1417,14 +1432,34 @@ class _ReportView extends ConsumerWidget {
                   children: [
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: table.rows.isEmpty
+                        onPressed: (table.rows.isEmpty && table.summary.isEmpty)
                             ? null
                             : () async {
                                 final stamp = await featureNeedsStamp(
                                     ref, Feature.reportsExport);
                                 if (context.mounted) {
-                                  await _exportPdf(context, tab, table,
-                                      stamp: stamp);
+                                  final scope = ref.read(reportScopeProvider);
+                                  final unit = ref.read(periodUnitProvider);
+                                  final accounts =
+                                      ref.read(allAccountsProvider).valueOrNull ??
+                                          const <Account>[];
+                                  final currencies =
+                                      ref.read(currenciesProvider).valueOrNull ??
+                                          kDefaultCurrencies;
+                                  await _exportPdf(
+                                    context,
+                                    tab,
+                                    table,
+                                    selectedCard: selectedCard,
+                                    scopeLines: buildReportScopeLines(
+                                      scope: scope,
+                                      tab: tab,
+                                      unit: unit,
+                                      accounts: accounts,
+                                      currencies: currencies,
+                                    ),
+                                    stamp: stamp,
+                                  );
                                 }
                               },
                         icon: const Icon(Icons.picture_as_pdf_outlined),
@@ -1434,9 +1469,31 @@ class _ReportView extends ConsumerWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: table.rows.isEmpty
+                        onPressed: (table.rows.isEmpty && table.summary.isEmpty)
                             ? null
-                            : () => _copyCsv(context, table),
+                            : () {
+                                final scope = ref.read(reportScopeProvider);
+                                final unit = ref.read(periodUnitProvider);
+                                final accounts =
+                                    ref.read(allAccountsProvider).valueOrNull ??
+                                        const <Account>[];
+                                final currencies =
+                                    ref.read(currenciesProvider).valueOrNull ??
+                                        kDefaultCurrencies;
+                                _copyCsv(
+                                  context,
+                                  tab,
+                                  table,
+                                  selectedCard: selectedCard,
+                                  scopeLines: buildReportScopeLines(
+                                    scope: scope,
+                                    tab: tab,
+                                    unit: unit,
+                                    accounts: accounts,
+                                    currencies: currencies,
+                                  ),
+                                );
+                              },
                         icon: const Icon(Icons.table_view_outlined),
                         label: Text(context.tr('نسخ CSV')),
                       ),
@@ -1451,19 +1508,29 @@ class _ReportView extends ConsumerWidget {
     );
   }
 
-  Future<void> _copyCsv(BuildContext context, ReportTable t) async {
-    final b = StringBuffer()..writeln(t.headers.join(','));
-    for (final r in t.rows) {
-      b.writeln(r.map((c) => '"${c.replaceAll('"', '""')}"').join(','));
-    }
-    await Clipboard.setData(ClipboardData(text: b.toString()));
-    if (context.mounted) showSnack(context, 'تم نسخ التقرير بصيغة CSV ✅');
+  Future<void> _copyCsv(
+    BuildContext context,
+    ReportTab tab,
+    ReportTable t, {
+    ReportSummaryCard? selectedCard,
+    List<String> scopeLines = const [],
+  }) async {
+    final csv = formatReportCsv(
+      title: reportDisplayTitle(tab, selectedCard),
+      scopeLines: scopeLines,
+      table: t,
+      translate: (s) => context.tr(s),
+    );
+    await Clipboard.setData(ClipboardData(text: csv));
+    if (context.mounted) showSnack(context, 'تم نسخ التقرير بصيغة CSV');
   }
 
   Future<void> _exportPdf(
     BuildContext context,
     ReportTab tab,
     ReportTable t, {
+    ReportSummaryCard? selectedCard,
+    List<String> scopeLines = const [],
     bool stamp = false,
   }) async {
     // (2026-09-24) تحميل موحّد عبر خدمة الخطوط: مصدر واحد، تخزين مؤقت،
@@ -1471,12 +1538,27 @@ class _ReportView extends ConsumerWidget {
     final fonts = await PdfFonts.load();
     final regular = fonts.base;
     final bold = fonts.bold;
+    final cleanTitle = PdfFonts.sanitize(
+      context.tr(reportDisplayTitle(tab, selectedCard)),
+    );
+    final cleanHeaders = t.headers
+        .map((h) => PdfFonts.sanitize(context.tr(h)))
+        .toList(growable: false);
+    final cleanRows = t.rows
+        .map(
+          (r) => r
+              .map(
+                (c) => c.isEmpty ? '-' : PdfFonts.sanitize(context.tr(c)),
+              )
+              .toList(growable: false),
+        )
+        .toList(growable: false);
 
     final doc = pw.Document(
-    // الثيم على المستند نفسه: يضمن الخط العربي لأي صفحة تُضاف لاحقاً
-    // حتى لو لم تُعيّن pageTheme صراحةً.
-    theme: fonts.theme,
-  );
+      // الثيم على المستند نفسه: يضمن الخط العربي لأي صفحة تُضاف لاحقاً
+      // حتى لو لم تُعيّن pageTheme صراحةً.
+      theme: fonts.theme,
+    );
     doc.addPage(
       pw.MultiPage(
         // (دفعة 65-ب) طبقة خلفية على **كل** صفحة: ختم مائي مائل بنص
@@ -1488,7 +1570,7 @@ class _ReportView extends ConsumerWidget {
           margin: const pw.EdgeInsets.all(28),
           buildBackground: stamp
               ? (ctx) => pw.Watermark.text(
-                    kWatermarkText,
+                    PdfFonts.sanitize(kWatermarkText),
                     angle: 0.6,
                     style: pw.TextStyle(
                       font: bold,
@@ -1499,15 +1581,25 @@ class _ReportView extends ConsumerWidget {
               : null,
         ),
         build: (ctx) => [
-          pw.Text(tab.label, style: pw.TextStyle(fontSize: 18, font: bold)),
+          pw.Text(cleanTitle, style: pw.TextStyle(fontSize: 18, font: bold)),
           pw.SizedBox(height: 4),
           pw.Text(
-            'تاريخ الإصدار: ${Fmt.dateTime(DateTime.now())}',
+            PdfFonts.sanitize('تاريخ الإصدار: ${Fmt.dateTime(DateTime.now())}'),
             style: const pw.TextStyle(
               fontSize: 9,
               color: PdfColor.fromInt(0xFF5B6B83),
             ),
           ),
+          if (scopeLines.isNotEmpty) ...[
+            pw.SizedBox(height: 4),
+            pw.Text(
+              PdfFonts.sanitize(scopeLines.map((l) => context.tr(l)).join('  |  ')),
+              style: const pw.TextStyle(
+                fontSize: 9,
+                color: PdfColor.fromInt(0xFF475569),
+              ),
+            ),
+          ],
           pw.SizedBox(height: 12),
           if (t.summary.isNotEmpty) ...[
             pw.Wrap(
@@ -1519,17 +1611,27 @@ class _ReportView extends ConsumerWidget {
                       width: 120,
                       padding: const pw.EdgeInsets.all(8),
                       decoration: pw.BoxDecoration(
-                        color: const PdfColor.fromInt(0xFFE8F0FF),
+                        color: const PdfColor.fromInt(0xFFF1F5F9),
                         borderRadius: pw.BorderRadius.circular(6),
                       ),
                       child: pw.Column(
                         crossAxisAlignment: pw.CrossAxisAlignment.start,
                         children: [
-                          pw.Text(e.$1, style: const pw.TextStyle(fontSize: 8)),
+                          pw.Text(
+                            PdfFonts.sanitize(context.tr(e.$1)),
+                            style: const pw.TextStyle(
+                              fontSize: 8,
+                              color: PdfColor.fromInt(0xFF334155),
+                            ),
+                          ),
                           pw.SizedBox(height: 2),
                           pw.Text(
-                            e.$2,
-                            style: pw.TextStyle(fontSize: 12, font: bold),
+                            PdfFonts.sanitize(e.$2),
+                            style: pw.TextStyle(
+                              fontSize: 12,
+                              font: bold,
+                              color: const PdfColor.fromInt(0xFF0F172A),
+                            ),
                           ),
                         ],
                       ),
@@ -1539,20 +1641,28 @@ class _ReportView extends ConsumerWidget {
             ),
             pw.SizedBox(height: 14),
           ],
-          pw.TableHelper.fromTextArray(
-            headers: t.headers,
-            data: t.rows,
-            headerStyle: pw.TextStyle(font: bold, fontSize: 10),
-            cellStyle: const pw.TextStyle(fontSize: 9),
-            headerDecoration: const pw.BoxDecoration(
-              color: PdfColor.fromInt(0xFFE8F0FF),
+          if (cleanRows.isNotEmpty)
+            pw.TableHelper.fromTextArray(
+              headers: cleanHeaders,
+              data: cleanRows,
+              headerStyle: pw.TextStyle(
+                font: bold,
+                fontSize: 10,
+                color: const PdfColor.fromInt(0xFF0F172A),
+              ),
+              cellStyle: const pw.TextStyle(
+                fontSize: 9,
+                color: PdfColor.fromInt(0xFF0F172A),
+              ),
+              headerDecoration: const pw.BoxDecoration(
+                color: PdfColor.fromInt(0xFFF1F5F9),
+              ),
+              cellAlignment: pw.Alignment.centerRight,
+              border: pw.TableBorder.all(
+                color: const PdfColor.fromInt(0xFFE2E8F2),
+                width: .5,
+              ),
             ),
-            cellAlignment: pw.Alignment.centerRight,
-            border: pw.TableBorder.all(
-              color: const PdfColor.fromInt(0xFFE2E8F2),
-              width: .5,
-            ),
-          ),
         ],
       ),
     );
@@ -1690,3 +1800,91 @@ class _InteractiveReportCard extends StatelessWidget {
   }
 }
 
+String reportDisplayTitle(ReportTab tab, ReportSummaryCard? selectedCard) {
+  if (tab == ReportTab.summary && selectedCard != null) {
+    return '${tab.label} - ${selectedCard.label}';
+  }
+  return tab.label;
+}
+
+List<String> buildReportScopeLines({
+  required ReportScope scope,
+  required ReportTab tab,
+  required PeriodUnit unit,
+  required List<Account> accounts,
+  required List<CurrencyDef> currencies,
+}) {
+  final lines = <String>[
+    'الفترة: ${Fmt.date(scope.from)} - ${Fmt.date(scope.to)}',
+  ];
+  if (tab == ReportTab.period) {
+    lines.add('التجميع: ${unit.label}');
+  }
+  if (scope.currency != null && scope.currency!.trim().isNotEmpty) {
+    final cur = currencies
+        .where((c) => c.code == scope.currency)
+        .firstOrNull;
+    lines.add(
+      'العملة: ${cur != null ? '${cur.name} (${cur.code})' : scope.currency}',
+    );
+  }
+  if (scope.accountId != null) {
+    final accName = accounts
+        .where((a) => a.id == scope.accountId)
+        .firstOrNull
+        ?.name;
+    lines.add('الحساب: ${accName ?? scope.accountId}');
+  }
+  if (scope.cashier != null && scope.cashier!.trim().isNotEmpty) {
+    lines.add('الموظف: ${scope.cashier}');
+  }
+  return lines;
+}
+
+String formatReportCsv({
+  required String title,
+  required List<String> scopeLines,
+  required ReportTable table,
+  String Function(String)? translate,
+}) {
+  String clean(String raw) {
+    final t = translate != null ? translate(raw) : raw;
+    return PdfFonts.sanitize(t).trim();
+  }
+
+  String esc(String cell) => '"${cell.replaceAll('"', '""')}"';
+
+  final b = StringBuffer();
+  if (table.headers.isNotEmpty) {
+    b.writeln(table.headers.map((h) => esc(clean(h))).join(','));
+  }
+  for (final r in table.rows) {
+    b.writeln(
+      r.map((c) => esc(c.isEmpty ? '-' : clean(c))).join(','),
+    );
+  }
+  if (table.summary.isNotEmpty) {
+    if (b.isNotEmpty) b.writeln();
+    b.writeln('${esc(clean('الملخص'))},${esc(clean('القيمة'))}');
+    for (final e in table.summary) {
+      b.writeln('${esc(clean(e.$1))},${esc(clean(e.$2))}');
+    }
+  }
+  if (clean(title).isNotEmpty || scopeLines.isNotEmpty) {
+    if (b.isNotEmpty) b.writeln();
+    if (clean(title).isNotEmpty) {
+      b.writeln('${esc(clean('التقرير'))},${esc(clean(title))}');
+    }
+    for (final line in scopeLines) {
+      final idx = line.indexOf(':');
+      if (idx > 0) {
+        final k = line.substring(0, idx).trim();
+        final v = line.substring(idx + 1).trim();
+        b.writeln('${esc(clean(k))},${esc(clean(v))}');
+      } else {
+        b.writeln(esc(clean(line)));
+      }
+    }
+  }
+  return b.toString();
+}

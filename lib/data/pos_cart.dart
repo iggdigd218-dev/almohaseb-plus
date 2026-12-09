@@ -47,7 +47,17 @@ class CartEntry {
 class PosDraft {
   final Map<int, CartEntry> cart;
   final int? customerId;
-  final String payment; // cash | credit | partial
+  static const List<String> electronicProviders = <String>[
+    'جيب',
+    'جوالي',
+    'ون كاش',
+    'كريمي',
+    'حاسب',
+  ];
+
+  final String payment; // cash | electronic | credit | partial
+  final String electronicProvider; // جيب | جوالي | ون كاش | كريمي | حاسب
+  final String orderType; // dine_in | takeaway
   final String paidText;
   final String discountText;
   final bool discountIsPercent;
@@ -61,6 +71,8 @@ class PosDraft {
     this.cart = const {},
     this.customerId,
     this.payment = 'cash',
+    this.electronicProvider = 'جيب',
+    this.orderType = 'dine_in',
     this.paidText = '',
     this.discountText = '',
     this.discountIsPercent = false,
@@ -71,12 +83,16 @@ class PosDraft {
     this.holdId,
   });
 
+  String get orderTypeLabel => orderType == 'takeaway' ? 'سفري' : 'محلي';
+
   static const _sentinel = Object();
 
   PosDraft copyWith({
     Map<int, CartEntry>? cart,
     Object? customerId = _sentinel,
     String? payment,
+    String? electronicProvider,
+    String? orderType,
     String? paidText,
     String? discountText,
     bool? discountIsPercent,
@@ -92,6 +108,8 @@ class PosDraft {
             ? this.customerId
             : customerId as int?,
         payment: payment ?? this.payment,
+        electronicProvider: electronicProvider ?? this.electronicProvider,
+        orderType: orderType ?? this.orderType,
         paidText: paidText ?? this.paidText,
         discountText: discountText ?? this.discountText,
         discountIsPercent: discountIsPercent ?? this.discountIsPercent,
@@ -106,6 +124,8 @@ class PosDraft {
         'cart': cart.map((k, v) => MapEntry(k.toString(), v.toJson())),
         'customerId': customerId,
         'payment': payment,
+        'electronicProvider': electronicProvider,
+        'orderType': orderType,
         'paidText': paidText,
         'discountText': discountText,
         'discountIsPercent': discountIsPercent,
@@ -129,6 +149,8 @@ class PosDraft {
       cart: cart,
       customerId: json['customerId'] as int?,
       payment: json['payment'] as String? ?? 'cash',
+      electronicProvider: json['electronicProvider'] as String? ?? 'جيب',
+      orderType: json['orderType'] as String? ?? 'dine_in',
       paidText: json['paidText'] as String? ?? '',
       discountText: json['discountText'] as String? ?? '',
       discountIsPercent: json['discountIsPercent'] as bool? ?? false,
@@ -302,6 +324,10 @@ class PosDraftNotifier extends StateNotifier<PosDraft> {
 
   void setCustomer(int? id) => state = state.copyWith(customerId: id);
   void setPayment(String p) => state = state.copyWith(payment: p);
+  void setElectronicProvider(String provider) =>
+      state = state.copyWith(electronicProvider: provider);
+  void setOrderType(String orderType) =>
+      state = state.copyWith(orderType: orderType);
   void setPaid(String t) => state = state.copyWith(paidText: t);
   void setDiscount(String t) => state = state.copyWith(discountText: t);
   void setDiscountIsPercent(bool v) =>
