@@ -62,6 +62,12 @@ Future<(Repo, Database, Directory, SyncEngine)> _openRepo(
   await AppDatabase.migrateToV24(db);
   await AppDatabase.migrateToV25(db);
   await AppDatabase.migrateToV26(db);
+  await AppDatabase.migrateToV27(db);
+  await AppDatabase.migrateToV29(db);
+  await AppDatabase.migrateToV30(db);
+  await AppDatabase.migrateToV31(db);
+  await AppDatabase.migrateToV32(db);
+  await AppDatabase.ensureLatestColumns(db);
   final repo = Repo(databaseProvider: () async => db);
   await repo.initSyncInfra();
   final initialSettings = <String, String>{
@@ -328,11 +334,18 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1280, 800);
 
-      final (repo, db, dir, engine) = await _openRepo(
-        'desktop_shell',
-        extraSettings: {'businessActivity': 'مأكولات'},
-      );
-      final container = await _warmContainer(repo, engine);
+      late Repo repo;
+      late Database db;
+      late Directory dir;
+      late SyncEngine engine;
+      late ProviderContainer container;
+      await tester.runAsync(() async {
+        (repo, db, dir, engine) = await _openRepo(
+          'desktop_shell',
+          extraSettings: {'businessActivity': 'مأكولات'},
+        );
+        container = await _warmContainer(repo, engine);
+      });
 
       try {
         await tester.pumpWidget(
@@ -365,9 +378,10 @@ void main() {
       } finally {
         engine.stop();
         await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(seconds: 15));
-        container.dispose();
+        await tester.pump(const Duration(milliseconds: 200));
         await tester.runAsync(() async {
+          container.dispose();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
           await db.close();
           await dir.delete(recursive: true);
         });
@@ -381,12 +395,17 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1280, 800);
 
-      final (repo, db, dir, engine) = await _openRepo(
-        'desktop_pos',
-        extraSettings: {'businessActivity': 'مأكولات'},
-      );
+      late Repo repo;
+      late Database db;
+      late Directory dir;
+      late SyncEngine engine;
       late int itemId;
+      late ProviderContainer container;
       await tester.runAsync(() async {
+        (repo, db, dir, engine) = await _openRepo(
+          'desktop_pos',
+          extraSettings: {'businessActivity': 'مأكولات'},
+        );
         final now = DateTime.now();
         final secId = await repo.saveSection(
           Section(name: 'سندوتشات', createdAt: now, updatedAt: now),
@@ -401,8 +420,8 @@ void main() {
             updatedAt: now,
           ),
         );
+        container = await _warmContainer(repo, engine);
       });
-      final container = await _warmContainer(repo, engine);
 
       try {
         await tester.pumpWidget(_wrapApp(container, const PosScreen(), theme: AppTheme.restaurantLight()));
@@ -420,9 +439,10 @@ void main() {
       } finally {
         engine.stop();
         await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(seconds: 15));
-        container.dispose();
+        await tester.pump(const Duration(milliseconds: 200));
         await tester.runAsync(() async {
+          container.dispose();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
           await db.close();
           await dir.delete(recursive: true);
         });
@@ -436,11 +456,18 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(412, 915);
 
-      final (repo, db, dir, engine) = await _openRepo(
-        'mobile_pos',
-        extraSettings: {'businessActivity': 'مأكولات'},
-      );
-      final container = await _warmContainer(repo, engine);
+      late Repo repo;
+      late Database db;
+      late Directory dir;
+      late SyncEngine engine;
+      late ProviderContainer container;
+      await tester.runAsync(() async {
+        (repo, db, dir, engine) = await _openRepo(
+          'mobile_pos',
+          extraSettings: {'businessActivity': 'مأكولات'},
+        );
+        container = await _warmContainer(repo, engine);
+      });
 
       try {
         await tester.pumpWidget(
@@ -485,9 +512,10 @@ void main() {
       } finally {
         engine.stop();
         await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(seconds: 15));
-        container.dispose();
+        await tester.pump(const Duration(milliseconds: 200));
         await tester.runAsync(() async {
+          container.dispose();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
           await db.close();
           await dir.delete(recursive: true);
         });
@@ -565,13 +593,18 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(412, 900);
 
-      final (repo, db, dir, engine) = await _openRepo(
-        'purchases_ui',
-        extraSettings: {'businessActivity': 'سوبرماركت'},
-      );
+      late Repo repo;
+      late Database db;
+      late Directory dir;
+      late SyncEngine engine;
       late int zeroId;
       late int stockedId;
+      late ProviderContainer container;
       await tester.runAsync(() async {
+        (repo, db, dir, engine) = await _openRepo(
+          'purchases_ui',
+          extraSettings: {'businessActivity': 'سوبرماركت'},
+        );
         final now = DateTime.now();
         final secId = await repo.saveSection(
           Section(name: 'مشروبات', createdAt: now, updatedAt: now),
@@ -598,8 +631,8 @@ void main() {
             updatedAt: now,
           ),
         );
+        container = await _warmContainer(repo, engine);
       });
-      final container = await _warmContainer(repo, engine);
 
       try {
         await tester.pumpWidget(_wrapApp(container, const PurchasesScreen()));
@@ -622,9 +655,10 @@ void main() {
       } finally {
         engine.stop();
         await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(seconds: 15));
-        container.dispose();
+        await tester.pump(const Duration(milliseconds: 200));
         await tester.runAsync(() async {
+          container.dispose();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
           await db.close();
           await dir.delete(recursive: true);
         });
@@ -638,8 +672,15 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(412, 900);
 
-      final (repo, db, dir, engine) = await _openRepo('accounts_menu');
-      final container = await _warmContainer(repo, engine);
+      late Repo repo;
+      late Database db;
+      late Directory dir;
+      late SyncEngine engine;
+      late ProviderContainer container;
+      await tester.runAsync(() async {
+        (repo, db, dir, engine) = await _openRepo('accounts_menu');
+        container = await _warmContainer(repo, engine);
+      });
 
       try {
         await tester.pumpWidget(_wrapApp(container, const AccountsScreen()));
@@ -663,9 +704,10 @@ void main() {
       } finally {
         engine.stop();
         await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(seconds: 15));
-        container.dispose();
+        await tester.pump(const Duration(milliseconds: 200));
         await tester.runAsync(() async {
+          container.dispose();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
           await db.close();
           await dir.delete(recursive: true);
         });

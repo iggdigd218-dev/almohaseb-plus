@@ -85,9 +85,9 @@ void main() {
 
     test('UI-09 تنظيف محارف التصدير غير المدعومة', () {
       final s = read('lib/core/pdf_fonts.dart');
-      expect(s, contains(r'\u2370')); // ⍰
+      expect(s, contains(r'\u2300-\u23FF')); // يشمل ⍰ U+2370
       expect(s, contains(r'\uFFFD'));
-      expect(s, contains(r'\uE000'));
+      expect(s, contains(r'\uE000-\uF8FF'));
       expect(s, contains(r'\u{10000}-\u{10FFFF}'));
     });
 

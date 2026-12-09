@@ -12204,8 +12204,7 @@ class Repo {
             ..['id'] = realItemId
             ..['created_at'] = now
             ..['updated_at'] = now
-            ..['workspace_id'] = requireWorkspaceId
-            ..['sync_state'] = syncState;
+            ..['workspace_id'] = requireWorkspaceId;
           await txn.insert('items', itemMap);
           try {
             final effectiveWs = (_workspaceId ?? '').trim().isEmpty

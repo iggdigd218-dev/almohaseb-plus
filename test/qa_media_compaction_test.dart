@@ -62,9 +62,11 @@ void main() {
       final mpSrc = File('lib/core/media_paths.dart').readAsStringSync();
       final posGridSrc = File('lib/ui/pos_items_grid.dart').readAsStringSync();
 
-      expect(invSrc, contains('maxWidth: 350'));
-      expect(invSrc, contains('maxHeight: 350'));
-      expect(invSrc, contains('imageQuality: 80'));
+      expect(invSrc, contains('maxWidth: 1200'));
+      expect(invSrc, contains('maxHeight: 1200'));
+      expect(invSrc, contains('imageQuality: 95'));
+      expect(invSrc, contains('showImageCropDialog'));
+      expect(invSrc, contains('MediaPaths.saveCompressedItemImage'));
       expect(mpSrc, contains('int targetSize = 320'));
       expect(mpSrc, contains('targetSize: 280'));
       expect(posGridSrc, contains('crispCacheWidth(context, 280)'));

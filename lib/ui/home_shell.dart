@@ -2088,19 +2088,22 @@ class _HomeShellState extends ConsumerState<HomeShell>
             const SizedBox(width: 6),
             // أقصى اليسار: زر إجراء سريع + حالة المزامنة + الإشعارات + القائمة (⋮)
             if (canAddTx && _screen != AppScreen.pos) ...[
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 7,
+              Tooltip(
+                message: 'إجراء سريع',
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 7,
+                    ),
                   ),
-                ),
-                onPressed: _quickActionSheet,
-                icon: const Icon(Icons.add_rounded, size: 17),
-                label: const Text(
-                  'عملية',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                  onPressed: _quickActionSheet,
+                  icon: const Icon(Icons.add_rounded, size: 17),
+                  label: const Text(
+                    'عملية',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                  ),
                 ),
               ),
               const SizedBox(width: 6),
