@@ -53,6 +53,24 @@ void main() {
     return (db, repo, engine, tmp);
   }
 
+  /// initSyncInfra ينشئ البذرة الافتراضية «المدير» (مستخدم #1 على الجهاز)؛
+  /// نحدّثه هنا للحفاظ على سقف مستخدمَين للجهاز الواحد.
+  Future<int> seedOwner(
+    Repo repo, {
+    required String name,
+    String email = '',
+  }) async {
+    final seed = (await repo.currentUser())!;
+    return repo.saveUser(seed.copyWith(
+      name: name,
+      email: email,
+      role: UserRole.admin,
+      deviceId: repo.requireDeviceId,
+      isMe: true,
+      updatedAt: DateTime.now(),
+    ));
+  }
+
   Future<void> disposeTestRepo(
     Database db,
     SyncEngine engine,
@@ -61,17 +79,17 @@ void main() {
     CloudControlService.instance.stop();
     engine.stop();
     try {
-      await db.close();
+      await db.close().timeout(const Duration(seconds: 5), onTimeout: () {});
     } catch (_) {}
     try {
       if (await tmp.exists()) await tmp.delete(recursive: true);
     } catch (_) {}
   }
 
-  Future<void> settle(WidgetTester tester, {int cycles = 12}) async {
+  Future<void> settle(WidgetTester tester, {int cycles = 6}) async {
     for (var i = 0; i < cycles; i++) {
       await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 40)),
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
       await tester.pump(const Duration(milliseconds: 80));
     }
@@ -100,14 +118,7 @@ void main() {
       final (db, repo, engine, tmp) = await openTestRepo('visit_mode_guard');
       try {
         final devId = repo.requireDeviceId;
-        final ownerId = await repo.saveUser(AppUser(
-          name: 'المدير الرئيسي',
-          role: UserRole.admin,
-          deviceId: devId,
-          isMe: true,
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-        ));
+        final ownerId = await seedOwner(repo, name: 'المدير الرئيسي');
         final cashierId = await repo.saveUser(AppUser(
           name: 'كاشير المساء',
           role: UserRole.cashier,
@@ -229,14 +240,7 @@ void main() {
       final (db, repo, engine, tmp) = await openTestRepo('user_cap_hardening');
       try {
         final devId = repo.requireDeviceId;
-        final ownerId = await repo.saveUser(AppUser(
-          name: 'المالك',
-          role: UserRole.admin,
-          deviceId: devId,
-          isMe: true,
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-        ));
+        final ownerId = await seedOwner(repo, name: 'المالك');
         final cashierId = await repo.saveUser(AppUser(
           name: 'موظف 2',
           role: UserRole.cashier,
@@ -296,27 +300,34 @@ void main() {
     });
 
     testWidgets('واجهة UsersScreen تعرض الحساب الشخصي فقط وتزيل الحقول الملغاة', (tester) async {
-      final (db, repo, engine, tmp) = await openTestRepo('users_ui_self_only');
+      late Database db;
+      late Repo repo;
+      late SyncEngine engine;
+      late Directory tmp;
+      late int ownerId;
       ProviderContainer? container;
-      try {
-        final devId = repo.requireDeviceId;
-        final ownerId = await repo.saveUser(AppUser(
+
+      await tester.runAsync(() async {
+        final opened = await openTestRepo('users_ui_self_only');
+        db = opened.$1;
+        repo = opened.$2;
+        engine = opened.$3;
+        tmp = opened.$4;
+        ownerId = await seedOwner(
+          repo,
           name: 'حسابي المالك',
           email: 'owner@keep.test',
-          role: UserRole.admin,
-          deviceId: devId,
-          isMe: true,
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-        ));
+        );
         await repo.saveUser(AppUser(
           name: 'الكاشير المخفي في القائمة',
           role: UserRole.cashier,
-          deviceId: devId,
+          deviceId: repo.requireDeviceId,
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
         ));
+      });
 
+      try {
         container = ProviderContainer(
           overrides: [
             repoProvider.overrideWithValue(repo),
@@ -367,21 +378,20 @@ void main() {
         // حفظ التعديل يؤكد بقاء البريد الأصلي غير ممسوح
         await tester.tap(find.byKey(const ValueKey('user_editor_save_btn')));
         await settle(tester);
-        expect((await repo.userById(ownerId))?.email, 'owner@keep.test');
+        final reloaded = await tester.runAsync(() => repo.userById(ownerId));
+        expect(reloaded?.email, 'owner@keep.test');
       } finally {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
         CloudControlService.instance.stop();
         engine.stop();
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+          () => Future<void>.delayed(const Duration(milliseconds: 120)),
         );
         await tester.pump(const Duration(seconds: 15));
         await tester.runAsync(() async {
           container?.dispose();
           await Future<void>.delayed(const Duration(milliseconds: 50));
-          await db.close();
+          await db.close().timeout(const Duration(seconds: 5), onTimeout: () {});
           if (await tmp.exists()) await tmp.delete(recursive: true);
         });
       }
@@ -390,28 +400,33 @@ void main() {
 
   group('المحور 1 (واجهة): القائمة الجانبية ووضع الزيارة في HomeShell', () {
     testWidgets('الضغط على اسم المستخدم بالدرج يفتح نافذة التبديل ووضع الزيارة مع الشريط الواضح', (tester) async {
-      final (db, repo, engine, tmp) = await openTestRepo('drawer_visit_ui');
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(800, 1600);
-      try {
-        final devId = repo.requireDeviceId;
-        final ownerId = await repo.saveUser(AppUser(
-          name: 'مدير المتجر',
-          role: UserRole.admin,
-          deviceId: devId,
-          isMe: true,
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-        ));
-        final cashierId = await repo.saveUser(AppUser(
+      late Database db;
+      late Repo repo;
+      late SyncEngine engine;
+      late Directory tmp;
+      late int ownerId;
+      late int cashierId;
+
+      await tester.runAsync(() async {
+        final opened = await openTestRepo('drawer_visit_ui');
+        db = opened.$1;
+        repo = opened.$2;
+        engine = opened.$3;
+        tmp = opened.$4;
+        ownerId = await seedOwner(repo, name: 'مدير المتجر');
+        cashierId = await repo.saveUser(AppUser(
           name: 'بائع المساء',
           role: UserRole.cashier,
-          deviceId: devId,
+          deviceId: repo.requireDeviceId,
           pin: '2468',
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
         ));
+      });
 
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 1600);
+      try {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
@@ -458,7 +473,8 @@ void main() {
         await settle(tester);
 
         expect(repo.isVisitMode, isTrue);
-        expect((await repo.activeShiftOperatorUser())?.id, ownerId);
+        final activeOp = await tester.runAsync(() => repo.activeShiftOperatorUser());
+        expect(activeOp?.id, ownerId);
 
         // إغلاق الدرج (النقر على الحاجز يسار الشاشة في RTL) لرؤية شريط وضع الزيارة الدائم أعلى الشاشة
         await tester.tapAt(const Offset(40, 800));
@@ -480,11 +496,12 @@ void main() {
         engine.stop();
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+          () => Future<void>.delayed(const Duration(milliseconds: 120)),
         );
         await tester.pump(const Duration(seconds: 15));
         await tester.runAsync(() async {
-          await db.close();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await db.close().timeout(const Duration(seconds: 5), onTimeout: () {});
           if (await tmp.exists()) await tmp.delete(recursive: true);
         });
       }

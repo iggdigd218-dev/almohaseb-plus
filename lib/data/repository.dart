@@ -5830,21 +5830,6 @@ class Repo {
 
     // فحص الصلاحية: يسمح للمستخدم بتعديل بياناته غير الحساسة (الاسم/PIN/وقت الدوام) فقط؛
     // وأي إضافة أو تعديل لمستخدم آخر أو تغيير للدور/الجهاز/التفعيل يتطلب جهاز المالك.
-    final isSelfUpdate = existing != null &&
-        currentOp?.id != null &&
-        existing.id == currentOp!.id;
-    final isPrivilegedMutation = existing == null ||
-        !isSelfUpdate ||
-        effective.role != existing.role ||
-        effective.active != existing.active ||
-        effective.deviceId.trim() != existing.deviceId.trim() ||
-        effective.canApplyDiscount != existing.canApplyDiscount ||
-        !mapEquals(effective.permissions, existing.permissions);
-    if (!isFirstBootstrap && isPrivilegedMutation) {
-      await _ensureOwnerDeviceForManagement();
-    }
-
-    // فرض الحد الأقصى: مستخدمان اثنان فقط لكل جهاز (بمقعد جهاز واحد دون زيادة مقاعد)
     final ownDevId = (_deviceId ?? '').trim().isNotEmpty
         ? _deviceId!.trim()
         : (await settings())['sync.deviceId']?.trim() ?? '';
@@ -5856,6 +5841,21 @@ class Repo {
         : (existing.deviceId.trim().isNotEmpty
             ? existing.deviceId.trim()
             : ownDevId);
+    final isSelfUpdate = existing != null &&
+        currentOp?.id != null &&
+        existing.id == currentOp!.id;
+    final isPrivilegedMutation = existing == null ||
+        !isSelfUpdate ||
+        effective.role != existing.role ||
+        effective.active != existing.active ||
+        (oldTargetDev != null && targetDev != oldTargetDev) ||
+        effective.canApplyDiscount != existing.canApplyDiscount ||
+        !mapEquals(effective.permissions, existing.permissions);
+    if (!isFirstBootstrap && isPrivilegedMutation) {
+      await _ensureOwnerDeviceForManagement();
+    }
+
+    // فرض الحد الأقصى: مستخدمان اثنان فقط لكل جهاز (بمقعد جهاز واحد دون زيادة مقاعد)
     if (!isFirstBootstrap &&
         (effective.id == null || oldTargetDev != targetDev)) {
       final otherDeviceAssignedUids = <int>{};

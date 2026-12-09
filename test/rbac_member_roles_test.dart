@@ -38,15 +38,14 @@ void main() {
 
   group('1. تصحيح الدور الافتراضي وإنشاء الصلاحيات (User Creation & Permissions)', () {
     test('إنشاء مستخدم كاشير يحفظ دوره صراحة وينشئ صف user_permissions مقيد', () async {
-      // ننشئ المدير أولاً كبذرة
-      final adminUser = AppUser(
+      // initSyncInfra يبذر المدير الافتراضي تلقائياً؛ نحدّث بياناته كمستخدم #1 للجهاز
+      final seedAdmin = (await repo.currentUser())!;
+      final adminId = await repo.saveUser(seedAdmin.copyWith(
         name: 'المدير العام',
         role: UserRole.admin,
         isMe: true,
-        createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
-      );
-      final adminId = await repo.saveUser(adminUser);
+      ));
       expect(adminId, isPositive);
 
       // الآن نضيف كاشير جديد بدور cashier صريح
@@ -94,13 +93,7 @@ void main() {
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );
-      // أول مستخدم بذرة مدير
-      await repo.saveUser(AppUser(
-        name: 'المدير',
-        role: UserRole.admin,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      ));
+      // initSyncInfra يبذر المدير الأول؛ نضيف الكاشير كمستخدم #2
       final cashierId = await repo.saveUser(cashier);
       await repo.setCurrentUser(cashierId);
 
@@ -236,13 +229,9 @@ void main() {
       await repo.promoteToDeputy('', deviceId: 'DEV-MEMBER-2');
 
       // محاكاة تشغيل التطبيق على جهاز الوكيل التابع (وضع عضو: is_owner = 0).
-      final agentUserId = await repo.saveUser(AppUser(
-        name: 'المدير',
-        role: UserRole.admin,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      ));
-      expect(agentUserId, isPositive);
+      // initSyncInfra بذر المدير الأول، فنضيف الوكيل كمستخدم #2 على الجهاز.
+      final seedOwner = (await repo.currentUser())!;
+      expect(seedOwner.id, isPositive);
       final deputyId = await repo.saveUser(AppUser(
         name: 'وكيل المدير',
         email: 'deputy@rbac.test',
