@@ -900,6 +900,26 @@ class AccountWorkspace {
   }
 
   // ────────────────────── استرجاع كلمة المرور بكود الإدارة ──────────────────────
+  static int _asInt(dynamic v, [int fallback = 0]) {
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v.trim()) ?? fallback;
+    return fallback;
+  }
+
+  static int _asMs(dynamic v) {
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    if (v is String) {
+      final t = v.trim();
+      final parsed = int.tryParse(t);
+      if (parsed != null) return parsed;
+      final dt = DateTime.tryParse(t);
+      if (dt != null) return dt.millisecondsSinceEpoch;
+    }
+    return 0;
+  }
+
   /// التحقق من كود الاسترجاع واعتماد كلمة المرور الجديدة رسمياً
   /// (المحور الأول: آلية كود استرجاع كلمة المرور واعتمادها رسمياً)
   static Future<PasswordResetOutcome> verifyAndConsumeResetCode({
@@ -965,7 +985,7 @@ class AccountWorkspace {
                 error: 'تم استخدام كود الاسترجاع هذا مسبقاً. اطلب كوداً جديداً من الإدارة.',
               );
             }
-            final exp = asMs(m['expires_at']);
+            final exp = _asMs(m['expires_at']);
             if (exp > 0 && now > exp) {
               return const PasswordResetOutcome(
                 success: false,
@@ -1031,7 +1051,7 @@ class AccountWorkspace {
       );
     }
 
-    final exp = asMs(codeData['expires_at']);
+    final exp = _asMs(codeData['expires_at']);
     if (exp > 0 && now > exp) {
       return const PasswordResetOutcome(
         success: false,
@@ -1039,7 +1059,7 @@ class AccountWorkspace {
       );
     }
 
-    final attempts = asInt(codeData['attempts'], 0);
+    final attempts = _asInt(codeData['attempts'], 0);
     if (attempts >= 5) {
       return const PasswordResetOutcome(
         success: false,
