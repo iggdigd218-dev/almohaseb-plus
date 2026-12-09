@@ -86,12 +86,70 @@ void main() {
     } catch (_) {}
   }
 
-  Future<void> settle(WidgetTester tester, {int cycles = 6}) async {
+  Future<ProviderContainer> warmTestContainer(Repo repo, SyncEngine engine) async {
+    final c = ProviderContainer(
+      overrides: [
+        repoProvider.overrideWithValue(repo),
+        syncEngineProvider.overrideWithValue(engine),
+        subscriptionProvider.overrideWith((ref) async => SubscriptionState.none),
+      ],
+    );
+    Future<void> warm(String label, Future<Object?> future) async {
+      try {
+        await future.timeout(const Duration(seconds: 5));
+      } catch (e) {
+        debugPrint('[axis_test] warm skipped ($label): $e');
+      }
+    }
+
+    await warm('settings', c.read(settingsProvider.future));
+    await warm('currencies', c.read(currenciesProvider.future));
+    await warm('currentUser', c.read(currentUserProvider.future));
+    await warm('activeOp', c.read(activeShiftOperatorProvider.future));
+    await warm('isOwner', c.read(isOwnerProvider.future));
+    await warm('effectivePermissions', c.read(effectivePermissionsProvider.future));
+    await warm('canManageGroup', c.read(canManageGroupProvider.future));
+    await warm('googleLinked', c.read(googleLinkedProvider.future));
+    await warm('workspaceMode', c.read(workspaceModeProvider.future));
+    await warm('deviceRole', c.read(deviceRoleProvider.future));
+    await warm('deviceUsers', c.read(deviceUsersProvider.future));
+    await warm('activeShift', c.read(activeShiftProvider.future));
+    await warm('shiftsHistory', c.read(shiftsHistoryProvider.future));
+    await warm('users', c.read(usersProvider.future));
+    await warm('devices', c.read(devicesProvider.future));
+    await warm('ownDeviceName', c.read(ownDeviceNameProvider.future));
+    await warm('ownerDisplayName', c.read(ownerDisplayNameProvider.future));
+    await warm('drawerPhoto', c.read(drawerPhotoProvider.future));
+    await warm('accounts', c.read(accountsProvider.future));
+    await warm('allAccounts', c.read(allAccountsProvider.future));
+    await warm('summary', c.read(summaryProvider.future));
+    await warm('counts', c.read(countsProvider.future));
+    await warm('notifications', c.read(notificationsProvider.future));
+    await warm('unreadCount', c.read(unreadCountProvider.future));
+    await warm('unreadChat', c.read(unreadChatProvider.future));
+    await warm('pendingItemConflicts', c.read(pendingItemConflictsProvider.future));
+    await warm('pendingRemindersCount', c.read(pendingRemindersCountProvider.future));
+    await warm('subscription', c.read(subscriptionProvider.future));
+    return c;
+  }
+
+  Future<void> settle(WidgetTester tester, {int cycles = 14}) async {
     for (var i = 0; i < cycles; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 40)),
+      );
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+  }
+
+  Future<void> waitDrawer(WidgetTester tester, {bool open = true}) async {
+    for (var i = 0; i < 40; i++) {
+      final visible = find.byType(Drawer).evaluate().isNotEmpty;
+      if (visible == open) return;
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
       );
-      await tester.pump(const Duration(milliseconds: 80));
+      await tester.pump(const Duration(milliseconds: 120));
     }
   }
 
@@ -325,20 +383,13 @@ void main() {
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
         ));
+        container = await warmTestContainer(repo, engine);
       });
 
       try {
-        container = ProviderContainer(
-          overrides: [
-            repoProvider.overrideWithValue(repo),
-            syncEngineProvider.overrideWithValue(engine),
-            subscriptionProvider.overrideWith((ref) async => SubscriptionState.none),
-          ],
-        );
-
         await tester.pumpWidget(
           UncontrolledProviderScope(
-            container: container,
+            container: container!,
             child: MaterialApp(
               locale: const Locale('ar'),
               supportedLocales: const [Locale('ar')],
@@ -406,6 +457,7 @@ void main() {
       late Directory tmp;
       late int ownerId;
       late int cashierId;
+      ProviderContainer? container;
 
       await tester.runAsync(() async {
         final opened = await openTestRepo('drawer_visit_ui');
@@ -413,7 +465,10 @@ void main() {
         repo = opened.$2;
         engine = opened.$3;
         tmp = opened.$4;
-        ownerId = await seedOwner(repo, name: 'مدير المتجر');
+        await repo.setSetting('phone', '770000000');
+        await repo.setSetting('email', 'owner@drawer.test');
+        await repo.setSetting('businessActivity', 'general');
+        ownerId = await seedOwner(repo, name: 'مدير المتجر', email: 'owner@drawer.test');
         cashierId = await repo.saveUser(AppUser(
           name: 'بائع المساء',
           role: UserRole.cashier,
@@ -422,18 +477,15 @@ void main() {
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
         ));
+        container = await warmTestContainer(repo, engine);
       });
 
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(800, 1600);
       try {
         await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              repoProvider.overrideWithValue(repo),
-              syncEngineProvider.overrideWithValue(engine),
-              subscriptionProvider.overrideWith((ref) async => SubscriptionState.none),
-            ],
+          UncontrolledProviderScope(
+            container: container!,
             child: MaterialApp(
               theme: AppTheme.light(),
               locale: const Locale('ar'),
@@ -447,6 +499,7 @@ void main() {
 
         // فتح القائمة الجانبية
         await tester.tap(find.byIcon(Icons.menu).first);
+        await waitDrawer(tester, open: true);
         await settle(tester);
 
         // الضغط على منطقة اسم المستخدم يفتح نافذة التبديل والزيارة
@@ -478,6 +531,7 @@ void main() {
 
         // إغلاق الدرج (النقر على الحاجز يسار الشاشة في RTL) لرؤية شريط وضع الزيارة الدائم أعلى الشاشة
         await tester.tapAt(const Offset(40, 800));
+        await waitDrawer(tester, open: false);
         await settle(tester);
 
         expect(find.byKey(const ValueKey('visit_mode_banner')), findsOneWidget);
@@ -500,6 +554,7 @@ void main() {
         );
         await tester.pump(const Duration(seconds: 15));
         await tester.runAsync(() async {
+          container?.dispose();
           await Future<void>.delayed(const Duration(milliseconds: 50));
           await db.close().timeout(const Duration(seconds: 5), onTimeout: () {});
           if (await tmp.exists()) await tmp.delete(recursive: true);
