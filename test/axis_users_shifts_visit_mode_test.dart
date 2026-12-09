@@ -153,6 +153,21 @@ void main() {
     }
   }
 
+  Future<void> waitForFinder(
+    WidgetTester tester,
+    Finder finder, {
+    bool present = true,
+  }) async {
+    for (var i = 0; i < 40; i++) {
+      final has = finder.evaluate().isNotEmpty;
+      if (has == present) return;
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 80));
+    }
+  }
+
   group('المحور 1: منطق الورديات، التوقيت الثانوي، ووضع الزيارة الآمن', () {
     test('تنبيه نهاية الدوام حسب الوقت معطل افتراضياً (إعداد ثانوي اختياري)', () async {
       final (db, repo, engine, tmp) = await openTestRepo('default_shift_opt_in');
@@ -413,7 +428,11 @@ void main() {
 
         // فتح محرر الحساب الشخصي والتأكد من تنظيف الحقول وحماية حساب المالك
         await tester.tap(find.byKey(ValueKey('user_self_edit_btn_$ownerId')));
-        await settle(tester);
+        await waitForFinder(
+          tester,
+          find.byKey(const ValueKey('user_editor_save_btn')),
+        );
+        await settle(tester, cycles: 6);
 
         expect(find.text('رمز PIN (اختياري)'), findsOneWidget);
         expect(find.text('موعد انتهاء الدوام (إعداد ثانوي اختياري)'), findsOneWidget);
@@ -428,6 +447,11 @@ void main() {
 
         // حفظ التعديل يؤكد بقاء البريد الأصلي غير ممسوح
         await tester.tap(find.byKey(const ValueKey('user_editor_save_btn')));
+        await waitForFinder(
+          tester,
+          find.byKey(const ValueKey('user_editor_save_btn')),
+          present: false,
+        );
         await settle(tester);
         final reloaded = await tester.runAsync(() => repo.userById(ownerId));
         expect(reloaded?.email, 'owner@keep.test');
@@ -523,14 +547,19 @@ void main() {
 
         await tester.enterText(find.byType(TextField).last, '2468');
         await tester.tap(find.text('تأكيد'));
+        await waitForFinder(
+          tester,
+          find.byKey(const ValueKey('users_switch_popup_dialog')),
+          present: false,
+        );
         await settle(tester);
 
         expect(repo.isVisitMode, isTrue);
         final activeOp = await tester.runAsync(() => repo.activeShiftOperatorUser());
         expect(activeOp?.id, ownerId);
 
-        // إغلاق الدرج (النقر على الحاجز يسار الشاشة في RTL) لرؤية شريط وضع الزيارة الدائم أعلى الشاشة
-        await tester.tapAt(const Offset(40, 800));
+        // إغلاق الدرج لرؤية شريط وضع الزيارة الدائم أعلى الشاشة
+        Navigator.of(tester.element(find.byType(Drawer))).pop();
         await waitDrawer(tester, open: false);
         await settle(tester);
 
@@ -539,6 +568,11 @@ void main() {
 
         // إنهاء وضع الزيارة من الشريط يعيد الوضع الطبيعي فوراً
         await tester.tap(find.byKey(const ValueKey('exit_visit_mode_btn')));
+        await waitForFinder(
+          tester,
+          find.byKey(const ValueKey('visit_mode_banner')),
+          present: false,
+        );
         await settle(tester);
 
         expect(repo.isVisitMode, isFalse);

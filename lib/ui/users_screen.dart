@@ -1124,49 +1124,86 @@ Future<bool> _verifyTargetUserCredentials(
   if (!requiresPassword && !requiresPin) return true;
   if (!context.mounted) return false;
 
-  final ctrl = TextEditingController();
   final verified = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(actionTitle),
+    builder: (_) => _VerifyTargetCredentialsDialog(
+      target: target,
+      actionTitle: actionTitle,
+      requiresPassword: requiresPassword,
+      requiresPin: requiresPin,
+    ),
+  );
+  return verified == true;
+}
+
+class _VerifyTargetCredentialsDialog extends StatefulWidget {
+  final AppUser target;
+  final String actionTitle;
+  final bool requiresPassword;
+  final bool requiresPin;
+
+  const _VerifyTargetCredentialsDialog({
+    required this.target,
+    required this.actionTitle,
+    required this.requiresPassword,
+    required this.requiresPin,
+  });
+
+  @override
+  State<_VerifyTargetCredentialsDialog> createState() =>
+      _VerifyTargetCredentialsDialogState();
+}
+
+class _VerifyTargetCredentialsDialogState
+    extends State<_VerifyTargetCredentialsDialog> {
+  final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.actionTitle),
       content: TextField(
-        controller: ctrl,
+        controller: _ctrl,
         obscureText: true,
         autofocus: true,
         keyboardType:
-            requiresPin ? TextInputType.number : TextInputType.text,
+            widget.requiresPin ? TextInputType.number : TextInputType.text,
         decoration: InputDecoration(
-          labelText: requiresPassword
-              ? 'أدخل كلمة مرور ${target.name}'
-              : 'أدخل رمز PIN لـ ${target.name}',
+          labelText: widget.requiresPassword
+              ? 'أدخل كلمة مرور ${widget.target.name}'
+              : 'أدخل رمز PIN لـ ${widget.target.name}',
           border: const OutlineInputBorder(),
         ),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
+          onPressed: () => Navigator.pop(context, false),
           child: const Text('إلغاء'),
         ),
         FilledButton(
           onPressed: () {
-            final raw = ctrl.text.trim();
-            final ok = requiresPassword
-                ? Security.verify(raw, target.password)
-                : Security.constantTimeEquals(raw, target.pin.trim());
+            final raw = _ctrl.text.trim();
+            final ok = widget.requiresPassword
+                ? Security.verify(raw, widget.target.password)
+                : Security.constantTimeEquals(raw, widget.target.pin.trim());
             if (!ok) {
               Sfx.reject();
-              showSnack(ctx, 'بيانات التحقق غير صحيحة', error: true);
+              showSnack(context, 'بيانات التحقق غير صحيحة', error: true);
               return;
             }
-            Navigator.pop(ctx, true);
+            Navigator.pop(context, true);
           },
           child: const Text('تأكيد'),
         ),
       ],
-    ),
-  );
-  ctrl.dispose();
-  return verified == true;
+    );
+  }
 }
 
 /// دخول في وضع الزيارة الآمن (معاينة للقراءة فقط بدون إغلاق وردية المشغّل الفعلي).
@@ -1223,7 +1260,7 @@ Future<bool> _performUserSwitchFlow(
   );
   if (!ok || !context.mounted) return false;
 
-  final notesCtrl = TextEditingController();
+  var notes = '';
   final db = await repo.database;
   final wsId = repo.requireWorkspaceId;
   final devId = repo.deviceId ?? '';
@@ -1250,10 +1287,7 @@ Future<bool> _performUserSwitchFlow(
         )
       : kDefaultCurrencies.first;
 
-  if (!context.mounted) {
-    notesCtrl.dispose();
-    return false;
-  }
+  if (!context.mounted) return false;
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
@@ -1298,7 +1332,7 @@ Future<bool> _performUserSwitchFlow(
             ),
             const SizedBox(height: 10),
             TextField(
-              controller: notesCtrl,
+              onChanged: (v) => notes = v.trim(),
               decoration: const InputDecoration(
                 labelText: 'ملاحظات التسليم (اختياري)',
                 isDense: true,
@@ -1320,8 +1354,6 @@ Future<bool> _performUserSwitchFlow(
       ],
     ),
   );
-  final notes = notesCtrl.text.trim();
-  notesCtrl.dispose();
   if (confirmed != true) return false;
 
   try {
@@ -1365,7 +1397,7 @@ Future<void> _closeCurrentShiftDialog(
   WidgetRef ref,
   CurrencyDef cur,
 ) async {
-  final notesCtrl = TextEditingController();
+  var notes = '';
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
@@ -1379,7 +1411,7 @@ Future<void> _closeCurrentShiftDialog(
           ),
           const SizedBox(height: 10),
           TextField(
-            controller: notesCtrl,
+            onChanged: (v) => notes = v.trim(),
             decoration: const InputDecoration(
               labelText: 'ملاحظات الإغلاق (اختياري)',
               border: OutlineInputBorder(),
@@ -1400,8 +1432,6 @@ Future<void> _closeCurrentShiftDialog(
       ],
     ),
   );
-  final notes = notesCtrl.text.trim();
-  notesCtrl.dispose();
   if (ok != true) return;
 
   final repo = ref.read(repoProvider);
@@ -1454,8 +1484,8 @@ Future<void> _openUserEditor(
   }
 
   if (!context.mounted) return;
-  final nameCtrl = TextEditingController(text: existing?.name ?? '');
-  final pinCtrl = TextEditingController(text: existing?.pin ?? '');
+  var name = existing?.name ?? '';
+  var pin = existing?.pin ?? '';
 
   final isOwnerAdmin = existing?.role == UserRole.admin;
   final isEditingSelf =
@@ -1527,8 +1557,9 @@ Future<void> _openUserEditor(
                     const TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
               ),
               const SizedBox(height: 12),
-              TextField(
-                controller: nameCtrl,
+              TextFormField(
+                initialValue: name,
+                onChanged: (v) => name = v,
                 decoration: const InputDecoration(
                   labelText: 'الاسم *',
                   prefixIcon: Icon(Icons.person_outline),
@@ -1579,8 +1610,9 @@ Future<void> _openUserEditor(
                     : (v) => setS(() => deviceId = v ?? ownDevId),
               ),
               const SizedBox(height: 10),
-              TextField(
-                controller: pinCtrl,
+              TextFormField(
+                initialValue: pin,
+                onChanged: (v) => pin = v,
                 keyboardType: TextInputType.number,
                 maxLength: 8,
                 decoration: const InputDecoration(
@@ -1657,7 +1689,7 @@ Future<void> _openUserEditor(
                 child: FilledButton.icon(
                   key: const ValueKey('user_editor_save_btn'),
                   onPressed: () {
-                    if (nameCtrl.text.trim().isEmpty) {
+                    if (name.trim().isEmpty) {
                       showSnack(ctx, 'يرجى إدخال اسم المستخدم', error: true);
                       return;
                     }
@@ -1677,10 +1709,8 @@ Future<void> _openUserEditor(
     ),
   );
 
-  final name = nameCtrl.text.trim();
-  final pin = pinCtrl.text.trim();
-  nameCtrl.dispose();
-  pinCtrl.dispose();
+  name = name.trim();
+  pin = pin.trim();
 
   if (saved != true || name.isEmpty) return;
 

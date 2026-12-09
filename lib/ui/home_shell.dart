@@ -4116,37 +4116,47 @@ class _Drawer extends ConsumerWidget {
                                       ),
                                     ),
                                     if (isVisitMode)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFF59E0B)
-                                              .withValues(alpha: .25),
-                                          borderRadius: BorderRadius.circular(16),
-                                          border: Border.all(
-                                            color: const Color(0xFFFCD34D),
+                                      ConstrainedBox(
+                                        constraints:
+                                            const BoxConstraints(maxWidth: 210),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2,
                                           ),
-                                        ),
-                                        child: const Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.visibility_outlined,
-                                              size: 11.5,
-                                              color: Color(0xFFFEF3C7),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFF59E0B)
+                                                .withValues(alpha: .25),
+                                            borderRadius:
+                                                BorderRadius.circular(16),
+                                            border: Border.all(
+                                              color: const Color(0xFFFCD34D),
                                             ),
-                                            SizedBox(width: 4),
-                                            Text(
-                                              'وضع الزيارة (للعرض فقط)',
-                                              style: TextStyle(
+                                          ),
+                                          child: const Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.visibility_outlined,
+                                                size: 11.5,
                                                 color: Color(0xFFFEF3C7),
-                                                fontSize: 10.5,
-                                                fontWeight: FontWeight.w800,
                                               ),
-                                            ),
-                                          ],
+                                              SizedBox(width: 4),
+                                              Flexible(
+                                                child: Text(
+                                                  'وضع الزيارة (للعرض فقط)',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: Color(0xFFFEF3C7),
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ),
                                   ],
