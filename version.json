@@ -1,1 +1,37 @@
-{"version": "3.98.85+400", "minSupported": "3.13.0", "sha256": "f5ed6ed51aedce23fdea387d5d17463eb905d2dad8d6206e39bed2ccc0da0ea6", "sha256Variants": {"arm64": "f5ed6ed51aedce23fdea387d5d17463eb905d2dad8d6206e39bed2ccc0da0ea6", "armv7": "ae64e157bc85b33d10f6a34425e2a66c537dc312b8ab0e264d1bfcb10deba8d9", "windows": "0157fe262a1dbb62bbf01841eaea4cedf11043b3affb1f3e9b1411984a8d4f7c"}, "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest", "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk", "downloads": {"android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk", "androidVariants": {"arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk", "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"}, "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"}, "downloadsMirror": {"android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.85-400/Almohaseb-Plus-arm64.apk", "androidVariants": {"arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.85-400/Almohaseb-Plus-arm64.apk", "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.85-400/nexora-armv7.apk"}, "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.85-400/NexoraSetup.exe"}, "downloadsFallbackGithub": {"android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk", "androidVariants": {"arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk", "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"}, "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"}, "publishedAt": "2026-12-09T19:49:45Z", "notes": "• اعتماد إغلاق الوردية عند تسليمها والانتقال من اسم المستخدم أعلى القائمة الجانبية وجعل التذكير بالوقت إعداداً ثانوياً اختيارياً.\n• إضافة وضع الزيارة الآمن للمعاينة فقط دون إغلاق وردية المشغّل الحالي مع حظر أي تعديل وشريط تنبيه واضح للعودة.\n• حصر كل جهاز بمستخدمَين كحد أقصى بمقعد واحد، وتقييد شاشة الحساب بالتحكم الذاتي وحماية المالك مع تبسيط الحقول.", "mirror": {"provider": "github-pages", "baseUrl": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.85-400", "reason": "github-primary"}}
+{
+  "version": "3.98.86+401",
+  "minSupported": "3.13.0",
+  "sha256": "914a2eeb8d207b298b787cb057eb452b1657d87fd35b778eb9fed22ad4e2800c",
+  "sha256Variants": {
+    "arm64": "914a2eeb8d207b298b787cb057eb452b1657d87fd35b778eb9fed22ad4e2800c",
+    "armv7": "455f82dc9c9669f3753d47c2a37ed5f420940694c627b2c8643cbf456222e959"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.86-401/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.86-401/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.86-401/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.86-401/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-09T22:07:43Z",
+  "notes": "• اعتماد إغلاق الوردية عند تسليمها والانتقال من اسم المستخدم أعلى القائمة الجانبية وجعل التذكير بالوقت إعداداً ثانوياً اختيارياً.\n• إضافة وضع الزيارة الآمن للمعاينة فقط دون إغلاق وردية المشغّل الحالي مع حظر أي تعديل وشريط تنبيه واضح للعودة.\n• حصر كل جهاز بمستخدمَين كحد أقصى بمقعد واحد، وتقييد شاشة الحساب بالتحكم الذاتي وحماية المالك مع تبسيط الحقول."
+}
