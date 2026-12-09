@@ -1,7 +1,7 @@
 name: nexora_app
 description: المحاسب بلاس — المنظومة المحاسبية المتقدمة لإدارة المستودعات المركزية وكبار الموردين
 publish_to: 'none'
-version: 3.98.82+397
+version: 3.98.83+398
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -22,6 +22,7 @@ dependencies:
   share_plus: ^10.0.2
   file_picker: ^8.1.2
   image_picker: ^1.1.2
+  image: 4.10.1
   pdf: ^3.11.1
   printing: ^5.13.2
   local_auth: ^2.3.0

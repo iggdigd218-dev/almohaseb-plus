@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/accounting.dart';
+import '../core/business_activity.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/models.dart';

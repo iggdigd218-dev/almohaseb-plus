@@ -537,10 +537,7 @@ class _State extends ConsumerState<AccountFormScreen> {
             const SizedBox(height: 8),
             Consumer(
               builder: (ctx, rref, _) {
-                final cats = rref
-                        .watch(customAccountCategoriesProvider)
-                        .valueOrNull ??
-                    const <String>[];
+                final cats = rref.watch(customAccountCategoriesProvider);
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,

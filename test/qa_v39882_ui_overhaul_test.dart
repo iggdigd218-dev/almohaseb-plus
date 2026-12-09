@@ -17,7 +17,6 @@ import 'package:nexora_app/core/theme.dart';
 import 'package:nexora_app/core/thermal_invoice_doc.dart';
 import 'package:nexora_app/data/pos_cart.dart';
 import 'package:nexora_app/data/providers.dart';
-import 'package:nexora_app/data/purchase_cart.dart';
 import 'package:nexora_app/data/repository.dart';
 import 'package:nexora_app/data/sync/sync_engine.dart';
 import 'package:nexora_app/ui/accounts_screen.dart';
@@ -65,12 +64,15 @@ Future<(Repo, Database, Directory, SyncEngine)> _openRepo(
   await AppDatabase.migrateToV26(db);
   final repo = Repo(databaseProvider: () async => db);
   await repo.initSyncInfra();
-  await repo.saveSettings({
+  final initialSettings = <String, String>{
     'orgName': 'مطعم التجربة',
     'orgAddress': 'صنعاء - شارع حدة',
     'defaultCurrency': 'YER',
     ...extraSettings,
-  });
+  };
+  for (final e in initialSettings.entries) {
+    await repo.setSetting(e.key, e.value);
+  }
   final engine = SyncEngine(repo: repo, dbProvider: () async => db);
   return (repo, db, dir, engine);
 }
@@ -95,9 +97,9 @@ Future<ProviderContainer> _warmContainer(Repo repo, SyncEngine engine) async {
     c.read(txPageProvider.future),
     c.read(reportDataProvider.future),
     c.read(accountLatestTxDatesProvider.future),
-    c.read(customAccountCategoriesProvider.future),
     c.read(countsProvider.future),
   ]);
+  c.read(customAccountCategoriesProvider);
   return c;
 }
 
@@ -155,18 +157,38 @@ void main() {
         PosDraft.electronicProviders,
         const <String>['جيب', 'جوالي', 'ون كاش', 'كريمي', 'حاسب'],
       );
-      final n1 = PosDraftNotifier('ws_test_1');
-      n1.setOrderType('takeaway');
-      n1.setPaymentMode('electronic');
-      n1.setElectronicProvider('جيب');
-      await Future<void>.delayed(const Duration(milliseconds: 80));
+      final prevWs = AppDatabase.activeWorkspaceId;
+      AppDatabase.activeWorkspaceId = 'ws_test_1';
+      try {
+        final now = DateTime(2026, 12, 8, 12, 0);
+        final n1 = PosDraftNotifier();
+        n1.addItem(
+          Item(
+            id: 1,
+            name: 'شاورما',
+            sellPrice: 1000,
+            quantity: 5,
+            createdAt: now,
+            updatedAt: now,
+          ),
+          allowNegative: true,
+        );
+        n1.setOrderType('takeaway');
+        n1.setPayment('electronic');
+        n1.setElectronicProvider('جيب');
+        expect(n1.holdCurrentDraft(), isNotNull);
+        await Future<void>.delayed(const Duration(milliseconds: 80));
 
-      final n2 = PosDraftNotifier('ws_test_1');
-      await Future<void>.delayed(const Duration(milliseconds: 80));
-      expect(n2.state.orderType, 'takeaway');
-      expect(n2.state.orderTypeLabel, 'سفري');
-      expect(n2.state.paymentMode, 'electronic');
-      expect(n2.state.electronicProvider, 'جيب');
+        final n2 = PosDraftNotifier();
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(n2.resumeDraft(0), isNotNull);
+        expect(n2.state.orderType, 'takeaway');
+        expect(n2.state.orderTypeLabel, 'سفري');
+        expect(n2.state.payment, 'electronic');
+        expect(n2.state.electronicProvider, 'جيب');
+      } finally {
+        AppDatabase.activeWorkspaceId = prevWs;
+      }
     });
 
     test('ThermalInvoiceDoc includes orderType and electronic channel cleanly', () async {
@@ -189,6 +211,8 @@ void main() {
           InvoiceLine(name: 'شاورما عربي', quantity: 3, unitPrice: 1500),
         ],
         orgName: 'مطعم الذواقة',
+        orgPhone: '777000111',
+        footer: 'شكراً لزيارتكم',
         orgAddress: 'شارع الزبيري',
         orgActivity: 'مأكولات',
       );
@@ -226,8 +250,14 @@ void main() {
 
         final txId = await repo.savePurchaseInvoice(
           supplierId: supplierId,
-          lines: [
-            (itemId: -1, itemName: 'جبن كريمي جديد', unit: 'علبة', quantity: 10, unitPrice: 400),
+          lines: const [
+            PurchaseLineInput(
+              itemId: -1,
+              name: 'جبن كريمي جديد',
+              unit: 'علبة',
+              quantity: 10,
+              buyPrice: 400,
+            ),
           ],
           pendingNewItems: [draftItem],
           currency: 'YER',
@@ -422,7 +452,7 @@ void main() {
         await tester.pumpWidget(
           _wrapApp(
             container,
-            PosScreen(onOpenDrawer: () {}),
+            const PosScreen(),
             theme: AppTheme.restaurantLight(),
           ),
         );
@@ -433,18 +463,28 @@ void main() {
         final retPos = tester.getCenter(find.byKey(const ValueKey('pos_returns_history_btn')));
         expect((menuPos.dy - retPos.dy).abs(), lessThan(8));
 
-        expect(find.byKey(const ValueKey('pos_order_type_takeaway')), findsOneWidget);
+        await tester.tap(find.text('عرض السلة (0)'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        final takeawayBtn = find.byKey(const ValueKey('pos_order_type_takeaway'));
+        expect(takeawayBtn, findsOneWidget);
         expect(find.byKey(const ValueKey('pos_order_type_dine_in')), findsOneWidget);
-        await tester.tap(find.byKey(const ValueKey('pos_order_type_takeaway')));
+        await tester.ensureVisible(takeawayBtn);
+        await tester.tap(takeawayBtn);
         await tester.pump();
         expect(container.read(posDraftProvider).orderType, 'takeaway');
 
-        await tester.tap(find.byKey(const ValueKey('pos_pay_electronic')));
+        final epayBtn = find.byKey(const ValueKey('pos_pay_electronic'));
+        await tester.ensureVisible(epayBtn);
+        await tester.tap(epayBtn);
         await tester.pump();
         for (final ch in PosDraft.electronicProviders) {
           expect(find.byKey(ValueKey('pos_elec_$ch')), findsOneWidget);
         }
-        await tester.tap(find.byKey(const ValueKey('pos_elec_كريمي')));
+        final kuraimiBtn = find.byKey(const ValueKey('pos_elec_كريمي'));
+        await tester.ensureVisible(kuraimiBtn);
+        await tester.tap(kuraimiBtn);
         await tester.pump();
         expect(container.read(posDraftProvider).electronicProvider, 'كريمي');
         expect(tester.takeException(), isNull);
@@ -487,6 +527,7 @@ void main() {
                 name: 'المالك',
                 role: UserRole.admin,
                 createdAt: now,
+                updatedAt: now,
               ),
             ),
           ),
@@ -494,13 +535,13 @@ void main() {
           currenciesProvider.overrideWith((ref) => Future.value(kDefaultCurrencies)),
           txPageProvider.overrideWith(
             (ref) => Future.value(
-              TxPage(
-                items: const [],
-                accounts: const {},
-                totals: const {},
-                count: 0,
-                itemsSummaryByTxId: const {},
-                executorByTxId: const {},
+              const TxPage(
+                items: [],
+                accounts: {},
+                inflowByCurrency: {},
+                outflowByCurrency: {},
+                itemsSummaryByTxId: {},
+                executorByTxId: {},
               ),
             ),
           ),
