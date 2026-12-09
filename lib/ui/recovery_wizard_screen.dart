@@ -12,12 +12,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/app_error_mapper.dart';
+import '../core/cloud_config.dart';
+import '../core/security.dart';
 import '../core/sfx.dart';
 import '../data/providers.dart';
 import '../data/sync/account_workspace.dart';
 import '../data/sync/firebase_auth_service.dart';
 import '../data/sync/recovery_wizard_logic.dart';
-import '../core/cloud_config.dart';
 
 class RecoveryWizardScreen extends ConsumerStatefulWidget {
   const RecoveryWizardScreen({
@@ -44,6 +45,8 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
   final _contactCtrl = TextEditingController();
   final _newPasswordCtrl = TextEditingController();
   final _confirmPasswordCtrl = TextEditingController();
+  final _supportCodeCtrl = TextEditingController();
+  bool _useSupportCode = true;
 
   int _step = 0;
   bool _busy = false;
@@ -72,6 +75,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
       _contactCtrl,
       _newPasswordCtrl,
       _confirmPasswordCtrl,
+      _supportCodeCtrl,
     ]) {
       c.dispose();
     }
@@ -93,6 +97,88 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
     final s = v.trim();
     if (s.contains('@')) return s.contains('.');
     return s.replaceAll(RegExp(r'[^0-9]'), '').length >= 7;
+  }
+
+  // ── استرجاع بكود الإدارة ──
+  Future<void> _submitSupportCode() async {
+    final id = _identifierCtrl.text.trim();
+    final code = _supportCodeCtrl.text.trim();
+    final pass = _newPasswordCtrl.text.trim();
+    final confirm = _confirmPasswordCtrl.text.trim();
+
+    if (code.length < 6) {
+      setState(() => _error = 'يرجى إدخال كود الاسترجاع المكون من 6 أرقام.');
+      return;
+    }
+    if (pass.length < 6) {
+      setState(() => _error = 'كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف.');
+      return;
+    }
+    if (pass != confirm) {
+      setState(() => _error = 'كلمتا المرور غير متطابقتين.');
+      return;
+    }
+
+    setState(() {
+      _busy = true;
+      _error = null;
+      _infoMsg = null;
+    });
+
+    try {
+      final url = await _resolveBackend();
+      final repo = ref.read(repoProvider);
+      final res = await AccountWorkspace.verifyAndConsumeResetCode(
+        backendUrl: url,
+        identifier: id,
+        code: code,
+        newPassword: pass,
+        repo: repo,
+      );
+      if (!mounted) return;
+      if (!res.success) {
+        setState(() {
+          _busy = false;
+          _error = res.error ?? 'تعذّر التحقق من كود الاسترجاع.';
+        });
+        Sfx.error();
+        return;
+      }
+
+      try {
+        final newHash = Security.hash(pass);
+        await repo.setSetting('password_hash', newHash);
+        if (res.workspaceId.isNotEmpty) {
+          await AccountWorkspace.updateLocalWorkspacePasswordCache(
+            workspaceId: res.workspaceId,
+            newHash: newHash,
+            repo: repo,
+          );
+          await repo.setSetting('cloudWorkspaceId', res.workspaceId);
+        }
+        if (res.ownerEmail.isNotEmpty) {
+          await repo.setSetting('account.email', res.ownerEmail);
+        }
+      } catch (_) {}
+
+      Sfx.success();
+      setState(() {
+        _busy = false;
+        _infoMsg = 'تم اعتماد كلمة المرور بنجاح ✓ جارٍ تحويلك لتسجيل الدخول...';
+      });
+
+      await Future<void>.delayed(const Duration(milliseconds: 1400));
+      if (mounted) {
+        Navigator.of(context).pop(true);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = AppErrorMapper.toUserFriendlyMessage(e);
+      });
+      Sfx.error();
+    }
   }
 
   // ── الصفحة 1: تحديد الحساب ──
@@ -362,19 +448,88 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
           key: const ValueKey('step0'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('١) تحديد الحساب', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            const Text('أدخل البريد الإلكتروني أو رقم الهاتف المسجل للمنشأة.'),
+            Row(
+              children: [
+                Expanded(
+                  child: FilterChip(
+                    avatar: const Icon(Icons.key_rounded, size: 16),
+                    label: const Text('كود الاسترجاع من الإدارة'),
+                    selected: _useSupportCode,
+                    onSelected: (s) => setState(() {
+                      _useSupportCode = true;
+                      _error = null;
+                    }),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilterChip(
+                    avatar: const Icon(Icons.quiz_outlined, size: 16),
+                    label: const Text('معالج الأسئلة الذكي'),
+                    selected: !_useSupportCode,
+                    onSelected: (s) => setState(() {
+                      _useSupportCode = false;
+                      _error = null;
+                    }),
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 16),
-            _field(
-              controller: _identifierCtrl,
-              label: 'البريد الإلكتروني أو رقم الهاتف',
-              hint: 'name@example.com أو 77xxxxxxx',
-            ),
-            FilledButton(
-              onPressed: _busy ? null : _submitIdentifier,
-              child: Text(_busy ? 'جارٍ التحقق…' : 'تحقق من الحساب'),
-            ),
+            if (_useSupportCode) ...[
+              const Text(
+                'أدخل كود الاسترجاع المكون من 6 أرقام والمزود لك من إدارة النظام والدعم الفني لتعيين كلمة مرورك الجديدة بنفسك.',
+                style: TextStyle(fontSize: 12.5, color: Colors.black87, height: 1.45),
+              ),
+              const SizedBox(height: 14),
+              _field(
+                controller: _identifierCtrl,
+                label: 'البريد أو الهاتف أو معرّف المنشأة',
+                hint: 'name@example.com أو 77xxxxxxx أو WS-XXXX',
+              ),
+              _field(
+                controller: _supportCodeCtrl,
+                label: 'كود الاسترجاع (6 أرقام) *',
+                hint: '123456',
+                type: TextInputType.number,
+              ),
+              _field(
+                controller: _newPasswordCtrl,
+                label: 'كلمة المرور الجديدة *',
+                password: true,
+                hint: '6 أحرف على الأقل',
+              ),
+              _field(
+                controller: _confirmPasswordCtrl,
+                label: 'تأكيد كلمة المرور الجديدة *',
+                password: true,
+              ),
+              FilledButton.icon(
+                onPressed: _busy ? null : _submitSupportCode,
+                icon: _busy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Icon(Icons.check_circle_outline, size: 18),
+                label: Text(_busy ? 'جارٍ التحقق والاعتماد...' : 'اعتماد كلمة المرور والدخول'),
+              ),
+            ] else ...[
+              Text('١) تحديد الحساب', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 8),
+              const Text('أدخل البريد الإلكتروني أو رقم الهاتف المسجل للمنشأة.'),
+              const SizedBox(height: 16),
+              _field(
+                controller: _identifierCtrl,
+                label: 'البريد الإلكتروني أو رقم الهاتف',
+                hint: 'name@example.com أو 77xxxxxxx',
+              ),
+              FilledButton(
+                onPressed: _busy ? null : _submitIdentifier,
+                child: Text(_busy ? 'جارٍ التحقق…' : 'تحقق من الحساب'),
+              ),
+            ],
           ],
         );
 

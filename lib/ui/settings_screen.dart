@@ -16,6 +16,7 @@ import '../core/theme.dart';
 import '../data/daily_harvest_service.dart';
 import '../data/providers.dart';
 import '../data/repository.dart';
+import '../data/sync/account_workspace.dart';
 import '../data/sync/auto_backup.dart';
 import '../data/sync/cloud_join.dart';
 import '../data/sync/device_id.dart';
@@ -937,6 +938,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                         bump(ref);
                                       },
                               ),
+                              const Divider(height: 1),
+                              ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: const Icon(Icons.password_rounded, color: Color(0xFF0284C7)),
+                                title: const Text('تغيير كلمة مرور الحساب', style: TextStyle(fontWeight: FontWeight.w700)),
+                                subtitle: const Text('تحديث كلمة المرور لحسابك في السحابة والقاعدة المحلية'),
+                                trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
+                                onTap: () => _showChangePasswordDialog(context),
+                              ),
                             ],
                           ),
                           // (3.70 — المرحلة 3) النسخ الاحتياطي التلقائي المجدول:
@@ -1496,6 +1506,314 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ]
           : children,
     );
+  }
+
+  Future<void> _showChangePasswordDialog(BuildContext context) async {
+    final currentCtrl = TextEditingController();
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    bool obscureCurrent = true;
+    bool obscureNew = true;
+    bool obscureConfirm = true;
+    bool saving = false;
+    String? errMsg;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDState) => AlertDialog(
+          titlePadding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+          contentPadding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+          title: const Row(
+            children: [
+              Icon(Icons.lock_reset_rounded, color: Color(0xFF0284C7), size: 22),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'تغيير كلمة مرور الحساب',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 340,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'أدخل كلمة المرور الحالية لتأكيد هويتك، ثم حدد كلمة المرور الجديدة.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: Colors.black54,
+                      height: 1.45,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: currentCtrl,
+                    obscureText: obscureCurrent,
+                    enabled: !saving,
+                    textDirection: TextDirection.ltr,
+                    decoration: InputDecoration(
+                      labelText: 'كلمة المرور الحالية *',
+                      prefixIcon:
+                          const Icon(Icons.lock_outline_rounded, size: 19),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscureCurrent
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                          size: 19,
+                        ),
+                        onPressed: () =>
+                            setDState(() => obscureCurrent = !obscureCurrent),
+                      ),
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: newCtrl,
+                    obscureText: obscureNew,
+                    enabled: !saving,
+                    textDirection: TextDirection.ltr,
+                    decoration: InputDecoration(
+                      labelText: 'كلمة المرور الجديدة *',
+                      hintText: '6 أحرف على الأقل',
+                      prefixIcon: const Icon(Icons.key_rounded, size: 19),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscureNew
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                          size: 19,
+                        ),
+                        onPressed: () =>
+                            setDState(() => obscureNew = !obscureNew),
+                      ),
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: confirmCtrl,
+                    obscureText: obscureConfirm,
+                    enabled: !saving,
+                    textDirection: TextDirection.ltr,
+                    decoration: InputDecoration(
+                      labelText: 'تأكيد كلمة المرور الجديدة *',
+                      prefixIcon:
+                          const Icon(Icons.verified_user_outlined, size: 19),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscureConfirm
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                          size: 19,
+                        ),
+                        onPressed: () =>
+                            setDState(() => obscureConfirm = !obscureConfirm),
+                      ),
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  if (errMsg != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      errMsg!,
+                      style: const TextStyle(
+                        color: Color(0xFFDC2626),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton.icon(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final cur = currentCtrl.text.trim();
+                      final p1 = newCtrl.text.trim();
+                      final p2 = confirmCtrl.text.trim();
+                      if (cur.isEmpty) {
+                        setDState(
+                            () => errMsg = 'يرجى إدخال كلمة المرور الحالية.');
+                        return;
+                      }
+                      if (p1.length < 6) {
+                        setDState(() => errMsg =
+                            'كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف.');
+                        return;
+                      }
+                      if (p1 == cur) {
+                        setDState(() => errMsg =
+                            'كلمة المرور الجديدة يجب أن تختلف عن كلمة المرور الحالية.');
+                        return;
+                      }
+                      if (p1 != p2) {
+                        setDState(
+                            () => errMsg = 'كلمتا المرور الجديدتان غير متطابقتين.');
+                        return;
+                      }
+                      setDState(() {
+                        saving = true;
+                        errMsg = null;
+                      });
+
+                      try {
+                        final repo = ref.read(repoProvider);
+                        final st = await repo.settings();
+                        final wsId = (st['cloudWorkspaceId'] ??
+                                st['workspaceId'] ??
+                                repo.requireWorkspaceId)
+                            .trim();
+                        final localHash = (st['password_hash'] ?? '').trim();
+                        final cloudUrl =
+                            effectiveBackendUrl(st['cloudBackendUrl']);
+                        final email = (st['account.email'] ??
+                                st['email'] ??
+                                st['managerEmail'] ??
+                                '')
+                            .trim()
+                            .toLowerCase();
+                        final phone =
+                            (st['account.phone'] ?? st['phone'] ?? '').trim();
+                        final emailOrPhone =
+                            email.isNotEmpty ? email : phone;
+
+                        var valid = false;
+                        bool? localWsCheck;
+                        if (localHash.isNotEmpty) {
+                          valid = Security.verify(cur, localHash);
+                        } else if (wsId.isNotEmpty && wsId != 'default') {
+                          localWsCheck = await AccountWorkspace
+                              .verifyLocalWorkspacePassword(wsId, cur);
+                          if (localWsCheck == true) {
+                            valid = true;
+                          }
+                        }
+
+                        if (!valid && cloudUrl.isNotEmpty && emailOrPhone.isNotEmpty) {
+                          final cloudCheck = await AccountWorkspace
+                              .verifyWorkspacePasswordInCloud(
+                            backendUrl: cloudUrl,
+                            emailOrPhone: emailOrPhone,
+                            password: cur,
+                          );
+                          if (cloudCheck != null) valid = true;
+                        }
+
+                        final authEmail = email.contains('@')
+                            ? email
+                            : (phone.isNotEmpty
+                                ? AccountWorkspace.internalEmailForPhone(phone)
+                                : '');
+                        if (!valid && authEmail.isNotEmpty) {
+                          try {
+                            await FirebaseAuthRest.signInWithEmailPassword(
+                              email: authEmail,
+                              password: cur,
+                            );
+                            valid = true;
+                          } catch (_) {}
+                        }
+
+                        // إذا لم يكن هناك أي كلمة مرور مضبوطة لا محلياً ولا سحابياً (حساب محلي بكر)
+                        if (!valid &&
+                            localHash.isEmpty &&
+                            localWsCheck == null &&
+                            cloudUrl.isEmpty) {
+                          valid = true;
+                        }
+
+                        if (!valid) {
+                          setDState(() {
+                            saving = false;
+                            errMsg =
+                                'كلمة المرور الحالية غير صحيحة. يرجى التأكد وإعادة المحاولة.';
+                          });
+                          Sfx.error();
+                          return;
+                        }
+
+                        final newHash = Security.hash(p1);
+                        await repo.setSetting('password_hash', newHash);
+                        if (wsId.isNotEmpty && wsId != 'default') {
+                          await AccountWorkspace.updateLocalWorkspacePasswordCache(
+                            workspaceId: wsId,
+                            newHash: newHash,
+                            repo: repo,
+                          );
+                        }
+
+                        if (cloudUrl.isNotEmpty &&
+                            wsId.isNotEmpty &&
+                            wsId != 'default') {
+                          await AccountWorkspace.applyRecoveredPassword(
+                            backendUrl: cloudUrl,
+                            workspaceId: wsId,
+                            newPassword: p1,
+                            phone: phone,
+                            email: email,
+                          );
+                        }
+
+                        try {
+                          await FirebaseAuthRest.updateAccountPassword(
+                            newPassword: p1,
+                            email: authEmail,
+                            currentPassword: cur,
+                          );
+                        } catch (_) {}
+
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        Sfx.success();
+                        if (context.mounted) {
+                          showSnack(context, 'تم تغيير كلمة المرور بنجاح ✓');
+                        }
+                      } catch (e) {
+                        setDState(() {
+                          saving = false;
+                          errMsg = 'حدث خطأ أثناء تغيير كلمة المرور: $e';
+                        });
+                        Sfx.error();
+                      }
+                    },
+              icon: saving
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.check_circle_outline, size: 16),
+              label: Text(saving ? 'جارٍ الحفظ...' : 'حفظ التغييرات'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      currentCtrl.dispose();
+      newCtrl.dispose();
+      confirmCtrl.dispose();
+    });
   }
 }
 
