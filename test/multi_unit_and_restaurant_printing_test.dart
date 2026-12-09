@@ -269,7 +269,7 @@ void main() {
         from: now.subtract(const Duration(minutes: 5)),
         to: now.add(const Duration(minutes: 5)),
       );
-      expect(summary.totalCost, greaterThanOrEqualTo(1200 - 1e-6));
+      expect((summary['totalCost'] as num).toDouble(), greaterThanOrEqualTo(1200 - 1e-6));
 
       // 2) التاجر يغيّر معامل الباكت من 12 إلى 24 وسعره إلى 3200
       await repo.saveItem(
@@ -282,7 +282,6 @@ void main() {
               barcode: '629400004012',
             ),
           ],
-          updatedAt: now.add(const Duration(minutes: 1)),
         ),
       );
 
@@ -530,7 +529,7 @@ void main() {
         createdAt: now,
         updatedAt: now,
       );
-      final lines = const <InvoiceLine>[
+      const lines = <InvoiceLine>[
         InvoiceLine(itemId: 10, name: 'كباب مشوي', unit: 'حبة', quantity: 1, unitPrice: 3000),
         InvoiceLine(itemId: 11, name: 'عصير ليمون بالنعناع', unit: 'حبة', quantity: 1, unitPrice: 600),
       ];

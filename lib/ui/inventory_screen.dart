@@ -5319,7 +5319,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
     };
     var code = await ref
         .read(repoProvider)
-        .generateUniqueItemBarcode(excludeItemId: widget.item?.id);
+        .generateUniqueItemBarcode();
     var tries = 0;
     while (localUsed.contains(code.toLowerCase()) && tries < 20) {
       tries++;

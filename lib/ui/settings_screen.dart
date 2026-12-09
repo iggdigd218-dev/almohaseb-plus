@@ -1030,11 +1030,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             ),
                             const SizedBox(height: 12),
                           ],
-                          _Collapsible(
+                          const _Collapsible(
                             title: 'إشعارات المبيعات والورديات وجاهزية الخلفية',
                             icon: Icons.notifications_active_outlined,
-                            color: const Color(0xFF0284C7),
-                            children: const [_DailyAndShiftNotificationsSection()],
+                            color: Color(0xFF0284C7),
+                            children: [_DailyAndShiftNotificationsSection()],
                           ),
                           const SizedBox(height: 18),
                           // (الزر العائم) أندرويد فقط: فقاعة الاستعلام والبيع
@@ -3116,8 +3116,8 @@ class _OsReadinessRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final okColor = const Color(0xFF059669);
-    final warnColor = const Color(0xFFD97706);
+    const okColor = Color(0xFF059669);
+    const warnColor = Color(0xFFD97706);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(

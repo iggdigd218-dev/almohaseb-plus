@@ -596,6 +596,9 @@ class PosDraftNotifier extends StateNotifier<PosDraft> {
     return held;
   }
 
+  /// قائمة الفواتير المعلقة.
+  List<PosDraft> get heldDrafts => getHeldDrafts();
+
   /// يعيد قائمة الفواتير المعلقة.
   List<PosDraft> getHeldDrafts() {
     if (_heldDrafts.isEmpty && _ref != null) {
