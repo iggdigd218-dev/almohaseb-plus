@@ -250,18 +250,14 @@ void main() {
           );
           await _pumpRealAsync(tester);
 
-          // المتطلب 5: وجود بادج التصفية الموحد + أيقونة البحث المصغرة + زر (+) بدون نص
+          // قائمة الثلاث نقاط (⋮) + شريط التصنيفات المدمج وإلغاء زر (+) المستقل
           expect(
-            find.byKey(const ValueKey('accounts_unified_filter_badge')),
-            findsOneWidget,
-          );
-          expect(
-            find.byKey(const ValueKey('accounts_search_icon_badge')),
+            find.byKey(const ValueKey('accounts_more_menu_btn')),
             findsOneWidget,
           );
           expect(
             find.byKey(const ValueKey('accounts_add_btn')),
-            findsOneWidget,
+            findsNothing,
           );
           expect(find.text('حساب جديد'), findsNothing);
 
@@ -302,11 +298,15 @@ void main() {
             isTrue,
           );
 
-          // النقر على أيقونة البحث يمدد حقل النص
+          // فتح البحث من قائمة الثلاث نقاط (⋮) يمدد حقل النص
           await tester.tap(
-            find.byKey(const ValueKey('accounts_search_icon_badge')),
+            find.byKey(const ValueKey('accounts_more_menu_btn')),
           );
           await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+          await tester.tap(find.text('بحث'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
           expect(
             find.byKey(const ValueKey('accounts_search_field')),
             findsOneWidget,

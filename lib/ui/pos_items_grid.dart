@@ -172,10 +172,55 @@ class PosItemTile extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // 1) منطقة الصورة أو الأيقونة الملونة تملأ صدر البطاقة بالكامل (حجم كبير وواضح).
+                  // 1) منطقة الصورة أو الأيقونة الملونة تملأ صدر البطاقة بالكامل (حجم كبير وواضح)
+                  // مع إظهار رقم الصنف (PLU / رقم الصنف) في الزاوية السفلية اليمنى بوضوح دون تداخل.
                   Expanded(
                     flex: 7,
-                    child: _buildThumb(context),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        _buildThumb(context),
+                        if ((item.plu ?? item.id) != null)
+                          Positioned(
+                            bottom: 4,
+                            right: 4,
+                            child: Container(
+                              key: ValueKey('pos_item_number_${item.id ?? item.plu}'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: PosItemTile.hasDisplayableImage(item)
+                                    ? Colors.black.withValues(alpha: 0.65)
+                                    : (dark
+                                        ? Colors.black.withValues(alpha: 0.45)
+                                        : Colors.white.withValues(alpha: 0.92)),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: PosItemTile.hasDisplayableImage(item)
+                                      ? Colors.white.withValues(alpha: 0.28)
+                                      : _resolvedTone
+                                          .foregroundOf(context)
+                                          .withValues(alpha: 0.35),
+                                  width: 0.7,
+                                ),
+                              ),
+                              child: Text(
+                                '${item.plu ?? item.id}',
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w900,
+                                  height: 1.1,
+                                  color: PosItemTile.hasDisplayableImage(item)
+                                      ? Colors.white
+                                      : _resolvedTone.foregroundOf(context),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                   // 2) تفاصيل الصنف المدمجة أسفل الصورة مباشرة دون فراغات مهدرة.
                   Padding(
@@ -276,17 +321,17 @@ class PosItemTile extends StatelessWidget {
                       child: inCart > 0
                           ? Text(
                               Fmt.money(inCart),
-                              style: const TextStyle(
-                                color: Colors.white,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.onPrimary,
                                 fontWeight: FontWeight.w900,
                                 fontSize: 10.5,
                                 height: 1.0,
                               ),
                             )
-                          : const Icon(
+                          : Icon(
                               Icons.add_rounded,
                               size: 13,
-                              color: Colors.white,
+                              color: Theme.of(context).colorScheme.onPrimary,
                             ),
                     ),
                   ),
@@ -474,8 +519,7 @@ class RestaurantPosItemsGrid extends StatelessWidget {
                     children: [
                       Center(
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 8),
+                          padding: const EdgeInsets.fromLTRB(6, 10, 6, 18),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -494,16 +538,16 @@ class RestaurantPosItemsGrid extends StatelessWidget {
                                       : kRestaurantText,
                                 ),
                               ),
-                              const SizedBox(height: 6),
+                              const SizedBox(height: 5),
                               FittedBox(
                                 fit: BoxFit.scaleDown,
                                 child: Text(
                                   '${Fmt.money(price)} $symbol',
                                   style: TextStyle(
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w900,
                                     fontSize: cross >= 5 ? 12.0 : 11.5,
                                     color: dark
-                                        ? const Color(0xFFFDBA74)
+                                        ? kRestaurantPrimaryLight
                                         : kRestaurantPrimaryDark,
                                   ),
                                 ),
@@ -512,6 +556,35 @@ class RestaurantPosItemsGrid extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if ((item.plu ?? item.id) != null)
+                        Positioned(
+                          bottom: 3,
+                          right: 4,
+                          child: Container(
+                            key: ValueKey('pos_item_number_${item.id ?? item.plu}'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: dark
+                                  ? Colors.white.withValues(alpha: 0.12)
+                                  : kRestaurantChipWarm.withValues(alpha: 0.9),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              '${item.plu ?? item.id}',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w900,
+                                height: 1.1,
+                                color: dark
+                                    ? const Color(0xFFFDE68A)
+                                    : kRestaurantPrimaryDark,
+                              ),
+                            ),
+                          ),
+                        ),
                       if (inCart > 0)
                         PositionedDirectional(
                           top: 4,
@@ -532,8 +605,8 @@ class RestaurantPosItemsGrid extends StatelessWidget {
                             alignment: Alignment.center,
                             child: Text(
                               Fmt.money(inCart),
-                              style: const TextStyle(
-                                color: Colors.white,
+                              style: TextStyle(
+                                color: dark ? Colors.black : kRestaurantOnPrimary,
                                 fontWeight: FontWeight.w900,
                                 fontSize: 10.5,
                                 height: 1.0,

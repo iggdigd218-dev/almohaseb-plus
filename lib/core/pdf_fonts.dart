@@ -109,9 +109,12 @@ class PdfFonts {
         // 3. المحارف التي يفتقدها الخط المضمّن أو محرك pdf فيرسمها مربعاً «⍰»:
         //    حرف الاستبدال، ومؤشر «⍰» U+2370، ومحددات التنويع، ومنطقة الاستخدام
         //    الخاص، والإيموجي/كل ما هو خارج المستوى الأساسي (BMP).
+        .replaceAll('→', ' - ')
+        .replaceAll('←', ' - ')
+        // إزالة كافة الرموز التعبيرية والأيقونات الهندسية غير المدعومة في خط NotoNaskhArabic لمنع ظهور ☒
         .replaceAll(
-          RegExp('[\u2370\uFE00-\uFE0F\uFFFD\uE000-\uF8FF'
-              '\u{10000}-\u{10FFFF}]', unicode: true),
+          RegExp('[\u2190-\u21FF\u2300-\u23FF\u25A0-\u27BF\u2B00-\u2BFF'
+              '\uFE00-\uFE0F\uFFFD\uE000-\uF8FF\u{10000}-\u{10FFFF}]', unicode: true),
           '',
         )
         .replaceAll(RegExp(r'[ \t]{2,}'), ' ')

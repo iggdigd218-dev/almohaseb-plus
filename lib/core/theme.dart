@@ -66,8 +66,8 @@ class AppColors {
   static const dViolet = Color(0xFFA78BFA);
   static const dVioletSoft = Color(0xFF2E1065);
 
-  static const dRestaurantPrimary = Color(0xFFFB923C);
-  static const dRestaurantPrimarySoft = Color(0xFF431407);
+  static const dRestaurantPrimary = Color(0xFFF59E0B);
+  static const dRestaurantPrimarySoft = Color(0xFF451A03);
 
   static bool isRestaurantTheme(BuildContext c) {
     final p = Theme.of(c).colorScheme.primary;
@@ -270,7 +270,7 @@ class AppTheme {
         : (dark ? AppColors.dPrimarySoft : AppColors.primarySoft);
     final bg = dark
         ? AppColors.dBg
-        : (restaurant ? Colors.white : AppColors.bg);
+        : (restaurant ? kRestaurantSurfaceWarm : AppColors.bg);
     final surface = dark
         ? AppColors.dSurface
         : (restaurant ? Colors.white : AppColors.surface);
@@ -296,7 +296,7 @@ class AppTheme {
       brightness: dark ? Brightness.dark : Brightness.light,
     ).copyWith(
       primary: primary,
-      onPrimary: dark ? AppColors.dBg : Colors.white,
+      onPrimary: dark ? AppColors.dBg : (restaurant ? kRestaurantOnPrimary : Colors.white),
       primaryContainer: primarySoft,
       onPrimaryContainer: dark ? AppColors.dText : text,
       surface: surface,
@@ -426,7 +426,7 @@ class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: primary,
-          foregroundColor: dark ? AppColors.dBg : Colors.white,
+          foregroundColor: scheme.onPrimary,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadius.button),
@@ -463,8 +463,14 @@ class AppTheme {
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         backgroundColor: primary,
-        foregroundColor: dark ? AppColors.dBg : Colors.white,
+        foregroundColor: scheme.onPrimary,
         elevation: 2,
+      ),
+      dropdownMenuTheme: DropdownMenuThemeData(
+        menuStyle: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(surface),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+        ),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: surface2,

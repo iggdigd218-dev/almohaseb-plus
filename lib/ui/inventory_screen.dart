@@ -5146,11 +5146,35 @@ Future<void> openItemForm(
   ).then((_) => bump(ref));
 }
 
+/// يفتح نموذج صنف جديد بصيغة مسودة مؤقتة لشاشة المشتريات دون حفظه في قاعدة البيانات
+/// إلا بعد تأكيد وحفظ فاتورة المشتريات نهائياً.
+Future<Item?> openDraftItemForm(
+  BuildContext context,
+  WidgetRef ref, {
+  int? categoryId,
+  int? sectionId,
+}) {
+  return showDialog<Item?>(
+    context: context,
+    builder: (_) => _ItemForm(
+      presetCategoryId: categoryId,
+      presetSectionId: sectionId,
+      draftOnly: true,
+    ),
+  );
+}
+
 class _ItemForm extends ConsumerStatefulWidget {
   final Item? item;
   final int? presetSectionId;
   final int? presetCategoryId;
-  const _ItemForm({this.item, this.presetCategoryId, this.presetSectionId});
+  final bool draftOnly;
+  const _ItemForm({
+    this.item,
+    this.presetCategoryId,
+    this.presetSectionId,
+    this.draftOnly = false,
+  });
 
   @override
   ConsumerState<_ItemForm> createState() => _ItemFormState();
@@ -5313,8 +5337,10 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
         showSnack(context, 'سعر الشراء لا يمكن أن يكون سالباً', error: true);
         return;
       }
-      final qVal = Fmt.parseAmount(_qty.text);
-      if (_qty.text.trim().isEmpty || qVal == null) {
+      final qVal = _qty.text.trim().isEmpty && widget.draftOnly
+          ? 1.0
+          : Fmt.parseAmount(_qty.text);
+      if ((!widget.draftOnly && _qty.text.trim().isEmpty) || qVal == null) {
         setState(() => _error = 'الكمية مطلوبة');
         showSnack(
           context,
@@ -5391,6 +5417,15 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
           : (category?.name ?? 'عام'),
       notes: _notes.text.trim(),
     );
+    if (widget.draftOnly) {
+      final tempId = -DateTime.now().microsecondsSinceEpoch;
+      final draftItem = it.copyWith(id: tempId);
+      if (mounted) {
+        setState(() => _saving = false);
+        Navigator.pop<Item?>(context, draftItem);
+      }
+      return;
+    }
     try {
       await repo.saveItem(it, enforceMinBarcodeLength: !isRestaurant);
       bump(ref);
@@ -5427,9 +5462,9 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
             )
           : await ImagePicker().pickImage(
               source: source,
-              maxWidth: 350,
-              maxHeight: 350,
-              imageQuality: 80,
+              maxWidth: 1200,
+              maxHeight: 1200,
+              imageQuality: 95,
             );
       if (picked == null || !mounted) return;
       final croppedPath = await showImageCropDialog(

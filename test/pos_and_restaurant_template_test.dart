@@ -545,16 +545,17 @@ void main() {
       expect(commercial.read(restaurantAccountingModeProvider), isTrue);
     });
 
-    test('THEME-01 ثيم مأكولات يحمل الألوان المعتمدة وخلفية بيضاء ناصعة', () {
+    test('THEME-01 ثيم مأكولات يحمل الهوية الذهبية البرتقالية وتباين النصوص العالي', () {
       final theme = AppTheme.restaurantLight();
-      expect(theme.scaffoldBackgroundColor, Colors.white);
+      expect(theme.scaffoldBackgroundColor, kRestaurantSurfaceWarm);
       expect(theme.colorScheme.primary, kRestaurantPrimary);
-      expect(kRestaurantPrimary, const Color(0xFFD95D1E));
-      expect(kRestaurantPrimaryDark, const Color(0xFFB44712));
-      expect(kRestaurantPrimarySoft, const Color(0xFFFFF3EC));
+      expect(theme.colorScheme.onPrimary, kRestaurantOnPrimary);
+      expect(kRestaurantPrimary, const Color(0xFFF39C12));
+      expect(kRestaurantPrimaryDark, const Color(0xFFB45309));
+      expect(kRestaurantPrimarySoft, const Color(0xFFFFF7ED));
       expect(kRestaurantText, const Color(0xFF18181B));
-      expect(kRestaurantTextSecondary, const Color(0xFF64748B));
-      expect(kRestaurantBorder, const Color(0xFFE5E7EB));
+      expect(kRestaurantTextSecondary, const Color(0xFF57534E));
+      expect(kRestaurantBorder, const Color(0xFFE7DFD3));
     });
 
     test('DRAWER-01 حجب الشاشات المحاسبية البحتة في وضع مأكولات البسيط وإعادتها عند التفعيل', () {

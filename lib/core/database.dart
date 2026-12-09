@@ -2355,7 +2355,7 @@ class AppDatabase {
   }
 
   /// أول رقم PLU متاح (MAX الحالي + 1) مقيداً بـ workspace_id الفعّال — لا يُعاد استخدام رقم محذوف أبداً.
-  static Future<int> nextPlu(Database db, {String? workspaceId}) async {
+  static Future<int> nextPlu(DatabaseExecutor db, {String? workspaceId}) async {
     try {
       final rawWs = (workspaceId ?? _activeWorkspaceId).trim();
       final effectiveWs = rawWs.isEmpty ? defaultWorkspaceIdConst : rawWs;

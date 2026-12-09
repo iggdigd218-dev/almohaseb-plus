@@ -193,7 +193,7 @@ class _State extends ConsumerState<AccountFormScreen> {
         whatsapp: Fmt.phoneDigits(_phone.text),
         address: _address.text.trim(),
         notes: _notes.text.trim(),
-        category: widget.existing?.category ?? '',
+        category: _category.text.trim(),
         creditLimit: limit,
         tags: _tags.text
             .split(RegExp('[,،]'))
@@ -534,6 +534,60 @@ class _State extends ConsumerState<AccountFormScreen> {
                 ),
               ],
             ),
+            const SizedBox(height: 8),
+            Consumer(
+              builder: (ctx, rref, _) {
+                final cats = rref
+                        .watch(customAccountCategoriesProvider)
+                        .valueOrNull ??
+                    const <String>[];
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: _category,
+                      style: const TextStyle(fontSize: 13.5),
+                      decoration: const InputDecoration(
+                        labelText: 'تصنيف الحساب (اختياري)',
+                        hintText: 'مثال: كبار العملاء، موزعون…',
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 10,
+                        ),
+                      ),
+                    ),
+                    if (cats.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final c in cats)
+                              Padding(
+                                padding:
+                                    const EdgeInsetsDirectional.only(end: 6),
+                                child: ChoiceChip(
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text(
+                                    c,
+                                    style: const TextStyle(fontSize: 11.5),
+                                  ),
+                                  selected: _category.text.trim() == c,
+                                  onSelected: (sel) => setState(
+                                    () => _category.text = sel ? c : '',
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
+            ),
             const SizedBox(height: 12),
 
             SizedBox(
@@ -579,17 +633,17 @@ class _State extends ConsumerState<AccountFormScreen> {
                     ),
                     child: Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.person_add_alt_1_rounded,
-                          color: Colors.white,
+                          color: Theme.of(context).colorScheme.onPrimary,
                           size: 18,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
                             _isEdit ? 'تعديل حساب' : 'حساب جديد',
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.onPrimary,
                               fontSize: 15,
                               fontWeight: FontWeight.w800,
                             ),
@@ -604,9 +658,9 @@ class _State extends ConsumerState<AccountFormScreen> {
                             minHeight: 32,
                           ),
                           padding: EdgeInsets.zero,
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.close_rounded,
-                            color: Colors.white,
+                            color: Theme.of(context).colorScheme.onPrimary,
                             size: 20,
                           ),
                           onPressed: () => Navigator.of(context).maybePop(),

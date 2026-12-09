@@ -12082,14 +12082,23 @@ class Repo {
     String notes = '',
     bool updateItemCost = true,
     bool updateItemSellPrice = false,
+    List<Item> pendingNewItems = const <Item>[],
   }) async {
     await _ensureCan('add_tx');
     if (lines.isEmpty) {
       throw StateError('أضف صنفاً واحداً على الأقل لفاتورة المشتريات.');
     }
+    final pendingByTempId = <int, Item>{
+      for (final p in pendingNewItems)
+        if (p.id != null && p.id! < 0) p.id!: p,
+    };
+    final usedPendingTempIds = <int>{};
     for (final l in lines) {
       if (l.itemId <= 0) {
-        throw StateError('معرّف الصنف غير صالح.');
+        if (!pendingByTempId.containsKey(l.itemId)) {
+          throw StateError('معرّف الصنف غير صالح.');
+        }
+        usedPendingTempIds.add(l.itemId);
       }
       if (!l.quantity.isFinite || l.quantity <= 0) {
         throw StateError('كمية الصنف «${l.name}» يجب أن تكون أكبر من صفر.');
@@ -12125,9 +12134,114 @@ class Repo {
     final autoSync = st['cloudAutoSync'] == '1';
     final syncState = autoSync ? 'pending' : 'local';
 
+    final pendingThumbB64 = <int, String>{};
+    if (usedPendingTempIds.isNotEmpty) {
+      final perms = await effectivePermissions().timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => EffectivePermissions.none(''),
+      );
+      if (!perms.isActive || (!perms.isAdmin && !perms.canManageItems)) {
+        throw StateError('ليس لديك صلاحية إضافة أصناف جديدة.');
+      }
+      final allowMediaSync =
+          (await getSetting('allow_cloud_media_sync')) == '1' ||
+              SubscriptionGuard.lastState.features.allowCloudMediaSync;
+      if (allowMediaSync) {
+        for (final tempId in usedPendingTempIds) {
+          final imgPath = pendingByTempId[tempId]!.image.trim();
+          if (imgPath.isNotEmpty) {
+            pendingThumbB64[tempId] =
+                await MediaPaths.encodeRawItemImageBase64(imgPath);
+          }
+        }
+      }
+    }
+
     late final int txId;
     await db.transaction((txn) async {
       final rec = await newRecorder(txn);
+      final resolvedIds = <int, int>{};
+      if (usedPendingTempIds.isNotEmpty) {
+        for (final tempId in usedPendingTempIds) {
+          final draftItem = pendingByTempId[tempId]!;
+          final cleanSku = draftItem.sku.trim();
+          if (cleanSku.isNotEmpty) {
+            final dup = await txn.query(
+              'items',
+              columns: ['id', 'name'],
+              where: "sku = ? AND COALESCE(deleted_at,'') = ''",
+              whereArgs: [cleanSku],
+              limit: 1,
+            );
+            if (dup.isNotEmpty) {
+              throw StateError(
+                'الباركود «$cleanSku» مستخدم مسبقاً للصنف «${dup.first['name']}».',
+              );
+            }
+          }
+          var secId = draftItem.sectionId;
+          if (draftItem.categoryId != null) {
+            final catRows = await txn.query(
+              'item_categories',
+              columns: ['section_id'],
+              where: 'id = ?',
+              whereArgs: [draftItem.categoryId],
+              limit: 1,
+            );
+            final catSid =
+                catRows.isEmpty ? null : catRows.first['section_id'] as int?;
+            if (catSid != null) secId = catSid;
+          }
+          final nextPlu = await AppDatabase.nextPlu(txn, workspaceId: _workspaceId);
+          final realItemId = newGlobalId();
+          final toInsert = draftItem.copyWith(
+            id: realItemId,
+            plu: nextPlu,
+            sectionId: secId,
+            quantity: 0.0,
+            createdAt: nowDt,
+            updatedAt: nowDt,
+          );
+          final itemMap = toInsert.toMap()
+            ..['id'] = realItemId
+            ..['workspace_id'] = requireWorkspaceId
+            ..['sync_state'] = syncState;
+          await txn.insert('items', itemMap);
+          try {
+            final effectiveWs = (_workspaceId ?? '').trim().isEmpty
+                ? 'default'
+                : _workspaceId!.trim();
+            await txn.insert(
+              'sync_meta',
+              {'key': 'last_plu:$effectiveWs', 'value': '$nextPlu'},
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          } catch (_) {}
+          final itemPayload = Map<String, Object?>.from(itemMap)
+            ..['id'] = realItemId;
+          final b64 = pendingThumbB64[tempId] ?? '';
+          if (b64.isNotEmpty) itemPayload['thumb_b64'] = b64;
+          await rec.record(
+            entityType: EntityKind.item,
+            entityId: '$realItemId',
+            opType: OpKind.create,
+            payload: itemPayload,
+          );
+          resolvedIds[tempId] = realItemId;
+        }
+      }
+      final resolvedLines = <PurchaseLineInput>[
+        for (final l in lines)
+          PurchaseLineInput(
+            itemId: resolvedIds[l.itemId] ?? l.itemId,
+            name: l.name,
+            unit: l.unit,
+            quantity: l.quantity,
+            buyPrice: l.buyPrice,
+            sellPrice: l.sellPrice,
+            expiryDate: l.expiryDate,
+          ),
+      ];
       String supplierName = '';
       if (supplierId != null) {
         final sRows = await txn.query(
@@ -12160,7 +12274,7 @@ class Repo {
       };
       final desc = supplierName.isNotEmpty
           ? 'فاتورة مشتريات ($modeLabel) — $supplierName'
-          : 'فاتورة مشتريات نقدية (${lines.length} أصناف)';
+          : 'فاتورة مشتريات نقدية (${resolvedLines.length} أصناف)';
       final metaNotes = [
         if (notes.trim().isNotEmpty) notes.trim(),
         '[PURCHASE_MODE:$mode]',
@@ -12194,7 +12308,7 @@ class Repo {
       map['updated_at'] = now;
       await txn.insert('transactions', map);
 
-      for (final l in lines) {
+      for (final l in resolvedLines) {
         final line = InvoiceLine(
           txId: txId,
           itemId: l.itemId,
@@ -12266,7 +12380,7 @@ class Repo {
       }
 
       // تحديث المخزون + تحديث التكلفة/سعر البيع/تاريخ الصلاحية
-      for (final l in lines) {
+      for (final l in resolvedLines) {
         await _applyStockMoveInTxn(
           txn,
           rec,

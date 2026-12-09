@@ -122,9 +122,6 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
   // (المتطلب 7-أ) قسم «العملاء» (AppScreen.accounts) هو التبويب الافتراضي عند التشغيل.
 
-  /// الشريط الجانبي المكتبي: مطوي (أيقونات) أو موسّع (أيقونات + عناوين).
-  bool _railExtended = true;
-
   Timer? _syncTimer;
   bool _updatePrompted = false;
 
@@ -1781,123 +1778,530 @@ class _HomeShellState extends ConsumerState<HomeShell>
     }
   }
 
-  /// الشريط الجانبي المكتبي (Navigation Rail) — يحل محل الشريط السفلي
-  /// على الشاشات الكبيرة: أيقونات واضحة + عناوين، قابل للطي، وفي RTL
-  /// يظهر على يمين الشاشة تلقائياً (بداية الاتجاه).
-  Widget _desktopRail() {
-    // في الوضع المستقل تُخفى «حالة المزامنة والأجهزة» — لا شبكات إطلاقاً.
-    final standalone =
-        (ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone') ==
-            'standalone';
+  /// الشريط العلوي الأفقي الكامل لسطح المكتب (يمتد عبر جميع الشاشات من اليمين إلى اليسار):
+  /// يظهر في جميع شاشات الكمبيوتر بما فيها نقطة البيع بدلاً من الشريط والقائمة الجانبية للجوال.
+  Widget _desktopTopBar(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = AppColors.primaryOf(context);
     final isRestaurant = ref.watch(isRestaurantActivityProvider);
     final accountingMode = ref.watch(restaurantAccountingModeProvider);
     final simpleRestaurant = isRestaurant && !accountingMode;
-    final entries = <(AppScreen, IconData, String)>[
-      (AppScreen.pos, Icons.point_of_sale_outlined, 'نقطة البيع'),
-      if (!simpleRestaurant)
-        (AppScreen.accounts, Icons.menu_book_outlined, 'دفتر الحسابات والديون'),
-      (
-        AppScreen.transactions,
-        Icons.receipt_long_outlined,
-        'سجل الفواتير اليومية',
-      ),
-      (
-        AppScreen.inventory,
-        isRestaurant
-            ? Icons.restaurant_menu_outlined
-            : Icons.inventory_2_outlined,
-        isRestaurant ? 'إدارة الأصناف' : 'إدارة المنتجات',
-      ),
-      if (simpleRestaurant)
-        (AppScreen.reports, Icons.bar_chart_outlined, 'التقارير'),
-      if (!standalone)
-        (
-          AppScreen.syncOps,
-          Icons.cloud_sync_outlined,
-          'حالة المزامنة والأجهزة',
-        ),
-      (AppScreen.settings, Icons.settings_outlined, 'الإعدادات'),
+    final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
+    final standalone = wsMode == 'standalone';
+    final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? true;
+    final me = ref.watch(currentUserProvider).valueOrNull;
+    final st = ref.watch(settingsProvider).valueOrNull ?? const <String, String>{};
+    final googleLinked = ref.watch(googleLinkedProvider).valueOrNull ?? false;
+
+    final allowed = DrawerItems.of(
+      user: me,
+      isOwner: isOwner,
+      workspaceMode: wsMode,
+      isRestaurant: isRestaurant,
+      accountingMode: accountingMode,
+    );
+    final availableSet = <AppScreen>{
+      if (!simpleRestaurant && me?.role != UserRole.cashier) AppScreen.dashboard,
+      ...allowed,
+      if (!standalone) AppScreen.syncOps,
+    };
+
+    const primaryOrder = <AppScreen>[
+      AppScreen.pos,
+      AppScreen.dashboard,
+      AppScreen.accounts,
+      AppScreen.transactions,
+      AppScreen.inventory,
+      AppScreen.purchases,
+      AppScreen.reports,
+      AppScreen.settings,
     ];
-    final selectedIdx =
-        entries.indexWhere((e) => e.$1 == _screen).clamp(-1, entries.length);
-    return Container(
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        border: BorderDirectional(
-          end: BorderSide(
-            color: Theme.of(context).dividerColor.withValues(alpha: 0.18),
-            width: 1.2,
+    final topTabs = primaryOrder.where(availableSet.contains).toList();
+    final overflowTabs = availableSet
+        .where((s) =>
+            !topTabs.contains(s) && !(s == AppScreen.group && !googleLinked))
+        .toList();
+
+    final hasOrgIcon = (st['org.icon.b64'] ?? '').trim().isNotEmpty;
+    final orgPhoto =
+        hasOrgIcon ? (ref.watch(drawerPhotoProvider).valueOrNull ?? '') : '';
+    final bizName = (st['businessName'] ?? st['org.name'] ?? '').trim();
+    final devName = ref.watch(ownDeviceNameProvider).valueOrNull?.trim();
+    final brandLabel = bizName.isNotEmpty
+        ? bizName
+        : (devName != null && devName.isNotEmpty ? devName : 'المحاسب بلاس');
+    final isIndividual = (st['account.type'] ?? '') == 'individual';
+    final canSwitchWorkspaces = googleLinked && !isIndividual;
+    final canAddTx = me == null || me.can('add_tx');
+    final canToggleAccounting =
+        wsMode == 'standalone' || isOwner || me?.role == UserRole.admin;
+
+    final activeFg = isRestaurant
+        ? (isDark ? const Color(0xFFFBBF24) : kRestaurantPrimaryDark)
+        : primary;
+
+    String shortTitleOf(AppScreen s) => switch (s) {
+          AppScreen.dashboard => 'الرئيسية',
+          AppScreen.pos => 'نقطة البيع',
+          AppScreen.purchases => 'المشتريات',
+          AppScreen.accounts => 'الحسابات',
+          AppScreen.transactions => 'العمليات',
+          AppScreen.inventory => isRestaurant ? 'الأصناف' : 'المنتجات',
+          AppScreen.reports => 'التقارير',
+          AppScreen.settings => 'الإعدادات',
+          _ => context.tr(s.title),
+        };
+
+    return Material(
+      key: const ValueKey('desktop_top_bar'),
+      color: isDark
+          ? AppColors.dSurface
+          : (isRestaurant ? const Color(0xFFFFFDF9) : Colors.white),
+      elevation: 0,
+      child: Container(
+        height: 54,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: isDark
+                  ? AppColors.dBorder
+                  : (isRestaurant
+                      ? kRestaurantPrimary.withValues(alpha: 0.30)
+                      : const Color(0xFFE2E8F0)),
+              width: 1.1,
+            ),
           ),
         ),
-      ),
-      child: SafeArea(
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          width: _railExtended ? 218 : 68,
-          child: Column(
-            children: [
-              const SizedBox(height: 6),
-              // زر الطي/التوسيع.
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: IconButton(
-                  tooltip: _railExtended ? 'طيّ الشريط' : 'توسيع الشريط',
-                  icon: Icon(
-                    _railExtended
-                        ? Icons.menu_open_rounded
-                        : Icons.menu_rounded,
-                  ),
-                  onPressed: () =>
-                      setState(() => _railExtended = !_railExtended),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(
+          children: [
+            // أقصى اليمين (RTL): شعار واسم المنشأة
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: canSwitchWorkspaces
+                  ? () => showWorkspaceManagerDialog(context, ref)
+                  : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Consumer(
-                      builder: (ctx, rref, _) {
-                        final me = rref.watch(currentUserProvider).valueOrNull;
-                        final canAdd = me == null || me.can('add_tx');
-                        if (!canAdd) return const SizedBox.shrink();
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: Tooltip(
-                            message: 'إجراء سريع',
-                            child: _RailTile(
-                              icon: Icons.add_circle_rounded,
-                              label: '+ عملية',
-                              selected: false,
-                              extended: _railExtended,
-                              onTap: _quickActionSheet,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    for (var i = 0; i < entries.length; i++)
-                      _RailTile(
-                        icon: entries[i].$2,
-                        label: context.tr(entries[i].$3),
-                        selected: i == selectedIdx,
-                        extended: _railExtended,
-                        onTap: () => _go(entries[i].$1),
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: primary.withValues(alpha: 0.45),
+                          width: 1.3,
+                        ),
                       ),
-                    const Divider(height: 20),
-                    // «المزيد» يفتح القائمة الجانبية بكل الأقسام الأخرى.
-                    _RailTile(
-                      icon: Icons.apps_rounded,
-                      label: context.tr('كل الأقسام'),
-                      selected: false,
-                      extended: _railExtended,
-                      onTap: () => _scaffoldKey.currentState?.openDrawer(),
+                      child: ClipOval(
+                        child: orgPhoto.isNotEmpty
+                            ? Image.file(
+                                File(orgPhoto),
+                                width: 28,
+                                height: 28,
+                                fit: BoxFit.cover,
+                                cacheWidth: crispCacheWidth(context, 28),
+                                errorBuilder: (_, __, ___) => Image.asset(
+                                  'assets/images/logo.png',
+                                  width: 28,
+                                  height: 28,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) =>
+                                      const Icon(Icons.storefront, size: 16),
+                                ),
+                              )
+                            : Image.asset(
+                                'assets/images/logo.png',
+                                width: 28,
+                                height: 28,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    const Icon(Icons.storefront, size: 16),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 150),
+                      child: Text(
+                        brandLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.textOf(context),
+                        ),
+                      ),
                     ),
                   ],
                 ),
               ),
+            ),
+            Container(
+              width: 1,
+              height: 26,
+              margin: const EdgeInsets.symmetric(horizontal: 8),
+              color: isDark ? AppColors.dBorder : const Color(0xFFE2E8F0),
+            ),
+            // التبويبات الأفقية المتجاورة من اليمين إلى اليسار
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final s in topTabs) ...[
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 4),
+                        child: Tooltip(
+                          message: context.tr(s.title),
+                          child: Material(
+                            key: ValueKey('desktop_nav_${s.name}'),
+                            color: _screen == s
+                                ? primary.withValues(alpha: isDark ? 0.20 : 0.14)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(10),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: () => _go(s),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: _screen == s
+                                        ? activeFg.withValues(alpha: 0.45)
+                                        : Colors.transparent,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      _screen == s ? s.activeIcon : s.icon,
+                                      size: 17,
+                                      color: _screen == s
+                                          ? activeFg
+                                          : AppColors.text2Of(context),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      shortTitleOf(s),
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: _screen == s
+                                            ? FontWeight.w800
+                                            : FontWeight.w600,
+                                        color: _screen == s
+                                            ? activeFg
+                                            : AppColors.textOf(context),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (overflowTabs.isNotEmpty)
+                      PopupMenuButton<AppScreen>(
+                        key: const ValueKey('desktop_nav_more'),
+                        tooltip: 'المزيد من الأقسام',
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        onSelected: _go,
+                        itemBuilder: (_) => [
+                          for (final s in overflowTabs)
+                            PopupMenuItem<AppScreen>(
+                              value: s,
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    _screen == s ? s.activeIcon : s.icon,
+                                    size: 18,
+                                    color: _screen == s
+                                        ? activeFg
+                                        : AppColors.text2Of(context),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    context.tr(s.title),
+                                    style: TextStyle(
+                                      fontWeight: _screen == s
+                                          ? FontWeight.w800
+                                          : FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: overflowTabs.contains(_screen)
+                                ? primary.withValues(alpha: 0.14)
+                                : (isDark
+                                    ? AppColors.dSurface2
+                                    : const Color(0xFFF1F5F9)),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.apps_rounded,
+                                size: 17,
+                                color: overflowTabs.contains(_screen)
+                                    ? activeFg
+                                    : AppColors.text2Of(context),
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                'المزيد',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textOf(context),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            // أقصى اليسار: زر إجراء سريع + حالة المزامنة + الإشعارات + القائمة (⋮)
+            if (canAddTx && _screen != AppScreen.pos) ...[
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 7,
+                  ),
+                ),
+                onPressed: _quickActionSheet,
+                icon: const Icon(Icons.add_rounded, size: 17),
+                label: const Text(
+                  'عملية',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                ),
+              ),
+              const SizedBox(width: 6),
             ],
-          ),
+            if ((wsMode == 'standalone' && !googleLinked) || isIndividual)
+              _appBarSquircleAction(
+                tooltip: 'محفوظ محلياً على هذا الجهاز',
+                bg: isDark ? const Color(0xFF064E3B) : const Color(0xFFECFDF5),
+                fg: isDark ? const Color(0xFF34D399) : const Color(0xFF059669),
+                border: Border.all(
+                  color: isDark
+                      ? const Color(0xFF059669)
+                      : const Color(0xFFA7F3D0),
+                  width: 1.1,
+                ),
+                icon: Icon(
+                  Icons.save_outlined,
+                  size: 19,
+                  color: isDark
+                      ? const Color(0xFF34D399)
+                      : const Color(0xFF059669),
+                ),
+                onTap: () => showSnack(
+                  context,
+                  '💾 وضع العمل المحلي المستقل — جميع عملياتك محفوظة محلياً بأمان على هذا الجهاز.',
+                ),
+              )
+            else
+              const SyncArrowsIndicator(),
+            Consumer(
+              builder: (ctx, rref, _) {
+                final unreadLocal =
+                    rref.watch(unreadCountProvider).valueOrNull ?? 0;
+                return ValueListenableBuilder<int>(
+                  valueListenable:
+                      CloudControlService.instance.unreadAlertCountNotifier,
+                  builder: (ctx, unreadCloud, _) {
+                    final unread = unreadLocal + unreadCloud;
+                    return Tooltip(
+                      message: 'الإشعارات',
+                      child: InkResponse(
+                        onTap: () => openNotifications(
+                          context,
+                          ref,
+                          onOpenEntity: openNotificationEntity,
+                        ),
+                        radius: 20,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
+                          child: Badge(
+                            isLabelVisible: unread > 0,
+                            offset: const Offset(-4, -3),
+                            label: Text(
+                              '$unread',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white,
+                              ),
+                            ),
+                            backgroundColor: const Color(0xFFDC2626),
+                            child: GoldenBellIcon(
+                              size: 22,
+                              showSparkle: false,
+                              hasUnread: unread > 0,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'خيارات إضافية',
+              icon: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color:
+                      isDark ? AppColors.dSurface2 : const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.more_vert_rounded,
+                  size: 19,
+                  color: AppColors.textOf(context),
+                ),
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+              onSelected: (val) async {
+                if (val == 'refresh') {
+                  bump(ref);
+                  _refreshSync();
+                  try {
+                    ref.read(syncEngineProvider).forceSyncNow();
+                  } catch (e) {
+                    debugPrint('HomeShell refresh sync error: $e');
+                  }
+                  _checkForAppUpdate();
+                } else if (val == 'profile') {
+                  showAccountProfileDialog(context, ref);
+                } else if (val == 'toggle_accounting') {
+                  final next = !accountingMode;
+                  await ref.read(repoProvider).setSyncedSetting(
+                        kRestaurantAccountingModeKey,
+                        next ? '1' : '0',
+                      );
+                  bump(ref);
+                  if (context.mounted) {
+                    showSnack(
+                      context,
+                      next
+                          ? 'تم تفعيل وضع المحاسبة وإظهار القوائم المحاسبية'
+                          : 'تم إخفاء وضع المحاسبة والعودة لوضع نقطة البيع',
+                    );
+                  }
+                }
+              },
+              itemBuilder: (c) => [
+                if (isRestaurant && canToggleAccounting)
+                  PopupMenuItem<String>(
+                    value: 'toggle_accounting',
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          accountingMode
+                              ? Icons.visibility_off_outlined
+                              : Icons.account_balance_wallet_outlined,
+                          size: 19,
+                          color: activeFg,
+                        ),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            accountingMode
+                                ? 'إخفاء وضع المحاسبة'
+                                : 'تفعيل وضع المحاسبة',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const PopupMenuItem<String>(
+                  value: 'profile',
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.person_outline_rounded, size: 19),
+                      SizedBox(width: 10),
+                      Text('الملف الشخصي والمنشأة'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem<String>(
+                  value: 'refresh',
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.refresh_rounded,
+                        size: 19,
+                        color: Color(0xFF16A34A),
+                      ),
+                      SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          'تحديث والتحقق من الإصدار',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _desktopBodyFrame(Widget child) {
+    if (_screen == AppScreen.pos) return child;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1460),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: child,
         ),
       ),
     );
@@ -1987,7 +2391,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                   onPopInvokedWithResult: (didPop, _) => _handleRootPop(didPop),
                   child: Scaffold(
                     key: _scaffoldKey,
-        appBar: _screen == AppScreen.pos
+        appBar: (desktop || _screen == AppScreen.pos)
             ? null
             : AppBar(
           leading: Builder(
@@ -2297,12 +2701,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
             ),
           ],
         ),
-        drawer: _Drawer(current: _screen, onSelect: _go),
-        // سطح المكتب (>900dp): شريط جانبي قابل للطي على يمين الشاشة (RTL)
-        // بدل الشريط السفلي؛ الهاتف يبقى على الشريط السفلي كما هو.
-        // 🔒 شريط الفترة التجريبية أعلى المحتوى (غير مزعج، يختفي ذاتياً).
+        drawer: desktop ? null : _Drawer(current: _screen, onSelect: _go),
+        // سطح المكتب (>900dp): شريط أفقي متكامل أعلى كل الشاشات بدون قائمة الجوال.
         body: Column(
           children: [
+            if (desktop) _desktopTopBar(context),
             Consumer(
               builder: (ctx, rref, _) {
                 final wsMode =
@@ -2322,14 +2725,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
             ),
             if (_screen != AppScreen.inventory) const ItemConflictBanner(),
             Expanded(
-              child: desktop
-                  ? Row(
-                      children: [
-                        _desktopRail(),
-                        Expanded(child: _body()),
-                      ],
-                    )
-                  : _body(),
+              child: desktop ? _desktopBodyFrame(_body()) : _body(),
             ),
           ],
         ),
@@ -2474,6 +2870,7 @@ class _MarkedBottomBar extends ConsumerWidget {
                 icon: (sel, fg) => _MarkedReceiptIcon(
                   selected: sel,
                   isRestaurant: isRestaurant,
+                  selectedColor: fg,
                 ),
                 onTap: () => onSelect(AppScreen.transactions),
               ),
@@ -2483,7 +2880,10 @@ class _MarkedBottomBar extends ConsumerWidget {
                 label: context.tr('التقارير'),
                 tone: isRestaurant ? restaurantTone : AppTone.violet,
                 selected: currentScreen == AppScreen.reports,
-                icon: (sel, fg) => _MarkedBarChartIcon(selected: sel),
+                icon: (sel, fg) => _MarkedBarChartIcon(
+                  selected: sel,
+                  selectedColor: fg,
+                ),
                 onTap: () => onSelect(AppScreen.reports),
               ),
             ),
@@ -2516,8 +2916,12 @@ class _BottomItem extends StatelessWidget {
     final squircleBg = selected
         ? tone.foreground
         : (isDark ? tone.foreground.withValues(alpha: .22) : tone.background);
+    final selectedOnTone =
+        ThemeData.estimateBrightnessForColor(tone.foreground) == Brightness.dark
+            ? Colors.white
+            : kRestaurantOnPrimary;
     final squircleFg = selected
-        ? Colors.white
+        ? selectedOnTone
         : (isDark ? Colors.white : tone.foreground);
 
     return InkWell(
@@ -2561,7 +2965,11 @@ class _BottomItem extends StatelessWidget {
                 fontSize: 11,
                 fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
                 color: selected
-                    ? (isDark ? Colors.white : tone.foreground)
+                    ? (isDark
+                        ? Colors.white
+                        : (tone.foreground == kRestaurantPrimary
+                            ? kRestaurantPrimaryDark
+                            : tone.foreground))
                     : (isDark
                         ? const Color(0xFF94A3B8)
                         : const Color(0xFF64748B)),
@@ -2578,13 +2986,16 @@ class _BottomItem extends StatelessWidget {
 /// أيقونة الرسم البياني ثلاثية الأعمدة والملوّنة المميزة للتقارير (أخضر، أصفر، أزرق)
 class _MarkedBarChartIcon extends StatelessWidget {
   final bool selected;
-  const _MarkedBarChartIcon({required this.selected});
-
+  final Color selectedColor;
+  const _MarkedBarChartIcon({
+    required this.selected,
+    this.selectedColor = Colors.white,
+  });
 
   @override
   Widget build(BuildContext context) {
     if (selected) {
-      return const Icon(Icons.bar_chart_rounded, color: Colors.white, size: 22);
+      return Icon(Icons.bar_chart_rounded, color: selectedColor, size: 22);
     }
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -2625,15 +3036,19 @@ class _MarkedBarChartIcon extends StatelessWidget {
 class _MarkedReceiptIcon extends StatelessWidget {
   final bool selected;
   final bool isRestaurant;
-  const _MarkedReceiptIcon({required this.selected, this.isRestaurant = false});
-
+  final Color selectedColor;
+  const _MarkedReceiptIcon({
+    required this.selected,
+    this.isRestaurant = false,
+    this.selectedColor = Colors.white,
+  });
 
   @override
   Widget build(BuildContext context) {
     if (selected) {
-      return const Icon(
+      return Icon(
         Icons.receipt_long_rounded,
-        color: Colors.white,
+        color: selectedColor,
         size: 21,
       );
     }
@@ -2785,65 +3200,7 @@ class _CenterOperationButton extends StatelessWidget {
   }
 }
 
-/// عنصر واحد في الشريط الجانبي المكتبي — hover ناعم + تمييز واضح للمحدد.
-class _RailTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final bool extended;
-  final VoidCallback onTap;
-  const _RailTile({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.extended,
-    required this.onTap,
-  });
 
-
-  @override
-  Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
-    final color = selected ? primary : AppColors.text2Of(context);
-    final tile = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: HoverLift(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          decoration: BoxDecoration(
-            color:
-                selected ? primary.withValues(alpha: 0.1) : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 22, color: color),
-              if (extended) ...[
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                      color: color,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-    return extended ? tile : Tooltip(message: label, child: tile);
-  }
-}
 
 class _Drawer extends ConsumerWidget {
   final AppScreen current;
@@ -3478,7 +3835,7 @@ class _Drawer extends ConsumerWidget {
                                 Icons.point_of_sale_rounded,
                                 size: 16,
                                 color: navMode == NavAppMode.pos
-                                    ? Colors.white
+                                    ? Theme.of(context).colorScheme.onPrimary
                                     : AppColors.text2Of(context),
                               ),
                               const SizedBox(width: 6),
@@ -3491,7 +3848,7 @@ class _Drawer extends ConsumerWidget {
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.bold,
                                     color: navMode == NavAppMode.pos
-                                        ? Colors.white
+                                        ? Theme.of(context).colorScheme.onPrimary
                                         : AppColors.text2Of(context),
                                   ),
                                 ),

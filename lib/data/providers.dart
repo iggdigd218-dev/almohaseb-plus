@@ -357,6 +357,61 @@ final accountTxProvider = FutureProvider.family<List<Tx>, int>((ref, id) async {
       .timeout(const Duration(seconds: 8), onTimeout: () => []);
 });
 
+/// أحدث تاريخ نشاط (عملية) لكل حساب — لترتيب «الأحدث نشاطاً» بدقة.
+final accountLatestTxDatesProvider =
+    FutureProvider<Map<int, DateTime>>((ref) async {
+  ref.watch(refreshProvider);
+  final repo = ref.read(repoProvider);
+  final txs = await repo.transactions().timeout(
+    const Duration(seconds: 8),
+    onTimeout: () => [],
+  );
+  final map = <int, DateTime>{};
+  void touch(int? id, DateTime dt) {
+    if (id == null) return;
+    final prev = map[id];
+    if (prev == null || dt.isAfter(prev)) {
+      map[id] = dt;
+    }
+  }
+
+  for (final tx in txs) {
+    final dt = tx.date.isAfter(tx.updatedAt) ? tx.date : tx.updatedAt;
+    touch(tx.accountId, dt);
+    touch(tx.fromId, dt);
+    touch(tx.toId, dt);
+  }
+  return map;
+});
+
+/// تصنيفات الحسابات المخصصة المحفوظة + المستخدمة حالياً.
+final customAccountCategoriesProvider = Provider<List<String>>((ref) {
+  final st = ref.watch(settingsProvider).valueOrNull ?? const <String, String>{};
+  final raw = (st['account.customCategories'] ?? '').trim();
+  final out = <String>[];
+  final seen = <String>{};
+  void addClean(String s) {
+    final c = s.trim();
+    if (c.isNotEmpty && seen.add(c)) out.add(c);
+  }
+
+  if (raw.isNotEmpty) {
+    try {
+      final dec = jsonDecode(raw);
+      if (dec is List) {
+        for (final v in dec) {
+          addClean('$v');
+        }
+      }
+    } catch (_) {}
+  }
+  final accounts = ref.watch(allAccountsProvider).valueOrNull ?? const <Account>[];
+  for (final a in accounts) {
+    addClean(a.category);
+  }
+  return out;
+});
+
 /// عدد عمليات كل حساب.
 final accountTxCountsProvider = FutureProvider<Map<int, int>>((ref) async {
   ref.watch(refreshProvider);
