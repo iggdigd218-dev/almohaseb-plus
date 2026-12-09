@@ -528,6 +528,88 @@ class FirebaseAuthRest {
     return acc;
   }
 
+  /// تحديث كلمة المرور للحساب النشط عبر Firebase Identity Toolkit REST API.
+  /// يعيد `true` إذا تم تحديث كلمة المرور في Firebase Auth بنجاح.
+  static Future<bool> updateAccountPassword({
+    required String newPassword,
+    String email = '',
+    String currentPassword = '',
+  }) async {
+    final key = effectiveFirebaseApiKey;
+    final cleanNew = newPassword.trim();
+    if (key.isEmpty || cleanNew.length < 6) return false;
+
+    String? token;
+    if (_accountTokenValid &&
+        _accountUid != null &&
+        _accountUid!.isNotEmpty &&
+        _accountIdToken != null &&
+        _accountIdToken!.isNotEmpty) {
+      token = _accountIdToken;
+    } else if (_accountRefreshToken != null &&
+        _accountRefreshToken!.isNotEmpty) {
+      token = await _refreshAccountToken();
+    }
+
+    final cleanEmail = email.trim().toLowerCase();
+    if ((token == null || token.isEmpty) &&
+        cleanEmail.contains('@') &&
+        currentPassword.trim().isNotEmpty) {
+      try {
+        final acc = await signInWithEmailPassword(
+          email: cleanEmail,
+          password: currentPassword.trim(),
+        );
+        if (acc.idToken.isNotEmpty) {
+          token = acc.idToken;
+        }
+      } catch (_) {}
+    }
+
+    if (token == null || token.isEmpty) return false;
+
+    final uri = Uri.parse(
+      'https://identitytoolkit.googleapis.com/v1/accounts:update?key=$key',
+    );
+    try {
+      final res = await http
+          .post(
+            uri,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'idToken': token,
+              'password': cleanNew,
+              'returnSecureToken': true,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+        if (decoded is Map && decoded['idToken'] != null) {
+          final freshTok = '${decoded['idToken']}'.trim();
+          if (freshTok.isNotEmpty) {
+            _accountIdToken = freshTok;
+          }
+          final freshUid = '${decoded['localId'] ?? ''}'.trim();
+          if (freshUid.isNotEmpty) {
+            _accountUid = freshUid;
+            _activeTokenUid = freshUid;
+          }
+          final freshRefresh = '${decoded['refreshToken'] ?? ''}'.trim();
+          if (freshRefresh.isNotEmpty) {
+            _accountRefreshToken = freshRefresh;
+          }
+          _accountExpiryMs = _computeExpiryMs(
+            int.tryParse('${decoded['expiresIn'] ?? ''}') ?? 3600,
+          );
+          await _persistAccount();
+        }
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   /// إرسال رابط إعادة تعيين كلمة المرور إلى البريد الإلكتروني عبر Firebase Identity Toolkit REST.
   static Future<void> sendPasswordResetEmail(String email) async {
     final key = effectiveFirebaseApiKey;

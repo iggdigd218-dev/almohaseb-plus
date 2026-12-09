@@ -854,6 +854,369 @@ class AccountWorkspace {
     return internalEmailForPhone(clean);
   }
 
+  /// تحديث بصمة كلمة المرور في الذاكرة المحلية للمنشأة (SharedPreferences وقاعدة البيانات)
+  /// لضمان استمرار الدخول دون اتصال بالإنترنت بعد أي تغيير أو استرجاع.
+  static Future<void> updateLocalWorkspacePasswordCache({
+    required String workspaceId,
+    required String newHash,
+    Repo? repo,
+  }) async {
+    final cleanWs = workspaceId.trim();
+    final cleanHash = newHash.trim();
+    if (cleanWs.isEmpty || cleanWs == 'default' || cleanHash.isEmpty) return;
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('workspace_pw_hash.$cleanWs', cleanHash);
+      final rawList = (prefs.getString('saved_workspaces_list') ?? '').trim();
+      if (rawList.isNotEmpty) {
+        final decoded = jsonDecode(rawList);
+        if (decoded is List) {
+          var changed = false;
+          final updated = <Map<String, Object?>>[];
+          for (final item in decoded) {
+            if (item is Map) {
+              final m = Map<String, Object?>.from(item);
+              final wId = '${m['workspaceId'] ?? m['id'] ?? ''}'.trim();
+              if (wId == cleanWs) {
+                m['passwordHash'] = cleanHash;
+                changed = true;
+              }
+              updated.add(m);
+            }
+          }
+          if (changed) {
+            await prefs.setString('saved_workspaces_list', jsonEncode(updated));
+          }
+        }
+      }
+    } catch (_) {}
+
+    if (repo != null && repo.requireWorkspaceId.trim() == cleanWs) {
+      try {
+        await repo.setSetting('password_hash', cleanHash);
+      } catch (_) {}
+    }
+  }
+
+  // ────────────────────── استرجاع كلمة المرور بكود الإدارة ──────────────────────
+  /// التحقق من كود الاسترجاع واعتماد كلمة المرور الجديدة رسمياً
+  /// (المحور الأول: آلية كود استرجاع كلمة المرور واعتمادها رسمياً)
+  static Future<PasswordResetOutcome> verifyAndConsumeResetCode({
+    required String backendUrl,
+    required String identifier,
+    required String code,
+    required String newPassword,
+    Repo? repo,
+  }) async {
+    final root = _trimSlashes(backendUrl);
+    final cleanCode = code.trim().replaceAll(RegExp(r'\s+'), '');
+    final cleanPass = newPassword.trim();
+    final cleanId = identifier.trim();
+
+    if (root.isEmpty) {
+      return const PasswordResetOutcome(
+        success: false,
+        error: 'لا يوجد اتصال بالخادم السحابي. تحقق من الشبكة وأعد المحاولة.',
+      );
+    }
+    if (cleanCode.length < 6 || !RegExp(r'^\d{6,12}$').hasMatch(cleanCode)) {
+      return const PasswordResetOutcome(
+        success: false,
+        error: 'كود الاسترجاع يجب أن يتكون من 6 أرقام صحيحة على الأقل.',
+      );
+    }
+    if (cleanPass.length < 6) {
+      return const PasswordResetOutcome(
+        success: false,
+        error: 'كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف.',
+      );
+    }
+
+    // ضمان وجود توكن هوية صالح قبل التواصل مع السحابة
+    try {
+      await FirebaseAuthRest.cloudIdToken();
+    } catch (_) {}
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    String targetWs = '';
+    String ownerEmail = '';
+    String phone = '';
+    String storeName = '';
+
+    // 1. محاولة استكشاف المنشأة مباشرة عبر كود الاسترجاع من الفهرس السحابي
+    try {
+      final codeRes = await _authedGet(
+        '$root/workspaces/_registry/password_reset_codes/$cleanCode.json',
+        timeout: const Duration(seconds: 8),
+      );
+      if (codeRes.statusCode >= 200 && codeRes.statusCode < 300) {
+        final b = utf8.decode(codeRes.bodyBytes).trim();
+        if (b.isNotEmpty && b != 'null') {
+          final m = jsonDecode(b);
+          if (m is Map) {
+            targetWs = '${m['workspace_id'] ?? m['workspaceId'] ?? ''}'.trim();
+            ownerEmail = '${m['owner_email'] ?? m['email'] ?? ''}'.trim().toLowerCase();
+            phone = '${m['phone'] ?? ''}'.trim();
+            storeName = '${m['store_name'] ?? m['storeName'] ?? ''}'.trim();
+            if (m['used'] == true) {
+              return const PasswordResetOutcome(
+                success: false,
+                error: 'تم استخدام كود الاسترجاع هذا مسبقاً. اطلب كوداً جديداً من الإدارة.',
+              );
+            }
+            final exp = asMs(m['expires_at']);
+            if (exp > 0 && now > exp) {
+              return const PasswordResetOutcome(
+                success: false,
+                error: 'انتهت صلاحية كود الاسترجاع (المدة 60 دقيقة). اطلب كوداً جديداً من الإدارة.',
+              );
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
+    // 2. إن لم يُحدّد الهدف من الكود، نحدده من المعرف المدخل
+    if (targetWs.isEmpty && cleanId.isNotEmpty) {
+      final snap = await resolveRecoveryTarget(
+        backendUrl: root,
+        identifier: cleanId,
+      );
+      if (snap.exists) {
+        targetWs = snap.workspaceId;
+        if (ownerEmail.isEmpty) ownerEmail = snap.ownerEmail;
+        if (phone.isEmpty) phone = snap.phone;
+        if (storeName.isEmpty) storeName = snap.storeName;
+      } else if (cleanId.startsWith('WS-') || cleanId.startsWith('ws_')) {
+        targetWs = cleanId;
+      }
+    }
+
+    if (targetWs.isEmpty || targetWs == 'default') {
+      return const PasswordResetOutcome(
+        success: false,
+        error: 'كود الاسترجاع غير صالح أو غير مرتبط بمنشأة. تأكد من الكود أو أدخل البريد/الهاتف المسجل.',
+      );
+    }
+
+    // 3. قراءة والتحقق الصارم من عقدة الكود داخل مساحة المنشأة
+    final encWs = Uri.encodeComponent(targetWs);
+    Map? codeData;
+    try {
+      final wsCodeRes = await _authedGet(
+        '$root/workspaces/$encWs/password_reset_code.json',
+        timeout: const Duration(seconds: 8),
+      );
+      if (wsCodeRes.statusCode >= 200 && wsCodeRes.statusCode < 300) {
+        final b = utf8.decode(wsCodeRes.bodyBytes).trim();
+        if (b.isNotEmpty && b != 'null') {
+          final m = jsonDecode(b);
+          if (m is Map) codeData = m;
+        }
+      }
+    } catch (_) {}
+
+    if (codeData == null) {
+      return const PasswordResetOutcome(
+        success: false,
+        error: 'لا يوجد كود استرجاع نشط مسجل لهذه المنشأة. تواصل مع الإدارة لتوليد كود جديد.',
+      );
+    }
+
+    if (codeData['used'] == true) {
+      return const PasswordResetOutcome(
+        success: false,
+        error: 'تم استخدام هذا الكود لتعيين كلمة مرور مسبقاً. الكود صالح للاستخدام لمرة واحدة فقط.',
+      );
+    }
+
+    final exp = asMs(codeData['expires_at']);
+    if (exp > 0 && now > exp) {
+      return const PasswordResetOutcome(
+        success: false,
+        error: 'انتهت صلاحية كود الاسترجاع (المدة المحددة 60 دقيقة). اطلب كوداً جديداً من الإدارة.',
+      );
+    }
+
+    final attempts = asInt(codeData['attempts'], 0);
+    if (attempts >= 5) {
+      return const PasswordResetOutcome(
+        success: false,
+        error: 'تم قفل الكود لتجاوز الحد الأقصى للمحاولات الخاطئة (5 محاولات). اطلب كوداً جديداً من الإدارة.',
+      );
+    }
+
+    final storedCode = '${codeData['code'] ?? ''}'.trim();
+    if (storedCode != cleanCode) {
+      final newAttempts = attempts + 1;
+      try {
+        await _authedPatch(
+          '$root/workspaces/$encWs/password_reset_code.json',
+          body: jsonEncode({'attempts': newAttempts}),
+        );
+      } catch (_) {}
+      final remaining = 5 - newAttempts;
+      return PasswordResetOutcome(
+        success: false,
+        error: remaining > 0
+            ? 'كود الاسترجاع غير مطابق. تبقى لديك $remaining محاولات.'
+            : 'كود الاسترجاع غير مطابق. تم قفل الكود لحماية الحساب.',
+      );
+    }
+
+    // 4. الكود صحيح: جلب البصمة السابقة والبيانات الأساسية قبل التحديث
+    String oldHash = '';
+    try {
+      final metaRes = await _authedGet(
+        '$root/workspaces/$encWs/meta.json',
+        timeout: const Duration(seconds: 7),
+      );
+      if (metaRes.statusCode >= 200 && metaRes.statusCode < 300) {
+        final metaBody = utf8.decode(metaRes.bodyBytes).trim();
+        if (metaBody.isNotEmpty && metaBody != 'null') {
+          final metaMap = jsonDecode(metaBody);
+          if (metaMap is Map) {
+            oldHash = '${metaMap['password_hash'] ?? ''}'.trim();
+            if (ownerEmail.isEmpty) {
+              ownerEmail =
+                  '${metaMap['owner_email'] ?? metaMap['ownerEmail'] ?? metaMap['email'] ?? ''}'
+                      .trim()
+                      .toLowerCase();
+            }
+            if (phone.isEmpty) {
+              phone = '${metaMap['phone'] ?? metaMap['whatsapp'] ?? ''}'.trim();
+            }
+            if (storeName.isEmpty) {
+              storeName =
+                  '${metaMap['storeName'] ?? metaMap['store_name'] ?? metaMap['businessName'] ?? metaMap['name'] ?? ''}'
+                      .trim();
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
+    final pwHash = Security.hash(cleanPass);
+    try {
+      // تسجيل عضوية المالك للهوية الحالية أثناء صلاحية الكود قبل استهلاكه كي لا تتعثر المزامنة لاحقاً
+      final activeUid = FirebaseAuthRest.currentUid.trim();
+      if (activeUid.isNotEmpty) {
+        try {
+          await _authedPut(
+            '$root/workspaces/$encWs/members/${Uri.encodeComponent(activeUid)}.json',
+            body: jsonEncode({
+              'role': 'owner',
+              'role_code': 'admin',
+              if (ownerEmail.isNotEmpty) 'email': ownerEmail,
+              'joined_via': 'support_reset_code',
+              'joined_at': now,
+            }),
+          );
+        } catch (_) {}
+      }
+
+      final patchMetaRes = await _authedPatch(
+        '$root/workspaces/$encWs/meta.json',
+        body: jsonEncode({
+          'password_hash': pwHash,
+          'password_updated_at': now,
+          'password_updated_by': 'support_reset_code',
+          if (oldHash.isNotEmpty)
+            'password_history/${now ~/ 1000}': {
+              'hash': oldHash,
+              'replaced_at': now,
+            },
+          'updated_at': {'.sv': 'timestamp'},
+        }),
+      );
+      if (patchMetaRes.statusCode < 200 || patchMetaRes.statusCode >= 300) {
+        return const PasswordResetOutcome(
+          success: false,
+          error: 'تعذّر حفظ كلمة المرور في السحابة. تحقق من الاتصال وأعد المحاولة.',
+        );
+      }
+
+      // تعليم الكود كمستهلك فوراً لمنع أي إعادة استخدام
+      await _authedPatch(
+        '$root/workspaces/$encWs/password_reset_code.json',
+        body: jsonEncode({
+          'used': true,
+          'used_at': now,
+          'consumed_at': now,
+        }),
+      );
+      try {
+        await _authedPatch(
+          '$root/workspaces/_registry/password_reset_codes/$cleanCode.json',
+          body: jsonEncode({
+            'used': true,
+            'used_at': now,
+          }),
+        );
+      } catch (_) {}
+
+      // تحديث فهارس البريد والهاتف
+      if (ownerEmail.isNotEmpty && ownerEmail.contains('@')) {
+        try {
+          await _authedPatch(
+            _emailIndexPath(root, ownerEmail),
+            body: jsonEncode({
+              'password_hash': pwHash,
+              'workspaceId': targetWs,
+              'updated_at': now,
+            }),
+          );
+        } catch (_) {}
+      }
+      final cleanPhone = normalizePhone(phone);
+      if (cleanPhone.replaceAll(RegExp(r'[^0-9]'), '').length >= 7) {
+        try {
+          await _authedPatch(
+            _phoneIndexPath(root, cleanPhone),
+            body: jsonEncode({
+              'password_hash': pwHash,
+              'workspaceId': targetWs,
+              'updated_at': now,
+            }),
+          );
+        } catch (_) {}
+      }
+
+      // تحديث الذاكرة المحلية للمنشأة على هذا الجهاز
+      await updateLocalWorkspacePasswordCache(
+        workspaceId: targetWs,
+        newHash: pwHash,
+        repo: repo,
+      );
+
+      // توثيق في سجل العمليات الإدارية
+      try {
+        await _authedPut(
+          '$root/workspaces/$encWs/admin_log/$now.json',
+          body: jsonEncode({
+            'action': 'client_applied_reset_code',
+            'code': cleanCode,
+            'applied_at': now,
+          }),
+        );
+      } catch (_) {}
+
+      return PasswordResetOutcome(
+        success: true,
+        workspaceId: targetWs,
+        ownerEmail: ownerEmail,
+        phone: phone,
+        storeName: storeName,
+      );
+    } catch (e) {
+      return PasswordResetOutcome(
+        success: false,
+        error: 'تعذّر إتمام عملية الاسترجاع: $e',
+      );
+    }
+  }
+
   // ────────────────────── معالج الاستعادة متعدد الصفحات ──────────────────────
 
   /// (الخطوة 1) هل توجد منشأة لهذا المعرّف؟ وماذا نعرف عنها؟
@@ -1070,7 +1433,12 @@ class AccountWorkspace {
       } catch (_) {}
     }
 
-    // 3) سجل أمني دائم (من فعل ماذا ومتى وبأي درجة موثوقية).
+    // 3) تحديث الذاكرة المحلية للمنشأة وسجل الأمان السحابي
+    await updateLocalWorkspacePasswordCache(
+      workspaceId: cleanWs,
+      newHash: pwHash,
+    );
+
     try {
       await _authedPut(
         '$root/workspaces/${Uri.encodeComponent(cleanWs)}/security_log/$now.json',
@@ -4455,4 +4823,22 @@ class _PulledWorkspaceCandidate {
   final int watermarkMs;
   final int freshnessMs;
   final bool isAtomicSnapshot;
+}
+
+class PasswordResetOutcome {
+  const PasswordResetOutcome({
+    required this.success,
+    this.error,
+    this.workspaceId = '',
+    this.ownerEmail = '',
+    this.phone = '',
+    this.storeName = '',
+  });
+
+  final bool success;
+  final String? error;
+  final String workspaceId;
+  final String ownerEmail;
+  final String phone;
+  final String storeName;
 }

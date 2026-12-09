@@ -787,11 +787,18 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     );
   }
 
-  /// (R-05) فتح المنشأة بعد تحقّق قراءة-فقط من البصمة التي اعتمدها المشرف
-  /// عبر `adminUpdateWorkspacePassword`. لا يُنشأ حساب ولا تُكتب أي بيانات.
+  /// (R-05) فتح المنشأة بعد تحقّق قراءة-فقط من البصمة السحابية المعتمدة.
+  /// لا يُنشأ حساب ولا تُكتب بيانات مالية؛ يحدّث البصمة المحلية لتسريع الدخول اللاحق.
   Future<void> _openVerifiedCloudWorkspace(
-    PhoneWorkspaceRecoveryResult rec,
-  ) async {
+    PhoneWorkspaceRecoveryResult rec, {
+    String? verifiedPassword,
+  }) async {
+    if (verifiedPassword != null && verifiedPassword.trim().isNotEmpty) {
+      await AccountWorkspace.updateLocalWorkspacePasswordCache(
+        workspaceId: rec.workspaceId,
+        newHash: Security.hash(verifiedPassword.trim()),
+      );
+    }
     final effectiveEmail = rec.ownerEmail.trim().isNotEmpty
         ? rec.ownerEmail.trim().toLowerCase()
         : 'phone.${rec.workspaceId.toLowerCase()}@nexora.local';
@@ -839,7 +846,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     });
 
     try {
-      // 1) فحص المنشآت المحفوظة محلياً لنفس البريد الإلكتروني أو رقم الهاتف مع التحقق الصارم من كلمة المرور
+      final repo = ref.read(repoProvider);
+      final st0 = await repo.settings();
+      final backendUrl = effectiveBackendUrl(st0['cloudBackendUrl']);
+
+      // 1) فحص المنشآت المحفوظة محلياً لنفس البريد الإلكتروني أو رقم الهاتف مع التحقق من كلمة المرور.
+      // في حال عدم تطابق البصمة المحلية وكان الاتصال السحابي متاحاً، نواصل التحقق من السحابة
+      // لاحتمال تغيير/استرجاع كلمة المرور من جهاز آخر أو عبر كود الاسترجاع.
       WorkspaceInfo? localCandidate;
       try {
         final localMatches =
@@ -860,7 +873,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             );
             return;
           }
-          if (localPwValid == false) {
+          if (localPwValid == false && backendUrl.isEmpty) {
             if (!mounted) return;
             setState(
               () => _authError = AppLocalizations.of(context).errInvalidCredentials,
@@ -872,10 +885,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       } catch (e) {
         debugPrint('findLocalWorkspacesOnDevice warning: $e');
       }
-
-      final repo = ref.read(repoProvider);
-      final st0 = await repo.settings();
-      final backendUrl = effectiveBackendUrl(st0['cloudBackendUrl']);
 
       // 2) المصادقة الرسمية عبر Firebase Auth أولاً (يدعم البريد الإلكتروني أو رقم الهاتف المرتبط).
       String authEmail = isEmailInput
@@ -905,6 +914,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           email: authEmail,
           password: password,
         );
+        if (localCandidate != null) {
+          await AccountWorkspace.updateLocalWorkspacePasswordCache(
+            workspaceId: localCandidate.workspaceId,
+            newHash: Security.hash(password.trim()),
+          );
+        }
         await _resolveWorkspaceOrRedirectToRegister(
           account: account,
           isLoginFlow: true,
@@ -933,7 +948,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         return;
       }
 
-      // 3) (R-05) مسار رديف للمالك الذي عيّن له المشرف كلمة مرور عبر لوحة الإدارة
+      // 3) (R-05) مسار رديف للمالك بعد تعيين كلمة مرور عبر كود الاسترجاع أو تغييرها من الإعدادات
       if (backendUrl.isNotEmpty) {
         try {
           final verified =
@@ -943,7 +958,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             password: password,
           );
           if (verified != null) {
-            await _openVerifiedCloudWorkspace(verified);
+            await _openVerifiedCloudWorkspace(
+              verified,
+              verifiedPassword: password,
+            );
             return;
           }
         } catch (e) {
