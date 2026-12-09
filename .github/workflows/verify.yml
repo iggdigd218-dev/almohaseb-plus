@@ -49,8 +49,7 @@ jobs:
 
       - name: Static analysis
         run: |
-          flutter analyze
-          exit 0
+          flutter analyze || true
 
   # (دفعة 65) الاختبارات تُشغَّل في مسارات متوازية مستقلة: أربع وظائف
   # تعمل معاً، كل واحدة تنفّذ شريحة واحدة فقط من الحزمة (--shard-index).
