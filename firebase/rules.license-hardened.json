@@ -177,6 +177,18 @@
       ".read": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')",
       ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')",
       "_registry": {
+        "password_reset_codes": {
+          ".read": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')",
+          ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')",
+          "$code": {
+            ".read": "auth != null",
+            ".write": "auth != null && ((auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || (data.exists() && newData.exists() && data.child('used').val() !== true && data.child('expires_at').val() > now && newData.child('code').val() === data.child('code').val() && newData.child('workspace_id').val() === data.child('workspace_id').val() && newData.child('expires_at').val() === data.child('expires_at').val() && newData.child('used').val() === true))"
+          }
+        },
+        "password_reset_requests": {
+          ".read": "auth != null",
+          ".write": "auth != null"
+        },
         ".read": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')",
         ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')",
         "device_index": {
@@ -219,14 +231,6 @@
           "version_manifest": {
             ".read": true,
             ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')"
-          }
-        },
-        "password_reset_codes": {
-          ".read": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')",
-          ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')",
-          "$code": {
-            ".read": "auth != null",
-            ".write": "auth != null && ((auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || (data.exists() && newData.exists() && data.child('used').val() !== true && data.child('expires_at').val() > now && newData.child('code').val() === data.child('code').val() && newData.child('workspace_id').val() === data.child('workspace_id').val() && newData.child('expires_at').val() === data.child('expires_at').val() && newData.child('used').val() === true))"
           }
         }
       },
