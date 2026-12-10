@@ -473,7 +473,7 @@ String voucherText({
       .replaceFirst(RegExp(r'^#+'), '')
       .replaceFirst(RegExp(r'#+$'), '');
   final b = StringBuffer()
-    ..writeln('📄 ${v.kind.label} رقم $cleanNum')
+    ..writeln('${v.kind.label} رقم $cleanNum')
     ..writeln('التاريخ: ${Fmt.date(v.date)}')
     ..writeln('الحساب: ${v.resolvedPartyName(account)}')
     ..writeln(

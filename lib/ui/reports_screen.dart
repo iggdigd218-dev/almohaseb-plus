@@ -1601,46 +1601,164 @@ class _ReportView extends ConsumerWidget {
             ),
           ],
           pw.SizedBox(height: 12),
-          if (t.summary.isNotEmpty) ...[
-            pw.Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: t.summary
-                  .map(
-                    (e) => pw.Container(
-                      width: 120,
-                      padding: const pw.EdgeInsets.all(8),
-                      decoration: pw.BoxDecoration(
-                        color: const PdfColor.fromInt(0xFFF1F5F9),
-                        borderRadius: pw.BorderRadius.circular(6),
-                      ),
-                      child: pw.Column(
-                        crossAxisAlignment: pw.CrossAxisAlignment.start,
-                        children: [
-                          pw.Text(
-                            PdfFonts.sanitize(context.tr(e.$1)),
-                            style: const pw.TextStyle(
-                              fontSize: 8,
-                              color: PdfColor.fromInt(0xFF334155),
-                            ),
+          // احتساب إجمالي التقرير لجميع التبويبات لعرض ملخص إحصائي واضح في ملف PDF
+          () {
+            List<(String, String)> effectiveSummary = t.summary;
+            if (effectiveSummary.isEmpty && t.rows.isNotEmpty) {
+              double parseMoney(String s) =>
+                  double.tryParse(s.replaceAll(RegExp(r'[^0-9.-]'), '')) ?? 0.0;
+              switch (tab) {
+                case ReportTab.period:
+                  double sumIn = 0, sumOut = 0, sumNet = 0;
+                  for (final r in t.rows) {
+                    if (r.length >= 4) {
+                      sumIn += parseMoney(r[1]);
+                      sumOut += parseMoney(r[2]);
+                      sumNet += parseMoney(r[3]);
+                    }
+                  }
+                  effectiveSummary = [
+                    ('إجمالي الإيرادات / القبض', Fmt.money(sumIn)),
+                    ('إجمالي المصروفات / الصرف', Fmt.money(sumOut)),
+                    ('صافي الفترة', Fmt.money(sumNet)),
+                  ];
+                case ReportTab.account:
+                  double sumBal = 0;
+                  int totalOps = 0;
+                  for (final r in t.rows) {
+                    if (r.length >= 4) {
+                      totalOps += int.tryParse(r[2].replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+                      sumBal += parseMoney(r[3]);
+                    }
+                  }
+                  effectiveSummary = [
+                    ('إجمالي عدد الحسابات', '${t.rows.length}'),
+                    ('إجمالي العمليات', '$totalOps'),
+                    ('مجموع الأرصدة', Fmt.money(sumBal)),
+                  ];
+                case ReportTab.currency:
+                  double sumIn = 0, sumOut = 0, sumNet = 0;
+                  int totalOps = 0;
+                  for (final r in t.rows) {
+                    if (r.length >= 5) {
+                      totalOps += int.tryParse(r[1].replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+                      sumIn += parseMoney(r[2]);
+                      sumOut += parseMoney(r[3]);
+                      sumNet += parseMoney(r[4]);
+                    }
+                  }
+                  effectiveSummary = [
+                    ('إجمالي العمليات', '$totalOps'),
+                    ('إجمالي المقبوضات', Fmt.money(sumIn)),
+                    ('إجمالي المدفوعات', Fmt.money(sumOut)),
+                    ('الصافي الكلي', Fmt.money(sumNet)),
+                  ];
+                case ReportTab.topDebt:
+                  double sumDebt = 0;
+                  for (final r in t.rows) {
+                    if (r.length >= 3) sumDebt += parseMoney(r[2]);
+                  }
+                  effectiveSummary = [
+                    ('عدد كبار المدينين', '${t.rows.length}'),
+                    ('إجمالي الديون المستحقة لنا', Fmt.money(sumDebt)),
+                  ];
+                case ReportTab.topActive:
+                  int totalOps = 0;
+                  double sumBal = 0;
+                  for (final r in t.rows) {
+                    if (r.length >= 4) {
+                      totalOps += int.tryParse(r[2].replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+                      sumBal += parseMoney(r[3]);
+                    }
+                  }
+                  effectiveSummary = [
+                    ('عدد الحسابات بالقائمة', '${t.rows.length}'),
+                    ('مجموع العمليات', '$totalOps'),
+                    ('مجموع الأرصدة', Fmt.money(sumBal)),
+                  ];
+                case ReportTab.overdue:
+                  double sumOver = 0;
+                  for (final r in t.rows) {
+                    if (r.length >= 4) sumOver += parseMoney(r[3]);
+                  }
+                  effectiveSummary = [
+                    ('الحسابات المتجاوزة', '${t.rows.length}'),
+                    ('إجمالي مبالغ التجاوز', Fmt.money(sumOver)),
+                  ];
+                case ReportTab.categories:
+                  double sumBal = 0;
+                  int totalAccs = 0;
+                  for (final r in t.rows) {
+                    if (r.length >= 3) {
+                      totalAccs += int.tryParse(r[1].replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+                      sumBal += parseMoney(r[2]);
+                    }
+                  }
+                  effectiveSummary = [
+                    ('عدد التصنيفات', '${t.rows.length}'),
+                    ('إجمالي الحسابات', '$totalAccs'),
+                    ('إجمالي الأرصدة', Fmt.money(sumBal)),
+                  ];
+                default:
+                  effectiveSummary = [
+                    ('إجمالي السجلات', '${t.rows.length}'),
+                  ];
+              }
+            }
+            if (effectiveSummary.isEmpty) return pw.SizedBox.shrink();
+            return pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  PdfFonts.sanitize('إجمالي التقرير:'),
+                  style: pw.TextStyle(
+                    fontSize: 10,
+                    font: bold,
+                    color: const PdfColor.fromInt(0xFF0F172A),
+                  ),
+                ),
+                pw.SizedBox(height: 6),
+                pw.Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: effectiveSummary
+                      .map(
+                        (e) => pw.Container(
+                          width: 120,
+                          padding: const pw.EdgeInsets.all(8),
+                          decoration: pw.BoxDecoration(
+                            color: const PdfColor.fromInt(0xFFF1F5F9),
+                            borderRadius: pw.BorderRadius.circular(6),
                           ),
-                          pw.SizedBox(height: 2),
-                          pw.Text(
-                            PdfFonts.sanitize(e.$2),
-                            style: pw.TextStyle(
-                              fontSize: 12,
-                              font: bold,
-                              color: const PdfColor.fromInt(0xFF0F172A),
-                            ),
+                          child: pw.Column(
+                            crossAxisAlignment: pw.CrossAxisAlignment.start,
+                            children: [
+                              pw.Text(
+                                PdfFonts.sanitize(context.tr(e.$1)),
+                                style: const pw.TextStyle(
+                                  fontSize: 8,
+                                  color: PdfColor.fromInt(0xFF334155),
+                                ),
+                              ),
+                              pw.SizedBox(height: 2),
+                              pw.Text(
+                                PdfFonts.sanitize(e.$2),
+                                style: pw.TextStyle(
+                                  fontSize: 12,
+                                  font: bold,
+                                  color: const PdfColor.fromInt(0xFF0F172A),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
-                  )
-                  .toList(),
-            ),
-            pw.SizedBox(height: 14),
-          ],
+                        ),
+                      )
+                      .toList(),
+                ),
+                pw.SizedBox(height: 14),
+              ],
+            );
+          }(),
           if (cleanRows.isNotEmpty)
             pw.TableHelper.fromTextArray(
               headers: cleanHeaders,

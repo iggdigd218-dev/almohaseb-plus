@@ -1,3 +1,4 @@
+import 'trial_ui.dart' show showFeatureUpgradeSheet;
 import 'dart:async';
 import 'dart:io';
 
@@ -103,17 +104,34 @@ class TxShare {
         desc.startsWith('فاتورة مبيعات') ||
         desc.startsWith('فاتورة نقدية');
 
+    final currencies = await repo.currencies();
+    final cur = currencies.firstWhere(
+      (c) => c.code == tx.currency,
+      orElse: () => kDefaultCurrencies.first,
+    );
+    final amountFormatted = '${Fmt.money(tx.amount, cur.decimal)} ${cur.symbol}';
+
+    String balanceLine = '';
+    if (account != null) {
+      try {
+        final bal = await repo.balanceOf(account);
+        final balFormatted = Fmt.money(bal.abs(), cur.decimal);
+        final dir = bal > 0 ? 'له' : (bal < 0 ? 'عليه' : 'خالص');
+        balanceLine = 'الرصيد الإجمالي للحساب: $balFormatted ${cur.symbol} ($dir)';
+      } catch (_) {}
+    }
+
     String title;
     if (isPosInvoice) {
       final modeLabel = tx.type == OpType.revenue ? 'نقداً' : 'آجل';
       title =
-          '🧾 *فاتورة مبيعات ($modeLabel)*${refCode.isNotEmpty ? '  •  *$refCode*' : ''}';
+          '*فاتورة مبيعات ($modeLabel)*${refCode.isNotEmpty ? '  •  *$refCode*' : ''}';
     } else if (tx.type == OpType.inflow) {
       title =
-          '🧾 *سند قبض وتوريد*${refCode.isNotEmpty ? '  •  *$refCode*' : ''}';
+          '*سند قبض وتوريد*${refCode.isNotEmpty ? '  •  *$refCode*' : ''}';
     } else {
       title =
-          '${tx.type.icon} *${tx.type.label}*${refCode.isNotEmpty ? '  •  *$refCode*' : ''}';
+          '*${tx.type.label}*${refCode.isNotEmpty ? '  •  *$refCode*' : ''}';
     }
 
     final dateStr = (tx.date.hour == 0 && tx.date.minute == 0)
@@ -160,8 +178,8 @@ class TxShare {
 
     final footer = (st['voucherFooter'] ?? '').trim();
     final cleanFooter =
-        (footer.isEmpty || footer.contains('شكراً لتعاملكم'))
-            ? 'سند آلي لا يحتاج إلى ختم أو توقيع'
+        (footer.isEmpty || footer.contains('شكراً لتعاملكم') || footer.contains('سند آلي'))
+            ? ''
             : footer;
 
     final extraNotes = <String>[];
@@ -196,12 +214,17 @@ class TxShare {
     }
 
     final lines = <String>[
-      if (org.isNotEmpty) '🏪 *$org*',
+      if (org.isNotEmpty) '*$org*',
       title,
-      if (statementText.isNotEmpty) '📝 مقابل: $statementText',
-      '👨‍💼 الموظف: $sellerOrDevice',
-      '📅 التاريخ: $dateStr',
-      cleanFooter,
+      if (account != null && account.name.trim().isNotEmpty) 'الحساب: ${account.name.trim()}',
+      isPosInvoice
+          ? 'إجمالي الفاتورة: $amountFormatted'
+          : 'المبلغ: $amountFormatted',
+      if (balanceLine.isNotEmpty) balanceLine,
+      if (statementText.isNotEmpty) 'مقابل: $statementText',
+      'الموظف: $sellerOrDevice',
+      'التاريخ: $dateStr',
+      if (cleanFooter.isNotEmpty) cleanFooter,
     ];
     return lines.join('\n');
   }
@@ -312,6 +335,19 @@ class TxShare {
     if (rawChannel == 'system' || rawChannel == 'auto_system') {
       if (!context.mounted) return TxShareOutcome.skipped;
       return shareViaSystemSheet(context, ref, tx: tx, account: acc);
+    }
+
+    final sub = ref.read(subscriptionProvider).valueOrNull;
+    if (sub != null && (sub.status == 'none' || (sub.expired && !sub.isSubscribed))) {
+      if (context.mounted) {
+        showFeatureUpgradeSheet(
+          context,
+          featureName: 'مشاركة إشعار للعميل',
+          description: 'إرسال إشعارات العمليات للعملاء عبر واتساب متاح في الخطة التجريبية والاشتراكات المدفوعة.',
+          expired: sub.expired,
+        );
+      }
+      return TxShareOutcome.skipped;
     }
 
     final isSms = rawChannel == 'sms' || rawChannel == 'auto_sms';

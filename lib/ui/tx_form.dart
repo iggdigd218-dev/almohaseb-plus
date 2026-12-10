@@ -391,8 +391,12 @@ class _TxFormState extends ConsumerState<TxForm> {
             saved;
       } catch (_) {}
       final targetAcc = _account;
-      final autoShare =
-          !_isTransfer && keepId == null && TxShare.isAutoShareConfigured(targetAcc);
+      final sub = ref.read(subscriptionProvider).valueOrNull;
+      final isLocalMode = sub?.status == 'none';
+      final autoShare = !isLocalMode &&
+          !_isTransfer &&
+          keepId == null &&
+          TxShare.isAutoShareConfigured(targetAcc);
       var share = TxShareOutcome.skipped;
       if (autoShare && targetAcc != null && mounted) {
         try {
@@ -426,7 +430,7 @@ class _TxFormState extends ConsumerState<TxForm> {
       Navigator.pop(context, true);
       if (widget.existing == null || widget.isCopy) {
         Sfx.opCreated();
-        if (!autoShare && !Sfx.muted && rootNavContext.mounted) {
+        if (!isLocalMode && !autoShare && !Sfx.muted && rootNavContext.mounted) {
           unawaited(
             showTxSuccessDialog(
               rootNavContext,

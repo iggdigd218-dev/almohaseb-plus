@@ -4014,41 +4014,58 @@ class _Drawer extends ConsumerWidget {
                                             : (devName != null && devName.isNotEmpty
                                                 ? devName
                                                 : 'المحاسب'));
+                                final subNow = rref.watch(subscriptionProvider).valueOrNull;
+                                final allowShiftSwitch = subNow?.isSubscribed == true;
                                 return Row(
                                   children: [
                                     Flexible(
-                                      child: InkWell(
-                                        key: const ValueKey('drawer_user_switch_tap'),
-                                        borderRadius: BorderRadius.circular(10),
-                                        onTap: () => openUsersSwitcherSheet(ctx, rref),
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 2, vertical: 2),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Flexible(
-                                                child: Text(
-                                                  label,
-                                                  style: const TextStyle(
-                                                    color: Colors.white,
-                                                    fontWeight: FontWeight.w800,
-                                                    fontSize: 16,
-                                                  ),
-                                                  maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
+                                      child: allowShiftSwitch
+                                          ? InkWell(
+                                              key: const ValueKey('drawer_user_switch_tap'),
+                                              borderRadius: BorderRadius.circular(10),
+                                              onTap: () => openUsersSwitcherSheet(ctx, rref),
+                                              child: Padding(
+                                                padding: const EdgeInsets.symmetric(
+                                                    horizontal: 2, vertical: 2),
+                                                child: Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    Flexible(
+                                                      child: Text(
+                                                        label,
+                                                        style: const TextStyle(
+                                                          color: Colors.white,
+                                                          fontWeight: FontWeight.w800,
+                                                          fontSize: 16,
+                                                        ),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    const Icon(
+                                                      Icons.swap_horiz_rounded,
+                                                      size: 16,
+                                                      color: Colors.white70,
+                                                    ),
+                                                  ],
                                                 ),
                                               ),
-                                              const SizedBox(width: 4),
-                                              const Icon(
-                                                Icons.swap_horiz_rounded,
-                                                size: 16,
-                                                color: Colors.white70,
+                                            )
+                                          : Padding(
+                                              padding: const EdgeInsets.symmetric(
+                                                  horizontal: 2, vertical: 2),
+                                              child: Text(
+                                                label,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontWeight: FontWeight.w800,
+                                                  fontSize: 16,
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
                                               ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
+                                            ),
                                     ),
                                     if (isMasterAdmin && !isVisitMode) ...[
                                       const SizedBox(width: 4),
@@ -4470,64 +4487,66 @@ class _Drawer extends ConsumerWidget {
                     onSelect,
                     isRestaurant: isRestaurant,
                   ),
-                  // مع توفير وصول مباشر لـ «المستخدمون والورديات» من الدرج.
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                    child: Text(
-                      context.tr('الموظفون والورديات'),
-                      style: TextStyle(
-                        color: AppColors.text3Of(context),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: .2,
+                  if (ref.watch(subscriptionProvider).valueOrNull?.isSubscribed == true) ...[
+                    // مع توفير وصول مباشر لـ «المستخدمون والورديات» من الدرج (للمشتركين فقط).
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                      child: Text(
+                        context.tr('الموظفون والورديات'),
+                        style: TextStyle(
+                          color: AppColors.text3Of(context),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: .2,
+                        ),
                       ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Material(
-                      color: Colors.transparent,
-                      borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
-                        key: const ValueKey('drawer_users_tile'),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Material(
+                        color: Colors.transparent,
                         borderRadius: BorderRadius.circular(14),
-                        onTap: () {
-                          Navigator.pop(context);
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => const UsersScreen(),
-                            ),
-                          );
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 11,
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.badge_outlined,
-                                color: Color(0xFF0284C7),
-                                size: 22,
+                        child: InkWell(
+                          key: const ValueKey('drawer_users_tile'),
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            Navigator.pop(context);
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const UsersScreen(),
                               ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Text(
-                                  context.tr('المستخدمون والورديات'),
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.textOf(context),
+                            );
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 11,
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.badge_outlined,
+                                  color: Color(0xFF0284C7),
+                                  size: 22,
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Text(
+                                    context.tr('المستخدمون والورديات'),
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textOf(context),
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                   if (isMasterAdmin)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 3),

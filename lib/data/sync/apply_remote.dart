@@ -1180,6 +1180,19 @@ extension ApplyRemoteOp on Repo {
                         0));
 
             if (table == 'items') {
+              final isResyncOrRestore = op.payload['__from_resync'] == 1 ||
+                  op.payload['__from_backup_restore'] == 1;
+              if (isResyncOrRestore && existing.isNotEmpty) {
+                final localUpdMs = safeParseNullableDateTime(
+                      existing.first['updated_at'],
+                    )?.millisecondsSinceEpoch ??
+                    0;
+                if (localUpdMs > opMs) {
+                  row.remove('buy_price');
+                  row.remove('sell_price');
+                  row.remove('quantity');
+                }
+              }
               final existingName =
                   '${existing.first['name'] ?? ''}'.trim();
               final isStubRow = existingName == 'صنف';
@@ -2289,14 +2302,16 @@ extension ApplyRemoteOp on Repo {
         final stRows = await txn.query(
           'settings',
           columns: ['key', 'value'],
-          where: "key IN ('sync.joinedAtMs', 'notify.ownerAllPeerOps')",
+          where: "key IN ('sync.joinedAtMs', 'sync.lastRestoreAtMs', 'notify.ownerAllPeerOps')",
         );
         stMap = <String, String>{
           for (final r in stRows) '${r['key'] ?? ''}': '${r['value'] ?? ''}',
         };
       } catch (_) {}
       final joinedMs = int.tryParse((stMap['sync.joinedAtMs'] ?? '').trim()) ?? 0;
-      if (joinedMs > 0 && opMs > 0 && opMs < joinedMs - 5000) {
+      final restoreMs = int.tryParse((stMap['sync.lastRestoreAtMs'] ?? '').trim()) ?? 0;
+      final cutoffMs = joinedMs > restoreMs ? joinedMs : restoreMs;
+      if (cutoffMs > 0 && opMs > 0 && opMs < cutoffMs - 5000) {
         return;
       }
 

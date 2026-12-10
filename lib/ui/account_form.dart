@@ -1,3 +1,4 @@
+import 'trial_ui.dart' show showFeatureUpgradeSheet;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_contacts/flutter_contacts.dart' hide Account;
@@ -262,6 +263,46 @@ class _State extends ConsumerState<AccountFormScreen> {
   }
 
   Widget _buildShareMenuButton(BuildContext context, {bool onHeader = false}) {
+    final sub = ref.watch(subscriptionProvider).valueOrNull;
+    final isUnpaidOrLocal = sub == null || sub.status == 'none' || (sub.expired && !sub.isSubscribed);
+    if (isUnpaidOrLocal) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () {
+          showFeatureUpgradeSheet(
+            context,
+            featureName: 'مشاركة العمليات تلقائياً',
+            description: 'إرسال إشعارات وسندات العمليات تلقائياً عبر واتساب أو الرسائل متاح عند تفعيل التجربة أو الاشتراك.',
+            expired: sub?.expired == true,
+          );
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          decoration: BoxDecoration(
+            color: onHeader
+                ? Colors.white.withValues(alpha: 0.14)
+                : AppColors.primaryOf(context).withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.share_outlined,
+                size: 16,
+                color: onHeader ? Colors.white : AppColors.primaryOf(context),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.lock_outline,
+                size: 12,
+                color: onHeader ? Colors.white70 : AppColors.primaryOf(context),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final active = _notifyChannel != 'none';
     return PopupMenuButton<String>(
       tooltip: 'إعداد مشاركة العمليات تلقائياً',

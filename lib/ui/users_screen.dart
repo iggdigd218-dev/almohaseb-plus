@@ -59,9 +59,9 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
         ref.watch(deviceUsersProvider).valueOrNull?.length ?? 0;
 
     final canManageUsers = !isVisit &&
-        wsMode != 'member' &&
         (isOwner ||
             wsMode == 'standalone' ||
+            wsMode == 'member' ||
             me?.role == UserRole.admin ||
             (me?.can('manage_users') ?? false));
     final canAddMoreOnDevice = canManageUsers && deviceUsersCount < 2;
@@ -1789,21 +1789,16 @@ Future<void> _openUserEditor(
                       },
               ),
               const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                key: const ValueKey('user_editor_device_dropdown'),
-                value: deviceId,
+              InputDecorator(
                 decoration: const InputDecoration(
                   labelText: 'الجهاز المخصص (عزل الأجهزة)',
                   prefixIcon: Icon(Icons.devices_outlined),
                   border: OutlineInputBorder(),
                 ),
-                items: [
-                  for (final c in deviceChoices)
-                    DropdownMenuItem(value: c.$1, child: Text(c.$2)),
-                ],
-                onChanged: (isEditingSelf && !isOwner) || devices.length <= 1
-                    ? null
-                    : (v) => setS(() => deviceId = v ?? ownDevId),
+                child: Text(
+                  'هذا الجهاز فقط (' + (ownDevId.isNotEmpty ? ownDevId : 'الحالي') + ')',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
               ),
               const SizedBox(height: 10),
               TextFormField(

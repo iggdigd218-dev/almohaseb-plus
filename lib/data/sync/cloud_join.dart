@@ -2851,7 +2851,7 @@ class CloudJoin {
               '')
           .toString()
           .trim();
-      final localRows = await db.query('devices');
+      final localRows = await db.query('devices', where: 'workspace_id = ?', whereArgs: [localWs]);
       final localById = {
         for (final r in localRows) '${r['id']}': Map<String, Object?>.from(r)
       };

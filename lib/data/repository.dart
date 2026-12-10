@@ -209,7 +209,21 @@ class Repo {
 
     final currentDb = await _db;
     final currentPath = currentDb.path;
+    String? preservedDevId = _deviceId;
+    String? preservedFp;
     if (currentDb.isOpen) {
+      try {
+        final stRows = await currentDb.query(
+          'settings',
+          where: "key IN ('sync.deviceId', 'sync.hwFingerprint')",
+        );
+        for (final r in stRows) {
+          final k = '${r['key'] ?? ''}';
+          final v = '${r['value'] ?? ''}';
+          if (k == 'sync.deviceId' && v.isNotEmpty) preservedDevId = v;
+          if (k == 'sync.hwFingerprint' && v.isNotEmpty) preservedFp = v;
+        }
+      } catch (_) {}
       try {
         await currentDb.close();
       } catch (_) {}
@@ -243,6 +257,23 @@ class Repo {
     );
     await AppDatabase.ensureFullSchema(reopened);
     await AppDatabase.repairOwnerAdminStatus(reopened);
+    if (preservedDevId != null && preservedDevId.isNotEmpty) {
+      try {
+        await reopened.insert('settings', {'key': 'sync.deviceId', 'value': preservedDevId},
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      } catch (_) {}
+    }
+    if (preservedFp != null && preservedFp.isNotEmpty) {
+      try {
+        await reopened.insert('settings', {'key': 'sync.hwFingerprint', 'value': preservedFp},
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      } catch (_) {}
+    }
+    try {
+      final nowMs = DateTime.now().millisecondsSinceEpoch.toString();
+      await reopened.insert('settings', {'key': 'sync.lastRestoreAtMs', 'value': nowMs},
+          conflictAlgorithm: ConflictAlgorithm.replace);
+    } catch (_) {}
     _reopenedOverrideDb = reopened;
     if (workspaceId != null && workspaceId.trim().isNotEmpty) {
       _workspaceId = workspaceId.trim();
@@ -6148,12 +6179,14 @@ class Repo {
         SELECT d.*, u.name AS user_name, u.role AS user_role
         FROM devices d
         LEFT JOIN users u ON u.id = d.user_id
-        WHERE d.workspace_id = ? OR COALESCE(d.workspace_id, '') = '' OR COALESCE(d.workspace_id, '') = 'default'
+        WHERE ''' + ((ws.isEmpty || ws == 'default')
+            ? "(d.workspace_id = 'default' OR COALESCE(d.workspace_id, '') = '')"
+            : "d.workspace_id = ?") + '''
         ORDER BY
           CASE WHEN COALESCE(d.revoked_at,'') = '' THEN 0 ELSE 1 END,
           d.last_seen_at DESC
       ''',
-        [ws],
+        (ws.isEmpty || ws == 'default') ? const <Object>[] : [ws],
       );
     } catch (_) {
       return const [];
@@ -9302,9 +9335,20 @@ class Repo {
         userId: _currentUserId,
       );
       for (final (table, kind) in tables) {
-        final rows = await txn.query(table);
+        String? whereClause;
+        if (table == 'items') {
+          whereClause = "(is_deleted IS NULL OR is_deleted = 0) AND (deleted_at IS NULL OR deleted_at = '')";
+        } else if (table == 'accounts' || table == 'categories' || table == 'sections' || table == 'item_categories') {
+          whereClause = "deleted_at IS NULL OR deleted_at = ''";
+        } else if (table == 'transactions') {
+          whereClause = "(deleted_at IS NULL OR deleted_at = '') AND status != 'cancelled'";
+        } else if (table == 'vouchers') {
+          whereClause = "deleted_at IS NULL OR deleted_at = ''";
+        }
+        final rows = await txn.query(table, where: whereClause);
         for (final row in rows) {
           final payload = Map<String, Object?>.from(row);
+          payload['__from_resync'] = 1;
           // سطور الفاتورة تُرحّل داخل حمولة العملية المالية نفسها.
           if (kind == EntityKind.tx) {
             payload['items'] = await _lineMaps(txn, row['id'] as int);
