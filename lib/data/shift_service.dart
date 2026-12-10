@@ -225,14 +225,6 @@ class ShiftService {
         where: 'id = ?',
         whereArgs: [other.id],
       );
-      await _recordShiftSync(
-        db,
-        workspaceId: workspaceId,
-        deviceId: deviceId,
-        shiftRow: {...row, ...patch, 'id': other.id},
-        opType: OpKind.update,
-        userId: user.id,
-      );
     }
 
     if (resumeParked && user.id != null) {
@@ -263,22 +255,13 @@ class ShiftService {
           where: 'id = ?',
           whereArgs: [parked.id],
         );
-        final resumed = parked.copyWith(
+        return parked.copyWith(
           status: 'open',
           userName: user.name,
           plannedEndAt: user.shiftEndTime,
           notifiedAt: nextNotifiedAt,
           updatedAt: now,
         );
-        await _recordShiftSync(
-          db,
-          workspaceId: workspaceId,
-          deviceId: deviceId,
-          shiftRow: resumed.toMap()..['id'] = parked.id,
-          opType: OpKind.update,
-          userId: user.id,
-        );
-        return resumed;
       }
     }
 
@@ -301,16 +284,7 @@ class ShiftService {
       conflictAlgorithm: ConflictAlgorithm.abort,
     );
     final effectiveId = inserted > 0 ? inserted : newId;
-    final created = shift.copyWith(id: effectiveId);
-    await _recordShiftSync(
-      db,
-      workspaceId: workspaceId,
-      deviceId: deviceId,
-      shiftRow: created.toMap()..['id'] = effectiveId,
-      opType: OpKind.create,
-      userId: user.id,
-    );
-    return created;
+    return shift.copyWith(id: effectiveId);
   }
 
   /// إرجاع معرف الوردية النشطة لربط المعاملات الجديدة بها ذرياً داخل معاملة DB.

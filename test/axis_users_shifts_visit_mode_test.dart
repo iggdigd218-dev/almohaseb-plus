@@ -623,7 +623,8 @@ void main() {
         expect((await repo.userById(ownerId))?.isMe, isTrue);
         expect((await repo.userById(cashierId))?.isMe, isFalse);
 
-        // التبديل إلى كاشير على جهاز عضو مربوط بوكيل لا يرقّي الكاشير إلى وكيل
+        // العودة للمدير لإنشاء الوكيل وتحديث صلاحيات الكاشير قبل تعيين الجهاز كعضو
+        await repo.setCurrentUser(ownerId);
         final agentId = await repo.saveUser(AppUser(
           name: 'وكيل الفرع',
           role: UserRole.agent,
@@ -631,17 +632,17 @@ void main() {
           createdAt: DateTime.now(),
           updatedAt: DateTime.now(),
         ));
-        await db.update(
-          'devices',
-          {'is_owner': 0, 'user_id': agentId},
-          where: 'id = ?',
-          whereArgs: [devId],
-        );
         await repo.saveUser(
           (await repo.userById(cashierId))!.copyWith(
             role: UserRole.cashier,
             permissions: const {'add_tx': true, 'manage_backup': true},
           ),
+        );
+        await db.update(
+          'devices',
+          {'is_owner': 0, 'user_id': agentId},
+          where: 'id = ?',
+          whereArgs: [devId],
         );
         await repo.setCurrentUser(cashierId);
         final resolvedMember = await repo.currentUser();
@@ -683,6 +684,7 @@ void main() {
         await db.insert(
           'currencies',
           {'code': 'USD', 'name': 'دولار', 'symbol': r'$', 'rate': 530.0, 'decimal': 2},
+          conflictAlgorithm: ConflictAlgorithm.replace,
         );
         final itemId = await repo.saveItem(Item(
           name: 'صنف اختبار',
