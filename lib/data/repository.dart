@@ -6174,14 +6174,15 @@ class Repo {
           where: "COALESCE(workspace_id, '') = '' OR workspace_id = 'default'");
     } catch (_) {}
     try {
+      final whereClause = (ws.isEmpty || ws == 'default')
+          ? "(d.workspace_id = 'default' OR COALESCE(d.workspace_id, '') = '')"
+          : "d.workspace_id = ?";
       return await db.rawQuery(
         '''
         SELECT d.*, u.name AS user_name, u.role AS user_role
         FROM devices d
         LEFT JOIN users u ON u.id = d.user_id
-        WHERE ''' + ((ws.isEmpty || ws == 'default')
-            ? "(d.workspace_id = 'default' OR COALESCE(d.workspace_id, '') = '')"
-            : "d.workspace_id = ?") + '''
+        WHERE $whereClause
         ORDER BY
           CASE WHEN COALESCE(d.revoked_at,'') = '' THEN 0 ELSE 1 END,
           d.last_seen_at DESC

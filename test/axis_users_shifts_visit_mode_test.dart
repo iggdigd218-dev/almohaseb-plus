@@ -856,7 +856,7 @@ void main() {
           updatedAt: DateTime.now(),
         ));
         final tx = (await repo.transactionById(txId))!;
-        final account = await repo.accountById(custId);
+        final account = await repo.account(custId);
         final caption = await TxShare.caption(
           repo: repo,
           tx: tx,
@@ -979,7 +979,7 @@ void main() {
         container = await warmTestContainer(
           repo,
           engine,
-          sub: const SubscriptionState(status: 'none', isSubscribed: false),
+          sub: SubscriptionState.none,
         );
       });
       tester.view.devicePixelRatio = 1;

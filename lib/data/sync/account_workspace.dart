@@ -4489,9 +4489,12 @@ class AccountWorkspace {
               backendUrl: backendUrl,
               email: email,
               workspaceId: newWsId,
-              storeName: cleanStore,
-              phone: cleanPhone,
-              passwordHash: pwHash,
+              extraMeta: {
+                'storeName': cleanStore,
+                'phone': cleanPhone,
+                'passwordHash': pwHash,
+              },
+              force: true,
             );
           }
         } catch (_) {}
@@ -4573,9 +4576,6 @@ class AccountWorkspace {
     final prevEmail = (stBefore['account.email'] ?? stBefore['email'] ?? '')
         .trim()
         .toLowerCase();
-    final prevUid = (stBefore['account.uid'] ?? '').trim();
-    final prevDisplayName =
-        (stBefore['account.name'] ?? stBefore['sync.deviceName'] ?? '').trim();
     final prevMode = await repo.workspaceMode();
     final wasOwner = await repo.isWorkspaceOwner();
     final isPrevConfigured = prevMode != 'member' &&

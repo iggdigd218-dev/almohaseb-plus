@@ -1796,7 +1796,7 @@ Future<void> _openUserEditor(
                   border: OutlineInputBorder(),
                 ),
                 child: Text(
-                  'هذا الجهاز فقط (' + (ownDevId.isNotEmpty ? ownDevId : 'الحالي') + ')',
+                  'هذا الجهاز فقط (${ownDevId.isNotEmpty ? ownDevId : 'الحالي'})',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),

@@ -426,7 +426,7 @@ Future<String> buildReceiptImage(ReceiptData d) async {
     canvas.clipPath(clipPath);
     final double srcW = logo.width.toDouble();
     final double srcH = logo.height.toDouble();
-    final double maxFit = (circleRadius - 4) * 2;
+    const double maxFit = (circleRadius - 4) * 2;
     final double scale = (srcW / srcH > 1.0) ? (maxFit / srcW) : (maxFit / srcH);
     final double dstW = srcW * scale;
     final double dstH = srcH * scale;
