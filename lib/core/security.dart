@@ -121,6 +121,20 @@ class Security {
   static bool needsRehash(String stored) =>
       stored.isNotEmpty && !stored.startsWith('v2\$');
 
+  /// التحقق الصارم من رمز PIN أو كلمة سر مخزنة (تدعم التجزئة الحديثة `v2$`
+  /// والقديمة SHA-256 والنص الصريح القديم — وتُغلق أماناً إذا كان المخزن فارغاً).
+  static bool verifySecret(String secret, String stored) {
+    final cleanStored = stored.trim();
+    if (cleanStored.isEmpty) return false;
+    if (cleanStored.startsWith('v2\$')) {
+      return verify(secret, cleanStored);
+    }
+    if (RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(cleanStored)) {
+      return verify(secret, cleanStored);
+    }
+    return constantTimeEquals(secret, cleanStored);
+  }
+
   /// مقارنة بوقت ثابت (تمنع هجمات التوقيت).
   static bool constantTimeEquals(String a, String b) => _constEq(a, b);
 

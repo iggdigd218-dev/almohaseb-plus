@@ -33,6 +33,7 @@ class FactoryReset {
     'messages',          // ابن conversations
     'transactions',
     'vouchers',
+    'work_shifts',
     'items',
     'item_categories',
     'categories',

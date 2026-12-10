@@ -1589,6 +1589,7 @@ class SyncEngine {
                 EntityKind.message => 'messages',
                 EntityKind.userPermission => 'user_permissions',
                 EntityKind.reminder => 'reminders',
+                EntityKind.workShift => 'work_shifts',
               };
               final entityId = op.entityId;
               if (entityTable == 'transactions') {

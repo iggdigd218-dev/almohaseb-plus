@@ -24,6 +24,7 @@ class SnapshotApply {
     'categories',
     'item_categories',
     'users',
+    'work_shifts',
     'devices',
     'accounts',
     'items',
@@ -640,6 +641,7 @@ class SnapshotApply {
         }
       }
       await insertAll('vouchers');
+      await insertAll('work_shifts');
       await insertAll('stock_moves');
       await insertAll('currencies');
       await insertAll('conversations');

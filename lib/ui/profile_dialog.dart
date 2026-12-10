@@ -5,7 +5,7 @@
 library;
 
 import 'dart:async';
-import '../../core/device_names.dart';
+import '../core/device_names.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -33,6 +33,14 @@ import 'qr_pair_scanner.dart';
 import 'widgets.dart';
 
 Future<void> showAccountProfileDialog(BuildContext context, WidgetRef ref) async {
+  if (ref.read(repoProvider).isVisitMode) {
+    showSnack(
+      context,
+      'وضع الزيارة للمعاينة فقط — اخرج من وضع الزيارة لتعديل الحساب',
+      error: true,
+    );
+    return;
+  }
   Sfx.click();
   await showDialog<void>(
     context: context,

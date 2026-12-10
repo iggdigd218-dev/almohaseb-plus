@@ -52,7 +52,11 @@ int dependencyRank(SyncOperation op) {
     EntityKind.itemCategory => 2,
     EntityKind.item => 3,
     EntityKind.tx => 4,
-    EntityKind.voucher || EntityKind.stockMove || EntityKind.reminder => 5,
+    EntityKind.voucher ||
+    EntityKind.stockMove ||
+    EntityKind.reminder ||
+    EntityKind.workShift =>
+      5,
     EntityKind.user || EntityKind.userPermission ||
     EntityKind.currency ||
     EntityKind.setting =>
@@ -73,7 +77,7 @@ int dependencyRankOfMap(Object? v) {
     'itemCategory' => 2,
     'item' => 3,
     'tx' => 4,
-    'voucher' || 'stockMove' || 'reminder' => 5,
+    'voucher' || 'stockMove' || 'reminder' || 'workShift' => 5,
     'user' || 'userPermission' || 'currency' || 'setting' => 6,
     _ => 7,
   };
@@ -1654,6 +1658,50 @@ extension ApplyRemoteOp on Repo {
             }
           } catch (_) {}
         }
+        if (op.entityType == EntityKind.workShift) {
+          try {
+            final shiftStatus =
+                '${row['status'] ?? existing.firstOrNull?['status'] ?? ''}'
+                    .trim();
+            final ws =
+                '${row['workspace_id'] ?? existing.firstOrNull?['workspace_id'] ?? op.workspaceId}'
+                    .trim();
+            final dev =
+                '${row['device_id'] ?? existing.firstOrNull?['device_id'] ?? ''}'
+                    .trim();
+            if (shiftStatus == 'open' && ws.isNotEmpty && dev.isNotEmpty) {
+              final incomingMs = safeParseNullableDateTime(
+                    row['updated_at'] ?? op.timestamp,
+                  )?.millisecondsSinceEpoch ??
+                  0;
+              final openOthers = await txn.query(
+                'work_shifts',
+                columns: ['id', 'updated_at'],
+                where:
+                    "workspace_id = ? AND device_id = ? AND status = 'open' AND CAST(id AS TEXT) != ?",
+                whereArgs: [ws, dev, op.entityId],
+              );
+              for (final o in openOthers) {
+                final oid = o['id'];
+                if (oid == null) continue;
+                final oMs = safeParseNullableDateTime(o['updated_at'])
+                        ?.millisecondsSinceEpoch ??
+                    0;
+                if (incomingMs == 0 || oMs <= incomingMs) {
+                  await txn.update(
+                    'work_shifts',
+                    {
+                      'status': 'parked',
+                      'updated_at': DateTime.now().toIso8601String(),
+                    },
+                    where: 'id = ?',
+                    whereArgs: [oid],
+                  );
+                }
+              }
+            }
+          } catch (_) {}
+        }
         if (op.entityType == EntityKind.tx && lines != null) {
           await _replaceInvoiceLines(txn, op, lines);
         }
@@ -3053,6 +3101,7 @@ extension ApplyRemoteOp on Repo {
         EntityKind.userPermission => 'user_permissions',
         EntityKind.section => 'sections',
         EntityKind.reminder => 'reminders',
+        EntityKind.workShift => 'work_shifts',
         EntityKind.unknown => '__unknown__',
       };
 

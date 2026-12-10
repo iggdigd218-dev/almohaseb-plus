@@ -7,6 +7,7 @@ import '../core/models.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
 import 'repository.dart';
+import 'shift_service.dart';
 
 /// مستوى الحصاد اليومي لتحديد النبرة التشجيعية المتفائلة.
 enum DailyHarvestLevel {
@@ -318,7 +319,7 @@ class DailyHarvestService {
       try {
         final wsMode = await repo.workspaceMode();
         final isOwner = await repo.isWorkspaceOwner();
-        final me = await repo.currentUser();
+        final me = await repo.activeShiftOperatorUser();
         if (wsMode == 'member') {
           isManager = false;
         } else if (me != null &&
@@ -338,11 +339,20 @@ class DailyHarvestService {
     }
 
     CurrencyDef defaultCur = kDefaultCurrencies.first;
+    final curRates = <String, double>{
+      for (final c in kDefaultCurrencies) c.code.trim().toUpperCase(): c.rate,
+    };
     try {
       final curs = await repo.currencies();
       final st = await repo.settings();
       final defCode = (st['defaultCurrency'] ?? 'YER').trim();
       if (curs.isNotEmpty) {
+        for (final c in curs) {
+          final code = c.code.trim().toUpperCase();
+          if (code.isNotEmpty && c.rate.isFinite && c.rate > 0) {
+            curRates[code] = c.rate;
+          }
+        }
         defaultCur = curs.firstWhere(
           (c) => c.code == defCode,
           orElse: () => curs.first,
@@ -377,7 +387,7 @@ class DailyHarvestService {
 
     try {
       allTxs = await repo.transactions();
-      final me = await repo.currentUser();
+      final me = await repo.activeShiftOperatorUser();
       myUserId = me?.id;
       myUserName = (me?.name ?? '').trim();
       final st = await repo.settings();
@@ -452,18 +462,26 @@ class DailyHarvestService {
                   t.accountKind != AccountKind.supplier));
       if (!isSale && !isRet) continue;
 
+      final converted = ShiftService.convertToDefaultCurrency(
+        amount: t.amount,
+        txCurrency: t.currency,
+        txRate: t.rate,
+        defaultCurrencyCode: defaultCur.code,
+        currencyRates: curRates,
+      );
+
       if (isSameLocalCalendarDay(t.date, dayStart)) {
         if (isSale) {
-          todaySales += t.amount;
+          todaySales += converted;
           todayInvoices++;
         } else if (isRet) {
-          todaySales -= t.amount;
+          todaySales -= converted;
         }
       } else if (isSameLocalCalendarDay(t.date, prevDayStart)) {
         if (isSale) {
-          prevSales += t.amount;
+          prevSales += converted;
         } else if (isRet) {
-          prevSales -= t.amount;
+          prevSales -= converted;
         }
       }
     }
@@ -634,7 +652,7 @@ class DailyHarvestService {
       final cfg = await loadConfig(repo);
       final wsMode = await repo.workspaceMode();
       final isOwner = await repo.isWorkspaceOwner();
-      final me = await repo.currentUser();
+      final me = await repo.activeShiftOperatorUser();
       final st = await repo.settings();
 
       var isManager = isOwner ||

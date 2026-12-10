@@ -938,12 +938,14 @@ class CatalogSyncGuard {
           'transactions': 'tx',
           'vouchers': 'voucher',
           'stock_moves': 'stockMove',
+          'work_shifts': 'workShift',
         };
         for (final table in const [
           'transactions',
           'transaction_items',
           'vouchers',
           'stock_moves',
+          'work_shifts',
         ]) {
           if (safeSnapData[table] is List) {
             try {

@@ -9,6 +9,7 @@ import 'package:nexora_app/core/accounting.dart';
 import 'package:nexora_app/core/cloud_config.dart';
 import 'package:nexora_app/core/database.dart';
 import 'package:nexora_app/core/models.dart';
+import 'package:nexora_app/core/security.dart';
 import 'package:nexora_app/core/sfx.dart';
 import 'package:nexora_app/core/theme.dart';
 import 'package:nexora_app/data/daily_harvest_service.dart';
@@ -17,6 +18,7 @@ import 'package:nexora_app/data/providers.dart';
 import 'package:nexora_app/data/repository.dart';
 import 'package:nexora_app/data/shift_service.dart';
 import 'package:nexora_app/data/sync/cloud_control_service.dart';
+import 'package:nexora_app/data/sync/operation.dart';
 import 'package:nexora_app/data/sync/subscription_guard.dart';
 import 'package:nexora_app/data/sync/sync_engine.dart';
 import 'package:nexora_app/ui/home_shell.dart';
@@ -361,7 +363,10 @@ void main() {
         await repo.setCurrentUser(cashierId);
         final updatedCashier = (await repo.userById(cashierId))!;
         await repo.saveUser(updatedCashier.copyWith(pin: '9988'));
-        expect((await repo.userById(cashierId))?.pin, '9988');
+        final savedCashier = (await repo.userById(cashierId))!;
+        expect(savedCashier.pin, isNot('9988'));
+        expect(Security.verifySecret('9988', savedCashier.pin), isTrue);
+        expect(Security.verifySecret('0000', savedCashier.pin), isFalse);
 
         await expectLater(
           repo.saveUser(updatedCashier.copyWith(role: UserRole.admin)),
@@ -593,6 +598,221 @@ void main() {
           await db.close().timeout(const Duration(seconds: 5), onTimeout: () {});
           if (await tmp.exists()) await tmp.delete(recursive: true);
         });
+      }
+    });
+  });
+
+  group('المحور 3: تحصين PIN، عزل العضو، حسابات الورديات، والنسخ الاحتياطي', () {
+    test('حماية is_me والربط الدائم وسقف صلاحيات العضو وتصفير المشغل عند الانضمام', () async {
+      final (db, repo, engine, tmp) = await openTestRepo('member_ceiling_isolation');
+      try {
+        final devId = repo.requireDeviceId;
+        final ownerId = await seedOwner(repo, name: 'المدير');
+        final cashierId = await repo.saveUser(AppUser(
+          name: 'كاشير الصالة',
+          role: UserRole.cashier,
+          deviceId: devId,
+          pin: '7788',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+
+        // التبديل إلى الكاشير يحدّث المشغّل النشط ولا يغيّر is_me على المالك في القاعدة
+        await repo.setCurrentUser(cashierId);
+        expect((await repo.currentUser())?.id, cashierId);
+        expect((await repo.userById(ownerId))?.isMe, isTrue);
+        expect((await repo.userById(cashierId))?.isMe, isFalse);
+
+        // العودة للمدير لإنشاء الوكيل وتحديث صلاحيات الكاشير قبل تعيين الجهاز كعضو
+        await repo.setCurrentUser(ownerId);
+        final agentId = await repo.saveUser(AppUser(
+          name: 'وكيل الفرع',
+          role: UserRole.agent,
+          deviceId: 'other-device',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+        await repo.saveUser(
+          (await repo.userById(cashierId))!.copyWith(
+            role: UserRole.cashier,
+            permissions: const {'add_tx': true, 'manage_backup': true},
+          ),
+        );
+        await db.update(
+          'devices',
+          {'is_owner': 0, 'user_id': agentId},
+          where: 'id = ?',
+          whereArgs: [devId],
+        );
+        await repo.setCurrentUser(cashierId);
+        final resolvedMember = await repo.currentUser();
+        expect(resolvedMember?.role, UserRole.cashier);
+        final effPerms = await repo.effectivePermissions();
+        expect(effPerms.isAdmin, isFalse);
+        expect(effPerms.canManageItems, isFalse);
+        expect(effPerms.canDeleteTx, isFalse);
+
+        // Security.verifySecret fail-closed on empty secret
+        expect(Security.verifySecret('', ''), isFalse);
+        expect(Security.verifySecret('1234', ''), isFalse);
+        expect(Security.verifySecret('1234', '1234'), isTrue);
+
+        // wipeLocalDataForJoin يمسح work_shifts ومشغّل الوردية المحلي
+        await repo.wipeLocalDataForJoin();
+        final shiftsAfterWipe = await db.query('work_shifts');
+        expect(shiftsAfterWipe, isEmpty);
+        expect(await repo.activeOperatorUserId(), isNull);
+      } finally {
+        await disposeTestRepo(db, engine, tmp);
+      }
+    });
+
+    test('احتساب المرتجع متعدد العملات وصافي السالب والنسخ الاحتياطي والمزامنة للورديات', () async {
+      final (db, repo, engine, tmp) = await openTestRepo('shifts_accounting_sync');
+      try {
+        final devId = repo.requireDeviceId;
+        final ownerId = await seedOwner(repo, name: 'المدير المالي');
+        final cashierId = await repo.saveUser(AppUser(
+          name: 'بائع الصالة',
+          role: UserRole.cashier,
+          deviceId: devId,
+          pin: '3344',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+        await repo.setSetting('defaultCurrency', 'YER');
+        await db.insert(
+          'currencies',
+          {'code': 'USD', 'name': 'دولار', 'symbol': r'$', 'rate': 530.0, 'decimal': 2},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        final itemId = await repo.saveItem(Item(
+          name: 'صنف اختبار',
+          sellPrice: 10.0,
+          quantity: 20.0,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+        final custId = await repo.saveAccount(Account(
+          name: 'عميل عادي',
+          kind: AccountKind.customer,
+          currency: 'USD',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+
+        final cashier = (await repo.userById(cashierId))!;
+        await repo.setActiveOperatorUser(cashier);
+        final shift = await ShiftService.ensureOpenShift(
+          db,
+          workspaceId: repo.requireWorkspaceId,
+          deviceId: devId,
+          user: cashier,
+        );
+
+        // بيع 10 USD بسعر صرف 530 = 5300 YER
+        final saleTxId = await repo.saveTx(
+          Tx(
+            accountId: custId,
+            accountKind: AccountKind.customer,
+            type: OpType.revenue,
+            amount: 10.0,
+            currency: 'USD',
+            rate: 530.0,
+            date: DateTime.now(),
+            description: 'فاتورة نقدية مدفوعة #1',
+            reference: 'INV-1',
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          ),
+          items: [
+            InvoiceLine(
+              itemId: itemId,
+              name: 'صنف اختبار',
+              quantity: 1,
+              unitPrice: 10.0,
+              total: 10.0,
+            ),
+          ],
+          deductStock: true,
+        );
+
+        // دين يدوي بدون أصناف لا يُحتسب ضمن مبيعات الوردية
+        await repo.saveTx(Tx(
+          accountId: custId,
+          accountKind: AccountKind.customer,
+          type: OpType.debit,
+          amount: 5000.0,
+          currency: 'YER',
+          date: DateTime.now(),
+          description: 'سلفة شخصية',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+
+        final saleTx = (await repo.transactions())
+            .firstWhere((t) => t.id == saleTxId);
+
+        // مرتجع بقيمة 15 USD (> المبيعات لإثبات السماح بصافي سالب وعدم تقييده عند 0)
+        final retTxId = await repo.processSalesReturn(
+          originalTx: saleTx,
+          returnLines: [
+            InvoiceLine(
+              itemId: itemId,
+              name: 'صنف اختبار',
+              quantity: 1,
+              unitPrice: 15.0,
+              total: 15.0,
+            ),
+          ],
+          refundCash: true,
+        );
+        final retRow = (await db.query('transactions', where: 'id = ?', whereArgs: [retTxId])).first;
+        expect(retRow['shift_id'], shift.id);
+        expect(retRow['created_by_user_id'], cashierId);
+
+        final metrics = await ShiftService.computeShiftMetrics(db, shift);
+        expect(metrics.invoiceCount, 1);
+        expect(metrics.salesTotal, closeTo(5300.0, 0.01));
+        expect(metrics.returnsTotal, closeTo(7950.0, 0.01));
+        expect(metrics.netSales, closeTo(-2650.0, 0.01));
+
+        // تبديل للمالك يعلّق وردية البائع، ثم إغلاق الوردية المعلّقة بالمعرف
+        final owner = (await repo.userById(ownerId))!;
+        await repo.setActiveOperatorUser(owner);
+        await ShiftService.ensureOpenShift(
+          db,
+          workspaceId: repo.requireWorkspaceId,
+          deviceId: devId,
+          user: owner,
+        );
+        final parked = (await db.query('work_shifts', where: 'id = ?', whereArgs: [shift.id])).first;
+        expect(parked['status'], 'parked');
+
+        await ShiftService.closeShiftById(repo, shift.id!, notes: 'إغلاق يدوي');
+        final closed = (await db.query('work_shifts', where: 'id = ?', whereArgs: [shift.id])).first;
+        expect(closed['status'], 'closed');
+        expect((closed['net_sales'] as num).toDouble(), closeTo(-2650.0, 0.01));
+
+        // التحقق من تسجيل عمليات المزامنة للوردية بكيان EntityKind.workShift
+        final shiftOps = await db.query(
+          'operations',
+          where: 'entity_type = ?',
+          whereArgs: [EntityKind.workShift.name],
+        );
+        expect(shiftOps, isNotEmpty);
+
+        // النسخ الاحتياطي والاستعادة يشملان جدول work_shifts
+        final backup = await repo.exportAll(localOnly: true);
+        final data = backup['data']! as Map<String, Object?>;
+        expect((data['work_shifts']! as List), isNotEmpty);
+
+        await db.delete('work_shifts');
+        await repo.importAll(backup);
+        final restoredShifts = await db.query('work_shifts');
+        expect(restoredShifts.any((r) => r['id'] == shift.id), isTrue);
+      } finally {
+        await disposeTestRepo(db, engine, tmp);
       }
     });
   });

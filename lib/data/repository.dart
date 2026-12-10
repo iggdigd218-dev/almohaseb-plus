@@ -355,24 +355,39 @@ class Repo {
     // (user_email) يصبح معروفاً ويُزامَن لبقية الأجهزة.
     await ensureSelfUserEmail();
 
-    // تأكد من أن جهازنا مرتبط بالمستخدم الحالي (في الوضع المستقل/المضيف).
-    if (_deviceId != null && _currentUserId != null) {
-      final myDev = await db.query(
-        'devices',
-        where: 'id = ?',
-        whereArgs: [_deviceId],
-        limit: 1,
-      );
-      if (myDev.isNotEmpty) {
-        final existingUid = myDev.first['user_id'] as int?;
-        final existingOwner = (myDev.first['is_owner'] ?? 0) as int;
-        if (existingUid != _currentUserId || existingOwner == 1) {
-          await db.update(
-            'devices',
-            {'user_id': _currentUserId, 'paired_by': _currentUserId},
-            where: 'id = ?',
-            whereArgs: [_deviceId],
-          );
+    // تأكد من أن جهازنا مرتبط بالمستخدم الرئيسي للمقعد (في الوضع المستقل/المضيف) دون الكتابة بمشغّل مؤقت.
+    if (_deviceId != null) {
+      int? seatUid = _currentUserId;
+      try {
+        final seatRows = await db.query(
+          'users',
+          columns: ['id'],
+          where: "is_me = 1 AND COALESCE(deleted_at,'') = ''",
+          orderBy: "CASE WHEN role = 'admin' THEN 0 ELSE 1 END, id ASC",
+          limit: 1,
+        );
+        if (seatRows.isNotEmpty) {
+          seatUid = (seatRows.first['id'] as num?)?.toInt() ?? seatUid;
+        }
+      } catch (_) {}
+      if (seatUid != null) {
+        final myDev = await db.query(
+          'devices',
+          where: 'id = ?',
+          whereArgs: [_deviceId],
+          limit: 1,
+        );
+        if (myDev.isNotEmpty) {
+          final existingUid = myDev.first['user_id'] as int?;
+          final existingOwner = (myDev.first['is_owner'] ?? 0) as int;
+          if (existingUid != seatUid || (existingOwner == 1 && existingUid == null)) {
+            await db.update(
+              'devices',
+              {'user_id': seatUid, 'paired_by': seatUid},
+              where: 'id = ?',
+              whereArgs: [_deviceId],
+            );
+          }
         }
       }
     }
@@ -1164,6 +1179,7 @@ class Repo {
         'stock_moves',
         'conversations',
         'messages',
+        'work_shifts',
         'users',
         'user_permissions',
         'notifications',
@@ -1233,7 +1249,8 @@ class Repo {
         await txn.delete(
           'sync_meta',
           where:
-              "key LIKE 'last_synced_cursor%' OR key LIKE 'lastCloudTs:%' OR key LIKE 'lastRosterPush:%' OR key LIKE 'lastLanTs:%' OR key = 'ownerDeviceId' OR key = 'selfRevoked'",
+              "key LIKE 'last_synced_cursor%' OR key LIKE 'lastCloudTs:%' OR key LIKE 'lastRosterPush:%' OR key LIKE 'lastLanTs:%' OR key = 'ownerDeviceId' OR key = 'selfRevoked' OR key = ?",
+          whereArgs: [_kActiveOperatorMetaKey],
         );
       } catch (_) {}
       try {
@@ -1327,6 +1344,7 @@ class Repo {
         'items',
         'stock_moves',
         'reminders',
+        'work_shifts',
         'conversations',
         'messages',
         'users',
@@ -1395,7 +1413,8 @@ class Repo {
         await txn.delete(
           'sync_meta',
           where:
-              "key LIKE 'last_synced_cursor%' OR key LIKE 'lastCloudTs:%' OR key LIKE 'lastRosterPush:%' OR key LIKE 'lastLanTs:%' OR key = 'ownerDeviceId'",
+              "key LIKE 'last_synced_cursor%' OR key LIKE 'lastCloudTs:%' OR key LIKE 'lastRosterPush:%' OR key LIKE 'lastLanTs:%' OR key = 'ownerDeviceId' OR key = ?",
+          whereArgs: [_kActiveOperatorMetaKey],
         );
       } catch (_) {}
       try {
@@ -1469,6 +1488,8 @@ class Repo {
   /// العملية داخل transaction لضمان النزاهة.
   Future<void> wipeLocalDataForJoin() async {
     exitVisitMode();
+    _currentUserId = null;
+    _activeOperatorUserId = null;
     final db = await _db;
     await db.transaction((txn) async {
       const entityTables = [
@@ -1511,6 +1532,13 @@ class Repo {
           );
         } catch (_) {}
       }
+      try {
+        await txn.delete(
+          'sync_meta',
+          where: 'key = ?',
+          whereArgs: [_kActiveOperatorMetaKey],
+        );
+      } catch (_) {}
       // ضبط الوضع كـ عضو.
       try {
         await txn.insert(
@@ -2298,7 +2326,7 @@ class Repo {
     // التطبيق ولا تُسرَّب مسارات مطلقة بلا معنى للأجهزة الأخرى في المزامنة.
     final relAttachment = MediaPaths.toRelative(t.attachment);
     final relImage = MediaPaths.toRelative(t.image);
-    final activeOp = await currentUser();
+    final activeOp = await activeShiftOperatorUser();
     late final int id;
     final lowStockAlerts = <({int itemId, String name, double qty, double minQty})>[];
     final reactivatedAccounts = <({int accountId, String accountName})>[];
@@ -2312,7 +2340,7 @@ class Repo {
         db: txn,
         deviceId: requireDeviceId,
         workspaceId: requireWorkspaceId,
-        userId: _currentUserId,
+        userId: activeOp?.id ?? _currentUserId,
       );
       final nowDt = DateTime.now();
       final now = nowDt.toIso8601String();
@@ -3349,7 +3377,7 @@ class Repo {
     final origRef = originalTx.reference.trim().isNotEmpty
         ? originalTx.reference.trim()
         : '${originalTx.id}';
-    final me = await currentUser();
+    final me = await activeShiftOperatorUser();
     final cashier = (me?.name ?? '').trim();
 
     // إذا كانت الفاتورة الأصلية نقدية أو بدون حساب عميل يكون المرتجع نقدياً (مصروف/استرداد)،
@@ -3372,7 +3400,7 @@ class Repo {
         db: txn,
         deviceId: requireDeviceId,
         workspaceId: requireWorkspaceId,
-        userId: _currentUserId,
+        userId: me?.id ?? _currentUserId,
       );
 
       // 0. فحص صارم لسقف المرتجعات بالوحدة الأساسية لمنع إرجاع كميات تفوق المباع المتبقي
@@ -3555,6 +3583,12 @@ class Repo {
         if (reason.trim().isNotEmpty) 'السبب: ${reason.trim()}',
         '[ORIG_TX:${originalTx.id}]',
       ];
+      final resolvedRetShiftId = await ShiftService.ensureOpenShiftIdInTxn(
+        txn,
+        workspaceId: requireWorkspaceId,
+        deviceId: _deviceId ?? '',
+        user: me,
+      );
       final retTx = Tx(
         type: returnOpType,
         accountId: isCashRefund ? null : originalTx.accountId,
@@ -3564,7 +3598,9 @@ class Repo {
         description: 'مرتجع مبيعات فاتورة #$origRef',
         notes: notesParts.join(' | '),
         reference: retRef,
+        createdByUserId: me?.id ?? _currentUserId,
         cashierName: cashier,
+        shiftId: resolvedRetShiftId,
         syncState: 'pending',
         createdAt: nowDt,
         updatedAt: nowDt,
@@ -4266,7 +4302,8 @@ class Repo {
       final mode = await workspaceMode();
       final isOwner = await isWorkspaceOwner();
 
-      // في وضع العضو: السقف الصارم هو المستخدم/الصلاحيات الممنوحة لهذا الجهاز من المدير
+      // في وضع العضو: السقف الصارم هو المستخدم/الصلاحيات الممنوحة لهذا الجهاز من المدير،
+      // مع تقاطعها دائماً مع صلاحيات المشغّل المختار على الجهاز (أو الزائر) لمنع التصعيد.
       if (mode == 'member' && !isOwner) {
         final ceiling = await deviceAssignedUser();
         if (ceiling == null || !ceiling.active) {
@@ -4280,26 +4317,48 @@ class Repo {
             : (settingEmail.isNotEmpty
                 ? settingEmail
                 : 'user_${ceiling.id ?? 0}@local');
+
+        late final EffectivePermissions ceilingPerms;
         if (ceiling.role == UserRole.agent) {
-          return EffectivePermissions.full(email);
+          ceilingPerms = EffectivePermissions.full(email);
+        } else {
+          final db = await _db;
+          final rows = await db.query(
+            'user_permissions',
+            where:
+                'user_email = ? OR user_email = ? OR (user_id IS NOT NULL AND user_id = ?)',
+            whereArgs: [userEmail, settingEmail, ceiling.id ?? -1],
+            orderBy: 'updated_at DESC',
+            limit: 1,
+          );
+          if (rows.isNotEmpty) {
+            ceilingPerms = EffectivePermissions.fromRow(rows.first);
+          } else {
+            final csv = ceiling.permissions.entries
+                .where((e) => e.value)
+                .map((e) => e.key)
+                .join(',');
+            ceilingPerms = deriveFromRolePerms(email, ceiling.role.code, csv);
+          }
         }
-        final db = await _db;
-        final rows = await db.query(
-          'user_permissions',
-          where:
-              'user_email = ? OR user_email = ? OR (user_id IS NOT NULL AND user_id = ?)',
-          whereArgs: [userEmail, settingEmail, ceiling.id ?? -1],
-          orderBy: 'updated_at DESC',
-          limit: 1,
+
+        final opUser = await currentUser();
+        if (opUser == null || !opUser.active) {
+          return EffectivePermissions.none('');
+        }
+        if (opUser.id != null && ceiling.id != null && opUser.id == ceiling.id) {
+          return ceilingPerms;
+        }
+        final opCsv = <String>{
+          ...opUser.permissions.entries.where((e) => e.value).map((e) => e.key),
+          if (opUser.canApplyDiscount) 'can_discount',
+        }.join(',');
+        final opPerms = deriveFromRolePerms(
+          opUser.email.trim().isNotEmpty ? opUser.email.trim().toLowerCase() : email,
+          opUser.role.code,
+          opCsv,
         );
-        if (rows.isNotEmpty) {
-          return EffectivePermissions.fromRow(rows.first);
-        }
-        final csv = ceiling.permissions.entries
-            .where((e) => e.value)
-            .map((e) => e.key)
-            .join(',');
-        return deriveFromRolePerms(email, ceiling.role.code, csv);
+        return ceilingPerms.intersect(opPerms);
       }
 
       final me = await currentUser();
@@ -4956,7 +5015,7 @@ class Repo {
       }
     }
 
-    final activeOp = await currentUser();
+    final activeOp = await activeShiftOperatorUser();
     late final int id;
     ({int accountId, String accountName})? reactivated;
     await db.transaction((txn) async {
@@ -4964,7 +5023,7 @@ class Repo {
         db: txn,
         deviceId: requireDeviceId,
         workspaceId: requireWorkspaceId,
-        userId: _currentUserId,
+        userId: activeOp?.id ?? _currentUserId,
       );
       int? linkedTxId =
           v.txId ?? (prev.isNotEmpty ? prev.first['tx_id'] as int? : null);
@@ -5343,8 +5402,7 @@ class Repo {
   }
 
   /// تبديل المشغّل الفعّال على هذا الجهاز فقط:
-  /// - في جهاز العضو: يُبقي `deviceAssignedUser` / `users.is_me` كسقف صلاحيات، ويحفظ المشغّل المختار محلياً.
-  /// - في جهاز المالك/المستقل: يُحدّث المشغّل النشط محلياً و`is_me` (بدون مزامنته للأجهزة الأخرى).
+  /// يُبقي `users.is_me` مثبّتاً على مالك/مقعد الجهاز دون تغييره، ويحفظ المشغّل المختار محلياً.
   Future<void> setActiveOperatorUser(AppUser user) async {
     _ensureNotVisitMode();
     final db = await _db;
@@ -5360,15 +5418,6 @@ class Repo {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     } catch (_) {}
-
-    final mode = await workspaceMode();
-    final isOwner = await isWorkspaceOwner();
-    if (uid != null && (isOwner || mode != 'member')) {
-      try {
-        await db.update('users', {'is_me': 0});
-        await db.update('users', {'is_me': 1}, where: 'id = ?', whereArgs: [uid]);
-      } catch (_) {}
-    }
   }
 
   /// قائمة المستخدمين المتاحين لجهاز محدد (أو الجهاز الحالي):
@@ -5446,6 +5495,31 @@ class Repo {
 
   Future<AppUser?> currentUser() => _resolveCurrentUser(allowVisitMode: true);
 
+  AppUser _clampUserToMemberCeiling(AppUser candidate, AppUser? assigned) {
+    final ceilingRole = assigned?.role ?? UserRole.cashier;
+    final ceilingPerms = ceilingRole == UserRole.agent
+        ? defaultPerms(UserRole.agent)
+        : (assigned?.permissions.isNotEmpty == true
+            ? assigned!.permissions
+            : defaultPerms(ceilingRole));
+    final effectiveRole = UserRole.clampToCeiling(candidate.role, ceilingRole);
+    final candidatePerms = candidate.permissions.isNotEmpty
+        ? candidate.permissions
+        : defaultPerms(effectiveRole);
+    final intersected = <String, bool>{
+      for (final p in kPerms)
+        p.key: (candidatePerms[p.key] ?? false) && (ceilingPerms[p.key] ?? false),
+    };
+    final canDiscountCeiling = (assigned?.canApplyDiscount ?? false) &&
+        (candidate.canApplyDiscount || candidate.id == assigned?.id);
+    return candidate.copyWith(
+      role: effectiveRole,
+      permissions: intersected,
+      canApplyDiscount: canDiscountCeiling,
+      isMe: true,
+    );
+  }
+
   Future<AppUser?> _resolveCurrentUser({required bool allowVisitMode}) async {
     final mode = await workspaceMode();
     final isOwner = await isWorkspaceOwner();
@@ -5455,22 +5529,13 @@ class Repo {
       final visitor = _visitUser!;
       if (mode == 'member' && !isOwner) {
         final assigned = await deviceAssignedUser();
-        final ceilingRole = assigned?.role ?? UserRole.cashier;
-        final ceilingPerms = assigned?.permissions ?? defaultPerms(ceilingRole);
-        final canDiscountCeiling = (assigned?.canApplyDiscount ?? false) &&
-            (visitor.canApplyDiscount || visitor.id == assigned?.id);
-        return visitor.copyWith(
-          role: ceilingRole,
-          permissions: ceilingPerms,
-          canApplyDiscount: canDiscountCeiling,
-          isMe: true,
-        );
+        return _clampUserToMemberCeiling(visitor, assigned);
       }
       return visitor.copyWith(isMe: true);
     }
 
     // ══ في وضع العضو: السقف الصارم هو صلاحيات الجهاز الممنوحة من المدير،
-    // مع السماح بتبديل اسم/هوية الموظف المسجّل لهذا الجهاز لتتبّع ورديته ومبيعاته ══
+    // مع السماح بتبديل اسم/هوية الموظف المسجّل لهذا الجهاز وتقييده ضمن السقف الأعلى ══
     if (mode == 'member' && !isOwner) {
       final assigned = await deviceAssignedUser();
       final ownDevId = (_deviceId ?? '').trim();
@@ -5483,29 +5548,24 @@ class Repo {
             (opUser.deviceId.trim().isEmpty ||
                 opUser.deviceId.trim() == ownDevId ||
                 opUser.id == assigned?.id)) {
-          final ceilingRole = assigned?.role ?? UserRole.cashier;
-          final ceilingPerms = assigned?.permissions ?? defaultPerms(ceilingRole);
-          final canDiscountCeiling = (assigned?.canApplyDiscount ?? false) &&
-              (opUser.canApplyDiscount || opUser.id == assigned?.id);
-          return opUser.copyWith(
-            role: ceilingRole,
-            permissions: ceilingPerms,
-            email: (assigned?.email.trim().isNotEmpty == true)
-                ? assigned!.email
-                : opUser.email,
-            canApplyDiscount: canDiscountCeiling,
-            isMe: true,
-          );
+          return _clampUserToMemberCeiling(opUser, assigned);
         }
       }
       if (assigned != null) {
-        if (!assigned.isMe && assigned.id != null) {
-          try {
-            await db.update('users', {'is_me': 0});
-            await db.update('users', {'is_me': 1}, where: 'id = ?', whereArgs: [assigned.id]);
-          } catch (_) {}
-        }
         return assigned.copyWith(isMe: true);
+      }
+    }
+
+    // في وضع المالك/المستقل: نحترم المشغّل النشط المحفوظ في sync_meta دون المساس بـ users.is_me أو ترقية الكاشير
+    final opId = await activeOperatorUserId();
+    if (opId != null) {
+      final opUser = await userById(opId);
+      if (opUser != null && opUser.active && (isOwner || opUser.role != UserRole.admin)) {
+        if (opUser.role == UserRole.admin && isOwner) {
+          // متابعة فحص تعافي المالك أدناه عند كون المشغّل هو المدير
+        } else {
+          return opUser.copyWith(isMe: true);
+        }
       }
     }
 
@@ -5585,7 +5645,7 @@ class Repo {
             await ensureSelfPermissionRow(roleCode: 'admin');
           }
         }
-        return healedUser;
+        return healedUser.copyWith(isMe: true);
       }
       return u;
     }
@@ -5595,6 +5655,13 @@ class Repo {
       final u = await userById(_currentUserId!);
       if (u != null && u.active) {
         if (isOwner && u.role != UserRole.admin) {
+          final otherAdmin = await db.query('users',
+              where: "role = 'admin' AND id != ? AND COALESCE(deleted_at,'') = ''",
+              whereArgs: [u.id],
+              limit: 1);
+          if (otherAdmin.isNotEmpty) {
+            return u.copyWith(isMe: true);
+          }
           final adminPerms = defaultPerms(UserRole.admin).keys.join(',');
           await db.update('users', {
             'role': UserRole.admin.code,
@@ -5610,7 +5677,7 @@ class Repo {
             isMe: true,
           );
         }
-        return u;
+        return u.copyWith(isMe: true);
       }
     }
 
@@ -5890,6 +5957,19 @@ class Repo {
       }
     }
 
+    // تعمية رمز PIN دائماً عند الحفظ إن لم يكن معمّى مسبقاً (v2$ / SHA-256)
+    final rawPin = effective.pin.trim();
+    if (rawPin.isNotEmpty &&
+        !rawPin.startsWith('v2\$') &&
+        !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(rawPin)) {
+      effective = effective.copyWith(pin: Security.hash(rawPin));
+    } else if (rawPin != effective.pin) {
+      effective = effective.copyWith(pin: rawPin);
+    }
+
+    final wsModeNow = await workspaceMode();
+    final isOwnerNow = await isWorkspaceOwner();
+
     // (W-1 ذرّية) صف المستخدم وعملية مزامنته وصف الصلاحيات المطابق في
     // معاملة واحدة — لا يُنشأ مستخدم بلا صلاحيات (أو بلا عملية تُبلّغ
     // بقية الأجهزة) إذا انقطعت الكهرباء بين الكتابتين.
@@ -5923,30 +6003,34 @@ class Repo {
           payload: map,
         );
       }
-      // ══ إنشاء/تحديث صف الصلاحيات المطابق في user_permissions فوراً ══
-      try {
-        final wsId = requireWorkspaceId;
-        final email = effective.email.trim().isNotEmpty
-            ? effective.email.trim().toLowerCase()
-            : 'user_$id@$wsId.local';
-        await upsertUserPermission(
-          email: email,
-          role: effective.role.code,
-          userId: id,
-          canDiscount: effective.role == UserRole.admin ||
-              effective.role == UserRole.agent ||
-              (effective.permissions['can_discount'] ?? false) ||
-              effective.canApplyDiscount,
-          canDeleteTx: effective.role == UserRole.admin ||
-              (effective.permissions['delete_tx'] ?? false),
-          canViewReports: effective.role == UserRole.admin ||
-              (effective.permissions['view_reports'] ?? false),
-          canManageItems: effective.role == UserRole.admin ||
-              (effective.permissions['edit_tx'] ?? false),
-          isActive: effective.active,
-          executor: txn,
-        );
-      } catch (_) {}
+      // ══ إنشاء/تحديث صف الصلاحيات المطابق في user_permissions (يُتخطّى لبريد محلي وهمي على أجهزة الأعضاء) ══
+      final hasRealEmail = effective.email.trim().isNotEmpty;
+      if (isOwnerNow || wsModeNow != 'member' || hasRealEmail) {
+        try {
+          final wsId = requireWorkspaceId;
+          final email = hasRealEmail
+              ? effective.email.trim().toLowerCase()
+              : 'user_$id@$wsId.local';
+          await upsertUserPermission(
+            email: email,
+            role: effective.role.code,
+            userId: id,
+            canDiscount: effective.role == UserRole.admin ||
+                effective.role == UserRole.agent ||
+                (effective.permissions['can_discount'] ?? false) ||
+                effective.canApplyDiscount,
+            canDeleteTx: effective.role == UserRole.admin ||
+                (effective.permissions['delete_tx'] ?? false),
+            canViewReports: effective.role == UserRole.admin ||
+                (effective.permissions['view_reports'] ?? false),
+            canManageItems: effective.role == UserRole.admin ||
+                (effective.permissions['edit_tx'] ?? false),
+            isActive: effective.active,
+            sync: isOwnerNow || wsModeNow != 'member',
+            executor: txn,
+          );
+        } catch (_) {}
+      }
     });
     await logActivity(
         effective.id == null
@@ -5955,6 +6039,41 @@ class Repo {
         'user',
         '$id');
     return id;
+  }
+
+  /// التحقق من وجود كلمة مرور احتياطية للمنشأة/المالك عند غياب PIN على حساب إداري.
+  Future<bool> hasAdminFallbackPassword() async {
+    try {
+      final st = await settings();
+      final h = (st['account.passwordHash'] ?? st['password_hash'] ?? '').trim();
+      if (h.isNotEmpty) return true;
+      final wsId = requireWorkspaceId.trim();
+      if (wsId.isNotEmpty &&
+          (await AccountWorkspace.verifyLocalWorkspacePassword(wsId, '__probe__')) !=
+              null) {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  /// التحقق من كلمة مرور الحساب/المنشأة البديلة.
+  Future<bool> verifyAdminFallbackPassword(String secret) async {
+    final clean = secret.trim();
+    if (clean.isEmpty) return false;
+    try {
+      final st = await settings();
+      final h = (st['account.passwordHash'] ?? st['password_hash'] ?? '').trim();
+      if (h.isNotEmpty && Security.verifySecret(clean, h)) {
+        return true;
+      }
+      final wsId = requireWorkspaceId.trim();
+      if (wsId.isNotEmpty &&
+          await AccountWorkspace.verifyLocalWorkspacePassword(wsId, clean) == true) {
+        return true;
+      }
+    } catch (_) {}
+    return false;
   }
 
   Future<void> deleteUser(int id) async {
@@ -5997,13 +6116,19 @@ class Repo {
     await logActivity('حذف مستخدم', 'user', '$id');
   }
 
-  /// يجعل مستخدمًا واحدًا هو المستخدم الحالي.
+  /// يعيّن المشغّل النشط محلياً في الذاكرة و`sync_meta` دون المساس بهوية `is_me` الخاصة بمقعد الجهاز.
   Future<void> setCurrentUser(int id) async {
     _ensureNotVisitMode();
     final db = await _db;
+    _activeOperatorUserId = id;
     _currentUserId = id;
-    await db.update('users', {'is_me': 0});
-    await db.update('users', {'is_me': 1}, where: 'id = ?', whereArgs: [id]);
+    try {
+      await db.insert(
+        'sync_meta',
+        {'key': _kActiveOperatorMetaKey, 'value': '$id'},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } catch (_) {}
   }
 
   // ==================== إدارة الأجهزة ====================
@@ -8561,6 +8686,7 @@ class Repo {
         'vouchers' => EntityKind.voucher,
         'users' => EntityKind.user,
         'user_permissions' => EntityKind.userPermission,
+        'work_shifts' => EntityKind.workShift,
         'sections' => EntityKind.section,
         'reminders' => EntityKind.reminder,
         'conversations' => EntityKind.conversation,
@@ -8663,6 +8789,7 @@ class Repo {
     'item_categories',
     'users',
     'user_permissions',
+    'work_shifts',
     'conversations',
     'messages',
     'activity',
@@ -8679,6 +8806,7 @@ class Repo {
     'categories',
     'users',
     'user_permissions',
+    'work_shifts',
     'accounts',
     'transactions',
     // (2026-09-24) الأقسام قبل الفئات: section_id مفتاح أجنبي إلى sections
@@ -8708,6 +8836,7 @@ class Repo {
     'sections',
     'item_categories',
     'users',
+    'work_shifts',
     'conversations',
     'messages',
     'activity',
@@ -8977,6 +9106,7 @@ class Repo {
           'items',
           'vouchers',
           'reminders',
+          'work_shifts',
           'transactions',
           'accounts',
           'categories',
@@ -9161,6 +9291,7 @@ class Repo {
       ('reminders', EntityKind.reminder),
       ('users', EntityKind.user),
       ('user_permissions', EntityKind.userPermission),
+      ('work_shifts', EntityKind.workShift),
     ];
     var queued = 0;
     await db.transaction((txn) async {
@@ -9555,6 +9686,12 @@ class Repo {
       'inventory_categories': 'item_categories',
       'product_categories': 'item_categories',
       'users': 'users',
+      'user_permissions': 'user_permissions',
+      'userpermissions': 'user_permissions',
+      'work_shifts': 'work_shifts',
+      'workshifts': 'work_shifts',
+      'shifts': 'work_shifts',
+      'reminders': 'reminders',
       'conversations': 'conversations',
       'messages': 'messages',
       'activity': 'activity',
@@ -12674,7 +12811,7 @@ class Repo {
     }
 
     final db = await _db;
-    final me = await currentUser();
+    final me = await activeShiftOperatorUser();
     final nowDt = DateTime.now();
     final now = nowDt.toIso8601String();
     final st = await settings();
@@ -12706,7 +12843,12 @@ class Repo {
 
     late final int txId;
     await db.transaction((txn) async {
-      final rec = await newRecorder(txn);
+      final rec = SyncRecorder(
+        db: txn,
+        deviceId: requireDeviceId,
+        workspaceId: requireWorkspaceId,
+        userId: me?.id ?? _currentUserId,
+      );
       final resolvedIds = <int, int>{};
       if (usedPendingTempIds.isNotEmpty) {
         for (final tempId in usedPendingTempIds) {
