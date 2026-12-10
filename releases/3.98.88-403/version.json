@@ -1,0 +1,37 @@
+{
+  "version": "3.98.88+403",
+  "minSupported": "3.13.0",
+  "sha256": "2380e36329f82b777cf1c4b0e07076de7fe765221560faf373d3dfb617695c91",
+  "sha256Variants": {
+    "arm64": "2380e36329f82b777cf1c4b0e07076de7fe765221560faf373d3dfb617695c91",
+    "armv7": "9416449813d40191e25ccbad000f9d354061e5723b46c40d96aadbfe401ffc6f"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.88-403/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.88-403/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.88-403/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.88-403/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-10T19:01:20Z",
+  "notes": "• تحصين مصادقة المستخدمين بتشفير PIN وعزل صلاحيات الأعضاء على أجهزة المالك والوكيل.\n• دقة حسابات الورديات وتعدد العملات والمرتجعات مع إغلاق الورديات المعلّقة ومزامنتها والنسخ الاحتياطي.\n• إضافة نافذة إدارة كافة مستخدمي المنشأة للمالك وتأمين وضع الزيارة وحظر التعديل أو الخروج."
+}
