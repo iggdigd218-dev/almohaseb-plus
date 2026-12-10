@@ -70,6 +70,14 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
       appBar: AppBar(
         title: Text(context.tr('المستخدمون والورديات')),
         actions: [
+          if (canManageUsers &&
+              (isOwner || wsMode == 'standalone' || me?.role == UserRole.admin))
+            IconButton(
+              key: const ValueKey('users_manage_all_btn'),
+              tooltip: 'إدارة كل المستخدمين والأجهزة',
+              icon: const Icon(Icons.manage_accounts_outlined),
+              onPressed: () => _openAllUsersManagerSheet(context, ref),
+            ),
           if (canAddMoreOnDevice)
             IconButton(
               key: const ValueKey('users_add_btn'),
@@ -527,6 +535,8 @@ class _UsersTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final usersAsync = ref.watch(deviceUsersProvider);
     final me = ref.watch(currentUserProvider).valueOrNull;
+    final activeOp = ref.watch(activeShiftOperatorProvider).valueOrNull ??
+        (isVisitMode ? null : me);
     final shiftAsync = ref.watch(activeShiftProvider);
     final devicesMap = <String, String>{};
     final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? true;
@@ -549,7 +559,7 @@ class _UsersTab extends ConsumerWidget {
         if (shiftAsync.valueOrNull case final WorkShift shift)
           _ActiveShiftCard(
             shift: shift,
-            currentUser: me,
+            currentUser: activeOp,
             isVisitMode: isVisitMode,
           ),
         usersAsync.when(
@@ -978,11 +988,84 @@ class _UserCardTile extends StatelessWidget {
 class _ShiftsHistoryTab extends ConsumerWidget {
   const _ShiftsHistoryTab();
 
+  Future<void> _closeParkedShift(
+    BuildContext context,
+    WidgetRef ref,
+    WorkShift shift,
+  ) async {
+    if (shift.id == null) return;
+    var notes = '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('إغلاق الوردية المعلّقة (${shift.userName})'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'سيتم احتساب صافي المبيعات الفعلي لهذه الوردية وإغلاقها نهائياً.',
+              style: TextStyle(fontSize: 13, height: 1.45),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              onChanged: (v) => notes = v.trim(),
+              decoration: const InputDecoration(
+                labelText: 'ملاحظات الإغلاق (اختياري)',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('إغلاق الوردية'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      final repo = ref.read(repoProvider);
+      final res = await ShiftService.closeShiftById(
+        repo,
+        shift.id!,
+        notes: notes,
+      );
+      ref.invalidate(activeShiftProvider);
+      ref.invalidate(shiftsHistoryProvider);
+      bump(ref);
+      Sfx.success();
+      if (context.mounted) {
+        showSnack(
+          context,
+          res != null
+              ? 'تم إغلاق وردية ${res.userName} (${res.invoiceCount} عملية) ✅'
+              : 'تم إغلاق الوردية المعلّقة ✅',
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        showSnack(context, 'تعذّر إغلاق الوردية: $e', error: true);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final repo = ref.read(repoProvider);
     final shiftsAsync = ref.watch(shiftsHistoryProvider);
     final currencies = ref.watch(currenciesProvider).valueOrNull ?? kDefaultCurrencies;
     final st = ref.watch(settingsProvider).valueOrNull ?? const <String, String>{};
+    final isVisit = ref.watch(isVisitModeProvider);
+    final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? false;
+    final activeOp = ref.watch(activeShiftOperatorProvider).valueOrNull ??
+        ref.watch(currentUserProvider).valueOrNull;
     final defCode = (st['defaultCurrency'] ?? 'YER').trim();
     final cur = currencies.isNotEmpty
         ? currencies.firstWhere(
@@ -1030,79 +1113,114 @@ class _ShiftsHistoryTab extends ConsumerWidget {
             final closedLocal = s.closedAt == null
                 ? null
                 : (s.closedAt!.isUtc ? s.closedAt!.toLocal() : s.closedAt!);
+            final isLiveShift = s.status == 'open' || s.status == 'parked';
+            final canCloseParked = !isVisit &&
+                s.status == 'parked' &&
+                s.id != null &&
+                (isOwner ||
+                    activeOp?.role == UserRole.admin ||
+                    activeOp?.role == UserRole.agent ||
+                    (s.userId != null && s.userId == activeOp?.id));
+
+            Widget buildSummaryText(double netSales, int invCount) => Text(
+                  'صافي المبيعات: ${Fmt.money(netSales, cur.decimal)} ${cur.symbol}  •  $invCount عملية',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primaryOf(ctx),
+                    fontSize: 12.5,
+                  ),
+                );
+
             return Card(
-              child: ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                title: Row(
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        s.userName.isNotEmpty ? s.userName : 'مستخدم',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14.5,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            s.userName.isNotEmpty ? s.userName : 'مستخدم',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14.5,
+                            ),
+                          ),
                         ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: badgeBg,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            s.statusLabel,
+                            style: TextStyle(
+                              color: badgeColor,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    if (isLiveShift)
+                      FutureBuilder<ShiftMetrics>(
+                        future: repo.database.then(
+                          (db) => ShiftService.computeShiftMetrics(db, s),
+                        ),
+                        builder: (_, snap) {
+                          final m = snap.data;
+                          return buildSummaryText(
+                            m?.netSales ?? s.netSales,
+                            m?.invoiceCount ?? s.invoiceCount,
+                          );
+                        },
+                      )
+                    else
+                      buildSummaryText(s.netSales, s.invoiceCount),
+                    const SizedBox(height: 3),
+                    Text(
+                      'بدأت: ${Fmt.dateTime(openedLocal)}'
+                      '${closedLocal != null ? '  ←  أُغلقت: ${Fmt.clock(closedLocal)}' : ''}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.text2Of(ctx),
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: badgeBg,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        s.statusLabel,
-                        style: TextStyle(
-                          color: badgeColor,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                subtitle: Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+                    if (s.handoverToUserName.trim().isNotEmpty)
                       Text(
-                        'صافي المبيعات: ${Fmt.money(s.netSales, cur.decimal)} ${cur.symbol}  •  ${s.invoiceCount} عملية',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primaryOf(ctx),
-                          fontSize: 12.5,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'بدأت: ${Fmt.dateTime(openedLocal)}'
-                        '${closedLocal != null ? '  ←  أُغلقت: ${Fmt.clock(closedLocal)}' : ''}',
+                        'تسليم إلى: ${s.handoverToUserName}',
                         style: TextStyle(
                           fontSize: 11.5,
                           color: AppColors.text2Of(ctx),
                         ),
                       ),
-                      if (s.handoverToUserName.trim().isNotEmpty)
-                        Text(
-                          'تسليم إلى: ${s.handoverToUserName}',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: AppColors.text2Of(ctx),
-                          ),
+                    if (s.notes.trim().isNotEmpty)
+                      Text(
+                        'ملاحظة: ${s.notes}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.text3Of(ctx),
                         ),
-                      if (s.notes.trim().isNotEmpty)
-                        Text(
-                          'ملاحظة: ${s.notes}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: AppColors.text3Of(ctx),
-                          ),
+                      ),
+                    if (canCloseParked) ...[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: OutlinedButton.icon(
+                          key: ValueKey('close_parked_shift_${s.id}'),
+                          onPressed: () => _closeParkedShift(context, ref, s),
+                          icon: const Icon(Icons.task_alt_rounded, size: 17),
+                          label: const Text('إغلاق الوردية'),
                         ),
+                      ),
                     ],
-                  ),
+                  ],
                 ),
               ),
             );
@@ -1113,27 +1231,93 @@ class _ShiftsHistoryTab extends ConsumerWidget {
   }
 }
 
-/// التحقق من بيانات دخول المستخدم الهدف (كلمة المرور القديمة أو رمز PIN).
+/// التحقق من بيانات دخول المستخدم الهدف (كلمة المرور أو رمز PIN أو الحماية البديلة للمدير).
 Future<bool> _verifyTargetUserCredentials(
   BuildContext context,
+  WidgetRef ref,
   AppUser target, {
   required String actionTitle,
 }) async {
-  final requiresPassword = target.password.trim().isNotEmpty;
-  final requiresPin = !requiresPassword && target.pin.trim().isNotEmpty;
-  if (!requiresPassword && !requiresPin) return true;
-  if (!context.mounted) return false;
+  final hasPassword = target.password.trim().isNotEmpty;
+  final hasPin = target.pin.trim().isNotEmpty;
+  if (hasPassword || hasPin) {
+    if (!context.mounted) return false;
+    final verified = await showDialog<bool>(
+      context: context,
+      builder: (_) => _VerifyTargetCredentialsDialog(
+        target: target,
+        actionTitle: actionTitle,
+        requiresPassword: hasPassword && !hasPin,
+        requiresPin: hasPin,
+        allowEitherPasswordOrPin: hasPassword && hasPin,
+      ),
+    );
+    return verified == true;
+  }
 
-  final verified = await showDialog<bool>(
-    context: context,
-    builder: (_) => _VerifyTargetCredentialsDialog(
-      target: target,
-      actionTitle: actionTitle,
-      requiresPassword: requiresPassword,
-      requiresPin: requiresPin,
-    ),
-  );
-  return verified == true;
+  // لا يُسمح بتجاوز المصادقة لحساب المدير أو الوكيل عند غياب PIN وكلمة المرور.
+  if (target.role == UserRole.admin || target.role == UserRole.agent) {
+    final repo = ref.read(repoProvider);
+    if (await repo.hasAdminFallbackPassword()) {
+      if (!context.mounted) return false;
+      final ctrl = TextEditingController();
+      final verified = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(actionTitle),
+          content: TextField(
+            controller: ctrl,
+            obscureText: true,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'أدخل كلمة مرور الحساب / المنشأة',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final ok = await repo.verifyAdminFallbackPassword(ctrl.text.trim());
+                if (!ctx.mounted) return;
+                if (!ok) {
+                  Sfx.reject();
+                  showSnack(ctx, 'كلمة المرور غير صحيحة', error: true);
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('تأكيد'),
+            ),
+          ],
+        ),
+      );
+      ctrl.dispose();
+      return verified == true;
+    }
+    if (await Security.biometricsAvailable()) {
+      final ok = await Security.authenticate(reason: actionTitle);
+      if (!ok && context.mounted) {
+        Sfx.reject();
+        showSnack(context, 'لم ينجح التحقق الأمني للمدير', error: true);
+      }
+      return ok;
+    }
+    if (context.mounted) {
+      Sfx.reject();
+      showSnack(
+        context,
+        'حساب المدير غير مؤمّن — عيّن رمز PIN أو كلمة مرور أولاً',
+        error: true,
+      );
+    }
+    return false;
+  }
+
+  return true;
 }
 
 class _VerifyTargetCredentialsDialog extends StatefulWidget {
@@ -1141,12 +1325,14 @@ class _VerifyTargetCredentialsDialog extends StatefulWidget {
   final String actionTitle;
   final bool requiresPassword;
   final bool requiresPin;
+  final bool allowEitherPasswordOrPin;
 
   const _VerifyTargetCredentialsDialog({
     required this.target,
     required this.actionTitle,
     required this.requiresPassword,
     required this.requiresPin,
+    this.allowEitherPasswordOrPin = false,
   });
 
   @override
@@ -1166,18 +1352,22 @@ class _VerifyTargetCredentialsDialogState
 
   @override
   Widget build(BuildContext context) {
+    final label = widget.allowEitherPasswordOrPin
+        ? 'أدخل رمز PIN أو كلمة مرور ${widget.target.name}'
+        : (widget.requiresPassword
+            ? 'أدخل كلمة مرور ${widget.target.name}'
+            : 'أدخل رمز PIN لـ ${widget.target.name}');
     return AlertDialog(
       title: Text(widget.actionTitle),
       content: TextField(
         controller: _ctrl,
         obscureText: true,
         autofocus: true,
-        keyboardType:
-            widget.requiresPin ? TextInputType.number : TextInputType.text,
+        keyboardType: (widget.requiresPin && !widget.allowEitherPasswordOrPin)
+            ? TextInputType.number
+            : TextInputType.text,
         decoration: InputDecoration(
-          labelText: widget.requiresPassword
-              ? 'أدخل كلمة مرور ${widget.target.name}'
-              : 'أدخل رمز PIN لـ ${widget.target.name}',
+          labelText: label,
           border: const OutlineInputBorder(),
         ),
       ),
@@ -1189,9 +1379,11 @@ class _VerifyTargetCredentialsDialogState
         FilledButton(
           onPressed: () {
             final raw = _ctrl.text.trim();
-            final ok = widget.requiresPassword
-                ? Security.verify(raw, widget.target.password)
-                : Security.constantTimeEquals(raw, widget.target.pin.trim());
+            final pinOk = widget.target.pin.trim().isNotEmpty &&
+                Security.verifySecret(raw, widget.target.pin);
+            final pwOk = widget.target.password.trim().isNotEmpty &&
+                Security.verifySecret(raw, widget.target.password);
+            final ok = pinOk || pwOk;
             if (!ok) {
               Sfx.reject();
               showSnack(context, 'بيانات التحقق غير صحيحة', error: true);
@@ -1215,6 +1407,7 @@ Future<bool> _performVisitModeFlow(
 }) async {
   final ok = await _verifyTargetUserCredentials(
     context,
+    ref,
     target,
     actionTitle: 'تأكيد وضع الزيارة إلى ${target.name}',
   );
@@ -1255,6 +1448,7 @@ Future<bool> _performUserSwitchFlow(
 
   final ok = await _verifyTargetUserCredentials(
     context,
+    ref,
     target,
     actionTitle: 'تأكيد الانتقال إلى ${target.name}',
   );
@@ -1485,7 +1679,9 @@ Future<void> _openUserEditor(
 
   if (!context.mounted) return;
   var name = existing?.name ?? '';
-  var pin = existing?.pin ?? '';
+  final hasExistingPin = existing != null && existing.pin.trim().isNotEmpty;
+  var pinInput = '';
+  var clearPin = false;
 
   final isOwnerAdmin = existing?.role == UserRole.admin;
   final isEditingSelf =
@@ -1611,17 +1807,33 @@ Future<void> _openUserEditor(
               ),
               const SizedBox(height: 10),
               TextFormField(
-                initialValue: pin,
-                onChanged: (v) => pin = v,
+                initialValue: '',
+                enabled: !clearPin,
+                obscureText: true,
+                onChanged: (v) => pinInput = v,
                 keyboardType: TextInputType.number,
                 maxLength: 8,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'رمز PIN (اختياري)',
-                  prefixIcon: Icon(Icons.pin_outlined),
+                  helperText: hasExistingPin
+                      ? 'تم تعيين رمز PIN — اتركه فارغاً للإبقاء على الرمز الحالي'
+                      : null,
+                  prefixIcon: const Icon(Icons.pin_outlined),
                   counterText: '',
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
               ),
+              if (hasExistingPin)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: clearPin,
+                  title: const Text('إزالة رمز PIN الحالي'),
+                  onChanged: (v) => setS(() {
+                    clearPin = v ?? false;
+                    if (clearPin) pinInput = '';
+                  }),
+                ),
               const SizedBox(height: 10),
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -1710,7 +1922,10 @@ Future<void> _openUserEditor(
   );
 
   name = name.trim();
-  pin = pin.trim();
+  pinInput = pinInput.trim();
+  final effectivePin = clearPin
+      ? ''
+      : (pinInput.isNotEmpty ? pinInput : (existing?.pin ?? ''));
 
   if (saved != true || name.isEmpty) return;
 
@@ -1734,7 +1949,7 @@ Future<void> _openUserEditor(
       name: name,
       email: existing?.email ?? '',
       role: effectiveRole,
-      pin: pin,
+      pin: effectivePin,
       password: existing?.password ?? '',
       permissions:
           effectiveRole == UserRole.admin ? defaultPerms(UserRole.admin) : preservedPerms,
@@ -1747,6 +1962,7 @@ Future<void> _openUserEditor(
     );
     await repo.saveUser(userObj);
     await DailyHarvestService.syncNativeSchedule(repo);
+    ref.invalidate(usersProvider);
     ref.invalidate(deviceUsersProvider);
     ref.invalidate(currentUserProvider);
     ref.invalidate(activeShiftOperatorProvider);
@@ -1765,4 +1981,215 @@ Future<void> _openUserEditor(
       showSnack(context, 'تعذّر حفظ المستخدم: $e', error: true);
     }
   }
+}
+
+/// نافذة إدارة كافة مستخدمي المنشأة (النشطين والمعطلين وعلى جميع الأجهزة) — للمدير/المالك فقط.
+Future<void> _openAllUsersManagerSheet(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  Sfx.click();
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (ctx) => Consumer(
+      builder: (ctx, rref, _) {
+        final usersAsync = rref.watch(usersProvider);
+        final devs = rref.watch(devicesProvider).valueOrNull ?? const [];
+        final activeOp = rref.watch(activeShiftOperatorProvider).valueOrNull;
+        final repo = rref.read(repoProvider);
+        final ownDevId = (repo.deviceId ?? '').trim();
+        final devNames = <String, String>{
+          for (final d in devs)
+            if ('${d['id'] ?? ''}'.trim().isNotEmpty)
+              '${d['id']}'.trim():
+                  ('${d['name'] ?? ''}'.trim().isNotEmpty
+                      ? '${d['name']}'.trim()
+                      : '${d['id']}'.trim()),
+        };
+
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.72,
+          minChildSize: 0.45,
+          maxChildSize: 0.92,
+          builder: (_, scrollCtrl) => Column(
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 4, 16, 10),
+                child: Row(
+                  children: [
+                    Icon(Icons.manage_accounts_outlined),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'إدارة كافة مستخدمي المنشأة',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: usersAsync.when(
+                  loading: () => const Center(child: CircularProgressIndicator()),
+                  error: (e, _) => EmptyState(
+                    icon: Icons.error_outline,
+                    title: 'تعذّر تحميل المستخدمين',
+                    message: '$e',
+                  ),
+                  data: (all) {
+                    if (all.isEmpty) {
+                      return const EmptyState(
+                        icon: Icons.people_outline,
+                        title: 'لا يوجد مستخدمون مسجلون',
+                      );
+                    }
+                    return ListView.separated(
+                      controller: scrollCtrl,
+                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+                      itemCount: all.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (c, i) {
+                        final u = all[i];
+                        final isProtected = u.role == UserRole.admin ||
+                            (u.id != null && u.id == activeOp?.id);
+                        final devId = u.deviceId.trim();
+                        final devLabel = devId.isEmpty
+                            ? 'جهاز غير محدد'
+                            : (devId == ownDevId
+                                ? 'هذا الجهاز (${devNames[devId] ?? devId})'
+                                : 'جهاز: ${devNames[devId] ?? devId}');
+                        return Card(
+                          child: ListTile(
+                            leading: CircleAvatar(
+                              child: Text(u.role.icon),
+                            ),
+                            title: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    u.name,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                if (!u.active)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 7, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.red.withValues(alpha: .12),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: const Text(
+                                      'معطّل',
+                                      style: TextStyle(
+                                        color: Colors.red,
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            subtitle: Text(
+                              '${u.role.label} • $devLabel',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.text2Of(c),
+                              ),
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'تعديل',
+                                  icon: const Icon(Icons.edit_outlined, size: 19),
+                                  onPressed: () => _openUserEditor(
+                                    c,
+                                    rref,
+                                    existing: u,
+                                  ),
+                                ),
+                                if (!isProtected && u.id != null) ...[
+                                  IconButton(
+                                    tooltip: u.active
+                                        ? 'تعطيل المستخدم'
+                                        : 'إعادة تفعيل المستخدم',
+                                    icon: Icon(
+                                      u.active
+                                          ? Icons.pause_circle_outline
+                                          : Icons.play_circle_outline,
+                                      size: 20,
+                                    ),
+                                    onPressed: () async {
+                                      try {
+                                        await repo.saveUser(
+                                          u.copyWith(
+                                            active: !u.active,
+                                            updatedAt: DateTime.now(),
+                                          ),
+                                        );
+                                        rref.invalidate(usersProvider);
+                                        rref.invalidate(deviceUsersProvider);
+                                        bump(rref);
+                                      } catch (e) {
+                                        if (c.mounted) {
+                                          showSnack(c, '$e', error: true);
+                                        }
+                                      }
+                                    },
+                                  ),
+                                  IconButton(
+                                    tooltip: 'حذف المستخدم',
+                                    icon: Icon(
+                                      Icons.delete_outline,
+                                      size: 19,
+                                      color: AppColors.dangerOf(c),
+                                    ),
+                                    onPressed: () async {
+                                      final ok = await confirmDialog(
+                                        c,
+                                        title: 'حذف المستخدم',
+                                        message:
+                                            'هل تريد حذف حساب «${u.name}»؟',
+                                        danger: true,
+                                      );
+                                      if (!ok) return;
+                                      try {
+                                        await repo.deleteUser(u.id!);
+                                        rref.invalidate(usersProvider);
+                                        rref.invalidate(deviceUsersProvider);
+                                        bump(rref);
+                                      } catch (e) {
+                                        if (c.mounted) {
+                                          showSnack(c, '$e', error: true);
+                                        }
+                                      }
+                                    },
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
 }

@@ -1306,7 +1306,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                 final perms =
                     rref.watch(effectivePermissionsProvider).valueOrNull;
                 final user = rref.watch(currentUserProvider).valueOrNull;
-                final canViewSales = (perms?.canViewSalesSummary ?? false) ||
+                final canViewSales = perms?.canViewSalesSummary ??
                     (user?.can('can_view_sales_summary') ?? false);
                 if (!canViewSales) return const SizedBox.shrink();
                 return Padding(
@@ -3239,9 +3239,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
                     final perms =
                         rref.watch(effectivePermissionsProvider).valueOrNull;
                     final user = rref.watch(currentUserProvider).valueOrNull;
-                    final canViewSales =
-                        (perms?.canViewSalesSummary ?? false) ||
-                            (user?.can('can_view_sales_summary') ?? false);
+                    final canViewSales = perms?.canViewSalesSummary ??
+                        (user?.can('can_view_sales_summary') ?? false);
                     if (!canViewSales) return const SizedBox.shrink();
                     return IconButton(
                       key: const ValueKey('pos_sales_summary_btn'),
@@ -3276,7 +3275,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                         devRole ??
                         (canManageGroup && !isOwner ? UserRole.agent : null);
                     final effectiveRole = isOwner
-                        ? UserRole.admin
+                        ? (rawUser?.role ?? devRole ?? UserRole.admin)
                         : ((rawRole == UserRole.admin)
                             ? (canManageGroup
                                 ? UserRole.agent
@@ -5473,7 +5472,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
       // إذا فشل خصم أي صنف (بسبب نفاد الكمية أو غيره)، يتم التراجع عن المعاملة بالكامل (Rollback) تلقائياً.
       late final int txId;
       final now = DateTime.now();
-      final user = ref.read(currentUserProvider).valueOrNull;
+      final user = ref.read(activeShiftOperatorProvider).valueOrNull ??
+          ref.read(currentUserProvider).valueOrNull;
       final int? creatorId = user?.id;
       final cashierName = user?.name.trim().isNotEmpty == true ? user!.name : 'الكاشير';
       final discountNote = _discount > 0
@@ -6238,9 +6238,8 @@ class _PosHistoryTabState extends ConsumerState<_PosHistoryTab> {
               final perms =
                   ref.watch(effectivePermissionsProvider).valueOrNull;
               final curUser = ref.watch(currentUserProvider).valueOrNull;
-              final canViewSales =
-                  (perms?.canViewSalesSummary ?? false) ||
-                      (curUser?.can('can_view_sales_summary') ?? false);
+              final canViewSales = perms?.canViewSalesSummary ??
+                  (curUser?.can('can_view_sales_summary') ?? false);
 
               return Column(
                 children: [

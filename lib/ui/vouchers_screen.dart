@@ -593,7 +593,7 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
       final repo = ref.read(repoProvider);
       final number = await repo.nextVoucherNumber(_kind);
       final now = DateTime.now();
-      final me = await repo.currentUser();
+      final me = await repo.activeShiftOperatorUser();
       final v = Voucher(
         number: number,
         kind: _kind,

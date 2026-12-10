@@ -1146,8 +1146,10 @@ class _TxCard extends ConsumerWidget {
       user: me,
       deviceRole: devRole,
     );
+    final perms = ref.read(effectivePermissionsProvider).valueOrNull;
     final canEditTx = !restrictedMember;
-    final canDeleteTx = !restrictedMember && (isOwner || (me?.can('delete_tx') ?? true));
+    final canDeleteTx = !restrictedMember &&
+        (perms?.canDeleteTx ?? (me?.can('delete_tx') ?? false));
     final action = await showModalBottomSheet<String>(
       context: context,
       builder: (_) => SafeArea(

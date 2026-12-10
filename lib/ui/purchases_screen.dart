@@ -1591,8 +1591,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
         : await ref.read(repoProvider).transactionItems(p.tx.id!);
     if (!mounted) return;
     final me = ref.read(currentUserProvider).valueOrNull;
-    final isOwner = ref.read(isOwnerProvider).valueOrNull ?? false;
-    final canDelete = isOwner || (me?.can('delete_tx') ?? true);
+    final perms = ref.read(effectivePermissionsProvider).valueOrNull;
+    final canDelete = perms?.canDeleteTx ?? (me?.can('delete_tx') ?? false);
 
     await showModalBottomSheet<void>(
       context: context,

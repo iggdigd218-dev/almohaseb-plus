@@ -219,7 +219,8 @@ Future<bool> openReminderForm(
                             setModalState(() => saving = true);
                             try {
                               final now = DateTime.now();
-                              final me = ref.read(currentUserProvider).valueOrNull;
+                              final me = ref.read(activeShiftOperatorProvider).valueOrNull ??
+                                  ref.read(currentUserProvider).valueOrNull;
                               final rem = existing != null
                                   ? existing.copyWith(
                                       accountId: selectedAccountId,

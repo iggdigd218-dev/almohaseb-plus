@@ -103,6 +103,17 @@ Future<void> showSecuredLogout(WidgetRef ref) async {
   final repo = container != null
       ? container.read(repoProvider)
       : ref.read(repoProvider);
+  if (repo.isVisitMode) {
+    final c0 = rootNavigatorKey.currentContext;
+    if (c0 != null && c0.mounted) {
+      showSnack(
+        c0,
+        'أنت في وضع الزيارة للمعاينة فقط — اخرج من وضع الزيارة أولاً',
+        error: true,
+      );
+    }
+    return;
+  }
   final st = await repo.settings();
   final wsMode = await repo.workspaceMode();
   final individual = (st[Repo.accountModeKey] ?? '') == 'individual' ||
@@ -110,14 +121,27 @@ Future<void> showSecuredLogout(WidgetRef ref) async {
           (st['cloudWorkspaceProvisioned'] ?? '') != '1' &&
           (st[Repo.accountEmailKey] ?? '').trim().isEmpty);
   final email = (st[Repo.accountEmailKey] ?? '').trim().toLowerCase();
-  final me = await repo.currentUser();
+  final me = await repo.activeShiftOperatorUser();
   final isOwner = await repo.isWorkspaceOwner();
   final canManage = await repo.canManageGroup();
+  if ((isOwner || individual) &&
+      me != null &&
+      me.role != UserRole.admin &&
+      me.role != UserRole.agent) {
+    final c0 = rootNavigatorKey.currentContext;
+    if (c0 != null && c0.mounted) {
+      showSnack(
+        c0,
+        'تسجيل الخروج محصور بالمدير أو الوكيل — سلّم الوردية للمدير أولاً',
+        error: true,
+      );
+    }
+    return;
+  }
   final adminSide = individual ||
-      isOwner ||
-      canManage ||
       me?.role == UserRole.admin ||
-      me?.role == UserRole.agent;
+      me?.role == UserRole.agent ||
+      ((isOwner || canManage) && me == null);
   if (adminSide) {
     await _adminLogout(
       ref,
@@ -205,7 +229,7 @@ Future<void> _adminLogout(
                       var ok = false;
                       if (entered.isNotEmpty) {
                         if (storedHash.isNotEmpty &&
-                            Security.verify(entered, storedHash)) {
+                            Security.verifySecret(entered, storedHash)) {
                           ok = true;
                         } else if (wsId.isNotEmpty &&
                             await AccountWorkspace.verifyLocalWorkspacePassword(

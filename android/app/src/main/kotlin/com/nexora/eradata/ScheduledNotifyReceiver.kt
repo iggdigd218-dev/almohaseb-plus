@@ -90,6 +90,24 @@ class ScheduledNotifyReceiver : BroadcastReceiver() {
                 }
             }
 
+            var defCode = "YER"
+            val curRates = HashMap<String, Double>()
+            try {
+                db.rawQuery("SELECT value FROM settings WHERE key = 'defaultCurrency' LIMIT 1", null).use { c ->
+                    if (c.moveToFirst()) {
+                        val v = c.getString(0)?.trim()?.uppercase(Locale.US) ?: ""
+                        if (v.isNotEmpty()) defCode = v
+                    }
+                }
+                db.rawQuery("SELECT code, rate FROM currencies", null).use { c ->
+                    while (c.moveToNext()) {
+                        val code = c.getString(0)?.trim()?.uppercase(Locale.US) ?: ""
+                        val rate = c.getDouble(1)
+                        if (code.isNotEmpty() && rate > 0.0) curRates[code] = rate
+                    }
+                }
+            } catch (_: Exception) {}
+
             var totalSales = 0.0
             var invoiceCount = 0
             val localDayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -97,7 +115,8 @@ class ScheduledNotifyReceiver : BroadcastReceiver() {
             db.rawQuery(
                 """
                 SELECT id, type, amount, account_kind, description, notes, category,
-                       doc_kind, created_by_user_id, cashier_name, date, created_at
+                       doc_kind, created_by_user_id, cashier_name, date, created_at,
+                       currency, rate
                 FROM transactions
                 WHERE COALESCE(deleted_at,'') = '' AND status != 'cancelled'
                 """.trimIndent(),
@@ -106,7 +125,7 @@ class ScheduledNotifyReceiver : BroadcastReceiver() {
                 while (c.moveToNext()) {
                     val txId = c.getInt(0)
                     val type = c.getString(1)?.trim() ?: ""
-                    val amount = c.getDouble(2)
+                    val rawAmount = c.getDouble(2)
                     val accKind = c.getString(3)?.trim() ?: "customer"
                     val desc = c.getString(4)?.trim() ?: ""
                     val notes = c.getString(5) ?: ""
@@ -116,6 +135,8 @@ class ScheduledNotifyReceiver : BroadcastReceiver() {
                     val cashierName = c.getString(9)?.trim() ?: ""
                     val rawDate = c.getString(10)?.trim().takeIf { !it.isNullOrEmpty() }
                         ?: (c.getString(11)?.trim() ?: "")
+                    val txCur = c.getString(12)?.trim()?.uppercase(Locale.US) ?: defCode
+                    val txRate = if (c.isNull(13)) 1.0 else c.getDouble(13)
 
                     if (docKind == "purchase" || docKind == "purchase_payment") continue
                     if (desc.startsWith("دفعة مقدمة من فاتورة")) continue
@@ -142,6 +163,9 @@ class ScheduledNotifyReceiver : BroadcastReceiver() {
                         notes.contains("[ORIG_TX:")
                     val isSale = !isRet &&
                         (type == "revenue" || (type == "debit" && accKind != "supplier"))
+                    if (!isSale && !isRet) continue
+
+                    val amount = convertAmountToDefault(rawAmount, txCur, txRate, defCode, curRates)
                     if (isSale) {
                         totalSales += amount
                         invoiceCount++
@@ -231,17 +255,45 @@ class ScheduledNotifyReceiver : BroadcastReceiver() {
             val dedupKey = "fired_shift_$shiftId"
             if (prefs.getBoolean(dedupKey, false)) return
 
+            var defCode = "YER"
+            val curRates = HashMap<String, Double>()
+            try {
+                db.rawQuery("SELECT value FROM settings WHERE key = 'defaultCurrency' LIMIT 1", null).use { c ->
+                    if (c.moveToFirst()) {
+                        val v = c.getString(0)?.trim()?.uppercase(Locale.US) ?: ""
+                        if (v.isNotEmpty()) defCode = v
+                    }
+                }
+                db.rawQuery("SELECT code, rate FROM currencies", null).use { c ->
+                    while (c.moveToNext()) {
+                        val code = c.getString(0)?.trim()?.uppercase(Locale.US) ?: ""
+                        val rate = c.getDouble(1)
+                        if (code.isNotEmpty() && rate > 0.0) curRates[code] = rate
+                    }
+                }
+            } catch (_: Exception) {}
+
             var sales = 0.0
             var returns = 0.0
             var invoices = 0
+            val shiftQueryArgs = if (shiftUserId > 0) {
+                arrayOf(shiftId.toString(), shiftUserId.toString())
+            } else {
+                arrayOf(shiftId.toString())
+            }
+            val shiftFilterSql = if (shiftUserId > 0) {
+                "(shift_id = ? OR (shift_id IS NULL AND created_by_user_id = ?))"
+            } else {
+                "shift_id = ?"
+            }
             db.rawQuery(
                 """
                 SELECT type, amount, account_kind, description, notes, category, doc_kind,
-                       shift_id, created_by_user_id, date
+                       shift_id, created_by_user_id, date, currency, rate
                 FROM transactions
-                WHERE COALESCE(deleted_at,'') = '' AND status != 'cancelled'
+                WHERE COALESCE(deleted_at,'') = '' AND status != 'cancelled' AND $shiftFilterSql
                 """.trimIndent(),
-                null,
+                shiftQueryArgs,
             ).use { c ->
                 while (c.moveToNext()) {
                     val docKind = c.getString(6)?.trim() ?: ""
@@ -260,15 +312,21 @@ class ScheduledNotifyReceiver : BroadcastReceiver() {
                     if (!belongs) continue
 
                     val type = c.getString(0)?.trim() ?: ""
-                    val amount = c.getDouble(1)
+                    val rawAmount = c.getDouble(1)
                     val accKind = c.getString(2)?.trim() ?: "customer"
                     val notes = c.getString(4) ?: ""
                     val cat = c.getString(5)?.trim() ?: ""
+                    val txCur = c.getString(10)?.trim()?.uppercase(Locale.US) ?: defCode
+                    val txRate = if (c.isNull(11)) 1.0 else c.getDouble(11)
+
                     val isRet = desc.startsWith("مرتجع ") ||
                         cat == "مرتجع مبيعات" ||
                         notes.contains("[ORIG_TX:")
                     val isSale = !isRet &&
                         (type == "revenue" || (type == "debit" && accKind != "supplier"))
+                    if (!isSale && !isRet) continue
+
+                    val amount = convertAmountToDefault(rawAmount, txCur, txRate, defCode, curRates)
                     if (isSale) {
                         sales += amount
                         invoices++
@@ -279,7 +337,7 @@ class ScheduledNotifyReceiver : BroadcastReceiver() {
             }
 
             val net = (sales - returns).coerceAtLeast(0.0)
-            if (invoices <= 0 && net <= 0.0) return
+            if (invoices <= 0 && sales <= 0.0 && returns <= 0.0) return
 
             val who = if (shiftUserName.isNotEmpty()) shiftUserName else "الموظف"
             val amountStr = "${formatMoney(net, decimals)} $symbol"
@@ -303,6 +361,28 @@ class ScheduledNotifyReceiver : BroadcastReceiver() {
             try {
                 db?.close()
             } catch (_: Exception) {}
+        }
+    }
+
+    private fun convertAmountToDefault(
+        amount: Double,
+        txCurrency: String,
+        txRate: Double,
+        defCode: String,
+        curRates: Map<String, Double>,
+    ): Double {
+        if (txCurrency.isEmpty() || txCurrency == defCode) return amount
+        val rawRate = if (txRate.isFinite() && txRate > 0.0 && txRate != 1.0) {
+            txRate
+        } else {
+            curRates[txCurrency] ?: 1.0
+        }
+        val effRate = if (rawRate.isFinite() && rawRate > 0.0) rawRate else 1.0
+        val defRate = curRates[defCode] ?: 1.0
+        return if (defRate.isFinite() && defRate > 0.0 && defRate != 1.0) {
+            (amount * effRate) / defRate
+        } else {
+            amount * effRate
         }
     }
 

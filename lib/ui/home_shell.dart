@@ -1579,7 +1579,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final isAdmin = isDeputy ||
         ((wsMode == 'member')
             ? false
-            : (isOwner || user?.role == UserRole.admin));
+            : (user != null ? user.role == UserRole.admin : isOwner));
     final isAccountant = user?.role == UserRole.accountant;
     bool can(String p) => isAdmin || (user?.can(p) ?? false);
 
@@ -1631,8 +1631,14 @@ class _HomeShellState extends ConsumerState<HomeShell>
       return;
     }
     final googleLinked = ref.read(googleLinkedProvider).valueOrNull ?? false;
+    final isVisitMode = ref.read(isVisitModeProvider);
     if (s == AppScreen.group &&
-        (!googleLinked || !isOwner || wsMode == 'member' || isDeputy)) {
+        (isVisitMode ||
+            !googleLinked ||
+            !isOwner ||
+            wsMode == 'member' ||
+            isDeputy ||
+            (user != null && user.role != UserRole.admin))) {
       showSnack(
         context,
         !googleLinked
@@ -1924,10 +1930,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final isLocalStandalone =
         (wsMode == 'standalone' && !googleLinked) ||
             (st['account.type'] ?? '') == 'individual';
+    final isVisitMode = ref.watch(isVisitModeProvider);
     final allowGroupInMenu = !isLocalStandalone &&
+        !isVisitMode &&
         isOwner &&
         wsMode != 'member' &&
-        effectiveRole != UserRole.agent &&
+        effectiveRole == UserRole.admin &&
         (googleLinked || wsMode == 'host' || wsMode == 'lan');
     final effectiveWsMode = isLocalStandalone
         ? 'standalone'
@@ -2812,10 +2820,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
                   final isLocalStandalone =
                       (wsMode == 'standalone' && !googleLinked) ||
                           (stMenu['account.type'] ?? '') == 'individual';
+                  final isVisitMenu = rref.watch(isVisitModeProvider);
                   final allowGroupInMenu = !isLocalStandalone &&
+                      !isVisitMenu &&
                       isOwner &&
                       wsMode != 'member' &&
-                      effectiveRole != UserRole.agent &&
+                      effectiveRole == UserRole.admin &&
                       (googleLinked || wsMode == 'host' || wsMode == 'lan');
                   final effectiveWsMode = isLocalStandalone
                       ? 'standalone'
@@ -3690,7 +3700,7 @@ class _Drawer extends ConsumerWidget {
     WidgetRef ref,
     bool isOwner,
   ) async {
-    if (!isOwner) {
+    if (!isOwner || ref.read(isVisitModeProvider)) {
       Sfx.tap();
       showSnack(context, 'أيقونة المؤسسة يحددها المدير — للعرض فقط');
       return;
@@ -3807,39 +3817,17 @@ class _Drawer extends ConsumerWidget {
     final role = roleAsync.valueOrNull;
     final navMode = ref.watch(navAppModeProvider);
 
+    final isVisitMode = ref.watch(isVisitModeProvider);
     final canManageGroup =
         ref.watch(canManageGroupProvider).valueOrNull ?? false;
-    final rawRole = user?.role ??
-        role?.role ??
-        (canManageGroup && !isOwner ? UserRole.agent : null);
-    // حماية سيادية: مالك المنشأة على جهازه هو دائماً وأبداً مدير النظام!
-    final effectiveRole = isOwner
-        ? UserRole.admin
-        : ((rawRole == UserRole.admin)
-            ? (canManageGroup ? UserRole.agent : UserRole.cashier)
-            : (rawRole ?? (canManageGroup ? UserRole.agent : UserRole.cashier)));
-    final isMasterAdmin = (wsMode == 'member')
-        ? (effectiveRole == UserRole.agent || canManageGroup)
-        : (isOwner || effectiveRole == UserRole.admin || effectiveRole == UserRole.agent);
-
-    final effectiveUser = (user != null && user.role == effectiveRole)
-        ? user
-        : (user != null
-            ? user.copyWith(
-                role: effectiveRole,
-                permissions: effectiveRole == UserRole.agent
-                    ? defaultPerms(UserRole.agent)
-                    : user.permissions,
-              )
-            : (effectiveRole == UserRole.agent
-                ? AppUser(
-                    name: 'وكيل المدير',
-                    role: UserRole.agent,
-                    permissions: defaultPerms(UserRole.agent),
-                    createdAt: DateTime.now(),
-                    updatedAt: DateTime.now(),
-                  )
-                : null));
+    final (effectiveRole, effectiveUser) = DrawerItems.resolveEffectiveIdentity(
+      user: user,
+      deviceRole: role?.role,
+      isOwner: isOwner,
+      canManageGroup: canManageGroup,
+    );
+    final isMasterAdmin = !isVisitMode &&
+        (effectiveRole == UserRole.admin || effectiveRole == UserRole.agent);
 
     // (3.70.0) «إدارة المجموعة» متاحة لمالك المنشأة المرتبط بـ Google فقط (محجوبة عن الوكيل والأعضاء).
     final stDrawer = ref.watch(settingsProvider).valueOrNull ?? const {};
@@ -3851,9 +3839,10 @@ class _Drawer extends ConsumerWidget {
         (wsMode == 'standalone' && !googleLinked) ||
             (stDrawer['account.type'] ?? '') == 'individual';
     final allowGroupInDrawer = !isLocalStandalone &&
+        !isVisitMode &&
         isOwner &&
         wsMode != 'member' &&
-        effectiveRole != UserRole.agent &&
+        effectiveRole == UserRole.admin &&
         (googleLinked || wsMode == 'host' || wsMode == 'lan');
     final items = _DrawerItems.of(
       user: effectiveUser,
@@ -3884,7 +3873,9 @@ class _Drawer extends ConsumerWidget {
                 bottomLeft: Radius.circular(22),
                 bottomRight: Radius.circular(22),
               ),
-              onTap: () => showAccountProfileDialog(context, ref),
+              onTap: isVisitMode
+                  ? null
+                  : () => showAccountProfileDialog(context, ref),
               child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
@@ -3959,7 +3950,9 @@ class _Drawer extends ConsumerWidget {
                             ),
                             child: ClipOval(child: face),
                           );
-                          if (!isMasterAdmin) return avatarContainer;
+                          if (!isMasterAdmin || !isOwner || isVisitMode) {
+                            return avatarContainer;
+                          }
                           return InkWell(
                             customBorder: const CircleBorder(),
                             onTap: () => _manageOrgIcon(ctx, rref, isOwner),
@@ -4862,7 +4855,7 @@ class DrawerItems {
         deviceRole ??
         (canManageGroup && !isOwner ? UserRole.agent : null);
     final effectiveRole = isOwner
-        ? UserRole.admin
+        ? (user?.role ?? deviceRole ?? UserRole.admin)
         : ((rawRole == UserRole.admin)
             ? (canManageGroup ? UserRole.agent : UserRole.cashier)
             : (rawRole ?? (canManageGroup ? UserRole.agent : UserRole.cashier)));
@@ -4932,16 +4925,14 @@ class DrawerItems {
         // التحقق من الصلاحيات يعتمد حصراً على المستخدم الفعلي بالجلسة والمالك
         final isAdmin = user?.role == UserRole.admin ||
             user?.role == UserRole.agent ||
-            (isOwner &&
-                user?.role != UserRole.cashier &&
-                user?.role != UserRole.viewer);
+            (isOwner && user == null);
         final isAccountant = user?.role == UserRole.accountant;
         bool can(String p) => isAdmin || (user?.can(p) ?? false);
 
         // إدارة المجموعة محصورة حصراً بمالك المنشأة (Owner) وتُحجب عن الوكيل والأعضاء والحساب الفردي المستقل
         if (s == AppScreen.group) {
           if (standalone || workspaceMode == 'member') return false;
-          return isOwner && user?.role != UserRole.agent;
+          return isOwner && (user == null || user.role == UserRole.admin);
         }
         // قسم العمليات والمزامنة يُفتح من أيقونة المزامنة أعلى الشاشة فقط.
         if (s == AppScreen.syncOps) return false;

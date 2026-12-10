@@ -322,7 +322,8 @@ class _TxFormState extends ConsumerState<TxForm> {
       final now = DateTime.now();
       final old = widget.existing;
       final keepId = old != null && !widget.isCopy ? old.id : null;
-      final me = ref.read(currentUserProvider).valueOrNull;
+      final me = ref.read(activeShiftOperatorProvider).valueOrNull ??
+          ref.read(currentUserProvider).valueOrNull;
       final tx = Tx(
         id: keepId,
         accountId: _isTransfer ? null : _accountId,

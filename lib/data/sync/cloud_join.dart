@@ -1497,6 +1497,7 @@ class CloudJoin {
       'conversations',
       'messages',
       'users',
+      'work_shifts',
       'trash',
       'activity',
       'workspaces',

@@ -78,6 +78,24 @@ class EffectivePermissions {
       isAdmin: admin,
     );
   }
+
+  EffectivePermissions intersect(EffectivePermissions other) {
+    final myRole = UserRole.fromCode(role);
+    final otherRole = UserRole.fromCode(other.role);
+    final lowestRole =
+        myRole.privilegeRank <= otherRole.privilegeRank ? myRole : otherRole;
+    return EffectivePermissions(
+      email: email.isNotEmpty ? email : other.email,
+      role: lowestRole.code,
+      canDiscount: canDiscount && other.canDiscount,
+      canDeleteTx: canDeleteTx && other.canDeleteTx,
+      canViewReports: canViewReports && other.canViewReports,
+      canViewSalesSummary: canViewSalesSummary && other.canViewSalesSummary,
+      canManageItems: canManageItems && other.canManageItems,
+      isActive: isActive && other.isActive,
+      isAdmin: isAdmin && other.isAdmin,
+    );
+  }
 }
 
 /// اشتقاق الأعلام من دور + قائمة صلاحيات النموذج (جسر توافق).

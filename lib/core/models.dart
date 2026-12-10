@@ -873,6 +873,24 @@ enum UserRole {
       orElse: () => UserRole.cashier,
     );
   }
+
+  int get privilegeRank => switch (this) {
+        UserRole.viewer => 0,
+        UserRole.cashier => 1,
+        UserRole.dataentry => 2,
+        UserRole.accountant => 3,
+        UserRole.agent => 4,
+        UserRole.admin => 5,
+      };
+
+  /// تقليص الدور بحيث لا يتجاوز السقف الممنوح للجهاز (وخصوصاً في وضع العضو).
+  static UserRole clampToCeiling(UserRole operatorRole, UserRole ceilingRole) {
+    final cappedCeiling =
+        ceilingRole == UserRole.admin ? UserRole.agent : ceilingRole;
+    return operatorRole.privilegeRank <= cappedCeiling.privilegeRank
+        ? operatorRole
+        : cappedCeiling;
+  }
 }
 
 /// الصلاحيات — نقل حرفي من `PERMS`.
