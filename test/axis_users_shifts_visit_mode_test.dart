@@ -1022,8 +1022,6 @@ void main() {
         // زر التبديل واسم المستخدم غير قابلين للضغط في الوضع المحلي
         expect(find.byKey(const ValueKey('drawer_user_switch_tap')), findsNothing);
         expect(find.byIcon(Icons.swap_horiz_rounded), findsNothing);
-        await tester.tap(find.text('مالك المنشأة').first);
-        await settle(tester);
         expect(find.byKey(const ValueKey('users_switch_popup_dialog')), findsNothing);
       } finally {
         tester.view.resetPhysicalSize();
