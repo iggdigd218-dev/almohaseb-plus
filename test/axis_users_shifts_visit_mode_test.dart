@@ -871,8 +871,8 @@ void main() {
         expect(caption.contains('📅'), isFalse);
         // خلو النص من عبارة السند الآلي (تترك فقط في الصورة وPDF)
         expect(caption.contains('سند آلي لا يحتاج إلى ختم أو توقيع'), isFalse);
-        // احتواء النص على المبلغ والرصيد الإجمالي
-        expect(caption.contains('المبلغ:'), isTrue);
+        // احتواء النص على إجمالي الفاتورة والرصيد الإجمالي
+        expect(caption.contains('إجمالي الفاتورة:'), isTrue);
         expect(caption.contains('الرصيد الإجمالي للحساب:'), isTrue);
 
         // فحص نص السند voucherText
@@ -904,6 +904,11 @@ void main() {
       final (db, repo, engine, tmp) = await openTestRepo('resync_deleted_guard');
       try {
         await db.update('devices', {'is_owner': 1});
+        await db.insert(
+          'sync_meta',
+          {'key': 'workspaceMode', 'value': 'host'},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
         await repo.setSetting('sync.workspaceMode', 'owner');
         await repo.setSetting('sync.workspaceId', 'WS-TEST-RESYNC');
 
@@ -941,13 +946,19 @@ void main() {
         ));
         await repo.deleteAccount(deletedAccId);
 
+        // تفعيل عنوان سحابي مسجل ليُدرج SyncRecorder العمليات في sync_queue
+        await repo.setSetting('cloudBackendUrl', 'https://qa-resync.example.com');
         // تفريغ طابور العمليات لفحص ما يضعه resyncAllToGroup فقط
         await db.delete('sync_queue');
 
         final count = await repo.resyncAllToGroup();
         expect(count, greaterThan(0));
 
-        final queuedOps = await db.query('sync_queue');
+        final queuedOps = await db.rawQuery('''
+          SELECT o.entity_type, o.entity_id
+          FROM sync_queue q
+          INNER JOIN operations o ON o.id = q.operation_id
+        ''');
         final itemOps = queuedOps.where((q) => q['entity_type'] == EntityKind.item.name).toList();
         final accOps = queuedOps.where((q) => q['entity_type'] == EntityKind.account.name).toList();
 
@@ -976,6 +987,7 @@ void main() {
         engine = testEngine;
         tmp = testTmp;
         await seedOwner(repo, name: 'مالك المنشأة', email: 'owner@local.test');
+        await repo.setSetting('profile.owner_name', 'مالك المنشأة');
         // تهيئة المشترك كوضع محلي غير مشترك
         container = await warmTestContainer(
           repo,
@@ -1007,13 +1019,28 @@ void main() {
         // زر إدارة المستخدمين والورديات مخفي تماماً في الوضع المحلي
         expect(find.byKey(const ValueKey('drawer_users_tile')), findsNothing);
 
-        // الضغط على منطقة اسم المستخدم لا يفتح نافذة التبديل لعدم الاشتراك
-        await tester.tap(find.byKey(const ValueKey('drawer_user_switch_tap')));
+        // زر التبديل واسم المستخدم غير قابلين للضغط في الوضع المحلي
+        expect(find.byKey(const ValueKey('drawer_user_switch_tap')), findsNothing);
+        expect(find.byIcon(Icons.swap_horiz_rounded), findsNothing);
+        await tester.tap(find.text('مالك المنشأة').first);
         await settle(tester);
         expect(find.byKey(const ValueKey('users_switch_popup_dialog')), findsNothing);
       } finally {
-        container?.dispose();
-        await disposeTestRepo(db, engine, tmp);
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        CloudControlService.instance.stop();
+        engine.stop();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 120)),
+        );
+        await tester.pump(const Duration(seconds: 15));
+        await tester.runAsync(() async {
+          container?.dispose();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await db.close().timeout(const Duration(seconds: 5), onTimeout: () {});
+          if (await tmp.exists()) await tmp.delete(recursive: true);
+        });
       }
     });
   });

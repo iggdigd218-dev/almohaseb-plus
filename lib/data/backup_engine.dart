@@ -695,11 +695,11 @@ class BackupEngine {
           await vacDb.execute("UPDATE items SET image = '' WHERE COALESCE(image, '') != ''");
           final itemOps = await vacDb.query(
             'operations',
-            columns: ['op_id', 'payload'],
+            columns: ['id', 'payload'],
             where: "entity_type = 'item' AND payload LIKE '%thumb_b64%'",
           );
           for (final opRow in itemOps) {
-            final opId = opRow['op_id'] as String?;
+            final opId = opRow['id'] as String?;
             final rawPayload = opRow['payload'] as String?;
             if (opId == null || rawPayload == null || rawPayload.isEmpty) continue;
             try {
@@ -710,7 +710,7 @@ class BackupEngine {
                 await vacDb.update(
                   'operations',
                   {'payload': jsonEncode(pMap)},
-                  where: 'op_id = ?',
+                  where: 'id = ?',
                   whereArgs: [opId],
                 );
               }

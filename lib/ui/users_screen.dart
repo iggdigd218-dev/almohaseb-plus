@@ -59,9 +59,9 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
         ref.watch(deviceUsersProvider).valueOrNull?.length ?? 0;
 
     final canManageUsers = !isVisit &&
+        wsMode != 'member' &&
         (isOwner ||
             wsMode == 'standalone' ||
-            wsMode == 'member' ||
             me?.role == UserRole.admin ||
             (me?.can('manage_users') ?? false));
     final canAddMoreOnDevice = canManageUsers && deviceUsersCount < 2;
@@ -1650,7 +1650,6 @@ Future<void> _openUserEditor(
   AppUser? existing,
 }) async {
   final repo = ref.read(repoProvider);
-  final wsMode = await repo.workspaceMode();
   final isOwner = await repo.isWorkspaceOwner();
   final currentOp = await repo.activeShiftOperatorUser();
   final ownDevId = (repo.deviceId ?? '').trim();
@@ -1670,13 +1669,6 @@ Future<void> _openUserEditor(
     }
   }
 
-  List<Map<String, Object?>> devices = const [];
-  if (isOwner && wsMode != 'member') {
-    try {
-      devices = await repo.devices();
-    } catch (_) {}
-  }
-
   if (!context.mounted) return;
   var name = existing?.name ?? '';
   final hasExistingPin = existing != null && existing.pin.trim().isNotEmpty;
@@ -1693,37 +1685,9 @@ Future<void> _openUserEditor(
   var active = lockActive ? true : (existing?.active ?? true);
   var shiftNotify = existing?.shiftNotify ?? true;
   var shiftEndTime = existing?.shiftEndTime ?? '';
-  var deviceId = (existing?.deviceId.trim().isNotEmpty == true)
+  final deviceId = (existing?.deviceId.trim().isNotEmpty == true)
       ? existing!.deviceId.trim()
       : ownDevId;
-
-  // قائمة الأجهزة الموضحة بهوية «جهاز: ...» لمنع الالتباس مع أسماء الموظفين
-  final deviceChoices = <(String, String)>[];
-  if (ownDevId.isNotEmpty) {
-    String ownLabel = 'هذا الجهاز (الحالي)';
-    for (final d in devices) {
-      if ('${d['id'] ?? ''}'.trim() == ownDevId) {
-        final dName = '${d['name'] ?? ''}'.trim();
-        if (dName.isNotEmpty) ownLabel = 'هذا الجهاز ($dName)';
-        break;
-      }
-    }
-    deviceChoices.add((ownDevId, ownLabel));
-  }
-  for (final d in devices) {
-    final id = '${d['id'] ?? ''}'.trim();
-    if (id.isEmpty || id == ownDevId) continue;
-    if ('${d['revoked_at'] ?? ''}'.trim().isNotEmpty) continue;
-    final name = '${d['name'] ?? ''}'.trim();
-    deviceChoices.add((id, 'جهاز: ${name.isNotEmpty ? name : id}'));
-  }
-  if (deviceId.isNotEmpty && !deviceChoices.any((e) => e.$1 == deviceId)) {
-    deviceChoices.add((deviceId, 'جهاز: $deviceId'));
-  }
-  if (deviceChoices.isEmpty) {
-    deviceChoices.add(('', 'هذا الجهاز (الافتراضي)'));
-    deviceId = '';
-  }
 
   final roleChoices = isOwnerAdmin
       ? const [UserRole.admin]

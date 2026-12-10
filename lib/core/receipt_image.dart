@@ -426,23 +426,25 @@ Future<String> buildReceiptImage(ReceiptData d) async {
     canvas.clipPath(clipPath);
     final double srcW = logo.width.toDouble();
     final double srcH = logo.height.toDouble();
-    const double maxFit = (circleRadius - 4) * 2;
-    final double scale = (srcW / srcH > 1.0) ? (maxFit / srcW) : (maxFit / srcH);
-    final double dstW = srcW * scale;
-    final double dstH = srcH * scale;
-    final dstRect = Rect.fromCenter(
-      center: circleCenter,
-      width: dstW,
-      height: dstH,
-    );
-    canvas.drawImageRect(
-      logo,
-      Rect.fromLTWH(0, 0, srcW, srcH),
-      dstRect,
-      Paint()
-        ..filterQuality = ui.FilterQuality.high
-        ..isAntiAlias = true,
-    );
+    if (srcW > 0 && srcH > 0) {
+      const double maxFit = (circleRadius - 4) * 2;
+      final double scale = (srcW / srcH > 1.0) ? (maxFit / srcW) : (maxFit / srcH);
+      final double dstW = srcW * scale;
+      final double dstH = srcH * scale;
+      final dstRect = Rect.fromCenter(
+        center: circleCenter,
+        width: dstW,
+        height: dstH,
+      );
+      canvas.drawImageRect(
+        logo,
+        Rect.fromLTWH(0, 0, srcW, srcH),
+        dstRect,
+        Paint()
+          ..filterQuality = ui.FilterQuality.high
+          ..isAntiAlias = true,
+      );
+    }
     canvas.restore();
   } else {
     // أيقونة المنشأة الافتراضية داخل الدائرة في حال عدم تحديد صورة شعار

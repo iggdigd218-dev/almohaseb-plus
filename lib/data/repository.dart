@@ -9339,7 +9339,7 @@ class Repo {
         String? whereClause;
         if (table == 'items') {
           whereClause = "(is_deleted IS NULL OR is_deleted = 0) AND (deleted_at IS NULL OR deleted_at = '')";
-        } else if (table == 'accounts' || table == 'categories' || table == 'sections' || table == 'item_categories') {
+        } else if (table == 'accounts' || table == 'sections' || table == 'item_categories') {
           whereClause = "deleted_at IS NULL OR deleted_at = ''";
         } else if (table == 'transactions') {
           whereClause = "(deleted_at IS NULL OR deleted_at = '') AND status != 'cancelled'";

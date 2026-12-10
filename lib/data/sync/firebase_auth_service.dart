@@ -961,19 +961,14 @@ class FirebaseAuthRest {
       _activeTokenUid = _anonUid;
       return _anonIdToken;
     }
-    if (DateTime.now().millisecondsSinceEpoch >= _anonProviderDisabledUntilMs) {
-      _anonProviderDisabledUntilMs = 0;
-      await _ensureFreshToken();
-      if (hasValidToken) {
-        _activeTokenUid = _anonUid;
-        return _anonIdToken;
-      }
-    } else {
-      await _createAnonymous(effectiveFirebaseApiKey);
-      if (hasValidToken) {
-        _activeTokenUid = _anonUid;
-        return _anonIdToken;
-      }
+    if (DateTime.now().millisecondsSinceEpoch < _anonProviderDisabledUntilMs) {
+      return null;
+    }
+    _anonProviderDisabledUntilMs = 0;
+    await _ensureFreshToken();
+    if (hasValidToken) {
+      _activeTokenUid = _anonUid;
+      return _anonIdToken;
     }
     return null;
   }
