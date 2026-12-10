@@ -640,14 +640,16 @@ void main() {
         await repo.saveUser(
           (await repo.userById(cashierId))!.copyWith(
             role: UserRole.cashier,
-            permissions: const ['add_tx', 'manage_backup'],
+            permissions: const {'add_tx': true, 'manage_backup': true},
           ),
         );
         await repo.setCurrentUser(cashierId);
         final resolvedMember = await repo.currentUser();
         expect(resolvedMember?.role, UserRole.cashier);
         final effPerms = await repo.effectivePermissions();
-        expect(effPerms.canManageUsers, isFalse);
+        expect(effPerms.isAdmin, isFalse);
+        expect(effPerms.canManageItems, isFalse);
+        expect(effPerms.canDeleteTx, isFalse);
 
         // Security.verifySecret fail-closed on empty secret
         expect(Security.verifySecret('', ''), isFalse);
@@ -724,7 +726,7 @@ void main() {
           items: [
             InvoiceLine(
               itemId: itemId,
-              itemName: 'صنف اختبار',
+              name: 'صنف اختبار',
               quantity: 1,
               unitPrice: 10.0,
               total: 10.0,
@@ -755,7 +757,7 @@ void main() {
           returnLines: [
             InvoiceLine(
               itemId: itemId,
-              itemName: 'صنف اختبار',
+              name: 'صنف اختبار',
               quantity: 1,
               unitPrice: 15.0,
               total: 15.0,
