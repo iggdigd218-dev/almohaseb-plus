@@ -964,6 +964,7 @@ class FirebaseAuthRest {
     if (DateTime.now().millisecondsSinceEpoch < _anonProviderDisabledUntilMs) {
       return null;
     }
+    _anonProviderDisabledUntilMs = 0;
     await _ensureFreshToken();
     if (hasValidToken) {
       _activeTokenUid = _anonUid;

@@ -463,7 +463,11 @@ class AccountWorkspace {
     String rawPhone, {
     String countryDialCode = '+967',
   }) {
-    final normInput = normalizePhone(rawPhone);
+    var raw = rawPhone.trim();
+    if (raw.endsWith('@almohaseb.local')) {
+      raw = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    }
+    final normInput = normalizePhone(raw);
     if (normInput.length < 7) return const [];
     final dialDigits = normalizePhone(countryDialCode);
     final set = <String>{normInput};
@@ -592,6 +596,42 @@ class AccountWorkspace {
                   phone: storedPhone.isNotEmpty ? storedPhone : cand,
                   isLocal: false,
                 );
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // 3) فحص مساحات العمل في user_workspaces بالبريد الداخلي المشتق من الهاتف
+    for (final cand in candidates) {
+      final internalEmail = internalEmailForPhone(cand);
+      try {
+        final uwRes = await _authedGet(
+          '$root/workspaces/_registry/user_workspaces/${emailToKey(internalEmail)}.json',
+          timeout: const Duration(seconds: 7),
+        );
+        if (uwRes.statusCode >= 200 && uwRes.statusCode < 300) {
+          final body = utf8.decode(uwRes.bodyBytes).trim();
+          if (body.isNotEmpty && body != 'null') {
+            final uwMap = jsonDecode(body);
+            if (uwMap is Map && uwMap.isNotEmpty) {
+              for (final e in uwMap.values) {
+                if (e is Map) {
+                  final wsId = '${e['workspaceId'] ?? e['workspace_id'] ?? e['id'] ?? ''}'.trim();
+                  if (wsId.isNotEmpty && wsId != 'default') {
+                    final storeName = '${e['storeName'] ?? e['store_name'] ?? e['businessName'] ?? ''}'.trim();
+                    final email = '${e['ownerEmail'] ?? e['owner_email'] ?? e['email'] ?? internalEmail}'.trim().toLowerCase();
+                    final storedPhone = '${e['phone'] ?? cand}'.trim();
+                    return PhoneWorkspaceRecoveryResult(
+                      workspaceId: wsId,
+                      storeName: storeName.isNotEmpty ? storeName : 'منشأة ($wsId)',
+                      ownerEmail: email,
+                      phone: storedPhone.isNotEmpty ? storedPhone : cand,
+                      isLocal: false,
+                    );
+                  }
+                }
               }
             }
           }
@@ -773,6 +813,54 @@ class AccountWorkspace {
           }
         }
       } catch (_) {}
+
+      // مسار رديف 1: التحقق من مساحات العمل في user_workspaces
+      if (wsId.isEmpty || wsId == 'default') {
+        try {
+          final uwRes = await _authedGet(
+            '$root/workspaces/_registry/user_workspaces/${emailToKey(ownerEmail)}.json',
+            timeout: const Duration(seconds: 7),
+          );
+          if (uwRes.statusCode >= 200 && uwRes.statusCode < 300) {
+            final body = utf8.decode(uwRes.bodyBytes).trim();
+            if (body.isNotEmpty && body != 'null') {
+              final uwMap = jsonDecode(body);
+              if (uwMap is Map && uwMap.isNotEmpty) {
+                for (final e in uwMap.values) {
+                  if (e is Map) {
+                    final cWs = '${e['workspaceId'] ?? e['workspace_id'] ?? e['id'] ?? ''}'.trim();
+                    if (cWs.isNotEmpty && cWs != 'default') {
+                      wsId = cWs;
+                      storeName = '${e['storeName'] ?? e['store_name'] ?? e['businessName'] ?? ''}'.trim();
+                      resolvedPhone = '${e['phone'] ?? ''}'.trim();
+                      storedHash = '${e['password_hash'] ?? ''}'.trim();
+                      break;
+                    }
+                  }
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      // مسار رديف 2: إذا كان بريد هاتف داخلي، البحث برقم الهاتف
+      if ((wsId.isEmpty || wsId == 'default') && isInternalPhoneEmail(ownerEmail)) {
+        final digits = ownerEmail.replaceAll(RegExp(r'[^0-9]'), '');
+        if (digits.length >= 7) {
+          final phoneLookup = await lookupWorkspaceByPhoneForRecovery(
+            backendUrl: root,
+            phone: digits,
+            countryDialCode: countryDialCode,
+          );
+          if (phoneLookup != null) {
+            wsId = phoneLookup.workspaceId;
+            ownerEmail = phoneLookup.ownerEmail;
+            storeName = phoneLookup.storeName;
+            resolvedPhone = phoneLookup.phone;
+          }
+        }
+      }
     } else {
       final phoneLookup = await lookupWorkspaceByPhoneForRecovery(
         backendUrl: root,
@@ -1274,6 +1362,53 @@ class AccountWorkspace {
           }
         }
       } catch (_) {}
+
+      // مسار رديف 1: التحقق من مساحات العمل في user_workspaces
+      if (wsId.isEmpty || wsId == 'default') {
+        try {
+          final uwRes = await _authedGet(
+            '$root/workspaces/_registry/user_workspaces/${emailToKey(ownerEmail)}.json',
+            timeout: const Duration(seconds: 7),
+          );
+          if (uwRes.statusCode >= 200 && uwRes.statusCode < 300) {
+            final body = utf8.decode(uwRes.bodyBytes).trim();
+            if (body.isNotEmpty && body != 'null') {
+              final uwMap = jsonDecode(body);
+              if (uwMap is Map && uwMap.isNotEmpty) {
+                for (final e in uwMap.values) {
+                  if (e is Map) {
+                    final cWs = '${e['workspaceId'] ?? e['workspace_id'] ?? e['id'] ?? ''}'.trim();
+                    if (cWs.isNotEmpty && cWs != 'default') {
+                      wsId = cWs;
+                      storeName = '${e['storeName'] ?? e['store_name'] ?? e['businessName'] ?? ''}'.trim();
+                      phone = '${e['phone'] ?? ''}'.trim();
+                      break;
+                    }
+                  }
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      // مسار رديف 2: إذا كان بريد هاتف داخلي، البحث برقم الهاتف
+      if ((wsId.isEmpty || wsId == 'default') && isInternalPhoneEmail(ownerEmail)) {
+        final digits = ownerEmail.replaceAll(RegExp(r'[^0-9]'), '');
+        if (digits.length >= 7) {
+          final found = await lookupWorkspaceByPhoneForRecovery(
+            backendUrl: root,
+            phone: digits,
+            countryDialCode: countryDialCode,
+          );
+          if (found != null) {
+            wsId = found.workspaceId;
+            storeName = found.storeName;
+            phone = found.phone;
+            ownerEmail = found.ownerEmail;
+          }
+        }
+      }
     } else {
       final found = await lookupWorkspaceByPhoneForRecovery(
         backendUrl: root,
@@ -4338,6 +4473,30 @@ class AccountWorkspace {
             }),
             timeout: const Duration(seconds: 10),
           );
+          // فهرسة رقم الهاتف للمنشأة الإضافية لضمان إمكانية الدخول والاستعادة به
+          if (cleanPhone.isNotEmpty) {
+            await bindPhoneWorkspace(
+              backendUrl: backendUrl,
+              phone: cleanPhone,
+              workspaceId: newWsId,
+              email: email,
+              passwordHash: pwHash,
+            );
+          }
+          // فهرسة بريد الهاتف الداخلي في emails_index إن كان غير مربوط مسبقاً
+          if (email.isNotEmpty && isInternalPhoneEmail(email)) {
+            await bindEmailWorkspace(
+              backendUrl: backendUrl,
+              email: email,
+              workspaceId: newWsId,
+              extraMeta: {
+                'storeName': cleanStore,
+                'phone': cleanPhone,
+                'passwordHash': pwHash,
+              },
+              force: true,
+            );
+          }
         } catch (_) {}
       } else {
         try {
@@ -4417,9 +4576,6 @@ class AccountWorkspace {
     final prevEmail = (stBefore['account.email'] ?? stBefore['email'] ?? '')
         .trim()
         .toLowerCase();
-    final prevUid = (stBefore['account.uid'] ?? '').trim();
-    final prevDisplayName =
-        (stBefore['account.name'] ?? stBefore['sync.deviceName'] ?? '').trim();
     final prevMode = await repo.workspaceMode();
     final wasOwner = await repo.isWorkspaceOwner();
     final isPrevConfigured = prevMode != 'member' &&
@@ -4549,12 +4705,32 @@ class AccountWorkspace {
       }
     }
 
-    if (targetEmail.isEmpty) targetEmail = prevEmail;
-    if (targetUid.isEmpty && targetEmail == prevEmail) targetUid = prevUid;
-    if (targetUid.isEmpty && targetEmail.isNotEmpty) {
-      targetUid = 'email:${emailToKey(targetEmail)}';
+    // لا نرث بريد أو UID المالك السابق عند التبديل لمنشأة أخرى منعاً للتداخل
+    if (targetEmail.isEmpty) {
+      targetEmail = (resolutionMeta?['owner_email'] ??
+              resolutionMeta?['ownerEmail'] ??
+              resolutionMeta?['email'] ??
+              '')
+          .toString()
+          .trim()
+          .toLowerCase();
     }
-    if (targetDisplayName.isEmpty) targetDisplayName = prevDisplayName;
+    if (targetUid.isEmpty && targetEmail.isNotEmpty) {
+      final resUid = (resolutionMeta?['owner_uid'] ??
+              resolutionMeta?['ownerUid'] ??
+              '')
+          .toString()
+          .trim();
+      targetUid = resUid.isNotEmpty ? resUid : 'email:${emailToKey(targetEmail)}';
+    }
+    if (targetDisplayName.isEmpty) {
+      targetDisplayName = (resolutionMeta?['owner_name'] ??
+              resolutionMeta?['ownerName'] ??
+              resolutionMeta?['displayName'] ??
+              '')
+          .toString()
+          .trim();
+    }
 
     final account = (overrideAccount != null &&
             overrideAccount.idToken.isNotEmpty &&

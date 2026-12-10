@@ -23,6 +23,8 @@ import 'package:nexora_app/data/sync/subscription_guard.dart';
 import 'package:nexora_app/data/sync/sync_engine.dart';
 import 'package:nexora_app/ui/home_shell.dart';
 import 'package:nexora_app/ui/users_screen.dart';
+import 'package:nexora_app/ui/tx_share.dart';
+import 'package:nexora_app/ui/voucher_doc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -88,12 +90,25 @@ void main() {
     } catch (_) {}
   }
 
-  Future<ProviderContainer> warmTestContainer(Repo repo, SyncEngine engine) async {
+  Future<ProviderContainer> warmTestContainer(
+    Repo repo,
+    SyncEngine engine, {
+    SubscriptionState? sub,
+  }) async {
     final c = ProviderContainer(
       overrides: [
         repoProvider.overrideWithValue(repo),
         syncEngineProvider.overrideWithValue(engine),
-        subscriptionProvider.overrideWith((ref) async => SubscriptionState.none),
+        subscriptionProvider.overrideWith((ref) async =>
+            sub ??
+            const SubscriptionState(
+              status: 'active',
+              createdAtMs: 0,
+              expiresAtMs: 2000000000000,
+              isActive: true,
+              deviceFingerprint: '',
+              serverNowMs: 0,
+            )),
       ],
     );
     Future<void> warm(String label, Future<Object?> future) async {
@@ -813,6 +828,217 @@ void main() {
         expect(restoredShifts.any((r) => r['id'] == shift.id), isTrue);
       } finally {
         await disposeTestRepo(db, engine, tmp);
+      }
+    });
+  });
+
+  group('إصلاحات العزل والإشعارات والنسخ وإلغاء الرموز التعبيرية والتخصيص المدفوع', () {
+    test('نص الإشعار ومشاركة السند لا يحتوي على أي رموز تعبيرية ويشمل الإجمالي والرصيد', () async {
+      final (db, repo, engine, tmp) = await openTestRepo('caption_clean');
+      try {
+        final custId = await repo.saveAccount(Account(
+          name: 'عميل الفاتورة النظيفة',
+          kind: AccountKind.customer,
+          currency: 'YER',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+        final txId = await repo.saveTx(Tx(
+          accountId: custId,
+          accountKind: AccountKind.customer,
+          type: OpType.debit,
+          amount: 15000.0,
+          currency: 'YER',
+          date: DateTime.now(),
+          description: 'فاتورة مبيعات آجل',
+          reference: 'INV-777',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+        final tx = (await repo.transactionById(txId))!;
+        final account = await repo.account(custId);
+        final caption = await TxShare.caption(
+          repo: repo,
+          tx: tx,
+          account: account,
+        );
+
+        // خلو النص من الإيموجي تماماً
+        expect(caption.contains('🧾'), isFalse);
+        expect(caption.contains('🏪'), isFalse);
+        expect(caption.contains('📝'), isFalse);
+        expect(caption.contains('👨‍💼'), isFalse);
+        expect(caption.contains('📅'), isFalse);
+        // خلو النص من عبارة السند الآلي (تترك فقط في الصورة وPDF)
+        expect(caption.contains('سند آلي لا يحتاج إلى ختم أو توقيع'), isFalse);
+        // احتواء النص على إجمالي الفاتورة والرصيد الإجمالي
+        expect(caption.contains('إجمالي الفاتورة:'), isTrue);
+        expect(caption.contains('الرصيد الإجمالي للحساب:'), isTrue);
+
+        // فحص نص السند voucherText
+        final vText = voucherText(
+          v: Voucher(
+            number: '12345',
+            kind: VoucherKind.receipt,
+            amount: 5000.0,
+            currency: 'YER',
+            accountId: custId,
+            date: DateTime.now(),
+            statement: 'دفعة حساب',
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          ),
+          account: account,
+          currency: const CurrencyDef('YER', 'ريال يمني', 'ر.ي', 0),
+          orgName: 'منشأة تجريبية',
+        );
+        expect(vText.contains('📄'), isFalse);
+        expect(vText.contains('المبلغ:'), isTrue);
+        expect(vText.contains('سند قبض رقم 12345'), isTrue);
+      } finally {
+        await disposeTestRepo(db, engine, tmp);
+      }
+    });
+
+    test('resyncAllToGroup يستبعد السجلات المحذوفة ولا يعيد إحياءها', () async {
+      final (db, repo, engine, tmp) = await openTestRepo('resync_deleted_guard');
+      try {
+        await db.update('devices', {'is_owner': 1});
+        await db.insert(
+          'sync_meta',
+          {'key': 'workspaceMode', 'value': 'host'},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        await repo.setSetting('sync.workspaceMode', 'owner');
+        await repo.setSetting('sync.workspaceId', 'WS-TEST-RESYNC');
+
+        // صنف نشط وآخر محذوف
+        final activeItemId = await repo.saveItem(Item(
+          name: 'صنف نشط',
+          sellPrice: 100.0,
+          quantity: 10.0,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+        final deletedItemId = await repo.saveItem(Item(
+          name: 'صنف محذوف',
+          sellPrice: 50.0,
+          quantity: 5.0,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+        await repo.deleteItem(deletedItemId);
+
+        // عميل نشط وآخر محذوف
+        final activeAccId = await repo.saveAccount(Account(
+          name: 'عميل نشط',
+          kind: AccountKind.customer,
+          currency: 'YER',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+        final deletedAccId = await repo.saveAccount(Account(
+          name: 'عميل محذوف',
+          kind: AccountKind.customer,
+          currency: 'YER',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+        await repo.deleteAccount(deletedAccId);
+
+        // تفعيل عنوان سحابي مسجل ليُدرج SyncRecorder العمليات في sync_queue
+        await repo.setSetting('cloudBackendUrl', 'https://qa-resync.example.com');
+        // تفريغ طابور العمليات لفحص ما يضعه resyncAllToGroup فقط
+        await db.delete('sync_queue');
+
+        final count = await repo.resyncAllToGroup();
+        expect(count, greaterThan(0));
+
+        final queuedOps = await db.rawQuery('''
+          SELECT o.entity_type, o.entity_id
+          FROM sync_queue q
+          INNER JOIN operations o ON o.id = q.operation_id
+        ''');
+        final itemOps = queuedOps.where((q) => q['entity_type'] == EntityKind.item.name).toList();
+        final accOps = queuedOps.where((q) => q['entity_type'] == EntityKind.account.name).toList();
+
+        // الصنف والعميل النشطان فقط هما في الطابور
+        expect(itemOps.any((q) => q['entity_id'] == activeItemId.toString()), isTrue);
+        expect(itemOps.any((q) => q['entity_id'] == deletedItemId.toString()), isFalse);
+
+        expect(accOps.any((q) => q['entity_id'] == activeAccId.toString()), isTrue);
+        expect(accOps.any((q) => q['entity_id'] == deletedAccId.toString()), isFalse);
+      } finally {
+        await disposeTestRepo(db, engine, tmp);
+      }
+    });
+
+    testWidgets('حظر تبديل المستخدمين وإدارة الورديات بالدرج في الوضع المحلي والنسخة التجريبية', (tester) async {
+      late Database db;
+      late Repo repo;
+      late SyncEngine engine;
+      late Directory tmp;
+      ProviderContainer? container;
+      await tester.runAsync(() async {
+        final (testDb, testRepo, testEngine, testTmp) =
+            await openTestRepo('drawer_local_gating');
+        db = testDb;
+        repo = testRepo;
+        engine = testEngine;
+        tmp = testTmp;
+        await seedOwner(repo, name: 'مالك المنشأة', email: 'owner@local.test');
+        await repo.setSetting('profile.owner_name', 'مالك المنشأة');
+        // تهيئة المشترك كوضع محلي غير مشترك
+        container = await warmTestContainer(
+          repo,
+          engine,
+          sub: SubscriptionState.none,
+        );
+      });
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 1600);
+      try {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container!,
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              locale: const Locale('ar'),
+              supportedLocales: const [Locale('ar')],
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              home: const HomeShell(),
+            ),
+          ),
+        );
+        await settle(tester);
+        // فتح القائمة الجانبية
+        await tester.tap(find.byIcon(Icons.menu).first);
+        await waitDrawer(tester, open: true);
+        await settle(tester);
+
+        // زر إدارة المستخدمين والورديات مخفي تماماً في الوضع المحلي
+        expect(find.byKey(const ValueKey('drawer_users_tile')), findsNothing);
+
+        // زر التبديل واسم المستخدم غير قابلين للضغط في الوضع المحلي
+        expect(find.byKey(const ValueKey('drawer_user_switch_tap')), findsNothing);
+        expect(find.byIcon(Icons.swap_horiz_rounded), findsNothing);
+        expect(find.byKey(const ValueKey('users_switch_popup_dialog')), findsNothing);
+      } finally {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        CloudControlService.instance.stop();
+        engine.stop();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 120)),
+        );
+        await tester.pump(const Duration(seconds: 15));
+        await tester.runAsync(() async {
+          container?.dispose();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await db.close().timeout(const Duration(seconds: 5), onTimeout: () {});
+          if (await tmp.exists()) await tmp.delete(recursive: true);
+        });
       }
     });
   });

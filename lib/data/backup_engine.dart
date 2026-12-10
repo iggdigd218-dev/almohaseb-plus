@@ -688,6 +688,40 @@ class BackupEngine {
         }
       }
 
+      // تجريد النسخة الاحتياطية من صور الأصناف لتكون خفيفة وسريعة النقل السحابي والمحلي
+      try {
+        final vacDb = await databaseFactory.openDatabase(vacuumDbPath);
+        try {
+          await vacDb.execute("UPDATE items SET image = '' WHERE COALESCE(image, '') != ''");
+          final itemOps = await vacDb.query(
+            'operations',
+            columns: ['id', 'payload'],
+            where: "entity_type = 'item' AND payload LIKE '%thumb_b64%'",
+          );
+          for (final opRow in itemOps) {
+            final opId = opRow['id'] as String?;
+            final rawPayload = opRow['payload'] as String?;
+            if (opId == null || rawPayload == null || rawPayload.isEmpty) continue;
+            try {
+              final pMap = jsonDecode(rawPayload);
+              if (pMap is Map && pMap.containsKey('thumb_b64')) {
+                pMap.remove('thumb_b64');
+                pMap['image'] = '';
+                await vacDb.update(
+                  'operations',
+                  {'payload': jsonEncode(pMap)},
+                  where: 'id = ?',
+                  whereArgs: [opId],
+                );
+              }
+            } catch (_) {}
+          }
+          await vacDb.execute('VACUUM');
+        } finally {
+          await vacDb.close();
+        }
+      } catch (_) {}
+
       final dbBytes = await vacuumDbFile.readAsBytes();
 
       // 2) بناء ملف manifest.json بالمواصفات المعمارية المطلوبة

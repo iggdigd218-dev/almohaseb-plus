@@ -3500,18 +3500,19 @@ class _PosScreenState extends ConsumerState<PosScreen>
                               ),
                             ),
                           ),
-                        const PopupMenuItem<String>(
-                          value: 'users_switch',
-                          child: ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(
-                              Icons.switch_account_outlined,
-                              color: Color(0xFF0284C7),
+                        if (ref.watch(subscriptionProvider).valueOrNull?.isSubscribed == true)
+                          const PopupMenuItem<String>(
+                            value: 'users_switch',
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(
+                                Icons.switch_account_outlined,
+                                color: Color(0xFF0284C7),
+                              ),
+                              title: Text('المستخدمون والورديات'),
                             ),
-                            title: Text('المستخدمون والورديات'),
                           ),
-                        ),
                         if (hasSystemMenu) const PopupMenuDivider(),
                         if (allowGroup)
                           const PopupMenuItem<String>(
@@ -5648,7 +5649,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
             silent: true,
           );
           unawaited(_printThermalInvoiceInBackground(txId, selectedAcc, lines));
-        } else if (TxShare.isAutoShareConfigured(selectedAcc)) {
+        } else if (ref.read(subscriptionProvider).valueOrNull?.status != 'none' &&
+            TxShare.isAutoShareConfigured(selectedAcc)) {
           final savedTx = await repo.transactionById(txId);
           if (savedTx != null && mounted) {
             unawaited(

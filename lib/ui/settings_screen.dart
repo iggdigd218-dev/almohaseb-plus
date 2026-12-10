@@ -3256,57 +3256,59 @@ class _DailyAndShiftNotificationsSectionState
             ),
         ],
         const Divider(height: 1),
-        SwitchListTile(
-          key: const ValueKey('settings_shift_notify_switch'),
-          contentPadding: EdgeInsets.zero,
-          secondary: const Icon(Icons.schedule_rounded, color: Color(0xFF0284C7)),
-          title: const Text('تنبيهات موعد انتهاء الدوام (إعداد ثانوي اختياري)'),
-          subtitle: const Text(
-            'الوضع الأساسي يعتمد إغلاق الوردية عند تسليمها أو تبديل المستخدم؛ فعّل هذا الخيار فقط للتذكير التلقائي عند وقت محدد.',
-            style: TextStyle(fontSize: 11.5, height: 1.45),
-          ),
-          value: cfg.shiftEnabled,
-          onChanged: (v) async {
-            await DailyHarvestService.saveConfig(repo, shiftEnabled: v);
-            await DailyHarvestService.syncNativeSchedule(repo);
-            ref.invalidate(dailyNotifyConfigProvider);
-            bump(ref);
-            Sfx.tap();
-          },
-        ),
-        if (cfg.shiftEnabled)
-          ListTile(
-            key: const ValueKey('settings_shift_default_end_tile'),
+        if (ref.watch(subscriptionProvider).valueOrNull?.isSubscribed == true) ...[
+          SwitchListTile(
+            key: const ValueKey('settings_shift_notify_switch'),
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.access_time_filled_rounded, color: Color(0xFF0EA5E9)),
-            title: const Text('الوقت الاختياري لتنبيه نهاية الدوام'),
-            subtitle: Text(
-              'الموعد الاختياري: ${cfg.arabicShiftTimeLabel} (${cfg.formattedShiftDefaultTime}) '
-              '— ويمكن تخصيصه لكل مستخدم من شاشة المستخدمين.',
-              style: const TextStyle(fontSize: 11.5, height: 1.45),
+            secondary: const Icon(Icons.schedule_rounded, color: Color(0xFF0284C7)),
+            title: const Text('تنبيهات موعد انتهاء الدوام (إعداد ثانوي اختياري)'),
+            subtitle: const Text(
+              'الوضع الأساسي يعتمد إغلاق الوردية عند تسليمها أو تبديل المستخدم؛ فعّل هذا الخيار فقط للتذكير التلقائي عند وقت محدد.',
+              style: TextStyle(fontSize: 11.5, height: 1.45),
             ),
-            trailing: const Icon(Icons.chevron_left),
-            onTap: () async {
-              final picked = await showTimePicker(
-                context: context,
-                initialTime: TimeOfDay(
-                  hour: cfg.shiftDefaultHour,
-                  minute: cfg.shiftDefaultMinute,
-                ),
-              );
-              if (picked == null) return;
-              final formatted =
-                  '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
-              await DailyHarvestService.saveConfig(
-                repo,
-                shiftDefaultEnd: formatted,
-              );
+            value: cfg.shiftEnabled,
+            onChanged: (v) async {
+              await DailyHarvestService.saveConfig(repo, shiftEnabled: v);
               await DailyHarvestService.syncNativeSchedule(repo);
               ref.invalidate(dailyNotifyConfigProvider);
               bump(ref);
-              Sfx.success();
+              Sfx.tap();
             },
           ),
+          if (cfg.shiftEnabled)
+            ListTile(
+              key: const ValueKey('settings_shift_default_end_tile'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.access_time_filled_rounded, color: Color(0xFF0EA5E9)),
+              title: const Text('الوقت الاختياري لتنبيه نهاية الدوام'),
+              subtitle: Text(
+                'الموعد الاختياري: ${cfg.arabicShiftTimeLabel} (${cfg.formattedShiftDefaultTime}) '
+                '— ويمكن تخصيصه لكل مستخدم من شاشة المستخدمين.',
+                style: const TextStyle(fontSize: 11.5, height: 1.45),
+              ),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () async {
+                final picked = await showTimePicker(
+                  context: context,
+                  initialTime: TimeOfDay(
+                    hour: cfg.shiftDefaultHour,
+                    minute: cfg.shiftDefaultMinute,
+                  ),
+                );
+                if (picked == null) return;
+                final formatted =
+                    '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+                await DailyHarvestService.saveConfig(
+                  repo,
+                  shiftDefaultEnd: formatted,
+                );
+                await DailyHarvestService.syncNativeSchedule(repo);
+                ref.invalidate(dailyNotifyConfigProvider);
+                bump(ref);
+                Sfx.success();
+              },
+            ),
+        ],
         const SizedBox(height: 6),
         SizedBox(
           width: double.infinity,

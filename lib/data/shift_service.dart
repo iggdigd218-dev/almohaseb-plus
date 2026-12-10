@@ -610,7 +610,7 @@ class ShiftService {
       workspaceId: wsId,
       deviceId: devId,
       user: targetUser,
-      resumeParked: true,
+      resumeParked: !closePreviousShift,
     );
 
     await repo.logActivity(
