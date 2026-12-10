@@ -969,11 +969,12 @@ void main() {
       late Directory tmp;
       ProviderContainer? container;
       await tester.runAsync(() async {
-        final opened = await openTestRepo('drawer_local_gating');
-        db = opened.;
-        repo = opened.;
-        engine = opened.;
-        tmp = opened.;
+        final (testDb, testRepo, testEngine, testTmp) =
+            await openTestRepo('drawer_local_gating');
+        db = testDb;
+        repo = testRepo;
+        engine = testEngine;
+        tmp = testTmp;
         await seedOwner(repo, name: 'مالك المنشأة', email: 'owner@local.test');
         // تهيئة المشترك كوضع محلي غير مشترك
         container = await warmTestContainer(
