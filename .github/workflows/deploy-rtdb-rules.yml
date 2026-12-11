@@ -60,11 +60,11 @@ jobs:
               "database": [
                   {
                       "instance": os.environ["RTDB_INSTANCE"],
-                      "rules": os.path.abspath("firebase/database.rules.json"),
+                      "rules": "firebase/database.rules.json",
                   }
               ]
           }
-          with open("/tmp/firebase.json", "w", encoding="utf-8") as f:
+          with open("firebase.json", "w", encoding="utf-8") as f:
               json.dump(fb_cfg, f, indent=2)
           print(f"Prepared Service Account for project: {proj}")
           PY
@@ -75,7 +75,7 @@ jobs:
           npx --yes firebase-tools@13 deploy \
             --only database \
             --project "$PROJ_ID" \
-            --config /tmp/firebase.json \
+            --config firebase.json \
             --non-interactive
 
           echo "Verifying live deployed rules match firebase/database.rules.json..."
@@ -117,4 +117,4 @@ jobs:
 
       - name: Cleanup temporary credentials
         if: always()
-        run: rm -f /tmp/sa.json /tmp/sa_key.pem /tmp/firebase.json /tmp/proj_id.txt
+        run: rm -f /tmp/sa.json /tmp/sa_key.pem firebase.json /tmp/proj_id.txt
