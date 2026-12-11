@@ -7,14 +7,18 @@
 //   4) توافق بصمة كلمة المرور بين لوحة الإدارة والعميل — جوهر إصلاح R-05.
 //   5) تقرير أخطاء الإرسال بصدق بدل الابتلاع الصامت (R-06).
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:nexora_app/core/security.dart';
 import 'package:nexora_app/data/sync/account_workspace.dart';
+import 'package:nexora_app/data/sync/firebase_auth_service.dart';
 import 'package:nexora_app/data/sync/recovery_packet.dart';
 import 'package:nexora_app/data/sync/recovery_wizard_logic.dart';
+import 'package:nexora_app/ui/onboarding_screen.dart';
 
 /// نفس خوارزمية تطبيق الإدارة (`Rtdb.hashWorkspacePassword`).
 String adminHashPassword(String password) {
@@ -339,6 +343,87 @@ void main() {
       );
       expect(a.passed, isFalse);
       expect(a.score, 0);
+    });
+  });
+
+  group('REC-PKG1 توحيد كلمة المرور والهاتف والجلسة وقواعد RTDB', () {
+    test('توليد مرشحي الهاتف والبريد الداخلي عبر +967 والصفر والرقم الخام', () {
+      final cands = AccountWorkspace.phoneRecoveryCandidates('0774190040');
+      expect(cands, contains('0774190040'));
+      expect(cands, contains('774190040'));
+      expect(cands, contains('967774190040'));
+
+      final emails = AccountWorkspace.phoneLoginEmailCandidates('0774190040');
+      expect(emails.first, 'u_0774190040@almohaseb.local');
+      expect(emails, contains('u_774190040@almohaseb.local'));
+      expect(emails, contains('u_967774190040@almohaseb.local'));
+    });
+
+    test('تحديث ذاكرة كلمة المرور المحلية يحدّث Prefs و saved_workspaces_list', () async {
+      SharedPreferences.setMockInitialValues({
+        FirebaseAuthRest.prefsWorkspacesListKey: jsonEncode([
+          {
+            'workspaceId': 'WS-999',
+            'storeName': 'متجر تجريبي',
+            'passwordHash': Security.hash('OldPass123'),
+          }
+        ]),
+      });
+
+      final freshHash = Security.hash('NewPass456');
+      await AccountWorkspace.updateLocalWorkspacePasswordCache(
+        workspaceId: 'WS-999',
+        newHash: freshHash,
+      );
+
+      final verifiedOld =
+          await AccountWorkspace.verifyLocalWorkspacePassword('WS-999', 'OldPass123');
+      final verifiedNew =
+          await AccountWorkspace.verifyLocalWorkspacePassword('WS-999', 'NewPass456');
+      expect(verifiedOld, isFalse);
+      expect(verifiedNew, isTrue);
+
+      final prefs = await SharedPreferences.getInstance();
+      final list = jsonDecode(
+          prefs.getString(FirebaseAuthRest.prefsWorkspacesListKey)!) as List;
+      expect((list.first as Map)['passwordHash'], freshHash);
+    });
+
+    test('تصنيف TOO_MANY_ATTEMPTS_TRY_LATER يُرجع رسالة واضحة', () {
+      final msg = classifyOnboardingAuthError('TOO_MANY_ATTEMPTS_TRY_LATER');
+      expect(msg, contains('محاولات'));
+      expect(msg, isNot(contains('خطأ في البريد')));
+    });
+
+    test('حساب بلا idToken لا يلوّث _accountUid بمعرّف email: الوهمي', () {
+      const fake = FirebaseAccount(
+        uid: 'email:abc123',
+        email: 'owner@example.com',
+        displayName: 'Owner',
+      );
+      FirebaseAuthRest.primeAccountInMemory(fake);
+      expect(FirebaseAuthRest.activeAccount?.idToken ?? '', isEmpty);
+      expect(FirebaseAuthRest.currentUid.startsWith('email:'), isFalse);
+    });
+
+    test('قواعد RTDB في الملفين متطابقة وتقيّد الفهارس بالمالك/الكود الفعّال', () {
+      final mainRaw = File('firebase/database.rules.json').readAsStringSync();
+      final adminRaw =
+          File('firebase/rules.license-hardened.json').readAsStringSync();
+      final mainJson = jsonDecode(mainRaw) as Map<String, dynamic>;
+      final adminJson = jsonDecode(adminRaw) as Map<String, dynamic>;
+      expect(jsonEncode(mainJson), jsonEncode(adminJson));
+
+      final reg = (mainJson['rules']['workspaces']['_registry']) as Map;
+      final emailsWrite =
+          (reg['emails_index'][r'$emailKey'] as Map)['.write'] as String;
+      final phonesWrite =
+          (reg['phones_index'][r'$phoneKey'] as Map)['.write'] as String;
+      final uwWrite = (reg['user_workspaces'][r'$emailKey'][r'$wsId']
+          as Map)['.write'] as String;
+      expect(emailsWrite, contains('password_reset_code'));
+      expect(phonesWrite, contains('password_reset_code'));
+      expect(uwWrite, contains('password_reset_code'));
     });
   });
 }

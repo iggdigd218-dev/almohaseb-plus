@@ -154,6 +154,12 @@ String classifyOnboardingAuthError(
     return AppLocalizations.errInvalidCredentialsAr;
   }
 
+  if (upper.contains('TOO_MANY_ATTEMPTS') ||
+      upper.contains('TOO-MANY-REQUESTS') ||
+      lower.contains('too many attempts')) {
+    return 'تم تجاوز عدد محاولات تسجيل الدخول مؤقتاً. انتظر قليلاً ثم أعد المحاولة أو استعد حسابك.';
+  }
+
   final mapped = AppErrorMapper.toUserFriendlyMessage(error);
   if (mapped == AppErrorMapper.networkErrorMessage) {
     return AppLocalizations.errNoInternetAr;
@@ -350,6 +356,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   Future<void> _openSavedDeviceWorkspace(
     WorkspaceInfo ws, {
     bool fromInternalFlow = false,
+    String? verifiedPassword,
   }) async {
     if (_busy && !fromInternalFlow) return;
     Sfx.click();
@@ -376,6 +383,18 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           showSnack(context, 'تعذّر فتح المنشأة المحددة', error: true);
         }
         return;
+      }
+
+      final cleanPw = (verifiedPassword ?? '').trim();
+      if (cleanPw.isNotEmpty) {
+        final h = Security.hash(cleanPw);
+        await repo.setSetting('password_hash', h);
+        await repo.setSetting('account.passwordHash', h);
+        await AccountWorkspace.updateLocalWorkspacePasswordCache(
+          workspaceId: ws.workspaceId,
+          newHash: h,
+          repo: repo,
+        );
       }
 
       try {
@@ -478,6 +497,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     required FirebaseAccount account,
     required bool isLoginFlow,
     bool redirectToRegisterIfNotFound = false,
+    String? verifiedPassword,
   }) async {
     final repo = ref.read(repoProvider);
     FirebaseAuthRest.primeAccountInMemory(account);
@@ -679,6 +699,42 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           } catch (_) {}
         }
 
+        // مزامنة كلمة المرور المصادق بها محلياً وسحابياً (مثلاً بعد استعادة عبر رابط البريد الإلكتروني)
+        final cleanVerifiedPw = (verifiedPassword ?? '').trim();
+        if (cleanVerifiedPw.isNotEmpty) {
+          final newHash = Security.hash(cleanVerifiedPw);
+          await repo.setSetting('password_hash', newHash);
+          await repo.setSetting('account.passwordHash', newHash);
+          final activeWs = repo.requireWorkspaceId.trim();
+          if (activeWs.isNotEmpty && activeWs != 'default') {
+            await AccountWorkspace.updateLocalWorkspacePasswordCache(
+              workspaceId: activeWs,
+              newHash: newHash,
+              repo: repo,
+            );
+            if (url.isNotEmpty) {
+              try {
+                final cloudScore = await AccountWorkspace.passwordRecallScore(
+                  backendUrl: url,
+                  workspaceId: activeWs,
+                  candidate: cleanVerifiedPw,
+                ).timeout(const Duration(seconds: 5), onTimeout: () => 1.0);
+                if (cloudScore < 1.0) {
+                  final curSt = await repo.settings();
+                  await AccountWorkspace.applyRecoveredPassword(
+                    backendUrl: url,
+                    workspaceId: activeWs,
+                    newPassword: cleanVerifiedPw,
+                    phone: (curSt['phone'] ?? curSt['whatsapp'] ?? '').trim(),
+                    email: cleanAuthEmail,
+                    repo: repo,
+                  );
+                }
+              } catch (_) {}
+            }
+          }
+        }
+
         // إعادة تشغيل محرك المزامنة على قاعدة البيانات الرسمية للمنشأة وجلب آخر التعديلات قبل فتح الشاشة الرئيسية
         try {
           final engine = ref.read(syncEngineProvider);
@@ -716,9 +772,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
       if (!mounted) return;
       setState(() {
-        _authError = cloudRes.isNetworkOrTimeoutError
-            ? AppLocalizations.of(context).errNoInternet
-            : AppLocalizations.of(context).errAccountOrWorkspaceNotFound;
+        if (cloudRes.isNetworkOrTimeoutError) {
+          _authError = AppLocalizations.of(context).errNoInternet;
+        } else if (AccountWorkspace.lastSwitchAuthDenied) {
+          _authError =
+              'تعذّر استرداد بيانات المنشأة من السحابة لعدم توفر صلاحية مصادقة (401). سجل الدخول بالبريد وكلمة المرور الصحيحة أو استخدم «نسيت كلمة المرور؟» لتأكيد الملكية.';
+        } else {
+          _authError = AppLocalizations.of(context).errAccountOrWorkspaceNotFound;
+        }
         _busy = false;
       });
       Sfx.error();
@@ -758,7 +819,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   void _openCreateWorkspace() {
     final raw = _emailCtrl.text.trim().toLowerCase();
     final email = raw.contains('@') ? raw : '';
-    final password = _passwordCtrl.text;
+    final password = _passwordCtrl.text.trim();
     Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute(
         builder: (_) => CreateWorkspaceScreen(
@@ -794,23 +855,31 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     PhoneWorkspaceRecoveryResult rec, {
     String? verifiedPassword,
   }) async {
-    if (verifiedPassword != null && verifiedPassword.trim().isNotEmpty) {
+    await FirebaseAuthRest.cloudIdToken();
+    final resolvedHash = rec.passwordHash.trim().isNotEmpty
+        ? rec.passwordHash.trim()
+        : (verifiedPassword != null && verifiedPassword.trim().isNotEmpty
+            ? Security.hash(verifiedPassword.trim())
+            : '');
+    if (resolvedHash.isNotEmpty) {
       await AccountWorkspace.updateLocalWorkspacePasswordCache(
         workspaceId: rec.workspaceId,
-        newHash: Security.hash(verifiedPassword.trim()),
+        newHash: resolvedHash,
       );
     }
     final effectiveEmail = rec.ownerEmail.trim().isNotEmpty
         ? rec.ownerEmail.trim().toLowerCase()
-        : 'phone.${rec.workspaceId.toLowerCase()}@nexora.local';
+        : 'phone.${rec.workspaceId.toLowerCase()}@almohaseb.local';
+    final realUid = FirebaseAuthRest.currentUid.trim();
     final account = FirebaseAccount(
-      uid: 'email:${AccountWorkspace.emailToKey(effectiveEmail)}',
+      uid: (realUid.isNotEmpty && !realUid.startsWith('email:')) ? realUid : '',
       email: effectiveEmail,
       displayName: rec.storeName,
     );
     await _resolveWorkspaceOrRedirectToRegister(
       account: account,
       isLoginFlow: true,
+      verifiedPassword: verifiedPassword,
     );
   }
 
@@ -819,7 +888,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     if (_busy) return;
     final rawInput = _emailCtrl.text.trim();
     final email = rawInput.toLowerCase();
-    final password = _passwordCtrl.text;
+    final password = _passwordCtrl.text.trim();
     final isEmailInput = email.contains('@');
     final digits = rawInput.replaceAll(RegExp(r'[^\d]'), '');
 
@@ -834,7 +903,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       Sfx.error();
       return;
     }
-    if (password.trim().length < 4) {
+    if (password.length < 4) {
       setState(() => _authError = 'يرجى إدخال كلمة المرور (4 أحرف على الأقل)');
       Sfx.error();
       return;
@@ -851,105 +920,133 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       final st0 = await repo.settings();
       final backendUrl = effectiveBackendUrl(st0['cloudBackendUrl']);
 
-      // 1) فحص المنشآت المحفوظة محلياً لنفس البريد الإلكتروني أو رقم الهاتف مع التحقق من كلمة المرور.
-      // في حال عدم تطابق البصمة المحلية وكان الاتصال السحابي متاحاً، نواصل التحقق من السحابة
-      // لاحتمال تغيير/استرجاع كلمة المرور من جهاز آخر أو عبر كود الاسترجاع.
+      // 1) فحص جميع المنشآت المحفوظة محلياً لنفس البريد الإلكتروني أو رقم الهاتف مع التحقق من كلمة المرور.
       WorkspaceInfo? localCandidate;
+      var anyLocalPasswordMismatch = false;
       try {
         final localMatches =
             await AccountWorkspace.findLocalWorkspacesOnDevice(
           filterEmail: rawInput,
         );
-        if (localMatches.isNotEmpty) {
-          localCandidate = localMatches.first;
+        for (final cand in localMatches) {
+          localCandidate ??= cand;
           final localPwValid =
               await AccountWorkspace.verifyLocalWorkspacePassword(
-            localCandidate.workspaceId,
+            cand.workspaceId,
             password,
           );
           if (localPwValid == true) {
             await _openSavedDeviceWorkspace(
-              localCandidate,
+              cand,
               fromInternalFlow: true,
+              verifiedPassword: password,
             );
             return;
           }
-          if (localPwValid == false && backendUrl.isEmpty) {
-            if (!mounted) return;
-            setState(
-              () => _authError = AppLocalizations.of(context).errInvalidCredentials,
-            );
-            Sfx.error();
-            return;
+          if (localPwValid == false) {
+            anyLocalPasswordMismatch = true;
           }
+        }
+        if (anyLocalPasswordMismatch && backendUrl.isEmpty) {
+          if (!mounted) return;
+          setState(
+            () => _authError = AppLocalizations.of(context).errInvalidCredentials,
+          );
+          Sfx.error();
+          return;
         }
       } catch (e) {
         debugPrint('findLocalWorkspacesOnDevice warning: $e');
       }
 
-      // 2) المصادقة الرسمية عبر Firebase Auth أولاً (يدعم البريد الإلكتروني أو رقم الهاتف المرتبط).
-      String authEmail = isEmailInput
-          ? email
-          : (localCandidate != null && localCandidate.ownerEmail.contains('@')
-              ? localCandidate.ownerEmail.toLowerCase()
-              : AccountWorkspace.internalEmailForPhone(rawInput));
-      if (!isEmailInput && backendUrl.isNotEmpty) {
-        try {
-          final found =
-              await AccountWorkspace.lookupWorkspaceByPhoneForRecovery(
-            backendUrl: backendUrl,
-            phone: rawInput,
-            countryDialCode: '+967',
-          );
-          if (found != null && found.ownerEmail.contains('@')) {
-            authEmail = found.ownerEmail.toLowerCase();
+      // 2) المصادقة الرسمية عبر Firebase Auth أولاً (يدعم البريد الإلكتروني أو كافة صيغ الهاتف المرتبط).
+      final authCandidates = <String>{};
+      if (isEmailInput) {
+        authCandidates.add(email);
+      } else {
+        if (backendUrl.isNotEmpty) {
+          try {
+            final found =
+                await AccountWorkspace.lookupWorkspaceByPhoneForRecovery(
+              backendUrl: backendUrl,
+              phone: rawInput,
+              countryDialCode: '+967',
+            );
+            if (found != null && found.ownerEmail.contains('@')) {
+              authCandidates.add(found.ownerEmail.toLowerCase());
+            }
+          } catch (e) {
+            debugPrint('lookupWorkspaceByPhoneForRecovery warning: $e');
           }
-        } catch (e) {
-          debugPrint('lookupWorkspaceByPhoneForRecovery warning: $e');
         }
+        if (localCandidate != null && localCandidate.ownerEmail.contains('@')) {
+          authCandidates.add(localCandidate.ownerEmail.toLowerCase());
+        }
+        authCandidates.addAll(
+          AccountWorkspace.phoneLoginEmailCandidates(
+            rawInput,
+            countryDialCode: '+967',
+          ),
+        );
       }
 
+      final primaryAuthEmail = authCandidates.isNotEmpty
+          ? authCandidates.first
+          : AccountWorkspace.authEmailForIdentifier(rawInput);
+
       String? authFailureCode;
-      try {
-        final account = await FirebaseAuthRest.signInWithEmailPassword(
-          email: authEmail,
-          password: password,
-        );
-        if (localCandidate != null) {
-          await AccountWorkspace.updateLocalWorkspacePasswordCache(
-            workspaceId: localCandidate.workspaceId,
-            newHash: Security.hash(password.trim()),
+      for (final candEmail in authCandidates) {
+        try {
+          final account = await FirebaseAuthRest.signInWithEmailPassword(
+            email: candEmail,
+            password: password,
           );
-        }
-        await _resolveWorkspaceOrRedirectToRegister(
-          account: account,
-          isLoginFlow: true,
-        );
-        return;
-      } on StateError catch (se) {
-        final msg = se.message;
-        final isNotFound =
-            msg.contains('USER_NOT_FOUND') || msg.contains('EMAIL_NOT_FOUND');
-        final isCredentialsErr =
-            msg.contains('INVALID_CREDENTIALS_OR_NOT_FOUND') ||
-                msg.contains('INVALID_PASSWORD') ||
-                msg.contains('WRONG_PASSWORD') ||
-                msg.contains('INVALID_LOGIN_CREDENTIALS');
-        if (!isNotFound && !isCredentialsErr) {
+          if (localCandidate != null) {
+            await AccountWorkspace.updateLocalWorkspacePasswordCache(
+              workspaceId: localCandidate.workspaceId,
+              newHash: Security.hash(password),
+            );
+          }
+          await _resolveWorkspaceOrRedirectToRegister(
+            account: account,
+            isLoginFlow: true,
+            verifiedPassword: password,
+          );
+          return;
+        } on StateError catch (se) {
+          final msg = se.message.toUpperCase();
+          final isNotFound =
+              msg.contains('USER_NOT_FOUND') || msg.contains('EMAIL_NOT_FOUND');
+          final isCredentialsErr =
+              msg.contains('INVALID_CREDENTIALS_OR_NOT_FOUND') ||
+                  msg.contains('INVALID_PASSWORD') ||
+                  msg.contains('WRONG_PASSWORD') ||
+                  msg.contains('INVALID_LOGIN_CREDENTIALS');
+          final isTooMany = msg.contains('TOO_MANY_ATTEMPTS') ||
+              msg.contains('TOO-MANY-REQUESTS');
+          if (!isNotFound && !isCredentialsErr && !isTooMany) {
+            if (!mounted) return;
+            setState(() => _authError = classifyOnboardingAuthError(se));
+            Sfx.error();
+            return;
+          }
+          if (isTooMany) {
+            authFailureCode = 'TOO_MANY_ATTEMPTS_TRY_LATER';
+            break;
+          } else if (isCredentialsErr) {
+            authFailureCode = 'INVALID_PASSWORD';
+          } else {
+            authFailureCode ??= 'USER_NOT_FOUND';
+          }
+        } catch (e) {
           if (!mounted) return;
-          setState(() => _authError = classifyOnboardingAuthError(se));
+          setState(() => _authError = classifyOnboardingAuthError(e));
           Sfx.error();
           return;
         }
-        authFailureCode = isNotFound ? 'USER_NOT_FOUND' : 'INVALID_PASSWORD';
-      } catch (e) {
-        if (!mounted) return;
-        setState(() => _authError = classifyOnboardingAuthError(e));
-        Sfx.error();
-        return;
       }
 
-      // 3) (R-05) مسار رديف للمالك بعد تعيين كلمة مرور عبر كود الاسترجاع أو تغييرها من الإعدادات
+      // 3) (R-05) مسار رديف للمالك بعد تعيين كلمة مرور عبر كود الاسترجاع أو تغييرها من الإعدادات أو تقييد المحاولات
       if (backendUrl.isNotEmpty) {
         try {
           final verified =
@@ -957,6 +1054,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             backendUrl: backendUrl,
             emailOrPhone: rawInput,
             password: password,
+            countryDialCode: '+967',
           );
           if (verified != null) {
             await _openVerifiedCloudWorkspace(
@@ -978,13 +1076,25 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         }
       }
 
-      // 4) تحديد سبب الفشل النهائي بدقة: عدم وجود حساب/منشأة أم خطأ في بيانات الاعتماد
+      // 4) تحديد سبب الفشل النهائي بدقة: حظر مؤقت / عدم وجود حساب أو منشأة / خطأ بيانات الاعتماد
+      if (authFailureCode == 'TOO_MANY_ATTEMPTS_TRY_LATER') {
+        if (mounted) {
+          setState(() {
+            _authError =
+                classifyOnboardingAuthError('TOO_MANY_ATTEMPTS_TRY_LATER');
+          });
+        }
+        Sfx.error();
+        return;
+      }
+
       bool accountHasNoWorkspace = authFailureCode == 'USER_NOT_FOUND';
-      if (!accountHasNoWorkspace && backendUrl.isNotEmpty) {
+      if (backendUrl.isNotEmpty) {
         try {
           final checkCloud = await AccountWorkspace.resolveWorkspaceInCloud(
             backendUrl: backendUrl,
-            email: authEmail,
+            email: isEmailInput ? email : primaryAuthEmail,
+            phone: isEmailInput ? '' : rawInput,
             uid: '',
           );
           if (checkCloud.isNetworkOrTimeoutError) {
@@ -994,6 +1104,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             );
             Sfx.error();
             return;
+          }
+          if (checkCloud.found) {
+            accountHasNoWorkspace = false;
           }
         } catch (e) {
           debugPrint('resolveWorkspaceInCloud post-check warning: $e');

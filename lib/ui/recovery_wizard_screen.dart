@@ -19,6 +19,7 @@ import '../data/providers.dart';
 import '../data/sync/account_workspace.dart';
 import '../data/sync/firebase_auth_service.dart';
 import '../data/sync/recovery_wizard_logic.dart';
+import 'onboarding_screen.dart' show ForgotPasswordRecoveryScreen;
 
 class RecoveryWizardScreen extends ConsumerStatefulWidget {
   const RecoveryWizardScreen({
@@ -99,6 +100,27 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
     return s.replaceAll(RegExp(r'[^0-9]'), '').length >= 7;
   }
 
+  Future<void> _openSupportOrEmailRecovery() async {
+    if (_busy) return;
+    Sfx.click();
+    final raw = _identifierCtrl.text.trim();
+    final email = _target.ownerEmail.contains('@') &&
+            !AccountWorkspace.isInternalPhoneEmail(_target.ownerEmail)
+        ? _target.ownerEmail
+        : (raw.contains('@') ? raw : '');
+    final phone = _target.phone.trim().isNotEmpty
+        ? _target.phone.trim()
+        : (!raw.contains('@') ? raw : '');
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ForgotPasswordRecoveryScreen(
+          initialEmail: email,
+          initialPhone: phone,
+        ),
+      ),
+    );
+  }
+
   // ── استرجاع بكود الإدارة ──
   Future<void> _submitSupportCode() async {
     final id = _identifierCtrl.text.trim();
@@ -148,6 +170,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
       try {
         final newHash = Security.hash(pass);
         await repo.setSetting('password_hash', newHash);
+        await repo.setSetting('account.passwordHash', newHash);
         if (res.workspaceId.isNotEmpty) {
           await AccountWorkspace.updateLocalWorkspacePasswordCache(
             workspaceId: res.workspaceId,
@@ -158,6 +181,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
         }
         if (res.ownerEmail.isNotEmpty) {
           await repo.setSetting('account.email', res.ownerEmail);
+          await repo.setSetting('email', res.ownerEmail);
         }
       } catch (_) {}
 
@@ -245,6 +269,27 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
         workspaceId: _target.workspaceId,
         candidate: _lastPasswordCtrl.text,
       );
+      if (_passwordMatch >= 1.0 && _lastPasswordCtrl.text.trim().isNotEmpty) {
+        final recalledPw = _lastPasswordCtrl.text.trim();
+        final authCandidates = <String>{
+          if (_target.ownerEmail.contains('@'))
+            _target.ownerEmail.trim().toLowerCase(),
+          if (_target.phone.trim().isNotEmpty)
+            ...AccountWorkspace.phoneLoginEmailCandidates(
+              _target.phone,
+              countryDialCode: widget.countryDialCode,
+            ),
+        };
+        for (final ce in authCandidates) {
+          try {
+            await FirebaseAuthRest.signInWithEmailPassword(
+              email: ce,
+              password: recalledPw,
+            );
+            break;
+          } catch (_) {}
+        }
+      }
       // تقييم مبدئي في الخلفية بين الصفحات.
       _assessment = RecoveryScorer.assess(
         target: _target,
@@ -316,6 +361,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
     });
     try {
       final url = await _resolveBackend();
+      final repo = ref.read(repoProvider);
       final ok = await AccountWorkspace.applyRecoveredPassword(
         backendUrl: url,
         workspaceId: _target.workspaceId,
@@ -323,12 +369,38 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
         confidenceScore: _assessment.score,
         phone: _target.phone,
         email: _target.ownerEmail,
+        repo: repo,
       );
+      var authUpdated = false;
+      if (ok) {
+        final authEmail = _target.ownerEmail.contains('@')
+            ? _target.ownerEmail.trim().toLowerCase()
+            : (_target.phone.trim().isNotEmpty
+                ? AccountWorkspace.internalEmailForPhone(_target.phone)
+                : '');
+        authUpdated = await FirebaseAuthRest.updateAccountPassword(
+          newPassword: pass,
+          email: authEmail,
+          currentPassword: _lastPasswordCtrl.text.trim(),
+          repo: repo,
+        );
+      }
       if (!mounted) return;
+      final applyErr = AccountWorkspace.lastApplyErrorCode;
       setState(() {
         _busy = false;
         _passwordSaved = ok;
-        _error = ok ? null : 'تعذّر حفظ كلمة المرور — تحقق من الاتصال وأعد المحاولة.';
+        if (ok) {
+          _error = null;
+          _infoMsg = authUpdated
+              ? 'تم تعيين كلمة المرور ومزامنتها في المنشأة والمصادقة بنجاح ✓'
+              : 'تم اعتماد كلمة المرور الجديدة في المنشأة السحابية ✓ ويمكنك الدخول بها الآن.';
+        } else if (applyErr == 'AUTH_REQUIRED') {
+          _error =
+              'رفض الخادم تعديل كلمة المرور لعدم توفر مصادقة مالك صالحة (401). استخدم «كود الاسترجاع من الإدارة» أو «رابط البريد الإلكتروني» لتأكيد الملكية.';
+        } else {
+          _error = 'تعذّر حفظ كلمة المرور ($applyErr) — تحقق من الاتصال وأعد المحاولة.';
+        }
       });
       if (ok) {
         Sfx.success();
@@ -515,6 +587,12 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
                     : const Icon(Icons.check_circle_outline, size: 18),
                 label: Text(_busy ? 'جارٍ التحقق والاعتماد...' : 'اعتماد كلمة المرور والدخول'),
               ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _openSupportOrEmailRecovery,
+                icon: const Icon(Icons.support_agent_outlined, size: 18),
+                label: const Text('طلب كود من الإدارة (واتساب) أو رابط البريد'),
+              ),
             ] else ...[
               Text('١) تحديد الحساب', style: theme.textTheme.titleMedium),
               const SizedBox(height: 8),
@@ -528,6 +606,12 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
               FilledButton(
                 onPressed: _busy ? null : _submitIdentifier,
                 child: Text(_busy ? 'جارٍ التحقق…' : 'تحقق من الحساب'),
+              ),
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: _busy ? null : _openSupportOrEmailRecovery,
+                icon: const Icon(Icons.support_agent_outlined, size: 18),
+                label: const Text('طلب كود من الدعم أو إرسال رابط بريد إلكتروني'),
               ),
             ],
           ],
@@ -685,7 +769,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
                 child: const Text('الانتقال إلى تسجيل الدخول'),
               ),
             ],
-            if (!_assessment.passed)
+            if (!_assessment.passed) ...[
               OutlinedButton(
                 onPressed: () => setState(() {
                   _step = 1;
@@ -693,6 +777,13 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
                 }),
                 child: const Text('إعادة المحاولة'),
               ),
+              const SizedBox(height: 10),
+              FilledButton.tonalIcon(
+                onPressed: _busy ? null : _openSupportOrEmailRecovery,
+                icon: const Icon(Icons.support_agent_outlined, size: 18),
+                label: const Text('طلب كود استرجاع من الدعم / رابط البريد'),
+              ),
+            ],
           ],
         );
     }

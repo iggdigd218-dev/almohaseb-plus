@@ -184,21 +184,23 @@ Future<void> _adminLogout(
       return;
     }
   } else {
-    String storedHash = '';
+    final storedHashes = <String>[];
     try {
       final st = await repo.settings();
-      storedHash =
-          (st['account.passwordHash'] ?? st['password_hash'] ?? '').trim();
+      for (final k in const ['password_hash', 'account.passwordHash']) {
+        final h = (st[k] ?? '').trim();
+        if (h.isNotEmpty) storedHashes.add(h);
+      }
     } catch (_) {}
-    if (storedHash.isEmpty && me != null && me.password.trim().isNotEmpty) {
-      storedHash = me.password.trim();
+    if (me != null && me.password.trim().isNotEmpty) {
+      storedHashes.add(me.password.trim());
     }
     final wsId = repo.requireWorkspaceId.trim();
-    if (storedHash.isNotEmpty || wsId.isNotEmpty) {
+    if (storedHashes.isNotEmpty || wsId.isNotEmpty) {
       final hasLocalWsPw = wsId.isNotEmpty &&
           (await AccountWorkspace.verifyLocalWorkspacePassword(wsId, '__probe__')) !=
               null;
-      if (storedHash.isNotEmpty || hasLocalWsPw) {
+      if (storedHashes.isNotEmpty || hasLocalWsPw) {
         final c0 = rootNavigatorKey.currentContext;
         if (c0 != null && c0.mounted) {
           final pwCtrl = TextEditingController();
@@ -228,10 +230,14 @@ Future<void> _adminLogout(
                       final entered = pwCtrl.text.trim();
                       var ok = false;
                       if (entered.isNotEmpty) {
-                        if (storedHash.isNotEmpty &&
-                            Security.verifySecret(entered, storedHash)) {
-                          ok = true;
-                        } else if (wsId.isNotEmpty &&
+                        for (final h in storedHashes) {
+                          if (Security.verifySecret(entered, h)) {
+                            ok = true;
+                            break;
+                          }
+                        }
+                        if (!ok &&
+                            wsId.isNotEmpty &&
                             await AccountWorkspace.verifyLocalWorkspacePassword(
                                     wsId, entered) ==
                                 true) {

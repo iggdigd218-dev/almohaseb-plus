@@ -1680,7 +1680,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 st['workspaceId'] ??
                                 repo.requireWorkspaceId)
                             .trim();
-                        final localHash = (st['password_hash'] ?? '').trim();
+                        final localHashes = <String>[
+                          (st['password_hash'] ?? '').trim(),
+                          (st['account.passwordHash'] ?? '').trim(),
+                        ].where((h) => h.isNotEmpty).toList();
                         final cloudUrl =
                             effectiveBackendUrl(st['cloudBackendUrl']);
                         final email = (st['account.email'] ??
@@ -1696,17 +1699,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
                         var valid = false;
                         bool? localWsCheck;
-                        if (localHash.isNotEmpty) {
-                          valid = Security.verify(cur, localHash);
-                        } else if (wsId.isNotEmpty && wsId != 'default') {
+                        for (final h in localHashes) {
+                          if (Security.verify(cur, h)) {
+                            valid = true;
+                            break;
+                          }
+                        }
+                        if (!valid && wsId.isNotEmpty && wsId != 'default') {
                           localWsCheck = await AccountWorkspace
                               .verifyLocalWorkspacePassword(wsId, cur);
                           if (localWsCheck == true) {
                             valid = true;
                           }
                         }
+                        if (!valid) {
+                          try {
+                            final me = await repo.currentUser();
+                            if (me != null &&
+                                me.password.trim().isNotEmpty &&
+                                Security.verify(cur, me.password.trim())) {
+                              valid = true;
+                            }
+                          } catch (_) {}
+                        }
 
-                        if (!valid && cloudUrl.isNotEmpty && emailOrPhone.isNotEmpty) {
+                        if (!valid &&
+                            cloudUrl.isNotEmpty &&
+                            emailOrPhone.isNotEmpty) {
                           final cloudCheck = await AccountWorkspace
                               .verifyWorkspacePasswordInCloud(
                             backendUrl: cloudUrl,
@@ -1716,24 +1735,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           if (cloudCheck != null) valid = true;
                         }
 
-                        final authEmail = email.contains('@')
-                            ? email
-                            : (phone.isNotEmpty
-                                ? AccountWorkspace.internalEmailForPhone(phone)
-                                : '');
-                        if (!valid && authEmail.isNotEmpty) {
-                          try {
-                            await FirebaseAuthRest.signInWithEmailPassword(
-                              email: authEmail,
-                              password: cur,
-                            );
-                            valid = true;
-                          } catch (_) {}
+                        final authCandidates = <String>{
+                          if (email.contains('@')) email,
+                          if (phone.isNotEmpty)
+                            ...AccountWorkspace.phoneLoginEmailCandidates(phone),
+                        }.toList();
+                        var matchedAuthEmail =
+                            authCandidates.isNotEmpty ? authCandidates.first : '';
+                        if (authCandidates.isNotEmpty) {
+                          for (final candEmail in authCandidates) {
+                            try {
+                              await FirebaseAuthRest.signInWithEmailPassword(
+                                email: candEmail,
+                                password: cur,
+                              );
+                              valid = true;
+                              matchedAuthEmail = candEmail;
+                              break;
+                            } catch (_) {}
+                          }
                         }
 
                         // إذا لم يكن هناك أي كلمة مرور مضبوطة لا محلياً ولا سحابياً (حساب محلي بكر)
                         if (!valid &&
-                            localHash.isEmpty &&
+                            localHashes.isEmpty &&
                             localWsCheck == null &&
                             cloudUrl.isEmpty) {
                           valid = true;
@@ -1751,38 +1776,73 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
                         final newHash = Security.hash(p1);
                         await repo.setSetting('password_hash', newHash);
+                        await repo.setSetting('account.passwordHash', newHash);
                         if (wsId.isNotEmpty && wsId != 'default') {
-                          await AccountWorkspace.updateLocalWorkspacePasswordCache(
+                          await AccountWorkspace
+                              .updateLocalWorkspacePasswordCache(
                             workspaceId: wsId,
                             newHash: newHash,
                             repo: repo,
                           );
                         }
 
+                        var authUpdated = false;
+                        if (matchedAuthEmail.isNotEmpty ||
+                            FirebaseAuthRest.activeAccount?.idToken.isNotEmpty ==
+                                true) {
+                          authUpdated =
+                              await FirebaseAuthRest.updateAccountPassword(
+                            newPassword: p1,
+                            email: matchedAuthEmail,
+                            currentPassword: cur,
+                            repo: repo,
+                          );
+                        }
+
+                        var cloudUpdated = true;
                         if (cloudUrl.isNotEmpty &&
                             wsId.isNotEmpty &&
                             wsId != 'default') {
-                          await AccountWorkspace.applyRecoveredPassword(
+                          cloudUpdated =
+                              await AccountWorkspace.applyRecoveredPassword(
                             backendUrl: cloudUrl,
                             workspaceId: wsId,
                             newPassword: p1,
                             phone: phone,
                             email: email,
+                            repo: repo,
                           );
                         }
 
-                        try {
-                          await FirebaseAuthRest.updateAccountPassword(
-                            newPassword: p1,
-                            email: authEmail,
-                            currentPassword: cur,
-                          );
-                        } catch (_) {}
-
                         if (ctx.mounted) Navigator.pop(ctx);
-                        Sfx.success();
-                        if (context.mounted) {
-                          showSnack(context, 'تم تغيير كلمة المرور بنجاح ✓');
+                        if (cloudUpdated && authUpdated) {
+                          Sfx.success();
+                          if (context.mounted) {
+                            showSnack(
+                              context,
+                              'تم تغيير كلمة المرور ومزامنتها محلياً وسحابياً ✓',
+                            );
+                          }
+                        } else {
+                          Sfx.warning();
+                          final authErr =
+                              FirebaseAuthRest.lastPasswordUpdateError ?? '';
+                          final cloudErr = AccountWorkspace.lastApplyErrorCode;
+                          final notes = <String>[
+                            if (!cloudUpdated)
+                              'تعذّر تحديث السحابة ($cloudErr)',
+                            if (!authUpdated && authErr.isNotEmpty)
+                              'تم التحديث محلياً وسحابياً ولكن تعذّر تحديث مصادقة البريد ($authErr) — سيبقى الدخول بكلمة المرور الجديدة متاحاً عبر تحقق المنشأة السحابي',
+                          ];
+                          if (context.mounted) {
+                            showSnack(
+                              context,
+                              notes.isNotEmpty
+                                  ? notes.join(' · ')
+                                  : 'تم الحفظ محلياً مع تنبيه جزئي في المزامنة السحابية',
+                              error: !cloudUpdated,
+                            );
+                          }
                         }
                       } catch (e) {
                         setDState(() {

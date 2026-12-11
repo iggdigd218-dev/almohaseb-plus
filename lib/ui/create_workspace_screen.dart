@@ -279,13 +279,22 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
             FirebaseAccount? verifiedAcc;
             bool verified = false;
             if (password.length >= 6) {
-              try {
-                verifiedAcc = await FirebaseAuthRest.signInWithEmailPassword(
-                  email: email,
-                  password: password,
-                );
-                verified = verifiedAcc.idToken.isNotEmpty;
-              } catch (_) {}
+              final candEmails = AccountWorkspace.looksLikeEmail(rawIdentifier)
+                  ? <String>[email]
+                  : AccountWorkspace.phoneLoginEmailCandidates(
+                      rawIdentifier,
+                      countryDialCode: _countryDialCode,
+                    );
+              for (final ce in candEmails) {
+                try {
+                  verifiedAcc = await FirebaseAuthRest.signInWithEmailPassword(
+                    email: ce,
+                    password: password,
+                  );
+                  verified = verifiedAcc.idToken.isNotEmpty;
+                  if (verified) break;
+                } catch (_) {}
+              }
               if (!verified) {
                 final cloudVerified =
                     await AccountWorkspace.verifyWorkspacePasswordInCloud(
@@ -440,24 +449,39 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
             );
           } on StateError catch (se) {
             final msg = se.message;
-            try {
-              authedAccount = await FirebaseAuthRest.signInWithEmailPassword(
-                email: email,
-                password: password,
-              );
-            } on StateError catch (signInErr) {
-              final sm = signInErr.message;
-              if (sm.contains('INVALID_PASSWORD') ||
-                  sm.contains('WRONG_PASSWORD') ||
-                  sm.contains('INVALID_LOGIN_CREDENTIALS') ||
-                  sm.contains('TOO_MANY_ATTEMPTS')) {
-                authRejected = true;
-                authRejectedReason =
-                    'هذا البريد الإلكتروني مسجل مسبقاً وكلمة المرور المدخلة غير صحيحة. يرجى إدخال كلمة المرور الصحيحة أو استعادة الحساب.';
-              } else if (msg.contains('EMAIL_EXISTS')) {
-                authRejectedReason = sm;
-              }
-            } catch (_) {}
+            final candEmails = AccountWorkspace.looksLikeEmail(rawIdentifier)
+                ? <String>[email]
+                : AccountWorkspace.phoneLoginEmailCandidates(
+                    rawIdentifier,
+                    countryDialCode: _countryDialCode,
+                  );
+            for (final ce in candEmails) {
+              try {
+                authedAccount = await FirebaseAuthRest.signInWithEmailPassword(
+                  email: ce,
+                  password: password,
+                );
+                if (authedAccount.idToken.isNotEmpty) break;
+              } on StateError catch (signInErr) {
+                final sm = signInErr.message.toUpperCase();
+                if (sm.contains('TOO_MANY_ATTEMPTS') ||
+                    sm.contains('TOO-MANY-REQUESTS')) {
+                  authRejected = true;
+                  authRejectedReason =
+                      'تم تجاوز عدد محاولات التحقق مؤقتاً. انتظر قليلاً ثم أعد المحاولة.';
+                  break;
+                } else if (sm.contains('INVALID_PASSWORD') ||
+                    sm.contains('WRONG_PASSWORD') ||
+                    sm.contains('INVALID_LOGIN_CREDENTIALS')) {
+                  authRejected = true;
+                  authRejectedReason =
+                      'هذا الحساب مسجل مسبقاً وكلمة المرور المدخلة غير صحيحة. يرجى إدخال كلمة المرور الصحيحة أو استعادة الحساب.';
+                } else if (msg.contains('EMAIL_EXISTS') &&
+                    authRejectedReason.isEmpty) {
+                  authRejectedReason = signInErr.message;
+                }
+              } catch (_) {}
+            }
           } catch (_) {
             try {
               authedAccount = await FirebaseAuthRest.signInWithEmailPassword(
