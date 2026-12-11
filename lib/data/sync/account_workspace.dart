@@ -1130,8 +1130,7 @@ class AccountWorkspace {
       Database? targetDb;
       try {
         final dirPath = await databaseDirectory();
-        final dbPath =
-            p.join(dirPath, AppDatabase.instance.dbFileNameFor(cleanWs));
+        final dbPath = p.join(dirPath, AppDatabase.dbFileNameFor(cleanWs));
         if (File(dbPath).existsSync() &&
             AppDatabase.activeWorkspaceId.trim() != cleanWs) {
           targetDb = await openDatabase(dbPath);
