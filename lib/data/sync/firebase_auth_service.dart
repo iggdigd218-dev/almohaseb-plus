@@ -232,8 +232,6 @@ class FirebaseAuthRest {
       _accountRefreshToken = a.refreshToken.isEmpty ? null : a.refreshToken;
       _accountExpiryMs = _computeExpiryMs(a.expiresInSeconds);
       _activeTokenUid = a.uid;
-    } else if (a.uid.isNotEmpty && !hasValidToken) {
-      _accountUid = a.uid;
     }
   }
 
@@ -528,16 +526,25 @@ class FirebaseAuthRest {
     return acc;
   }
 
+  /// آخر رمز خطأ أثناء تحديث كلمة المرور في Firebase Auth (للعرض الصريح بدل الابتلاع الصامت).
+  static String? lastPasswordUpdateError;
+
   /// تحديث كلمة المرور للحساب النشط عبر Firebase Identity Toolkit REST API.
   /// يعيد `true` إذا تم تحديث كلمة المرور في Firebase Auth بنجاح.
   static Future<bool> updateAccountPassword({
     required String newPassword,
     String email = '',
     String currentPassword = '',
+    Repo? repo,
   }) async {
+    lastPasswordUpdateError = null;
+    if (repo != null) _repo ??= repo;
     final key = effectiveFirebaseApiKey;
     final cleanNew = newPassword.trim();
-    if (key.isEmpty || cleanNew.length < 6) return false;
+    if (key.isEmpty || cleanNew.length < 6) {
+      lastPasswordUpdateError = key.isEmpty ? 'MISSING_API_KEY' : 'WEAK_PASSWORD';
+      return false;
+    }
 
     String? token;
     if (_accountTokenValid &&
@@ -563,10 +570,17 @@ class FirebaseAuthRest {
         if (acc.idToken.isNotEmpty) {
           token = acc.idToken;
         }
-      } catch (_) {}
+      } on StateError catch (se) {
+        lastPasswordUpdateError = se.message;
+      } catch (e) {
+        lastPasswordUpdateError = '$e';
+      }
     }
 
-    if (token == null || token.isEmpty) return false;
+    if (token == null || token.isEmpty) {
+      lastPasswordUpdateError ??= 'NO_AUTH_SESSION';
+      return false;
+    }
 
     final uri = Uri.parse(
       'https://identitytoolkit.googleapis.com/v1/accounts:update?key=$key',
@@ -604,9 +618,22 @@ class FirebaseAuthRest {
           );
           await _persistAccount();
         }
+        lastPasswordUpdateError = null;
         return true;
       }
-    } catch (_) {}
+      try {
+        final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+        if (decoded is Map && decoded['error'] is Map) {
+          lastPasswordUpdateError = '${decoded['error']['message'] ?? 'HTTP_${res.statusCode}'}';
+        } else {
+          lastPasswordUpdateError = 'HTTP_${res.statusCode}';
+        }
+      } catch (_) {
+        lastPasswordUpdateError = 'HTTP_${res.statusCode}';
+      }
+    } catch (e) {
+      lastPasswordUpdateError = '$e';
+    }
     return false;
   }
 
@@ -685,25 +712,27 @@ class FirebaseAuthRest {
             ? existingCustomName
             : a.displayName.trim();
 
-    await repo.setSetting(uidKey, a.uid);
+    final cleanUid = a.uid.trim();
+    final hasRealUid = cleanUid.isNotEmpty &&
+        (!cleanUid.startsWith('email:') || a.idToken.isNotEmpty);
+    if (hasRealUid) {
+      await repo.setSetting(uidKey, cleanUid);
+      await repo.setSetting(lastOwnerUidKey, cleanUid);
+    }
     await repo.setSetting(emailKey, a.email);
     await repo.setSetting(nameKey, effectiveName);
     if (a.email.trim().isNotEmpty) {
       await repo.setSetting(lastOwnerEmailKey, a.email.trim().toLowerCase());
     }
-    if (a.uid.trim().isNotEmpty) {
-      await repo.setSetting(lastOwnerUidKey, a.uid.trim());
-    }
     // (401) توكن الحساب هو الذي يمنح صلاحية المالك — يُحفظ ويُستخدم فوراً.
+    // لا نُلوّث _accountUid بهوية email:... بلا توكن كي لا تتعطل جلسة التوكن السحابي.
     if (a.idToken.isNotEmpty) {
-      _accountUid = a.uid;
+      _accountUid = cleanUid;
       _accountIdToken = a.idToken;
       _accountRefreshToken = a.refreshToken.isEmpty ? null : a.refreshToken;
       _accountExpiryMs = _computeExpiryMs(a.expiresInSeconds);
-      _activeTokenUid = a.uid;
+      _activeTokenUid = cleanUid;
       await _persistAccount();
-    } else if (a.uid.isNotEmpty && !hasValidToken) {
-      _accountUid = a.uid;
     }
     // تثبيت هوية وصفة المدير والمالك محلياً فوراً دون انتظار الشبكة —
     // (دفعة التدقيق) إلا على جهاز عضو في مساحة مالك آخر: تسجيل الدخول

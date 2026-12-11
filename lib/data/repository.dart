@@ -6076,8 +6076,9 @@ class Repo {
   Future<bool> hasAdminFallbackPassword() async {
     try {
       final st = await settings();
-      final h = (st['account.passwordHash'] ?? st['password_hash'] ?? '').trim();
-      if (h.isNotEmpty) return true;
+      final h1 = (st['password_hash'] ?? '').trim();
+      final h2 = (st['account.passwordHash'] ?? '').trim();
+      if (h1.isNotEmpty || h2.isNotEmpty) return true;
       final wsId = requireWorkspaceId.trim();
       if (wsId.isNotEmpty &&
           (await AccountWorkspace.verifyLocalWorkspacePassword(wsId, '__probe__')) !=
@@ -6094,9 +6095,11 @@ class Repo {
     if (clean.isEmpty) return false;
     try {
       final st = await settings();
-      final h = (st['account.passwordHash'] ?? st['password_hash'] ?? '').trim();
-      if (h.isNotEmpty && Security.verifySecret(clean, h)) {
-        return true;
+      for (final key in const ['password_hash', 'account.passwordHash']) {
+        final h = (st[key] ?? '').trim();
+        if (h.isNotEmpty && Security.verifySecret(clean, h)) {
+          return true;
+        }
       }
       final wsId = requireWorkspaceId.trim();
       if (wsId.isNotEmpty &&

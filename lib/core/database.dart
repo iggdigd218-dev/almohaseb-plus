@@ -358,9 +358,9 @@ class AppDatabase {
                   ? 'YER'
                   : (st['defaultCurrency'] ?? 'YER').trim(),
               'phone': (st['phone'] ?? st['whatsapp'] ?? '').trim(),
-              'passwordHash':
-                  (st['account.passwordHash'] ?? st['password_hash'] ?? '')
-                      .trim(),
+              'passwordHash': (st['password_hash'] ?? '').trim().isNotEmpty
+                  ? (st['password_hash'] ?? '').trim()
+                  : (st['account.passwordHash'] ?? '').trim(),
               'accountsCount': '$accountsCount',
               'hasCompletedOnboarding':
                   (st['has_completed_onboarding'] ?? st['onboardingCompleted'] ?? '0')
