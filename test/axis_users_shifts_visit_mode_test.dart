@@ -716,6 +716,41 @@ void main() {
           updatedAt: DateTime.now(),
         ));
 
+        // فاتورة سابقة من وردية المالك بقيمة 15 USD لإرجاعها لاحقاً داخل وردية البائع
+        final ownerBefore = (await repo.userById(ownerId))!;
+        await repo.setActiveOperatorUser(ownerBefore);
+        await ShiftService.ensureOpenShift(
+          db,
+          workspaceId: repo.requireWorkspaceId,
+          deviceId: devId,
+          user: ownerBefore,
+        );
+        final priorSaleTxId = await repo.saveTx(
+          Tx(
+            accountId: custId,
+            accountKind: AccountKind.customer,
+            type: OpType.revenue,
+            amount: 15.0,
+            currency: 'USD',
+            rate: 530.0,
+            date: DateTime.now(),
+            description: 'فاتورة سابقة #0',
+            reference: 'INV-0',
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          ),
+          items: [
+            InvoiceLine(
+              itemId: itemId,
+              name: 'صنف اختبار',
+              quantity: 1,
+              unitPrice: 15.0,
+              total: 15.0,
+            ),
+          ],
+          deductStock: true,
+        );
+
         final cashier = (await repo.userById(cashierId))!;
         await repo.setActiveOperatorUser(cashier);
         final shift = await ShiftService.ensureOpenShift(
@@ -726,7 +761,7 @@ void main() {
         );
 
         // بيع 10 USD بسعر صرف 530 = 5300 YER
-        final saleTxId = await repo.saveTx(
+        await repo.saveTx(
           Tx(
             accountId: custId,
             accountKind: AccountKind.customer,
@@ -765,12 +800,12 @@ void main() {
           updatedAt: DateTime.now(),
         ));
 
-        final saleTx = (await repo.transactions())
-            .firstWhere((t) => t.id == saleTxId);
+        final priorSaleTx = (await repo.transactions())
+            .firstWhere((t) => t.id == priorSaleTxId);
 
-        // مرتجع بقيمة 15 USD (> المبيعات لإثبات السماح بصافي سالب وعدم تقييده عند 0)
+        // مرتجع بقيمة 15 USD لفاتورة سابقة (> مبيعات الوردية لإثبات السماح بصافي سالب)
         final retTxId = await repo.processSalesReturn(
-          originalTx: saleTx,
+          originalTx: priorSaleTx,
           returnLines: [
             InvoiceLine(
               itemId: itemId,

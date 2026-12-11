@@ -24,6 +24,7 @@ import '../core/security.dart';
 import '../core/media_paths.dart';
 import '../core/models.dart';
 import '../core/rbac.dart';
+import '../core/sales_return_math.dart';
 import '../core/workspace_mode.dart';
 import 'sync/account_workspace.dart';
 import 'sync/cloud_join.dart';
@@ -2185,7 +2186,11 @@ class Repo {
         entityType: EntityKind.tx,
         entityId: '$id',
         opType: OpKind.update,
-        payload: {...rows.first, ...patch},
+        payload: {
+          ...rows.first,
+          ...patch,
+          '__receipt_image_only': true,
+        },
       );
     });
   }
@@ -3379,10 +3384,28 @@ class Repo {
     return result;
   }
 
+  /// إجمالي المبالغ التي سبق استردادها/إرجاعها من فاتورة مبيعات محددة.
+  Future<double> returnedAmountForInvoice(int originalTxId) async {
+    final db = await _db;
+    final marker = '[ORIG_TX:$originalTxId]';
+    final txRows = await db.query(
+      'transactions',
+      columns: ['amount'],
+      where:
+          "(deleted_at IS NULL OR deleted_at = '') AND (original_tx_id = ? OR notes LIKE ?)",
+      whereArgs: ['$originalTxId', '%$marker%'],
+    );
+    return txRows.fold<double>(
+      0.0,
+      (sum, r) => sum + ((r['amount'] as num?)?.toDouble() ?? 0.0),
+    );
+  }
+
   /// تنفيذ مرتجع مبيعات (كلي أو جزئي) لفاتورة محددة بشكل ذري:
   /// 1. يعيد الكميات المرتجعة فوراً إلى مخزون الأصناف (`StockKind.ret` => `+baseQuantity`) لتظهر في شاشة المبيعات.
-  /// 2. يسجل القيد المالي للمرتجع (استرداد نقدي `expense` أو تخفيض مديونية العميل `credit`).
-  /// 3. يوثق الأصناف المرتجعة ويربطها بالفاتورة الأصلية لمنع تكرار الإرجاع فوق الكمية المباعة.
+  /// 2. يحتسب صافي قيمة المرتجع بعد توزيع خصم الفاتورة نسبياً ويقيّد إجمالي المرتجعات بصافي قيمة الفاتورة الأصلية.
+  /// 3. يسجل القيد المالي للمرتجع (استرداد نقدي `expense` أو تخفيض مديونية العميل `credit`).
+  /// 4. يوثق الأصناف المرتجعة ويربطها بالفاتورة الأصلية لمنع تكرار الإرجاع فوق الكمية المباعة.
   Future<int> processSalesReturn({
     required Tx originalTx,
     required List<InvoiceLine> returnLines,
@@ -3401,8 +3424,6 @@ class Repo {
 
     final db = await _db;
     final dec = await _decimalsOf(originalTx.currency);
-    final rawTotal = validLines.fold<double>(0, (s, l) => s + l.total);
-    final returnAmount = Fmt.roundMoney(rawTotal, dec);
     final nowDt = DateTime.now();
     final nowIso = nowDt.toIso8601String();
     final origRef = originalTx.reference.trim().isNotEmpty
@@ -3434,7 +3455,18 @@ class Repo {
         userId: me?.id ?? _currentUserId,
       );
 
-      // 0. فحص صارم لسقف المرتجعات بالوحدة الأساسية لمنع إرجاع كميات تفوق المباع المتبقي
+      // 0. فحص صارم لسقف المرتجعات بالوحدة الأساسية وبصافي قيمة الفاتورة بعد الخصم
+      final origTxRows = await txn.query(
+        'transactions',
+        columns: ['amount'],
+        where: 'id = ?',
+        whereArgs: [originalTx.id],
+        limit: 1,
+      );
+      final origNetAmount = (origTxRows.isNotEmpty
+              ? (origTxRows.first['amount'] as num?)?.toDouble()
+              : null) ??
+          originalTx.amount;
       final origItemRows = await txn.query(
         'transaction_items',
         where: 'tx_id = ?',
@@ -3447,11 +3479,21 @@ class Repo {
             "(deleted_at IS NULL OR deleted_at = '') AND (original_tx_id = ? OR notes LIKE ?)",
         whereArgs: ['${originalTx.id}', '%[ORIG_TX:${originalTx.id}]%'],
       );
+      final prevReturnedAmount = prevReturnTxs.fold<double>(
+        0.0,
+        (sum, r) => sum + ((r['amount'] as num?)?.toDouble() ?? 0.0),
+      );
+
+      late final List<InvoiceLine> effectiveLines;
+      late final double returnAmount;
+
       if (origItemRows.isNotEmpty) {
+        final origItems = origItemRows.map(InvoiceLine.fromMap).toList();
         final soldById = <int, double>{};
         final soldByName = <String, double>{};
-        for (final r in origItemRows) {
-          final l = InvoiceLine.fromMap(r);
+        var totalSoldBaseQty = 0.0;
+        for (final l in origItems) {
+          totalSoldBaseQty += l.baseQuantity;
           final nameKey = l.name.trim().toLowerCase();
           if (l.itemId != null) {
             soldById[l.itemId!] = (soldById[l.itemId!] ?? 0.0) + l.baseQuantity;
@@ -3463,6 +3505,7 @@ class Repo {
 
         final returnedById = <int, double>{};
         final returnedByName = <String, double>{};
+        var totalPrevReturnedBaseQty = 0.0;
         if (prevReturnTxs.isNotEmpty) {
           final retIds =
               prevReturnTxs.map((r) => r['id']).whereType<int>().toList();
@@ -3475,6 +3518,7 @@ class Repo {
             );
             for (final r in prevLines) {
               final l = InvoiceLine.fromMap(r);
+              totalPrevReturnedBaseQty += l.baseQuantity;
               final nameKey = l.name.trim().toLowerCase();
               if (l.itemId != null) {
                 returnedById[l.itemId!] =
@@ -3490,7 +3534,9 @@ class Repo {
 
         final reqById = <int, double>{};
         final reqByName = <String, double>{};
+        var totalNowReturningBaseQty = 0.0;
         for (final line in validLines) {
+          totalNowReturningBaseQty += line.baseQuantity;
           final nameKey = line.name.trim().toLowerCase();
           final hasIdMatch =
               line.itemId != null && soldById.containsKey(line.itemId!);
@@ -3524,21 +3570,40 @@ class Repo {
             }
           }
         }
-      } else {
-        final prevReturnedAmount = prevReturnTxs.fold<double>(
-          0.0,
-          (sum, r) => sum + ((r['amount'] as num?)?.toDouble() ?? 0.0),
+
+        final isReturningAllRemaining =
+            totalPrevReturnedBaseQty + totalNowReturningBaseQty >=
+                totalSoldBaseQty - 1e-6;
+        final computed = SalesReturnMath.resolve(
+          invoiceNetAmount: origNetAmount,
+          prevReturnedAmount: prevReturnedAmount,
+          originalLines: origItems,
+          requestedLines: validLines,
+          decimals: dec,
+          isReturningAllRemaining: isReturningAllRemaining,
         );
-        if (prevReturnedAmount + returnAmount > originalTx.amount + 1e-6) {
-          throw StateError(
-            'إجمالي قيمة المرتجعات يتجاوز قيمة الفاتورة الأصلية #$origRef.',
-          );
-        }
+        effectiveLines = computed.adjustedLines;
+        returnAmount = computed.returnAmount;
+      } else {
+        effectiveLines = validLines;
+        final rawTotal = validLines.fold<double>(0, (s, l) => s + l.total);
+        returnAmount = Fmt.roundMoney(rawTotal, dec);
+      }
+
+      if (prevReturnedAmount + returnAmount > origNetAmount + 1e-6) {
+        throw StateError(
+          'إجمالي قيمة المرتجعات يتجاوز صافي قيمة الفاتورة الأصلية #$origRef بعد الخصم.',
+        );
+      }
+      if (returnAmount <= 0) {
+        throw StateError(
+          'صافي المبلغ القابل للإرجاع لهذه الفاتورة يساوي صفراً.',
+        );
       }
 
       // 1. إعادة الأصناف المرتجعة إلى المخزون والمبيعات
       final resolvedLines = <InvoiceLine>[];
-      for (final line in validLines) {
+      for (final line in effectiveLines) {
         int? targetItemId = line.itemId;
         if (targetItemId != null) {
           final check = await txn.query(
@@ -3596,6 +3661,7 @@ class Repo {
             unit: line.unit,
             quantity: line.quantity,
             unitPrice: line.unitPrice,
+            total: line.total,
             costPrice: line.costPrice,
             costCurrency: line.costCurrency,
             unitFactor: line.normalizedUnitFactor,
