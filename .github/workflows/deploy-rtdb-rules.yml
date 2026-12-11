@@ -1,0 +1,120 @@
+name: Deploy Firebase RTDB Rules Only
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'firebase/database.rules.json'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  deploy_rules:
+    name: Validate & Deploy Firebase RTDB Rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate RTDB rules JSON & parity
+        run: |
+          python3 - <<'PY'
+          import json
+          with open("firebase/database.rules.json", "r", encoding="utf-8") as f:
+              main_rules = json.load(f)
+          with open("firebase/rules.license-hardened.json", "r", encoding="utf-8") as f:
+              hard_rules = json.load(f)
+          assert "rules" in main_rules and isinstance(main_rules["rules"], dict)
+          assert json.dumps(main_rules) == json.dumps(hard_rules), "Rules parity mismatch!"
+          print("OK: Valid JSON and exact parity between database.rules.json and rules.license-hardened.json")
+          PY
+
+      - name: Deploy firebase/database.rules.json via firebase deploy --only database
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          RTDB_INSTANCE: "nexora-broker-default-rtdb"
+          RTDB_URL: "https://nexora-broker-default-rtdb.europe-west1.firebasedatabase.app"
+        run: |
+          set -euo pipefail
+          if [ -z "${FIREBASE_SERVICE_ACCOUNT:-}" ]; then
+            echo "::error::FIREBASE_SERVICE_ACCOUNT secret is missing or empty."
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import base64, json, os
+          raw = os.environ["FIREBASE_SERVICE_ACCOUNT"].strip()
+          if not raw.startswith("{"):
+              raw = base64.b64decode(raw).decode("utf-8")
+          sa = json.loads(raw)
+          assert "client_email" in sa and "private_key" in sa, "Invalid service account JSON"
+          with open("/tmp/sa.json", "w", encoding="utf-8") as f:
+              json.dump(sa, f)
+          proj = sa.get("project_id") or "nexora-broker"
+          with open("/tmp/proj_id.txt", "w", encoding="utf-8") as f:
+              f.write(proj)
+          fb_cfg = {
+              "database": [
+                  {
+                      "instance": os.environ["RTDB_INSTANCE"],
+                      "rules": os.path.abspath("firebase/database.rules.json"),
+                  }
+              ]
+          }
+          with open("/tmp/firebase.json", "w", encoding="utf-8") as f:
+              json.dump(fb_cfg, f, indent=2)
+          print(f"Prepared Service Account for project: {proj}")
+          PY
+
+          PROJ_ID=$(cat /tmp/proj_id.txt)
+          export GOOGLE_APPLICATION_CREDENTIALS="/tmp/sa.json"
+
+          npx --yes firebase-tools@13 deploy \
+            --only database \
+            --project "$PROJ_ID" \
+            --config /tmp/firebase.json \
+            --non-interactive
+
+          echo "Verifying live deployed rules match firebase/database.rules.json..."
+          python3 - <<'PY'
+          import base64, json, os, subprocess, time, urllib.parse, urllib.request
+          sa = json.load(open("/tmp/sa.json", "r", encoding="utf-8"))
+          hdr = base64.urlsafe_b64encode(json.dumps({"alg": "RS256", "typ": "JWT"}).encode()).rstrip(b"=")
+          now = int(time.time())
+          claim = base64.urlsafe_b64encode(json.dumps({
+              "iss": sa["client_email"],
+              "scope": "https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/userinfo.email",
+              "aud": "https://oauth2.googleapis.com/token",
+              "iat": now,
+              "exp": now + 3600,
+          }).encode()).rstrip(b"=")
+          with open("/tmp/sa_key.pem", "w", encoding="utf-8") as f:
+              f.write(sa["private_key"])
+          sig = subprocess.check_output(
+              ["openssl", "dgst", "-sha256", "-sign", "/tmp/sa_key.pem"],
+              input=hdr + b"." + claim,
+          )
+          jwt = (hdr + b"." + claim + b"." + base64.urlsafe_b64encode(sig).rstrip(b"=")).decode()
+          data = urllib.parse.urlencode({
+              "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
+              "assertion": jwt,
+          }).encode()
+          tok_resp = json.load(urllib.request.urlopen(urllib.request.Request("https://oauth2.googleapis.com/token", data=data), timeout=15))
+          access_tok = tok_resp["access_token"]
+
+          req = urllib.request.Request(
+              os.environ["RTDB_URL"] + "/.settings/rules.json",
+              headers={"Authorization": f"Bearer {access_tok}"},
+          )
+          live = json.loads(urllib.request.urlopen(req, timeout=15).read().decode("utf-8"))
+          local = json.load(open("firebase/database.rules.json", "r", encoding="utf-8"))
+          assert json.dumps(live) == json.dumps(local), "Live RTDB rules do not match repository rules!"
+          print("VERIFIED: Live RTDB rules on Firebase match firebase/database.rules.json 100%!")
+          PY
+
+      - name: Cleanup temporary credentials
+        if: always()
+        run: rm -f /tmp/sa.json /tmp/sa_key.pem /tmp/firebase.json /tmp/proj_id.txt
