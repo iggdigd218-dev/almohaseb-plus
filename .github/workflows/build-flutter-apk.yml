@@ -8,8 +8,14 @@ name: Build Flutter Android APK
 on:
   push:
     branches: [ main ]
+    paths-ignore:
+      - 'firebase/**'
+      - '.github/workflows/deploy-rtdb-rules.yml'
   pull_request:
     branches: [ main ]
+    paths-ignore:
+      - 'firebase/**'
+      - '.github/workflows/deploy-rtdb-rules.yml'
   workflow_dispatch:
 
 permissions:
@@ -18,6 +24,7 @@ permissions:
 jobs:
   build:
     name: Build Flutter Release APK (arm64)
+    if: ${{ !contains(github.event.pull_request.title, '[no-build]') && !contains(github.event.head_commit.message, '[no-build]') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -231,7 +238,7 @@ jobs:
   publish:
     name: Publish APK to latest release
     needs: build
-    if: github.ref == 'refs/heads/main'
+    if: ${{ github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[no-build]') }}
     runs-on: ubuntu-latest
     concurrency:
       group: publish-latest-release
