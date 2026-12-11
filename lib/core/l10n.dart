@@ -267,6 +267,7 @@ class AppLocalizations {
     'تصفية وفرز': 'Filter & Sort',
     'تصفية وعرض': 'Filter & View',
     'إجمالي المبيعات': 'Total Sales',
+    'صافي المبيعات': 'Net Sales',
     'إجمالي مبيعاتك اليومية': 'Your Daily Sales Total',
     'إجمالي المستحق لنا': 'Total Receivable',
     'إجمالي المستحق علينا': 'Total Payable',

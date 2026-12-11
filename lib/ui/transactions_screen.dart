@@ -1186,7 +1186,7 @@ class _TxCard extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.image_outlined),
                 title: const Text('صورة الإيصال'),
-                subtitle: const Text('معاينة وإعادة التوليد'),
+                subtitle: const Text('معاينة الإيصال'),
                 onTap: () => Navigator.pop(context, 'image'),
               ),
             if (canDeleteTx)

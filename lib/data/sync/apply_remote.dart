@@ -2264,6 +2264,59 @@ extension ApplyRemoteOp on Repo {
     return true;
   }
 
+  static bool _isReceiptImageOnlyTxUpdate(
+    SyncOperation op,
+    Map<String, Object?> row,
+    List<Map<String, Object?>> existing,
+  ) {
+    if (op.entityType != EntityKind.tx || op.opType != OpKind.update) {
+      return false;
+    }
+    if (op.payload['__receipt_image_only'] == true) {
+      return true;
+    }
+    if (existing.isEmpty) return false;
+    if (op.payload['items'] != null) return false;
+    final hasImageTouch = row.containsKey('image') ||
+        row.containsKey('attachment_hash');
+    if (!hasImageTouch) return false;
+    final prev = existing.first;
+    const protectedCols = <String>[
+      'amount',
+      'currency',
+      'type',
+      'account_id',
+      'from_id',
+      'to_id',
+      'rate',
+      'sign',
+      'description',
+      'reference',
+      'notes',
+      'category',
+      'status',
+      'doc_kind',
+      'date',
+      'deleted_at',
+      'original_tx_id',
+      'shift_id',
+    ];
+    for (final col in protectedCols) {
+      if (!row.containsKey(col)) continue;
+      final a = row[col];
+      final b = prev[col];
+      if (a == null && b == null) continue;
+      if (a is num && b is num) {
+        if ((a.toDouble() - b.toDouble()).abs() > 1e-6) return false;
+        continue;
+      }
+      if ('${a ?? ''}'.trim() != '${b ?? ''}'.trim()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /// إشعارات تفاضلية حسب الدور ومسؤولية الجهاز:
   /// - تقمع العمليات التاريخية أثناء الانضمام أو التأسيس لمنع طوفان الإشعارات.
   /// - المدير يرى كافة عمليات الأجهزة (ودفع خارجي للعمليات المهمة أو كلها حسب إعداد «notify.ownerAllPeerOps»).
@@ -2416,6 +2469,12 @@ extension ApplyRemoteOp on Repo {
             }
           }
         }
+        return;
+      }
+
+      // استثناء تحديث/توليد صورة الإيصال من إشعارات «تعديل بيانات العملية المالية»
+      // حتى لا يصل للمدير تنبيه كاذب عند معاينة أو إعادة توليد صورة الإيصال فقط.
+      if (_isReceiptImageOnlyTxUpdate(op, row, existing)) {
         return;
       }
 

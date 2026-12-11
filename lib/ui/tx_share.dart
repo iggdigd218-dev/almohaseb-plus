@@ -24,8 +24,9 @@ import 'widgets.dart';
 enum TxShareOutcome { skipped, opened, failed }
 
 class TxShare {
-  /// يولّد الصورة ويحفظ مسارها في العملية، ويعيد المسار.
-  static Future<String> generate({
+  /// يولّد صورة الإيصال محلياً (للقراءة فقط) دون أي تعديل على سجل العملية
+  /// في قاعدة البيانات أو تسجيل أي عملية مزامنة.
+  static Future<String> renderReceiptFile({
     required Repo repo,
     required Tx tx,
     required Account? account,
@@ -48,7 +49,7 @@ class TxShare {
       }
     }
 
-    final path = await buildReceiptImage(
+    return buildReceiptImage(
       ReceiptData.fromTx(
         tx: tx,
         account: account,
@@ -58,7 +59,19 @@ class TxShare {
         items: items,
       ),
     );
+  }
 
+  /// يعيد توليد صورة الإيصال ويحفظ مسارها في العملية (عند الطلب الصريح فقط).
+  static Future<String> generate({
+    required Repo repo,
+    required Tx tx,
+    required Account? account,
+  }) async {
+    final path = await renderReceiptFile(
+      repo: repo,
+      tx: tx,
+      account: account,
+    );
     if (tx.id != null) {
       await repo.updateTxImage(tx.id!, path);
     }
@@ -282,7 +295,7 @@ class TxShare {
     late final String path;
     try {
       text = await caption(repo: repo, tx: tx, account: acc);
-      path = await generate(repo: repo, tx: tx, account: acc);
+      path = await renderReceiptFile(repo: repo, tx: tx, account: acc);
     } catch (e) {
       if (context.mounted) {
         showSnack(context, 'تعذّر تجهيز بيانات المشاركة: $e', error: true);
@@ -410,7 +423,7 @@ class TxShare {
             tx.image.isEmpty ||
             !MediaPaths.exists(tx.image)) {
           unawaited(
-            generate(
+            renderReceiptFile(
               repo: repo,
               tx: tx,
               account: acc,
@@ -439,11 +452,11 @@ class TxShare {
     String path;
     try {
       if (needsFreshReceipt) {
-        path = await generate(repo: repo, tx: tx, account: acc);
+        path = await renderReceiptFile(repo: repo, tx: tx, account: acc);
       } else if (tx.image.isNotEmpty && MediaPaths.exists(tx.image)) {
         path = MediaPaths.toAbsolute(tx.image);
       } else {
-        path = await generate(repo: repo, tx: tx, account: acc);
+        path = await renderReceiptFile(repo: repo, tx: tx, account: acc);
       }
     } catch (_) {
       if (context.mounted) {
@@ -708,8 +721,10 @@ Future<void> showReceiptPreview(
   final needsFreshReceipt =
       tx.type == OpType.debit || itemLines.isNotEmpty || hasLogo;
   try {
+    // وضع القراءة فقط: نعرض الصورة الموجودة أو نرسم نسخة معاينة مؤقتة
+    // دون أي تعديل على سجل العملية في قاعدة البيانات أو إطلاق تحديث للسحابة.
     if (path.isEmpty || !File(path).existsSync() || needsFreshReceipt) {
-      path = await TxShare.generate(repo: repo, tx: tx, account: acc);
+      path = await TxShare.renderReceiptFile(repo: repo, tx: tx, account: acc);
     }
   } catch (e) {
     if (context.mounted) {
@@ -719,103 +734,140 @@ Future<void> showReceiptPreview(
   }
   if (!context.mounted) return;
 
+  var currentPath = path;
+  var regenerating = false;
+
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (_) => Consumer(
-      builder: (sheetCtx, sheetRef, _) => DraggableScrollableSheet(
-        initialChildSize: .85,
-        expand: false,
-        builder: (ctx, controller) => Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 8, 6),
-              child: Row(
-                children: [
-                  Icon(Icons.image_outlined, color: AppColors.primaryOf(ctx)),
-                  const SizedBox(width: 8),
-                  Text(
-                    'إيصال العملية',
-                    style: Theme.of(ctx).textTheme.titleMedium,
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: SingleChildScrollView(
-                controller: controller,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  // (PR-8) جودة عالية للمعاينة — الدقة الكاملة تبقى للمشاركة.
-                  child: Image.file(
-                    File(path),
-                    filterQuality: FilterQuality.high,
-                  ),
-                ),
-              ),
-            ),
-            SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
+      builder: (sheetCtx, sheetRef, _) => StatefulBuilder(
+        builder: (ctx, setSheetState) => DraggableScrollableSheet(
+          initialChildSize: .85,
+          expand: false,
+          builder: (_, controller) => Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 8, 6),
                 child: Row(
                   children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          Navigator.pop(ctx);
-                          try {
-                            await TxShare.generate(
-                              repo: repo,
-                              tx: tx,
-                              account: acc,
-                            );
-                            if (context.mounted) {
-                              TxShare._safeBump(context, sheetRef);
-                              showSnack(context, 'أُعيد توليد الصورة');
-                            }
-                          } catch (e) {
-                            if (context.mounted) {
-                              showSnack(
-                                context,
-                                'تعذّرت إعادة توليد الصورة: $e',
-                                error: true,
-                              );
-                            }
-                          }
-                        },
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('إعادة التوليد'),
-                      ),
+                    Icon(Icons.image_outlined, color: AppColors.primaryOf(ctx)),
+                    const SizedBox(width: 8),
+                    Text(
+                      'إيصال العملية',
+                      style: Theme.of(ctx).textTheme.titleMedium,
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: () async {
-                          await TxShare.shareViaSystemSheet(
-                            sheetCtx,
-                            sheetRef,
-                            tx: tx.copyWith(image: path),
-                            account: acc,
-                          );
-                          if (ctx.mounted) {
-                            Navigator.pop(ctx);
-                          }
-                        },
-                        icon: const Icon(Icons.share_outlined),
-                        label: const Text('مشاركة السند'),
-                      ),
+                    const Spacer(),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close),
                     ),
                   ],
                 ),
               ),
-            ),
-          ],
+              Expanded(
+                child: SingleChildScrollView(
+                  controller: controller,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    // (PR-8) جودة عالية للمعاينة — الدقة الكاملة تبقى للمشاركة.
+                    child: Image.file(
+                      File(currentPath),
+                      key: ValueKey(currentPath),
+                      filterQuality: FilterQuality.high,
+                    ),
+                  ),
+                ),
+              ),
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: regenerating
+                              ? null
+                              : () async {
+                                  setSheetState(() => regenerating = true);
+                                  try {
+                                    final canPersist = !repo.isVisitMode &&
+                                        await repo.can('edit_tx');
+                                    final freshPath = canPersist
+                                        ? await TxShare.generate(
+                                            repo: repo,
+                                            tx: tx,
+                                            account: acc,
+                                          )
+                                        : await TxShare.renderReceiptFile(
+                                            repo: repo,
+                                            tx: tx,
+                                            account: acc,
+                                          );
+                                    if (ctx.mounted) {
+                                      setSheetState(() {
+                                        currentPath = freshPath;
+                                        regenerating = false;
+                                      });
+                                    }
+                                    if (context.mounted) {
+                                      if (canPersist) {
+                                        TxShare._safeBump(context, sheetRef);
+                                      }
+                                      showSnack(context, 'أُعيد توليد الصورة');
+                                    }
+                                  } catch (e) {
+                                    if (ctx.mounted) {
+                                      setSheetState(() => regenerating = false);
+                                    }
+                                    if (context.mounted) {
+                                      showSnack(
+                                        context,
+                                        'تعذّرت إعادة توليد الصورة: $e',
+                                        error: true,
+                                      );
+                                    }
+                                  }
+                                },
+                          icon: regenerating
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.refresh),
+                          label: Text(
+                            regenerating ? 'جارٍ التوليد…' : 'إعادة التوليد',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: regenerating
+                              ? null
+                              : () async {
+                                  await TxShare.shareViaSystemSheet(
+                                    sheetCtx,
+                                    sheetRef,
+                                    tx: tx.copyWith(image: currentPath),
+                                    account: acc,
+                                  );
+                                  if (ctx.mounted) {
+                                    Navigator.pop(ctx);
+                                  }
+                                },
+                          icon: const Icon(Icons.share_outlined),
+                          label: const Text('مشاركة السند'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     ),

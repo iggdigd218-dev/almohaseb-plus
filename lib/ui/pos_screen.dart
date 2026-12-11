@@ -17,6 +17,7 @@ import '../core/item_search.dart';
 import '../core/icon_catalog.dart';
 import '../core/l10n.dart';
 import '../core/models.dart';
+import '../core/sales_return_math.dart';
 import '../core/thermal_invoice_doc.dart';
 import '../core/shell_nav.dart';
 import '../core/sfx.dart';
@@ -6615,11 +6616,13 @@ class _PosHistoryTabState extends ConsumerState<_PosHistoryTab> {
 class _ReturnLineState {
   final InvoiceLine originalLine;
   final double previouslyReturned;
+  final double discountRatio;
   double returnQty;
 
   _ReturnLineState({
     required this.originalLine,
     required this.previouslyReturned,
+    this.discountRatio = 1.0,
     required this.returnQty,
   });
 
@@ -6628,9 +6631,11 @@ class _ReturnLineState {
     return rem > 0 ? rem : 0;
   }
 
-  double get unitNetPrice => originalLine.quantity > 0
+  double get unitRawPrice => originalLine.quantity > 0
       ? originalLine.total / originalLine.quantity
       : originalLine.unitPrice;
+
+  double get unitNetPrice => unitRawPrice * discountRatio;
 
   double get returnSubtotal => returnQty * unitNetPrice;
 }
@@ -6648,10 +6653,15 @@ class _SalesReturnSheet extends ConsumerStatefulWidget {
 
 class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
   final List<_ReturnLineState> _lines = [];
+  List<InvoiceLine> _origItems = const [];
   final TextEditingController _reasonCtrl = TextEditingController();
   bool _loading = true;
   bool _submitting = false;
   late bool _refundCash;
+  double _discountRatio = 1.0;
+  double _origGrossTotal = 0.0;
+  double _prevReturnedAmount = 0.0;
+  int _curDecimals = 0;
 
   @override
   void initState() {
@@ -6673,13 +6683,33 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
       final id = widget.tx.id!;
       final items = await repo.transactionItems(id);
       final prevMap = await repo.returnedQuantitiesForInvoice(id);
+      final prevAmount = await repo.returnedAmountForInvoice(id);
+      final curs = await repo.currencies();
+      final curDec = curs
+          .firstWhere(
+            (c) => c.code == widget.tx.currency,
+            orElse: () => kDefaultCurrencies.first,
+          )
+          .decimal;
+      final grossTotal = items.fold<double>(0.0, (s, l) => s + l.total);
+      final ratio = SalesReturnMath.invoiceNetRatio(
+        invoiceNetAmount: widget.tx.amount,
+        originalLines: items,
+      );
       if (!mounted) return;
       setState(() {
+        _origItems = items;
+        _origGrossTotal = grossTotal;
+        _discountRatio = ratio;
+        _prevReturnedAmount = prevAmount;
+        _curDecimals = curDec;
         _lines.clear();
         if (items.isEmpty) {
           // في حال كانت الفاتورة مسجلة بدون تفصيل أسطر، ننشئ سطراً يمثل إجمالي الفاتورة
           final key = 'name:${widget.tx.description.trim().toLowerCase()}';
           final prev = prevMap[key] ?? 0;
+          final remainingNet =
+              (widget.tx.amount - prevAmount).clamp(0.0, widget.tx.amount);
           _lines.add(
             _ReturnLineState(
               originalLine: InvoiceLine(
@@ -6689,8 +6719,8 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
                 quantity: 1,
                 unitPrice: widget.tx.amount,
               ),
-              previouslyReturned: prev,
-              returnQty: prev < 1 ? 1 - prev : 0,
+              previouslyReturned: prev > 0 ? prev : (remainingNet <= 0 ? 1 : 0),
+              returnQty: remainingNet > 1e-6 && prev < 1 ? 1 - prev : 0,
             ),
           );
         } else {
@@ -6707,6 +6737,7 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
               _ReturnLineState(
                 originalLine: l,
                 previouslyReturned: prev,
+                discountRatio: ratio,
                 returnQty: rem, // افتراضياً محدد للإرجاع السريع مع إمكانية التعديل
               ),
             );
@@ -6721,11 +6752,55 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
     }
   }
 
-  double get _totalReturnAmount =>
-      _lines.fold<double>(0, (s, l) => s + l.returnSubtotal);
+  double get _remainingReturnableAmount => Fmt.roundMoney(
+        (widget.tx.amount - _prevReturnedAmount).clamp(0.0, double.infinity),
+        _curDecimals,
+      );
+
+  bool get _hasInvoiceDiscount =>
+      _discountRatio < 1.0 - 1e-6 && _origGrossTotal > widget.tx.amount + 1e-6;
+
+  bool get _isReturningAllRemaining {
+    final returnable = _lines.where((l) => l.maxReturnable > 1e-6).toList();
+    if (returnable.isEmpty) return false;
+    return returnable.every(
+      (l) => (l.returnQty - l.maxReturnable).abs() <= 1e-6,
+    );
+  }
+
+  double get _totalReturnAmount {
+    final chosen = _lines
+        .where((l) => l.returnQty > 0 && l.returnQty <= l.maxReturnable + 1e-6)
+        .map(
+          (l) => InvoiceLine(
+            itemId: l.originalLine.itemId,
+            name: l.originalLine.name,
+            unit: l.originalLine.unit,
+            unitFactor: l.originalLine.normalizedUnitFactor,
+            quantity: l.returnQty,
+            unitPrice: l.unitNetPrice,
+          ),
+        )
+        .toList();
+    if (chosen.isEmpty) return 0.0;
+    if (_origItems.isEmpty) {
+      final raw = chosen.fold<double>(0.0, (s, l) => s + l.total);
+      return Fmt.roundMoney(raw, _curDecimals)
+          .clamp(0.0, _remainingReturnableAmount);
+    }
+    return SalesReturnMath.resolve(
+      invoiceNetAmount: widget.tx.amount,
+      prevReturnedAmount: _prevReturnedAmount,
+      originalLines: _origItems,
+      requestedLines: chosen,
+      decimals: _curDecimals,
+      isReturningAllRemaining: _isReturningAllRemaining,
+    ).returnAmount.clamp(0.0, _remainingReturnableAmount);
+  }
 
   bool get _hasReturnableItems =>
-      _lines.any((l) => l.maxReturnable > 0);
+      _lines.any((l) => l.maxReturnable > 0) &&
+      _remainingReturnableAmount > 1e-6;
 
   Future<void> _submitReturn() async {
     final chosen = _lines
@@ -6857,6 +6932,48 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
               ),
             )
           else ...[
+            if (_hasInvoiceDiscount || _prevReturnedAmount > 0)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD97706).withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: const Color(0xFFD97706).withValues(alpha: 0.30),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (_hasInvoiceDiscount)
+                      Text(
+                        'صافي الفاتورة بعد الخصم: ${Fmt.money(widget.tx.amount, _curDecimals)} ${widget.tx.currency} '
+                        '(خصم ${Fmt.money(_origGrossTotal - widget.tx.amount, _curDecimals)}) — تُحتسب المرتجعات بصافي السعر بعد الخصم',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    if (_prevReturnedAmount > 0)
+                      Padding(
+                        padding: EdgeInsets.only(top: _hasInvoiceDiscount ? 2 : 0),
+                        child: Text(
+                          'مرتجعات سابقة: ${Fmt.money(_prevReturnedAmount, _curDecimals)} ${widget.tx.currency} • '
+                          'المتبقي القابل للإرجاع: ${Fmt.money(_remainingReturnableAmount, _curDecimals)} ${widget.tx.currency}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.text2Of(context),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             // أزرار سريعة: إرجاع الفاتورة بالكامل / تصفير التحديد
             Row(
               children: [
@@ -6950,7 +7067,7 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
                               Text(
                                 'المباع: ${Fmt.qty(l.originalLine.quantity)} ${l.originalLine.unit}'
                                 '${l.previouslyReturned > 0 ? ' • مرتجع سابق: ${Fmt.qty(l.previouslyReturned)}' : ''}'
-                                ' • سعر الوحدة: ${Fmt.money(l.unitNetPrice)} ${widget.tx.currency}',
+                                ' • صافي الوحدة: ${Fmt.money(l.unitNetPrice, _curDecimals)} ${widget.tx.currency}',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   color: AppColors.text2Of(context),
@@ -7093,7 +7210,7 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
                           ),
                         ),
                         Text(
-                          '${Fmt.money(_totalReturnAmount)} ${widget.tx.currency}',
+                          '${Fmt.money(_totalReturnAmount, _curDecimals)} ${widget.tx.currency}',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w900,
