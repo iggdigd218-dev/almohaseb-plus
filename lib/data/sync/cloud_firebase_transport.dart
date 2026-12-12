@@ -680,6 +680,22 @@ class CloudFirebaseTransport implements SyncTransport {
       final stPull = await repo.settings();
       final joinedAtMs =
           int.tryParse((stPull['sync.joinedAtMs'] ?? '').trim()) ?? 0;
+      var deviceCreatedAtMs = 0;
+      if (joinedAtMs == 0) {
+        try {
+          final devRow = await db.query(
+            'devices',
+            columns: ['created_at'],
+            where: 'id = ?',
+            whereArgs: [ourId],
+            limit: 1,
+          );
+          if (devRow.isNotEmpty) {
+            final cIso = '${devRow.first['created_at'] ?? ''}'.trim();
+            deviceCreatedAtMs = DateTime.tryParse(cIso)?.millisecondsSinceEpoch ?? 0;
+          }
+        } catch (_) {}
+      }
 
       int opTimeMs(SyncOperation op, [Map<dynamic, dynamic>? rawMap]) {
         final candidates = <Object?>[
@@ -800,11 +816,14 @@ class CloudFirebaseTransport implements SyncTransport {
                       op.entityId == 'deviceRevoked:$ourId') &&
                   op.deviceId != ourId) {
                 final opMs = opTimeMs(op, v);
-                // حماية حاسمة لإعادة الانضمام بعد الطرد: أي عملية طرد/حظر تاريخية في /operations
-                // أقدم من (أو متزامنة مع) طابع آخر انضمام معتمد (sync.joinedAtMs) هي أثر منتهٍ يُتجاهل تماماً.
-                if (joinedAtMs > 0 && (opMs == 0 || opMs <= joinedAtMs + 10000)) {
-                  // تجاهل أثر الطرد القديم
-                } else {
+                // حماية حاسمة لإعادة الانضمام والأجهزة القديمة (joinedAtMs==0):
+                // نتجاهل العمليات الأقدم من الانضمام المعتمد أو الأقدم من إنشاء صف الجهاز.
+                final isBeforeJoin = joinedAtMs > 0
+                    ? (opMs == 0 || opMs <= joinedAtMs + 10000)
+                    : (deviceCreatedAtMs > 0 &&
+                        opMs > 0 &&
+                        opMs < deviceCreatedAtMs - 60000);
+                if (!isBeforeJoin) {
                   pendingSelfRevokeOps.add(op);
                 }
               }
@@ -846,8 +865,9 @@ class CloudFirebaseTransport implements SyncTransport {
       if (pendingSelfRevokeOps.isNotEmpty) {
         for (final op in pendingSelfRevokeOps) {
           // التحقق المزدوج: إذا كان الجهاز معتمداً ونشطاً حالياً في الروستر السحابي
-          // ولا توجد عليه شاهدة طرد أحدث من انضمامه، لا يطرد نفسه بسبب عملية قديمة في /operations.
-          if (joinedAtMs > 0 && backendUrl.trim().isNotEmpty) {
+          // ولا توجد عليه شاهدة طرد أحدث من انضمامه (حتى لو joinedAtMs == 0)،
+          // لا يطرد نفسه بسبب عملية قديمة عالقة في /operations.
+          if (backendUrl.trim().isNotEmpty) {
             final stillActiveInRoster = await CloudJoin.isDeviceApprovedInRoster(
               backendUrl: backendUrl,
               workspaceId: workspaceId,
@@ -857,7 +877,7 @@ class CloudFirebaseTransport implements SyncTransport {
               backendUrl: backendUrl,
               workspaceId: workspaceId,
               deviceId: ourId,
-              joinedAtMs: joinedAtMs,
+              joinedAtMs: joinedAtMs > 0 ? joinedAtMs : null,
             );
             if (stillActiveInRoster && !evictedInCloud) {
               continue;
@@ -928,8 +948,13 @@ class CloudFirebaseTransport implements SyncTransport {
               targetDevId == ourId;
           if (isRevokedOrDeleted) {
             final opMs = opTimeMs(op);
-            if (joinedAtMs > 0 && (opMs == 0 || opMs <= joinedAtMs + 10000)) {
-              // عملية حذف مستخدم/طرد تاريخية سابقة لإعادة الانضمام المعتمد — نتجاهلها ونحمي المستخدم المحلي
+            final isBeforeJoin = joinedAtMs > 0
+                ? (opMs == 0 || opMs <= joinedAtMs + 10000)
+                : (deviceCreatedAtMs > 0 &&
+                    opMs > 0 &&
+                    opMs < deviceCreatedAtMs - 60000);
+            if (isBeforeJoin) {
+              // عملية حذف مستخدم/طرد تاريخية سابقة للانضمام — نتجاهلها ونحمي المستخدم المحلي
               if (myUid != null) {
                 await db.update(
                   'users',
@@ -940,7 +965,7 @@ class CloudFirebaseTransport implements SyncTransport {
               }
               continue;
             }
-            if (joinedAtMs > 0 && backendUrl.trim().isNotEmpty) {
+            if (backendUrl.trim().isNotEmpty) {
               final stillActiveInRoster =
                   await CloudJoin.isDeviceApprovedInRoster(
                 backendUrl: backendUrl,
@@ -951,7 +976,7 @@ class CloudFirebaseTransport implements SyncTransport {
                 backendUrl: backendUrl,
                 workspaceId: workspaceId,
                 deviceId: ourId,
-                joinedAtMs: joinedAtMs,
+                joinedAtMs: joinedAtMs > 0 ? joinedAtMs : null,
               );
               if (stillActiveInRoster && !evictedInCloud) {
                 if (myUid != null) {

@@ -615,6 +615,25 @@ class Repo {
     return false;
   }
 
+  /// يتحقق من الطرد النهائي الحقيقي فقط (selfRevoked=1 أو workspaceStatus=expelled)
+  /// دون الحظر المؤقت (revoked) الذي يُبقي البيانات ويوقف المزامنة فقط.
+  Future<bool> isWorkspacePermanentlyExpelled() async {
+    try {
+      final db = await _db;
+      final rows = await db.query(
+        'sync_meta',
+        where: "key IN ('selfRevoked', 'workspaceStatus')",
+      );
+      for (final r in rows) {
+        final k = '${r['key'] ?? ''}';
+        final v = '${r['value'] ?? ''}'.trim();
+        if (k == 'selfRevoked' && v == '1') return true;
+        if (k == 'workspaceStatus' && v == 'expelled') return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   Future<bool> checkAndAutoPromoteManager() async {
     try {
       if (await isWorkspaceExpelledOrRevoked()) {
@@ -7752,6 +7771,30 @@ class Repo {
     final revoked = '${me['revoked_at'] ?? ''}'.trim();
     final unpaired = ((me['is_paired'] as int?) ?? 1) == 0;
     return expelled.isNotEmpty || revoked.isNotEmpty || unpaired;
+  }
+
+  /// يتحقق من الطرد النهائي فقط (selfRevoked=1 أو expelled_at) المستخدم لإخراج
+  /// العضو وإعادته إلى شاشة البداية، بينما يوقف الحظر المؤقت (revoked_at) المزامنة فقط.
+  Future<bool> amIPermanentlyExpelled() async {
+    final mode = await workspaceMode();
+    if (mode != 'member') return false;
+    try {
+      final db = await _db;
+      final meta = await db.query(
+        'sync_meta',
+        where: "key = 'selfRevoked'",
+        limit: 1,
+      );
+      if (meta.isNotEmpty && '${meta.first['value'] ?? ''}'.trim() == '1') {
+        return true;
+      }
+    } catch (_) {}
+    if (_deviceId == null) return false;
+    final me = await ownDeviceRow();
+    if (me == null) return false;
+    if ((me['is_owner'] ?? 0) == 1) return false;
+    final expelled = '${me['expelled_at'] ?? ''}'.trim();
+    return expelled.isNotEmpty;
   }
 
   // ==================== الدردشة ====================

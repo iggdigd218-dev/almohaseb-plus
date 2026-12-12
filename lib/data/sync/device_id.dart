@@ -23,6 +23,8 @@ const _hwFingerprintKey = 'sync.hwFingerprint';
 const String kPersistentDeviceIdPrefKey = 'nexora.persistent.device_id.v1';
 const String kPersistentHwFingerprintPrefKey =
     'nexora.persistent.hw_fingerprint_raw.v1';
+const String kPersistentInstallSaltPrefKey =
+    'nexora.persistent.install_id.v2';
 
 /// يولّد سلسلة عشوائية من 8 أحرف من قاعدة Base32 مبسطة.
 String generateDeviceCode([int len = 8]) {
@@ -46,6 +48,7 @@ String _hashToCode(String input, [int len = 12]) {
 String? Function()? debugHardwareFingerprintOverride;
 
 String? _cachedHardwareFingerprintRaw;
+String? _cachedInstallSalt;
 
 /// يجمع معرفات العتاد الثابتة للمنصة الحالية عبر device_info_plus.
 /// يعيد null إن تعذر الجمع (بيئة اختبار VM بلا plugin) — عندها نتراجع
@@ -70,13 +73,33 @@ Future<String?> hardwareFingerprintRaw() async {
       //  • مقدمة a.fingerprint الثابتة (brand/product/device قبل «:»).
       //  • hardware + model + board: صفات لوحة وعتاد مصنعية لا تتبدل.
       final dataMap = a.data;
-      final androidId =
-          '${dataMap['androidId'] ?? dataMap['id'] ?? a.id}'.trim();
+      final rawAndroidId = '${dataMap['androidId'] ?? ''}'.trim();
       final fpRaw = a.fingerprint;
       final fpStable =
           fpRaw.contains(':') ? fpRaw.substring(0, fpRaw.indexOf(':')) : fpRaw;
+      String androidUnique;
+      if (rawAndroidId.isNotEmpty) {
+        androidUnique = rawAndroidId;
+      } else {
+        // device_info_plus v11+ لم يعد يمرّر ANDROID_ID؛ استخدام Build.ID المشترك
+        // يطابق جميع هواتف نفس الطراز فيُنتج تصادم بصمة وطرداً متبادلاً.
+        // نولّد ملح تثبيت فريد ومستديم لكل تثبيت فعلي على أندرويد.
+        var installSalt = '';
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          installSalt =
+              (prefs.getString(kPersistentInstallSaltPrefKey) ?? '').trim();
+          if (installSalt.isEmpty) {
+            installSalt = generateDeviceCode(16);
+            await prefs.setString(kPersistentInstallSaltPrefKey, installSalt);
+          }
+        } catch (_) {
+          installSalt = _cachedInstallSalt ??= generateDeviceCode(16);
+        }
+        androidUnique = 'inst:$installSalt';
+      }
       final parts = [
-        androidId.isNotEmpty ? androidId : a.id,
+        androidUnique,
         fpStable,
         a.hardware,
         a.model,

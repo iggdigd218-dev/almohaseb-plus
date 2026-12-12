@@ -218,15 +218,16 @@ class CloudControlService {
       final fpHash = await ensureHardwareFingerprintHash(repo);
       final base = backendUrl.replaceAll(RegExp(r'/+$'), '');
       final encWs = Uri.encodeComponent(wsId);
+      final isOwnerRole = await repo.isWorkspaceOwner();
+      final myUserUid = (st['account.uid'] ?? '').toString().trim();
       final memberEmail =
           (st['account.email'] ?? st['email'] ?? '').toString().trim().toLowerCase();
       final memberPhone = (st['phone'] ?? st['whatsapp'] ?? '')
           .toString()
           .replaceAll(RegExp(r'[^0-9]'), '');
 
-      // ربط هوية الجهاز داخل المنشأة بالبريد الإلكتروني للعضو المسجل (Email) مع رقم الجوال وبصمة العتاد:
-      // إذا كان هناك جهاز مسجل بنفس البريد الإلكتروني للمستخدم أو البصمة، يُعاد استخدام نفس الـ deviceId
-      // المسجل مسبقاً ولا يُنشأ جهاز جديد في الروستر/الأجهزة، بل يتم فقط تحديث حقل last_seen.
+      // مطابقة آمنة لهوية الجهاز داخل المنشأة: تمنع تصادم الأعضاء عبر البريد المشترك
+      // أو البصمة وتقصر حذف التكرارات المؤكدة على المالك فقط دون المساس بأي مالك/عضو آخر.
       bool alreadyRegisteredInWorkspace = false;
       try {
         final existingDevices =
@@ -243,6 +244,18 @@ class CloudControlService {
                 '${v['deviceId'] ?? v['device_id'] ?? v['id'] ?? entry.key}'
                     .trim();
             if (candId.isEmpty) continue;
+            final candIsOwner = v['is_owner'] == 1 ||
+                v['is_owner'] == true ||
+                '${v['is_owner'] ?? 0}' == '1' ||
+                '${v['role'] ?? ''}' == 'owner';
+            if (!isOwnerRole && candIsOwner) continue;
+            final candUid = '${v['uid'] ?? ''}'.trim();
+            final differentAuthUid = myUserUid.isNotEmpty &&
+                !myUserUid.startsWith('email:') &&
+                candUid.isNotEmpty &&
+                !candUid.startsWith('email:') &&
+                candUid != myUserUid;
+            if (differentAuthUid) continue;
             final candFp =
                 '${v['fingerprint'] ?? v['hw_fingerprint'] ?? v['device_fingerprint'] ?? ''}'
                     .trim();
@@ -255,25 +268,25 @@ class CloudControlService {
             final hasDifferentFp = fpHash.isNotEmpty &&
                 candFp.isNotEmpty &&
                 candFp.toLowerCase() != fpHash.toLowerCase();
-            final sameEmail = !hasDifferentFp &&
+            final sameEmailAndPhone = !hasDifferentFp &&
                 memberEmail.isNotEmpty &&
-                candEmail.isNotEmpty &&
-                candEmail == memberEmail;
-            final sameEmailAndPhone = sameEmail &&
-                (memberPhone.isEmpty ||
-                    candPhone.isEmpty ||
-                    candPhone == memberPhone);
+                candEmail == memberEmail &&
+                memberPhone.isNotEmpty &&
+                candPhone == memberPhone;
             final sameFp = fpHash.isNotEmpty &&
                 candFp.isNotEmpty &&
                 candFp.toLowerCase() == fpHash.toLowerCase();
             final sameId = candId.toUpperCase() == devId.toUpperCase();
 
-            if (sameEmailAndPhone || sameEmail || sameFp || sameId) {
+            if (sameId || sameFp || sameEmailAndPhone) {
               alreadyRegisteredInWorkspace = true;
-              if (canonicalId == null) {
+              if (canonicalId == null || sameId) {
                 canonicalId = candId;
-              } else if (candId.toUpperCase() != canonicalId!.toUpperCase() &&
-                  (sameFp || sameId)) {
+              } else if (isOwnerRole &&
+                  !candIsOwner &&
+                  candId.toUpperCase() != canonicalId!.toUpperCase() &&
+                  sameFp &&
+                  candId.toUpperCase() != devId.toUpperCase()) {
                 _deleteUrl(
                     '$base/workspaces/$encWs/$subPath/${Uri.encodeComponent(candId)}.json');
               }
