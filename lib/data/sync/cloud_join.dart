@@ -2446,6 +2446,9 @@ class CloudJoin {
       await repo.setSetting('sync.joinedAtMs', '$effectiveJoinedAtMs');
     } catch (_) {}
     final encOurId = Uri.encodeComponent(ourId);
+    final activeMemberUid = FirebaseAuthRest.currentUid.trim().isNotEmpty
+        ? FirebaseAuthRest.currentUid.trim()
+        : '${latestRosterRec?['uid'] ?? ''}'.trim();
     // (PR-5) تحديث عقدة الجهاز السحابية بحالة نظيفة فور إتمام الربط
     // (قراءة ثم دمج حتى لا تُمحى بقية حقول العقدة).
     try {
@@ -2455,6 +2458,9 @@ class CloudJoin {
           : Map<String, Object?>.from(devNode);
       await _putJson('$root/devices/$encOurId.json', {
         ...devBase,
+        'id': ourId,
+        'deviceId': ourId,
+        if (activeMemberUid.isNotEmpty) 'uid': activeMemberUid,
         'status': 'active',
         'revoked': false,
         'revoked_at': '',
@@ -2483,9 +2489,6 @@ class CloudJoin {
           where: 'id = ?',
           whereArgs: [ourId],
         );
-        final activeMemberUid = FirebaseAuthRest.currentUid.trim().isNotEmpty
-            ? FirebaseAuthRest.currentUid.trim()
-            : '${latestRosterRec?['uid'] ?? ''}'.trim();
         await _putJson(
             '$root/roster/${Uri.encodeComponent(ourId)}.json',
             {
@@ -2511,6 +2514,26 @@ class CloudJoin {
               'user_permissions': memberPermStr,
             },
             timeout: const Duration(seconds: 20));
+        if (activeMemberUid.isNotEmpty &&
+            !activeMemberUid.startsWith('email:')) {
+          try {
+            final existingMem = await _getJson(
+                '$root/members/${Uri.encodeComponent(activeMemberUid)}.json');
+            if (existingMem == null) {
+              await _putJson(
+                '$root/members/${Uri.encodeComponent(activeMemberUid)}.json',
+                {
+                  'role': assignedRole.code,
+                  'uid': activeMemberUid,
+                  'deviceId': ourId,
+                  'joined_at': {'.sv': 'timestamp'},
+                },
+                timeout: const Duration(seconds: 15),
+                refreshOnReject: false,
+              );
+            }
+          } catch (_) {}
+        }
       } catch (_) {}
     }
 
@@ -2884,9 +2907,16 @@ class CloudJoin {
                   '${r['expelled_at'] ?? ''}'.trim().isNotEmpty ||
                   _isUnpairedValue(r['is_paired']) ||
                   '${r['status'] ?? ''}' == 'expelled';
-          if (!isOwner && remoteRevokedOrExpelled && joinedAtMs > 0) {
+          final pullEffJoinedMs = joinedAtMs > 0
+              ? joinedAtMs
+              : parseSyncMs(local['created_at']);
+          if (!isOwner && remoteRevokedOrExpelled && pullEffJoinedMs > 0) {
             final remEvictMs = extractEvictionTimeMs(r);
-            if (remEvictMs == 0 || remEvictMs <= joinedAtMs + 5000) {
+            final cutoff = joinedAtMs > 0
+                ? pullEffJoinedMs + 5000
+                : pullEffJoinedMs - 60000;
+            if ((joinedAtMs > 0 && remEvictMs == 0) ||
+                (remEvictMs > 0 && remEvictMs <= cutoff)) {
               // وسم طرد أقدم من انضمامنا المعتمد — لا نطرد أنفسنا
               remoteRevokedOrExpelled = false;
               continue;
@@ -3258,10 +3288,11 @@ class CloudJoin {
         if (devIdStr != ourId && coOwnerIds.contains(devIdStr)) continue;
         final upd = '${d['updated_at'] ?? ''}';
         final remoteEntry = remote?[devIdStr];
-        if (!canManage) {
-          // صمام أمان صارم للعضو (Heartbeat Guard): إذا كانت عقدته في السحابة موسومة بالإزالة أو الحظر أو غير مقترنة،
-          // أو إذا حذفها المدير من /roster (بينما عقدة المدير قائمة في السحابة) بعد انضمام العضو،
-          // يُحظر عليه إعادة رفع نفسه أو تحديث last_seen / last_sync في السحابة!
+        if (!canManage && devIdStr == ourId) {
+          final effJoinedAtMs =
+              joinedAtMs > 0 ? joinedAtMs : parseSyncMs(d['created_at']);
+          // صمام أمان للعضو (Heartbeat Guard): التحقق المباشر من العقدة وشاهدة الطرد
+          // قبل إيقاف المزامنة أو وسم الطرد — يمنع الخروج الجماعي عند غياب عابر في الدمج.
           if (remote != null && remote.isNotEmpty && remoteEntry == null) {
             final hasOwnerInRemote = remote.values.any((v) =>
                 v is Map &&
@@ -3269,27 +3300,52 @@ class CloudJoin {
                     v['is_owner'] == true ||
                     '${v['is_owner'] ?? 0}' == '1'));
             if (hasOwnerInRemote && lastPush.isNotEmpty) {
-              final nowIso = DateTime.now().toIso8601String();
+              Map<String, dynamic>? directRoster;
               try {
-                await db.update(
-                  'devices',
-                  {
-                    'is_paired': 0,
-                    'revoked_at': nowIso,
-                    'expelled_at': nowIso,
-                    'updated_at': nowIso,
-                  },
-                  where: 'id = ?',
-                  whereArgs: [devIdStr],
-                );
-                await db.insert(
-                  'sync_meta',
-                  {'key': 'selfRevoked', 'value': '1'},
-                  conflictAlgorithm: ConflictAlgorithm.replace,
-                );
-                changed = true;
+                directRoster = await _getJson(
+                    '$root/roster/${Uri.encodeComponent(devIdStr)}.json');
               } catch (_) {}
-              continue;
+              if (directRoster == null) {
+                final nowMs = DateTime.now().millisecondsSinceEpoch;
+                final withinJoinGrace = effJoinedAtMs > 0 &&
+                    (nowMs - effJoinedAtMs) < 60000;
+                if (!withinJoinGrace) {
+                  Map<String, dynamic>? evDirect;
+                  try {
+                    evDirect = await _getJson(
+                        '$root/evictions/${Uri.encodeComponent(devIdStr)}.json');
+                  } catch (_) {}
+                  final evDirectMs =
+                      evDirect == null ? 0 : extractEvictionTimeMs(evDirect);
+                  final hasFreshEviction = evDirect != null &&
+                      (effJoinedAtMs == 0 ||
+                          evDirectMs == 0 ||
+                          evDirectMs > effJoinedAtMs + 5000);
+                  final nowIso = DateTime.now().toIso8601String();
+                  try {
+                    await db.update(
+                      'devices',
+                      {
+                        'is_paired': 0,
+                        'revoked_at': nowIso,
+                        if (hasFreshEviction) 'expelled_at': nowIso,
+                        'updated_at': nowIso,
+                      },
+                      where: 'id = ?',
+                      whereArgs: [devIdStr],
+                    );
+                    if (hasFreshEviction) {
+                      await db.insert(
+                        'sync_meta',
+                        {'key': 'selfRevoked', 'value': '1'},
+                        conflictAlgorithm: ConflictAlgorithm.replace,
+                      );
+                    }
+                    changed = true;
+                  } catch (_) {}
+                  continue;
+                }
+              }
             }
           }
           if (remoteEntry is Map &&
@@ -3298,8 +3354,11 @@ class CloudJoin {
                   _isUnpairedValue(remoteEntry['is_paired']) ||
                   '${remoteEntry['status'] ?? ''}' == 'expelled')) {
             final remEvictMs = extractEvictionTimeMs(remoteEntry);
-            if (joinedAtMs == 0 ||
-                (remEvictMs > 0 && remEvictMs > joinedAtMs + 5000)) {
+            final cutoff = joinedAtMs > 0
+                ? effJoinedAtMs + 5000
+                : effJoinedAtMs - 60000;
+            if (effJoinedAtMs == 0 ||
+                (remEvictMs > 0 && remEvictMs > cutoff)) {
               continue;
             }
           }
@@ -3307,7 +3366,14 @@ class CloudJoin {
               '$root/evictions/${Uri.encodeComponent(devIdStr)}.json');
           if (evCheck != null) {
             final evMs = extractEvictionTimeMs(evCheck);
-            if (joinedAtMs > 0 && (evMs == 0 || evMs <= joinedAtMs + 5000)) {
+            final isStaleEv = effJoinedAtMs > 0 &&
+                ((joinedAtMs > 0 && evMs == 0) ||
+                    (evMs > 0 &&
+                        evMs <=
+                            (joinedAtMs > 0
+                                ? effJoinedAtMs + 5000
+                                : effJoinedAtMs - 60000)));
+            if (isStaleEv) {
               try {
                 final encDev = Uri.encodeComponent(devIdStr);
                 await _delete('$root/evictions/$encDev.json');
@@ -3461,12 +3527,37 @@ class CloudJoin {
           final nowMs = DateTime.now().millisecondsSinceEpoch;
           map['last_seen'] = nowMs;
           map['lastSeenAt'] = nowMs;
-          // تنظيف السجلات المكررة لنفس العتاد المادي فقط (sameFp) — مع الإبقاء التام على أجهزة المالك الأخرى المستقلة!
-          if (remote != null && myFp.isNotEmpty) {
+          // تنظيف السجلات المكررة لنفس العتاد المادي (يُسمح للمالك فقط، ولا يُحذف مالك أو حساب مختلف)
+          if (isOwner && remote != null && myFp.isNotEmpty) {
+            final myUserUid =
+                (stRoster['account.uid'] ?? stRoster['account.lastOwnerUid'] ?? '')
+                    .trim();
             for (final remEntry in remote.entries) {
               final remVal = remEntry.value;
               if (remVal is! Map) continue;
               final remId = '${remVal['id'] ?? remEntry.key}'.trim();
+              final remClaimsOwner = remVal['is_owner'] == 1 ||
+                  remVal['is_owner'] == true ||
+                  '${remVal['is_owner'] ?? 0}' == '1' ||
+                  '${remVal['role'] ?? ''}' == 'owner';
+              if (remClaimsOwner) continue;
+              final remUid = '${remVal['uid'] ?? ''}'.trim();
+              if (myUserUid.isNotEmpty &&
+                  !myUserUid.startsWith('email:') &&
+                  remUid.isNotEmpty &&
+                  !remUid.startsWith('email:') &&
+                  remUid != myUserUid) {
+                continue;
+              }
+              final remEmail =
+                  '${remVal['email'] ?? remVal['user_email'] ?? ''}'
+                      .trim()
+                      .toLowerCase();
+              if (selfEmail.isNotEmpty &&
+                  remEmail.isNotEmpty &&
+                  remEmail != selfEmail) {
+                continue;
+              }
               final remFp =
                   '${remVal['fingerprint'] ?? remVal['hw_fingerprint'] ?? ''}'
                       .trim();
@@ -4808,17 +4899,32 @@ class CloudJoin {
       uploadJoinSnapshotOnly(),
       writeRosterStrict(),
       if (memberUid.isNotEmpty)
-        _putJson(
-          '$root/members/${Uri.encodeComponent(memberUid)}.json',
-          {
+        () async {
+          final mUrl = '$root/members/${Uri.encodeComponent(memberUid)}.json';
+          final mBody = {
             'role': role.code,
             'uid': memberUid,
             'deviceId': deviceId,
             'joined_at': {'.sv': 'timestamp'},
-          },
-          timeout: const Duration(seconds: 15),
-          refreshOnReject: false,
-        ).catchError((_) {}),
+          };
+          try {
+            await _putJson(
+              mUrl,
+              mBody,
+              timeout: const Duration(seconds: 15),
+              refreshOnReject: false,
+            );
+          } catch (_) {
+            try {
+              await _putJson(
+                mUrl,
+                mBody,
+                timeout: const Duration(seconds: 15),
+                refreshOnReject: true,
+              );
+            } catch (_) {}
+          }
+        }(),
     ]);
 
     await writeApprovedSignal();
@@ -6160,17 +6266,15 @@ class CloudJoin {
 
       final checks = await Future.wait<Map<String, dynamic>?>([
         _getJson('$root/roster/$enc.json').catchError((_) => null),
-        _getJson('$root/devices/$enc.json').catchError((_) => null),
         _getJson('$root/joinRequests/$enc.json').catchError((_) => null),
         _getJson('$root/evictions/$enc.json').catchError((_) => null),
         _getJson('$root/logout_requests.json').catchError((_) => null),
       ]);
 
       final rosterEntry = checks[0];
-      final deviceEntry = checks[1];
-      final joinReq = checks[2];
-      final eviction = checks[3];
-      final logoutReqs = checks[4];
+      final joinReq = checks[1];
+      final eviction = checks[2];
+      final logoutReqs = checks[3];
 
       final remoteClaimsOwner = rosterEntry != null &&
           (rosterEntry['is_owner'] == 1 ||
@@ -6180,7 +6284,6 @@ class CloudJoin {
       if (remoteClaimsOwner) return false;
 
       final matchingLogoutIds = <String>[];
-      var logoutIsPlus = false;
       if (logoutReqs != null) {
         for (final e in logoutReqs.entries) {
           final v = e.value;
@@ -6189,9 +6292,6 @@ class CloudJoin {
           if (d.toLowerCase() == targetDevId.toLowerCase() ||
               d.toLowerCase() == localDevId.toLowerCase()) {
             matchingLogoutIds.add(e.key);
-            if ('${v['app_product'] ?? ''}' == 'almohaseb_plus') {
-              logoutIsPlus = true;
-            }
           }
         }
       }
@@ -6202,14 +6302,9 @@ class CloudJoin {
       final hasExplicitLeaveSignal =
           matchingLogoutIds.isNotEmpty || hasLeaveReq || hasEviction;
 
-      final isPlusTagged = rec.appProduct == 'almohaseb_plus' ||
-          logoutIsPlus ||
-          '${rosterEntry?['app_product'] ?? ''}' == 'almohaseb_plus' ||
-          '${deviceEntry?['app_product'] ?? ''}' == 'almohaseb_plus';
-
-      // إذا لم يكن هناك إشعار خروج صريح ولا وسم المحاسب بلاس، قد يكون الجهاز قادماً
-      // من تثبيت/ترحيل «المحاسب v2» — نتوقف حفاظاً على عضويته وبياناته.
-      if (!hasExplicitLeaveSignal && !isPlusTagged) {
+      // يُمنع حذف عقد العضو في السحابة دون إشارة خروج أو طرد صريحة
+      // لحماية الأعضاء الحاليين عند إعادة التثبيت أو فتح شاشة الترحيب عابراً.
+      if (!hasExplicitLeaveSignal) {
         return false;
       }
 

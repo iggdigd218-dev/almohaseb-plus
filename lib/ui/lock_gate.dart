@@ -100,10 +100,10 @@ class _LockGateState extends ConsumerState<LockGate>
     try {
       // نستخدم نفس الـ Repo المُهيّأ في main.dart عبر Riverpod — لا ننشئ اتصالاً جديدًا.
       final repo = ref.read(repoProvider);
-      if (await repo.amIExpelled()) {
+      if (await repo.amIPermanentlyExpelled()) {
         await repo.resetToStandaloneAfterExpulsion();
         expelled = true;
-      } else if (await repo.isWorkspaceExpelledOrRevoked()) {
+      } else if (await repo.isWorkspacePermanentlyExpelled()) {
         expelled = true;
       } else {
         final st = await repo.settings().timeout(const Duration(seconds: 4));

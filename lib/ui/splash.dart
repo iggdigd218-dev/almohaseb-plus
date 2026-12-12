@@ -52,14 +52,14 @@ class _SplashScreenState extends State<SplashScreen>
           final repo = container.read(repoProvider);
 
           // (حماية ضد المدير الشبح بعد الطرد) فحص الطرد أو الإلغاء قبل أي ترقية محلية
-          if (await repo.amIExpelled()) {
+          if (await repo.amIPermanentlyExpelled()) {
             await repo.resetToStandaloneAfterExpulsion();
             nextTarget = const OnboardingScreen(
               initialNotice: 'تم إلغاء الوصول / ارتباطك ملغى من قِبل المنشأة',
             );
             return;
           }
-          if (await repo.isWorkspaceExpelledOrRevoked()) {
+          if (await repo.isWorkspacePermanentlyExpelled()) {
             nextTarget = const OnboardingScreen(
               initialNotice: 'تم إلغاء الوصول / ارتباطك ملغى من قِبل المنشأة',
             );
