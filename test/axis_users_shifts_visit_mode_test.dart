@@ -1407,7 +1407,10 @@ void main() {
         await settle(tester);
 
         // محاولة الدخول في وضع الزيارة أو التبديل لحساب غير مؤمّن يجب أن تُرفض
-        await tester.tap(find.byKey(ValueKey('enter_visit_mode_$cashierNoPinId')));
+        final visitNoPin = find.byKey(ValueKey('enter_visit_mode_$cashierNoPinId'));
+        await tester.ensureVisible(visitNoPin);
+        await settle(tester);
+        await tester.tap(visitNoPin);
         await settle(tester);
         expect(repo.isVisitMode, isFalse);
         if (find.text('حسناً، فهمت').evaluate().isNotEmpty) {
@@ -1415,7 +1418,10 @@ void main() {
           await settle(tester);
         }
 
-        await tester.tap(find.byKey(ValueKey('switch_close_shift_$cashierNoPinId')));
+        final switchNoPin = find.byKey(ValueKey('switch_close_shift_$cashierNoPinId'));
+        await tester.ensureVisible(switchNoPin);
+        await settle(tester);
+        await tester.tap(switchNoPin);
         await settle(tester);
         expect(repo.isVisitMode, isFalse);
         if (find.text('حسناً، فهمت').evaluate().isNotEmpty) {
@@ -1432,7 +1438,10 @@ void main() {
         });
         await settle(tester);
 
-        await tester.tap(find.byKey(ValueKey('enter_visit_mode_$cashierWithPinId')));
+        final visitWithPin = find.byKey(ValueKey('enter_visit_mode_$cashierWithPinId'));
+        await tester.ensureVisible(visitWithPin);
+        await settle(tester);
+        await tester.tap(visitWithPin);
         await settle(tester);
         await tester.enterText(find.byType(TextField).last, '2468');
         await tester.tap(find.text('تأكيد'));
