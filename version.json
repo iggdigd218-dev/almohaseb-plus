@@ -1,10 +1,10 @@
 {
   "version": "3.98.92+407",
   "minSupported": "3.13.0",
-  "sha256": "34a2972854b0a23450df6aa67f09449ca614745e8a371ff72676b7da6321985c",
+  "sha256": "f359eebfa3fcc2e2d8b2e706ebc53005fec5dcfc9c3a6a06044d7cb6822141e6",
   "sha256Variants": {
-    "arm64": "34a2972854b0a23450df6aa67f09449ca614745e8a371ff72676b7da6321985c",
-    "armv7": "9abcbce18b40ed06bdeb4d5ef35e1b40d004e70edbd0edf5f98febd4e51d38e8"
+    "arm64": "f359eebfa3fcc2e2d8b2e706ebc53005fec5dcfc9c3a6a06044d7cb6822141e6",
+    "armv7": "9b0469d1e21843b8b8a4c242061f4bac3e59d84a84b7d3cda5425d449711160d"
   },
   "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
   "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-13T01:33:42Z",
+  "publishedAt": "2026-12-13T06:22:29Z",
   "notes": "• توحيد اتجاه الرصيد (عليه/له) في رسائل المشاركة، وحماية حقول التعديل وربط دفعات البيع والشراء الجزئية بالوردية وسلة المحذوفات.\n• ضبط توافق عملة الفواتير والسندات مع الحسابات، وإتاحة سند التحويل، ومراقبة الحد الائتماني، وحساب تكلفة الشراء بالمتوسط المرجح.\n• تشديد عزل التحصيل اليومي على الأجهزة المشتركة، وتوحيد تقييم العملات واستبعاد دفعات التسوية في التقارير وأرباح نقطة البيع."
 }
