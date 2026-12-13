@@ -581,7 +581,7 @@ void main() {
           orderBy: 'id ASC',
         );
         expect(
-          itemOps.any((o) => o['op_type'] == OpKind.restore.code),
+          itemOps.any((o) => o['op_type'] == OpKind.restore.name),
           isTrue,
         );
 
