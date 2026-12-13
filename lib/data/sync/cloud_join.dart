@@ -1810,7 +1810,9 @@ class CloudJoin {
             'رمز الدعوة غير صحيح أو انتهت صلاحيته أو استُخدم من قبل.');
       }
       if (_isInviteExpired(invite)) {
-        await _delete('$root/invites/$tok.json');
+        try {
+          await _delete('$root/invites/$tok.json');
+        } catch (_) {}
         throw const CloudJoinException(
             'انتهت صلاحية رمز الدعوة — اطلب من المدير إنشاء دعوة جديدة.');
       }
@@ -3906,12 +3908,14 @@ class CloudJoin {
 
     final root = _root(url, targetWs);
     if (_isInviteExpired(invite)) {
-      await _delete('$root/invites/$matchedToken.json');
-      await _purgeInviteIndex(
-        url,
-        pin: '${invite['pin'] ?? ''}',
-        token: matchedToken,
-      );
+      try {
+        await _delete('$root/invites/$matchedToken.json');
+        await _purgeInviteIndex(
+          url,
+          pin: '${invite['pin'] ?? ''}',
+          token: matchedToken,
+        );
+      } catch (_) {}
       throw const CloudJoinException(
         'انتهت صلاحية رمز الاقتران — اطلب من المدير رمزاً جديداً.',
       );
@@ -4375,8 +4379,10 @@ class CloudJoin {
     final own = await db.query('devices',
         where: 'id = ?', whereArgs: [ourId], limit: 1);
     final name = own.isNotEmpty ? '${own.first['name'] ?? ''}'.trim() : '';
+    final uid = FirebaseAuthRest.currentUid.trim();
     await _putJson(requestPath(url, workspaceId, ourId), {
       'deviceId': ourId,
+      if (uid.isNotEmpty && !uid.startsWith('email:')) 'uid': uid,
       'deviceName': name.isEmpty ? 'جهاز عضو' : name,
       'kind': 'leave',
       'platform': Platform.operatingSystem,
@@ -5263,6 +5269,28 @@ class CloudJoin {
         'reason': reason.trim().isEmpty ? 'expelled_by_manager' : reason.trim(),
       }, timeout: const Duration(seconds: 15));
     } catch (_) {}
+    final directIndexKeys = <String>{
+      deviceId.replaceAll(RegExp(r'[.#$\[\]/]'), '_'),
+    };
+    for (final nodeUrl in <String>[
+      '$root/roster/$enc.json',
+      '$root/devices/$enc.json',
+    ]) {
+      try {
+        final rec = await _getJson(nodeUrl);
+        if (rec != null) {
+          for (final k in const [
+            'fingerprint',
+            'hw_fingerprint',
+            'device_fingerprint',
+            'fp',
+          ]) {
+            final v = '${rec[k] ?? ''}'.trim();
+            if (v.isNotEmpty) directIndexKeys.add(v);
+          }
+        }
+      } catch (_) {}
+    }
     // 1) حذف عقدة السجل (roster) نهائياً (مع بقاء الشاهدة في /evictions لمنع إعادة الرفع)
     try {
       await _delete('$root/roster/$enc.json');
@@ -5274,7 +5302,14 @@ class CloudJoin {
     await _deleteMatching(root, 'joinRequests', deviceId);
     // 3) عضوية المستخدم المرتبطة بهذا الجهاز.
     await _deleteMatching(root, 'members', deviceId);
-    // 4) فهرس الأجهزة (بصمة العتاد) — أي سجل يشير لهذا الجهاز بالذات.
+    // 4) فهرس الأجهزة (بصمة العتاد) — حذف مباشر بالبصمة/المعرّف + مسح احتياطي للمشرفين.
+    for (final idxKey in directIndexKeys) {
+      if (idxKey.isEmpty) continue;
+      try {
+        await _delete('$base/workspaces/_registry/device_index/'
+            '${Uri.encodeComponent(idxKey)}.json');
+      } catch (_) {}
+    }
     try {
       final idx = await _getJson(
           '$base/workspaces/_registry/device_index.json');
