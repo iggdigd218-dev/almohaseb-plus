@@ -285,6 +285,8 @@ final summaryProvider = FutureProvider<Summary>((ref) async {
   List<Tx> txs = const [];
   Map<int, double> balances = const {};
   Set<int> posTxIds = const {};
+  List<CurrencyDef> currencies = kDefaultCurrencies;
+  var defCurrency = 'YER';
   try {
     accounts = await repo.accounts().timeout(const Duration(seconds: 6));
     balances = await repo
@@ -292,7 +294,20 @@ final summaryProvider = FutureProvider<Summary>((ref) async {
         .timeout(const Duration(seconds: 6));
     txs = await repo.transactions().timeout(const Duration(seconds: 6));
     posTxIds = await repo.posInvoiceTxIds().timeout(const Duration(seconds: 6));
+    currencies = await repo.currencies().timeout(const Duration(seconds: 6));
+    final st = await repo.settings().timeout(const Duration(seconds: 6));
+    final dc = (st['defaultCurrency'] ?? '').trim();
+    if (dc.isNotEmpty) defCurrency = dc;
   } catch (_) {}
+
+  final curRates = <String, double>{
+    for (final c in kDefaultCurrencies)
+      c.code.trim().toUpperCase():
+          (c.rate.isFinite && c.rate > 0) ? c.rate : 1.0,
+    for (final c in currencies)
+      c.code.trim().toUpperCase():
+          (c.rate.isFinite && c.rate > 0) ? c.rate : 1.0,
+  };
 
   final toUs = <String, double>{};
   final byUs = <String, double>{};
@@ -313,14 +328,27 @@ final summaryProvider = FutureProvider<Summary>((ref) async {
   var outflow = 0.0;
   var totalSales = 0.0;
   for (final t in txs) {
+    final converted = ShiftService.convertToDefaultCurrency(
+      amount: t.amount,
+      txCurrency: t.currency,
+      txRate: t.rate,
+      defaultCurrencyCode: defCurrency,
+      currencyRates: curRates,
+    );
     final g = opGroup(t.type);
-    if (g == 'inflow') inflow += t.amount;
-    if (g == 'outflow') outflow += t.amount;
+    if (g == 'inflow') inflow += converted;
+    if (g == 'outflow') outflow += converted;
 
+    if (t.docKind == 'purchase' ||
+        t.docKind == 'purchase_payment' ||
+        t.docKind == 'sale_payment') {
+      continue;
+    }
     final desc = t.description.trim();
     if (desc.startsWith('دفعة مقدمة من فاتورة')) continue;
     final isRet = desc.startsWith('مرتجع ') ||
         t.category == 'مرتجع مبيعات' ||
+        (t.originalTxId ?? '').trim().isNotEmpty ||
         t.notes.contains('[ORIG_TX:');
     final isPosInvoice = (t.id != null && posTxIds.contains(t.id)) ||
         desc.startsWith('فاتورة نقدية مدفوعة') ||
@@ -331,10 +359,10 @@ final summaryProvider = FutureProvider<Summary>((ref) async {
             (t.type == OpType.debit && t.accountKind != AccountKind.supplier));
     if (isSale) {
       salesByCur[t.currency] = (salesByCur[t.currency] ?? 0) + t.amount;
-      totalSales += t.amount;
+      totalSales += converted;
     } else if (isRet) {
       salesByCur[t.currency] = (salesByCur[t.currency] ?? 0) - t.amount;
-      totalSales -= t.amount;
+      totalSales -= converted;
     }
   }
   for (final cur in salesByCur.keys.toList()) {
@@ -694,10 +722,16 @@ final txPageProvider = FutureProvider<TxPage>((ref) async {
     } else if (g == 'outflow') {
       outflow[t.currency] = (outflow[t.currency] ?? 0) + t.amount;
     }
+    if (t.docKind == 'purchase' ||
+        t.docKind == 'purchase_payment' ||
+        t.docKind == 'sale_payment') {
+      continue;
+    }
     final desc = t.description.trim();
     if (desc.startsWith('دفعة مقدمة من فاتورة')) continue;
     final isRet = desc.startsWith('مرتجع ') ||
         t.category == 'مرتجع مبيعات' ||
+        (t.originalTxId ?? '').trim().isNotEmpty ||
         t.notes.contains('[ORIG_TX:');
     final isPosInvoice = (t.id != null && posTxIds.contains(t.id)) ||
         desc.startsWith('فاتورة نقدية مدفوعة') ||

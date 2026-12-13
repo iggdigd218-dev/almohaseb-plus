@@ -186,7 +186,16 @@ class _TxFormState extends ConsumerState<TxForm> {
         _rate.text = '${t.rate}';
         _desc.text = t.description;
         _ref.text = widget.isCopy ? '' : t.reference;
-        _notes.text = t.notes;
+        _notes.text = widget.isCopy
+            ? t.notes
+                .replaceAll(
+                  RegExp(
+                    r'\s*(?:\[ORIG_TX:[^\]]+\]|\[#(?:sale_pay|pur_pay):[^\]]+\])',
+                  ),
+                  '',
+                )
+                .trim()
+            : t.notes;
         _invoiceLines = invoiceLines;
       } else {
         if (widget.presetType != null) {
@@ -270,6 +279,29 @@ class _TxFormState extends ConsumerState<TxForm> {
   bool get _hasInvoiceDetails =>
       _type == OpType.debit || _type == OpType.inflow;
 
+  bool get _isStructuredTypeLocked {
+    final old = widget.existing;
+    if (old == null || widget.isCopy) return false;
+    return old.docKind.isNotEmpty ||
+        (old.originalTxId ?? '').trim().isNotEmpty ||
+        _invoiceLines.isNotEmpty;
+  }
+
+  void _selectType(OpType next) {
+    if (next == _type) return;
+    if (_isStructuredTypeLocked) {
+      Sfx.reject();
+      showSnack(
+        context,
+        'لا يمكن تغيير نوع الفاتورة أو المرتجع بعد الإنشاء للحفاظ على سلامة المخزون',
+        error: true,
+        silent: true,
+      );
+      return;
+    }
+    setState(() => _type = next);
+  }
+
   void _openPosShortcut() {
     if (_saving) return;
     Sfx.click();
@@ -322,12 +354,14 @@ class _TxFormState extends ConsumerState<TxForm> {
       final now = DateTime.now();
       final old = widget.existing;
       final keepId = old != null && !widget.isCopy ? old.id : null;
+      final isEdit = keepId != null && old != null;
       final me = ref.read(activeShiftOperatorProvider).valueOrNull ??
           ref.read(currentUserProvider).valueOrNull;
       final tx = Tx(
         id: keepId,
         accountId: _isTransfer ? null : _accountId,
-        accountKind: _account?.kind ?? AccountKind.general,
+        accountKind:
+            _account?.kind ?? (isEdit ? old.accountKind : AccountKind.general),
         type: _type,
         amount: amount,
         currency: _currency,
@@ -338,12 +372,19 @@ class _TxFormState extends ConsumerState<TxForm> {
         description: _desc.text.trim(),
         reference: _ref.text.trim(),
         notes: _notes.text.trim(),
+        category: isEdit ? old.category : '',
+        attachment: isEdit ? old.attachment : '',
+        attachmentHash: isEdit ? old.attachmentHash : '',
         image: _image,
         status: _status,
-        date: _date,
+        syncState: isEdit ? old.syncState : 'synced',
         createdByUserId: old?.createdByUserId ?? me?.id,
         cashierName: old?.cashierName ?? me?.name ?? '',
-        createdAt: keepId != null ? old!.createdAt : now,
+        originalTxId: isEdit ? old.originalTxId : null,
+        shiftId: isEdit ? old.shiftId : null,
+        docKind: isEdit ? old.docKind : '',
+        date: _date,
+        createdAt: isEdit ? old.createdAt : now,
         updatedAt: now,
       );
       if (keepId == null) {
@@ -364,16 +405,26 @@ class _TxFormState extends ConsumerState<TxForm> {
           if (proceed != true || !mounted) return;
         }
       }
-      final saleLines =
-          _hasInvoiceDetails ? _invoiceLines : const <InvoiceLine>[];
+      final canCopyInvoiceLines = !isEdit &&
+          widget.isCopy &&
+          old != null &&
+          _invoiceLines.isNotEmpty &&
+          _hasInvoiceDetails &&
+          old.docKind != 'purchase' &&
+          old.docKind != 'purchase_payment' &&
+          old.docKind != 'sale_payment' &&
+          (old.originalTxId ?? '').trim().isEmpty &&
+          old.category != 'مرتجع مبيعات' &&
+          !old.notes.contains('[ORIG_TX:');
+      final List<InvoiceLine>? saleLines =
+          canCopyInvoiceLines ? _invoiceLines : null;
       if (!Sfx.muted) {
         slowWarning = Timer(const Duration(seconds: 10), () {
           if (mounted) setState(() => _saveSlow = true);
         });
       }
-      final shouldDeduct =
-          (_type == OpType.inflow || _type == OpType.debit) &&
-              saleLines.isNotEmpty;
+      final shouldDeduct = canCopyInvoiceLines &&
+          (_type == OpType.inflow || _type == OpType.debit);
       savedId = await repo.saveTx(
         tx,
         items: saleLines,
@@ -673,7 +724,7 @@ class _TxFormState extends ConsumerState<TxForm> {
               Expanded(
                 flex: 4,
                 child: InkWell(
-                  onTap: () => setState(() => _type = OpType.debit),
+                  onTap: () => _selectType(OpType.debit),
                   borderRadius: BorderRadius.circular(10),
                   child: Container(
                     alignment: Alignment.center,
@@ -712,7 +763,7 @@ class _TxFormState extends ConsumerState<TxForm> {
               Expanded(
                 flex: 4,
                 child: InkWell(
-                  onTap: () => setState(() => _type = OpType.credit),
+                  onTap: () => _selectType(OpType.credit),
                   borderRadius: BorderRadius.circular(10),
                   child: Container(
                     alignment: Alignment.center,
@@ -752,7 +803,7 @@ class _TxFormState extends ConsumerState<TxForm> {
                 flex: 3,
                 child: PopupMenuButton<OpType>(
                   tooltip: 'أنواع عمليات أخرى',
-                  onSelected: (t) => setState(() => _type = t),
+                  onSelected: _selectType,
                   itemBuilder: (_) => [
                     for (final t in otherTypes)
                       PopupMenuItem<OpType>(

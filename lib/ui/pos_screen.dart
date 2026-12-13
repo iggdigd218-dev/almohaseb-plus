@@ -5590,6 +5590,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
           description:
               'دفعة مقدمة من فاتورة مبيعات (المتبقي: ${Fmt.money(remainder)} ${cur.symbol})',
           reference: '',
+          docKind: 'sale_payment',
           createdByUserId: creatorId,
           cashierName: cashierName,
           createdAt: now,
@@ -8098,14 +8099,19 @@ class _PosSalesSummarySheetState extends ConsumerState<_PosSalesSummarySheet> {
                                         ),
                                       ),
                                     ),
-                                    Text(
-                                      '${Fmt.money(netByCur[code] ?? 0)} $code',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 18,
-                                        color: AppColors.textOf(context),
-                                      ),
-                                    ),
+                                    () {
+                                      final netVal = netByCur[code] ?? 0;
+                                      return Text(
+                                        '${Fmt.money(netVal)} $code',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 18,
+                                          color: netVal < 0
+                                              ? AppColors.dangerOf(context)
+                                              : AppColors.textOf(context),
+                                        ),
+                                      );
+                                    }(),
                                   ],
                                 ),
                                 const Divider(height: 20),
@@ -8479,16 +8485,20 @@ class _PosSalesSummarySheetState extends ConsumerState<_PosSalesSummarySheet> {
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w900,
-                      color: primaryColor,
+                      color: selNet < 0
+                          ? AppColors.dangerOf(context)
+                          : primaryColor,
                     ),
                   ),
                   if (selProfit != null)
                     Text(
                       '${l10n.tr('الربح', 'Profit')}: ${Fmt.money(selProfit)}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w900,
-                        color: Color(0xFF059669),
+                        color: selProfit < 0
+                            ? AppColors.dangerOf(context)
+                            : const Color(0xFF059669),
                       ),
                     ),
                 ],

@@ -365,6 +365,18 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
       );
       return false;
     }
+    final allAccounts =
+        ref.read(allAccountsProvider).valueOrNull ?? const <Account>[];
+    final selectedSupplier = draft.supplierId == null
+        ? null
+        : allAccounts.where((a) => a.id == draft.supplierId).firstOrNull;
+    final supCurrency = selectedSupplier?.currency.trim() ?? '';
+    final invoiceCurrency =
+        supCurrency.isNotEmpty ? supCurrency : draft.currency;
+    if (supCurrency.isNotEmpty &&
+        supCurrency.toUpperCase() != draft.currency.trim().toUpperCase()) {
+      ref.read(purchaseDraftProvider.notifier).setCurrency(supCurrency);
+    }
     final inputs = <PurchaseLineInput>[];
     for (final l in draft.lines) {
       if (l.item.id == null) continue;
@@ -410,7 +422,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
         paidAmount: paid,
         lines: inputs,
         date: draft.date,
-        currency: draft.currency,
+        currency: invoiceCurrency,
         reference: draft.refText.trim(),
         notes: draft.notesText.trim(),
         updateItemCost: draft.updateCost,
@@ -789,6 +801,18 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
         ref.watch(allAccountsProvider).valueOrNull ?? const <Account>[];
     final suppliers =
         allAccounts.where((a) => a.kind == AccountKind.supplier).toList();
+    final selectedSupplier = draft.supplierId == null
+        ? null
+        : suppliers.where((s) => s.id == draft.supplierId).firstOrNull;
+    final supCurCode = selectedSupplier?.currency.trim() ?? '';
+    final effectiveCurCode =
+        supCurCode.isNotEmpty ? supCurCode : draft.currency;
+    if (supCurCode.isNotEmpty &&
+        supCurCode.toUpperCase() != draft.currency.trim().toUpperCase()) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) draftCtl.setCurrency(supCurCode);
+      });
+    }
     final allItems = ref.watch(itemsProvider).valueOrNull ?? const <Item>[];
     final sections =
         ref.watch(sectionsProvider).valueOrNull ?? const <Section>[];
@@ -797,7 +821,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
     final curs =
         ref.watch(currenciesProvider).valueOrNull ?? kDefaultCurrencies;
     final activeCur = curs.firstWhere(
-      (c) => c.code == draft.currency,
+      (c) => c.code == effectiveCurCode,
       orElse: () => curs.first,
     );
     final isRestaurant = ref.watch(isRestaurantActivityProvider);
@@ -908,7 +932,17 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                       onChanged: (v) {
                         final sel =
                             suppliers.where((s) => s.id == v).firstOrNull;
-                        draftCtl.setSupplier(v, currency: sel?.currency);
+                        final defCurRaw = (ref
+                                    .read(settingsProvider)
+                                    .valueOrNull?['defaultCurrency'] ??
+                                'YER')
+                            .trim();
+                        final defCur =
+                            defCurRaw.isEmpty ? 'YER' : defCurRaw;
+                        draftCtl.setSupplier(
+                          v,
+                          currency: sel?.currency ?? defCur,
+                        );
                       },
                     ),
                   ),
@@ -1011,15 +1045,18 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                     const SizedBox(width: 8),
                     Expanded(
                       child: DropdownButtonFormField<String>(
+                        key: ValueKey('purchase_cur_$effectiveCurCode'),
                         initialValue:
-                            curs.any((c) => c.code == draft.currency)
-                                ? draft.currency
+                            curs.any((c) => c.code == effectiveCurCode)
+                                ? effectiveCurCode
                                 : curs.first.code,
                         isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'العملة',
+                        decoration: InputDecoration(
+                          labelText: supCurCode.isNotEmpty
+                              ? 'العملة (مطابقة للمورد)'
+                              : 'العملة',
                           isDense: true,
-                          contentPadding: EdgeInsets.symmetric(
+                          contentPadding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 8),
                         ),
                         items: curs
@@ -1028,9 +1065,11 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                                   child: Text('${c.symbol} ${c.code}'),
                                 ))
                             .toList(),
-                        onChanged: (v) {
-                          if (v != null) draftCtl.setCurrency(v);
-                        },
+                        onChanged: supCurCode.isNotEmpty
+                            ? null
+                            : (v) {
+                                if (v != null) draftCtl.setCurrency(v);
+                              },
                       ),
                     ),
                   ],
@@ -1306,13 +1345,21 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                                       ),
                                     ),
                                     if (!isRestaurant)
-                                      Text(
-                                        'شراء حالي: ${Fmt.moneyFor(it.buyPrice, activeCur)} ${activeCur.symbol} · ${it.unit}',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: AppColors.text2Of(context),
-                                        ),
-                                      ),
+                                      () {
+                                        final itemCur = curs.firstWhere(
+                                          (c) =>
+                                              c.code.toUpperCase() ==
+                                              it.currency.trim().toUpperCase(),
+                                          orElse: () => activeCur,
+                                        );
+                                        return Text(
+                                          'شراء حالي: ${Fmt.moneyFor(it.buyPrice, itemCur)} ${itemCur.symbol} · ${it.unit}',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: AppColors.text2Of(context),
+                                          ),
+                                        );
+                                      }(),
                                   ],
                                 ),
                               ),
