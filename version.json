@@ -1,1 +1,37 @@
-{"version": "3.98.92+407", "minSupported": "3.13.0", "sha256": "c65d68b27d580d6bdaf5da6590d9378655e305bb1f3964392b726ce8645e8333", "sha256Variants": {"arm64": "c65d68b27d580d6bdaf5da6590d9378655e305bb1f3964392b726ce8645e8333", "armv7": "3dc619057d7b1b8494d48b9fb33083718db3527bebe9abc25e9299390c6d9344"}, "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest", "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk", "downloads": {"android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk", "androidVariants": {"arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk", "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"}, "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"}, "downloadsMirror": {"android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.92-407/Almohaseb-Plus-arm64.apk", "androidVariants": {"arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.92-407/Almohaseb-Plus-arm64.apk", "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.92-407/nexora-armv7.apk"}, "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.92-407/NexoraSetup.exe"}, "downloadsFallbackGithub": {"android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk", "androidVariants": {"arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk", "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"}, "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"}, "publishedAt": "2026-12-13T07:18:29Z", "notes": "• توحيد اتجاه الرصيد (عليه/له) في رسائل المشاركة، وحماية حقول التعديل وربط دفعات البيع والشراء الجزئية بالوردية وسلة المحذوفات.\n• ضبط توافق عملة الفواتير والسندات مع الحسابات، وإتاحة سند التحويل، ومراقبة الحد الائتماني، وحساب تكلفة الشراء بالمتوسط المرجح.\n• تشديد عزل التحصيل اليومي على الأجهزة المشتركة، وتوحيد تقييم العملات واستبعاد دفعات التسوية في التقارير وأرباح نقطة البيع.", "mirror": {"provider": "github-pages", "baseUrl": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.92-407", "reason": "github-primary"}}
+{
+  "version": "3.98.93+408",
+  "minSupported": "3.13.0",
+  "sha256": "811dc23df8e2cf456872ec06d77b44bb0fc0980a7e427d06c6c8b53dba29a9a9",
+  "sha256Variants": {
+    "arm64": "811dc23df8e2cf456872ec06d77b44bb0fc0980a7e427d06c6c8b53dba29a9a9",
+    "armv7": "f6278e2168118ab17b8928af270a40718c53fe684a5e9c189458a38e9cc60f98"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.93-408/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.93-408/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.93-408/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.93-408/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-13T07:39:52Z",
+  "notes": "• توحيد اتجاه الرصيد (عليه/له) في رسائل المشاركة، وحماية حقول التعديل وربط دفعات البيع والشراء الجزئية بالوردية وسلة المحذوفات.\n• ضبط توافق عملة الفواتير والسندات مع الحسابات، وإتاحة سند التحويل، ومراقبة الحد الائتماني، وحساب تكلفة الشراء بالمتوسط المرجح.\n• تشديد عزل التحصيل اليومي على الأجهزة المشتركة، وتوحيد تقييم العملات واستبعاد دفعات التسوية في التقارير وأرباح نقطة البيع."
+}
