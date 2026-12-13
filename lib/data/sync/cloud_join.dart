@@ -2593,12 +2593,16 @@ class CloudJoin {
       required bool isSelf,
       required String localWs,
       required String fallbackUpd,
+      String rosterDeviceId = '',
     }) async {
       final rawUid = r['user_id'];
       final uid = rawUid is int ? rawUid : int.tryParse('${rawUid ?? ''}');
       final roleCode = '${r['user_role'] ?? ''}'.trim();
       if (uid == null || roleCode.isEmpty) return;
       if (isOwner && isSelf) return;
+      final peerDevId = rosterDeviceId.trim().isNotEmpty
+          ? rosterDeviceId.trim()
+          : '${r['device_id'] ?? r['id'] ?? ''}'.trim();
       final role = UserRole.values.firstWhere(
         (x) => x.code == roleCode,
         orElse: () => UserRole.cashier,
@@ -2632,6 +2636,7 @@ class CloudJoin {
               'pin': '',
               'password': '',
               'permissions': permStr,
+              'device_id': peerDevId,
               'is_me': (isSelf && !isOwner) ? 1 : 0,
               'active': 1,
               'workspace_id': localWs,
@@ -2647,6 +2652,7 @@ class CloudJoin {
           // بالكتابة العكسية فوق جدول users لدى المدير وإلغاء تعديلاته قبل رفعها.
           final curRole = '${existing.first['role'] ?? ''}';
           final curUpd = '${existing.first['updated_at'] ?? ''}';
+          final curDevId = '${existing.first['device_id'] ?? ''}'.trim();
           final curUpdMs = parseSyncMs(curUpd);
           final updMs = parseSyncMs(upd);
           final curName = '${existing.first['name'] ?? ''}'.trim();
@@ -2655,14 +2661,17 @@ class CloudJoin {
                   (updMs > 0 && curUpdMs > 0
                       ? updMs >= curUpdMs
                       : upd.compareTo(curUpd) >= 0));
+          final needsDeviceBind = peerDevId.isNotEmpty && curDevId.isEmpty;
           if ((updMs > curUpdMs) ||
               curRole != role.code ||
               '${existing.first['permissions'] ?? ''}' != permStr ||
-              shouldSyncName) {
+              shouldSyncName ||
+              needsDeviceBind) {
             final patch = <String, Object?>{
               'role': role.code,
               'permissions': permStr,
               if (shouldSyncName) 'name': devName,
+              if (needsDeviceBind) 'device_id': peerDevId,
               'active': 1,
               'deleted_at': '',
               'updated_at': upd,
@@ -2676,20 +2685,27 @@ class CloudJoin {
             changed = true;
           }
         } else if (isOwner && !isSelf) {
-          // المدير يستقبل اسم العضو الموحد المحدّث دون المساس بدوره أو صلاحياته.
+          // المدير يستقبل اسم العضو الموحد المحدّث وربط جهازه دون المساس بدوره أو صلاحياته.
           final curUpd = '${existing.first['updated_at'] ?? ''}';
+          final curDevId = '${existing.first['device_id'] ?? ''}'.trim();
           final curUpdMs = parseSyncMs(curUpd);
           final updMs = parseSyncMs(upd);
           final curName = '${existing.first['name'] ?? ''}'.trim();
-          if (isCustomDeviceName(devName) &&
+          final shouldSyncName = isCustomDeviceName(devName) &&
               devName != curName &&
               (isPlaceholderDeviceName(curName) ||
                   (updMs > 0 && curUpdMs > 0
                       ? updMs >= curUpdMs
-                      : upd.compareTo(curUpd) >= 0))) {
+                      : upd.compareTo(curUpd) >= 0));
+          final needsDeviceBind = peerDevId.isNotEmpty && curDevId.isEmpty;
+          if (shouldSyncName || needsDeviceBind) {
             await db.update(
               'users',
-              {'name': devName, 'updated_at': upd},
+              {
+                if (shouldSyncName) 'name': devName,
+                if (needsDeviceBind) 'device_id': peerDevId,
+                'updated_at': upd,
+              },
               where: 'id = ? AND COALESCE(is_me, 0) = 0',
               whereArgs: [uid],
             );
@@ -2930,6 +2946,7 @@ class CloudJoin {
               isSelf: true,
               localWs: localWs,
               fallbackUpd: remoteUpd,
+              rosterDeviceId: id,
             );
           }
           final remoteUpdMs = parseSyncMs(remoteUpd);
@@ -3119,6 +3136,7 @@ class CloudJoin {
             isSelf: false,
             localWs: localWs,
             fallbackUpd: remoteUpd,
+            rosterDeviceId: id,
           );
         }
         if (local == null) {
@@ -4660,6 +4678,7 @@ class CloudJoin {
             {
               'role': role.code,
               'permissions': permStr,
+              'device_id': deviceId,
               'active': 1,
               'updated_at': now,
             },
@@ -4693,6 +4712,7 @@ class CloudJoin {
         'pin': '',
         'password': '',
         'permissions': permStr,
+        'device_id': deviceId,
         'is_me': 0,
         'active': 1,
         'workspace_id': repo.requireWorkspaceId,

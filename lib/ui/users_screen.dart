@@ -123,7 +123,9 @@ class _QuickUsersSwitchDialog extends ConsumerWidget {
     final shiftAsync = ref.watch(activeShiftProvider);
     final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
     final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? true;
+    final ownDevName = (ref.watch(ownDeviceNameProvider).valueOrNull ?? '').trim();
     final repo = ref.read(repoProvider);
+    final ownDevId = (repo.deviceId ?? '').trim();
 
     final canManageUsers = !isVisit &&
         wsMode != 'member' &&
@@ -346,32 +348,44 @@ class _QuickUsersSwitchDialog extends ConsumerWidget {
                               ),
                             ),
                             const SizedBox(height: 8),
-                            for (final u in otherUsers)
+                            for (final u in otherUsers) ...[
                               _SwitchTargetCard(
                                 target: u,
                                 activeOperatorName: activeOp?.name ?? 'المشغّل الحالي',
-                                onCloseShiftAndSwitch: () async {
-                                  final ok = await _performUserSwitchFlow(
-                                    context,
-                                    ref,
-                                    u,
-                                  );
-                                  if (ok && context.mounted) {
-                                    Navigator.pop(context);
-                                  }
-                                },
-                                onEnterVisitMode: () async {
-                                  final ok = await _performVisitModeFlow(
-                                    context,
-                                    ref,
-                                    u,
-                                    activeOperatorName: activeOp?.name ?? 'المشغّل',
-                                  );
-                                  if (ok && context.mounted) {
-                                    Navigator.pop(context);
-                                  }
-                                },
+                                isVisitMode: isVisit,
+                                isCurrentlyVisited: isVisit && me?.id != null && u.id == me!.id,
+                                deviceLabel: (u.deviceId.trim().isEmpty || u.deviceId.trim() == ownDevId)
+                                    ? (ownDevName.isNotEmpty
+                                        ? 'هذا الجهاز ($ownDevName)'
+                                        : 'هذا الجهاز')
+                                    : 'جهاز: ${u.deviceId.trim()}',
+                                onCloseShiftAndSwitch: isVisit
+                                    ? null
+                                    : () async {
+                                        final ok = await _performUserSwitchFlow(
+                                          context,
+                                          ref,
+                                          u,
+                                        );
+                                        if (ok && context.mounted) {
+                                          Navigator.pop(context);
+                                        }
+                                      },
+                                onEnterVisitMode: (isVisit && me?.id != null && u.id == me!.id)
+                                    ? null
+                                    : () async {
+                                        final ok = await _performVisitModeFlow(
+                                          context,
+                                          ref,
+                                          u,
+                                          activeOperatorName: activeOp?.name ?? 'المشغّل',
+                                        );
+                                        if (ok && context.mounted) {
+                                          Navigator.pop(context);
+                                        }
+                                      },
                               ),
+                            ],
                           ],
                         );
                       },
@@ -413,12 +427,18 @@ class _QuickUsersSwitchDialog extends ConsumerWidget {
 class _SwitchTargetCard extends StatelessWidget {
   final AppUser target;
   final String activeOperatorName;
-  final VoidCallback onCloseShiftAndSwitch;
-  final VoidCallback onEnterVisitMode;
+  final bool isVisitMode;
+  final bool isCurrentlyVisited;
+  final String deviceLabel;
+  final VoidCallback? onCloseShiftAndSwitch;
+  final VoidCallback? onEnterVisitMode;
 
   const _SwitchTargetCard({
     required this.target,
     required this.activeOperatorName,
+    this.isVisitMode = false,
+    this.isCurrentlyVisited = false,
+    this.deviceLabel = '',
     required this.onCloseShiftAndSwitch,
     required this.onEnterVisitMode,
   });
@@ -473,13 +493,28 @@ class _SwitchTargetCard extends StatelessWidget {
                           ],
                         ],
                       ),
-                      Text(
-                        target.role.label,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: primary,
-                        ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 2,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            target.role.label,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: primary,
+                            ),
+                          ),
+                          if (deviceLabel.isNotEmpty)
+                            Text(
+                              '📱 $deviceLabel',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: AppColors.text2Of(context),
+                              ),
+                            ),
+                        ],
                       ),
                     ],
                   ),
@@ -491,7 +526,7 @@ class _SwitchTargetCard extends StatelessWidget {
               width: double.infinity,
               child: FilledButton.icon(
                 key: ValueKey('switch_close_shift_${target.id ?? target.name}'),
-                onPressed: onCloseShiftAndSwitch,
+                onPressed: isVisitMode ? null : onCloseShiftAndSwitch,
                 icon: const Icon(Icons.task_alt_rounded, size: 18),
                 label: const Text(
                   'تسليم وإغلاق الوردية والانتقال',
@@ -499,15 +534,27 @@ class _SwitchTargetCard extends StatelessWidget {
                 ),
               ),
             ),
+            if (isVisitMode) ...[
+              const SizedBox(height: 4),
+              Text(
+                'أنهِ وضع الزيارة أولاً لتسليم وإغلاق الوردية.',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: AppColors.text3Of(context),
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(
                 key: ValueKey('enter_visit_mode_${target.id ?? target.name}'),
-                onPressed: onEnterVisitMode,
+                onPressed: (isVisitMode && isCurrentlyVisited) ? null : onEnterVisitMode,
                 icon: const Icon(Icons.visibility_outlined, size: 18),
                 label: Text(
-                  'دخول في وضع الزيارة (معاينة دون إغلاق وردية $activeOperatorName)',
+                  isCurrentlyVisited
+                      ? 'وضع الزيارة نشط حالياً لهذا الحساب'
+                      : 'دخول في وضع الزيارة (معاينة دون إغلاق وردية $activeOperatorName)',
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                 ),
@@ -993,6 +1040,10 @@ class _ShiftsHistoryTab extends ConsumerWidget {
     WidgetRef ref,
     WorkShift shift,
   ) async {
+    if (ref.read(isVisitModeProvider)) {
+      showSnack(context, 'وضع الزيارة للمعاينة فقط — أنهِ الزيارة لإغلاق الوردية', error: true);
+      return;
+    }
     if (shift.id == null) return;
     var notes = '';
     final confirmed = await showDialog<bool>(
@@ -1255,69 +1306,75 @@ Future<bool> _verifyTargetUserCredentials(
     return verified == true;
   }
 
-  // لا يُسمح بتجاوز المصادقة لحساب المدير أو الوكيل عند غياب PIN وكلمة المرور.
-  if (target.role == UserRole.admin || target.role == UserRole.agent) {
-    final repo = ref.read(repoProvider);
-    if (await repo.hasAdminFallbackPassword()) {
-      if (!context.mounted) return false;
-      final ctrl = TextEditingController();
-      final verified = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(actionTitle),
-          content: TextField(
-            controller: ctrl,
-            obscureText: true,
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'أدخل كلمة مرور الحساب / المنشأة',
-              border: OutlineInputBorder(),
-            ),
+  // لا يُسمح بتجاوز المصادقة لأي حساب عند غياب PIN وكلمة المرور (Fail-Closed).
+  final repo = ref.read(repoProvider);
+  final isPrivileged =
+      target.role == UserRole.admin || target.role == UserRole.agent;
+  if (await repo.hasAdminFallbackPassword()) {
+    if (!context.mounted) return false;
+    final ctrl = TextEditingController();
+    final verified = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(actionTitle),
+        content: TextField(
+          controller: ctrl,
+          obscureText: true,
+          autofocus: true,
+          decoration: InputDecoration(
+            labelText: isPrivileged
+                ? 'أدخل كلمة مرور الحساب / المنشأة'
+                : 'أدخل كلمة مرور المنشأة لتأكيد العملية',
+            border: const OutlineInputBorder(),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final ok = await repo.verifyAdminFallbackPassword(ctrl.text.trim());
-                if (!ctx.mounted) return;
-                if (!ok) {
-                  Sfx.reject();
-                  showSnack(ctx, 'كلمة المرور غير صحيحة', error: true);
-                  return;
-                }
-                Navigator.pop(ctx, true);
-              },
-              child: const Text('تأكيد'),
-            ),
-          ],
         ),
-      );
-      ctrl.dispose();
-      return verified == true;
-    }
-    if (await Security.biometricsAvailable()) {
-      final ok = await Security.authenticate(reason: actionTitle);
-      if (!ok && context.mounted) {
-        Sfx.reject();
-        showSnack(context, 'لم ينجح التحقق الأمني للمدير', error: true);
-      }
-      return ok;
-    }
-    if (context.mounted) {
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final ok = await repo.verifyAdminFallbackPassword(ctrl.text.trim());
+              if (!ctx.mounted) return;
+              if (!ok) {
+                Sfx.reject();
+                showSnack(ctx, 'كلمة المرور غير صحيحة', error: true);
+                return;
+              }
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('تأكيد'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    return verified == true;
+  }
+  if (await Security.biometricsAvailable()) {
+    final ok = await Security.authenticate(reason: actionTitle);
+    if (!ok && context.mounted) {
       Sfx.reject();
       showSnack(
         context,
-        'حساب المدير غير مؤمّن — عيّن رمز PIN أو كلمة مرور أولاً',
+        isPrivileged ? 'لم ينجح التحقق الأمني للمدير' : 'لم ينجح التحقق الأمني',
         error: true,
       );
     }
-    return false;
+    return ok;
   }
-
-  return true;
+  if (context.mounted) {
+    Sfx.reject();
+    showSnack(
+      context,
+      isPrivileged
+          ? 'حساب المدير غير مؤمّن — عيّن رمز PIN أو كلمة مرور أولاً'
+          : 'حساب «${target.name}» غير مؤمّن — عيّن رمز PIN أو كلمة مرور أولاً',
+      error: true,
+    );
+  }
+  return false;
 }
 
 class _VerifyTargetCredentialsDialog extends StatefulWidget {
@@ -1435,13 +1492,97 @@ Future<bool> _performVisitModeFlow(
   return true;
 }
 
-/// تدفق التسليم الأساسي: التحقق من بيانات الهدف ثم إغلاق الوردية الحالية والانتقال للمستخدم الآخر.
+/// التحقق من تفويض إغلاق وردية المشغّل الحالي أو مغادرة جلسته دون التسبب في قفل المدير:
+/// - إذا كان المشغّل الحالي مديراً أو وكيلاً: يلزم تفويضه الشخصي أو الحماية البديلة دائماً.
+/// - إذا كان الهدف مديراً تم التحقق منه للتو في الخطوة الأولى وكان المشغّل الحالي موظفاً: يكفي تحقق المدير.
+/// - عند الانتقال بين موظفين مع وجود وردية مفتوحة لموظف بلا PIN/كلمة مرور: يُسمح بتفويض المدير أو كلمة مرور المنشأة أو البصمة، مع البقاء Fail-Closed.
+Future<bool> _verifyHandoverCloseAuthorization(
+  BuildContext context,
+  WidgetRef ref, {
+  required AppUser activeOp,
+  required AppUser target,
+  required bool hasOpenShift,
+}) async {
+  final activeIsPrivileged =
+      activeOp.role == UserRole.admin || activeOp.role == UserRole.agent;
+  if (activeIsPrivileged) {
+    return _verifyTargetUserCredentials(
+      context,
+      ref,
+      activeOp,
+      actionTitle: 'تفويض إغلاق وردية ${activeOp.name}',
+    );
+  }
+
+  // المدير (Target Admin) الذي اجتاز مصادقة الخطوة الأولى يملك تفويضاً كاملاً لإغلاق وردية موظف مفتوحة.
+  if (target.role == UserRole.admin) {
+    return true;
+  }
+
+  final hasOwnSecret = activeOp.pin.trim().isNotEmpty ||
+      activeOp.password.trim().isNotEmpty;
+  if (hasOwnSecret) {
+    return _verifyTargetUserCredentials(
+      context,
+      ref,
+      activeOp,
+      actionTitle: 'تفويض إغلاق وردية ${activeOp.name}',
+    );
+  }
+
+  if (!hasOpenShift) {
+    return true;
+  }
+
+  // وردية مفتوحة لموظف بلا PIN/كلمة مرور عند الانتقال لموظف آخر: نطلب تفويض المنشأة أو مدير الجهاز أو البصمة.
+  final repo = ref.read(repoProvider);
+  if (await repo.hasAdminFallbackPassword()) {
+    if (!context.mounted) return false;
+    return _verifyTargetUserCredentials(
+      context,
+      ref,
+      activeOp,
+      actionTitle: 'تفويض إغلاق وردية ${activeOp.name}',
+    );
+  }
+
+  final deviceAdmins = (await repo.usersForDevice())
+      .where((u) =>
+          u.role == UserRole.admin &&
+          (u.pin.trim().isNotEmpty || u.password.trim().isNotEmpty))
+      .toList();
+  if (deviceAdmins.isNotEmpty) {
+    if (!context.mounted) return false;
+    return _verifyTargetUserCredentials(
+      context,
+      ref,
+      deviceAdmins.first,
+      actionTitle: 'تفويض المدير لإغلاق وردية ${activeOp.name}',
+    );
+  }
+
+  if (!context.mounted) return false;
+  return _verifyTargetUserCredentials(
+    context,
+    ref,
+    activeOp,
+    actionTitle: 'تفويض إغلاق وردية ${activeOp.name}',
+  );
+}
+
+/// تدفق التسليم الأساسي: التحقق من بيانات الهدف وتفويض المشغّل الحالي ثم إغلاق الوردية الحالية والانتقال للمستخدم الآخر.
 Future<bool> _performUserSwitchFlow(
   BuildContext context,
   WidgetRef ref,
   AppUser target,
 ) async {
   final repo = ref.read(repoProvider);
+  if (repo.isVisitMode) {
+    if (context.mounted) {
+      showSnack(context, 'أنهِ وضع الزيارة أولاً لتسليم وإغلاق الوردية', error: true);
+    }
+    return false;
+  }
   final activeOp = await repo.activeShiftOperatorUser();
   if (!context.mounted) return false;
   if (activeOp?.id != null && target.id == activeOp!.id) return false;
@@ -1470,6 +1611,25 @@ Future<bool> _performUserSwitchFlow(
     if (openPrev != null) {
       prevMetrics = await ShiftService.computeShiftMetrics(db, openPrev);
     }
+  }
+  if (!context.mounted) return false;
+
+  // التحقق من تفويض المشغّل الحالي قبل إغلاق ورديته المفتوحة أو مغادرة حساب محمي.
+  if (activeOp != null &&
+      activeOp.id != target.id &&
+      (openPrev != null ||
+          activeOp.role == UserRole.admin ||
+          activeOp.role == UserRole.agent ||
+          activeOp.pin.trim().isNotEmpty ||
+          activeOp.password.trim().isNotEmpty)) {
+    final activeAuthed = await _verifyHandoverCloseAuthorization(
+      context,
+      ref,
+      activeOp: activeOp,
+      target: target,
+      hasOpenShift: openPrev != null,
+    );
+    if (!activeAuthed || !context.mounted) return false;
   }
   final currencies = ref.read(currenciesProvider).valueOrNull ?? kDefaultCurrencies;
   final st = ref.read(settingsProvider).valueOrNull ?? const <String, String>{};
@@ -1591,6 +1751,10 @@ Future<void> _closeCurrentShiftDialog(
   WidgetRef ref,
   CurrencyDef cur,
 ) async {
+  if (ref.read(isVisitModeProvider)) {
+    showSnack(context, 'وضع الزيارة للمعاينة فقط — أنهِ الزيارة لإغلاق الوردية', error: true);
+    return;
+  }
   var notes = '';
   final ok = await showDialog<bool>(
     context: context,
@@ -1650,6 +1814,10 @@ Future<void> _openUserEditor(
   AppUser? existing,
 }) async {
   final repo = ref.read(repoProvider);
+  if (repo.isVisitMode || ref.read(isVisitModeProvider)) {
+    showSnack(context, 'وضع الزيارة للمعاينة فقط — أنهِ الزيارة لتعديل المستخدمين', error: true);
+    return;
+  }
   final isOwner = await repo.isWorkspaceOwner();
   final currentOp = await repo.activeShiftOperatorUser();
   final ownDevId = (repo.deviceId ?? '').trim();
