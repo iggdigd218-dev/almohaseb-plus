@@ -1094,7 +1094,7 @@ void main() {
         ));
 
         // مستخدم مربوط بجهاز آخر (مثل جهاز الكمبيوتر)
-        final peerDevId = 'PC-MAIN-01';
+        const peerDevId = 'PC-MAIN-01';
         final peerAdminId = await db.insert('users', {
           'name': 'مدير الكمبيوتر',
           'role': 'admin',
