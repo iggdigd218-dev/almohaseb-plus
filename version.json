@@ -1,34 +1,37 @@
 {
-  "version": "3.98.18+333",
+  "version": "3.98.92+407",
   "minSupported": "3.13.0",
-  "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sha256": "",
+  "sha256Variants": {
+    "arm64": "",
+    "armv7": ""
+  },
   "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
-  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-arm64.apk",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
   "downloads": {
-    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-arm64.apk",
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-arm64.apk",
-      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk",
-      "x64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-arm64.apk"
-    },
-    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
-  },
-  "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.18-333/nexora-arm64.apk",
-    "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.18-333/nexora-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.18-333/nexora-armv7.apk"
-    },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.18-333/NexoraSetup.exe"
-  },
-  "downloadsFallbackGithub": {
-    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-arm64.apk",
-    "androidVariants": {
-      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-arm64.apk",
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
       "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-11-03T19:05:00Z",
-  "notes": "• معالجة رسائل أذونات Google Drive وإتاحة الحفظ المباشر عبر تطبيق Drive بسلاسة.\n• عزل كامل للاستخدام المحلي المستقل: إخفاء إدارة المجموعة والأسهم كلياً دون أي أثر سحابي.\n• منع الحسابات المكررة وتوجيه فوري لنافذة تأسيس المنشأة مع دمج بيانات الأجهزة المتطابقة."
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.92-407/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.92-407/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.92-407/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.92-407/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-12T00:00:00Z",
+  "notes": "• توحيد اتجاه الرصيد (عليه/له) في رسائل المشاركة، وحماية حقول التعديل وربط دفعات البيع والشراء الجزئية بالوردية وسلة المحذوفات.\n• ضبط توافق عملة الفواتير والسندات مع الحسابات، وإتاحة سند التحويل، ومراقبة الحد الائتماني، وحساب تكلفة الشراء بالمتوسط المرجح.\n• تشديد عزل التحصيل اليومي على الأجهزة المشتركة، وتوحيد تقييم العملات واستبعاد دفعات التسوية في التقارير وأرباح نقطة البيع."
 }

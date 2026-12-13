@@ -1637,7 +1637,7 @@ Future<void> _closeCurrentShiftDialog(
   if (context.mounted) {
     showSnack(
       context,
-      res != null
+      res != null && res.notificationTitle.isNotEmpty
           ? '${res.notificationTitle}: ${res.notificationBody}'
           : 'تم إغلاق الوردية وفتح وردية جديدة ✅',
     );

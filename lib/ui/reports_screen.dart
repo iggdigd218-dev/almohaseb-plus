@@ -139,6 +139,7 @@ class ReportsScreen extends ConsumerWidget {
                           d,
                           currencies,
                           baseSummary: baseTable.summary,
+                          defaultCurrency: defCur.isEmpty ? null : defCur,
                         )
                       : baseTable;
               final view = _ReportView(
@@ -688,12 +689,48 @@ class _ScopeBar extends ConsumerWidget {
   }
 }
 
+double Function(String code, [double? txRate]) _buildCurrencyRateResolver(
+  List<CurrencyDef> currencies,
+  String? defaultCurrency,
+) {
+  final rawDefCode = (defaultCurrency ?? '').trim().toUpperCase();
+  double rawCurRate(String code) {
+    final norm = code.trim().toUpperCase();
+    for (final c in currencies) {
+      if (c.code.trim().toUpperCase() == norm) {
+        return (c.rate.isFinite && c.rate > 0) ? c.rate : 1.0;
+      }
+    }
+    return 1.0;
+  }
+
+  final defRate = rawDefCode.isNotEmpty ? rawCurRate(rawDefCode) : 1.0;
+  return (String code, [double? txRate]) {
+    final norm = code.trim().toUpperCase();
+    if (rawDefCode.isNotEmpty && norm == rawDefCode) {
+      return 1.0;
+    }
+    final baseRate =
+        (txRate != null && txRate.isFinite && txRate > 0 && txRate != 1.0)
+            ? txRate
+            : rawCurRate(code);
+    if (rawDefCode.isNotEmpty &&
+        defRate.isFinite &&
+        defRate > 0 &&
+        defRate != 1.0) {
+      return baseRate / defRate;
+    }
+    return baseRate;
+  };
+}
+
 /// بناء جدول تفصيلي مخصص عند النقر على إحدى البطاقات الإحصائية الأربع في شبكة (2×2).
 ReportTable buildCardDetailTable(
   ReportSummaryCard card,
   ReportData d,
   List<CurrencyDef> currencies, {
   List<(String, String)> baseSummary = const [],
+  String? defaultCurrency,
 }) {
   String sym(String code) => currencies
       .firstWhere(
@@ -707,6 +744,7 @@ ReportTable buildCardDetailTable(
         orElse: () => CurrencyDef(code, code, code, 0),
       )
       .name;
+  final rateOf = _buildCurrencyRateResolver(currencies, defaultCurrency);
   final byId = {for (final a in d.accounts) a.id!: a};
 
   switch (card) {
@@ -733,14 +771,17 @@ ReportTable buildCardDetailTable(
         headers: const ['التاريخ', 'النوع', 'الحساب', 'البيان', 'المبلغ', 'العملة'],
         rows: salesTxs
             .map(
-              (t) => [
-                Fmt.date(t.date),
-                t.type.label,
-                t.resolvedPartyName(byId[t.accountId]),
-                t.description.isEmpty ? t.type.label : t.description,
-                Fmt.money(t.amount),
-                sym(t.currency),
-              ],
+              (t) {
+                final cleanDesc = Fmt.stripInternalTags(t.description);
+                return [
+                  Fmt.date(t.date),
+                  t.type.label,
+                  t.resolvedPartyName(byId[t.accountId]),
+                  cleanDesc.isEmpty ? t.type.label : cleanDesc,
+                  Fmt.money(t.amount),
+                  sym(t.currency),
+                ];
+              },
             )
             .toList(),
         summary: baseSummary,
@@ -751,7 +792,8 @@ ReportTable buildCardDetailTable(
           .where((a) => (d.balances[a.id!] ?? 0) > 0)
           .toList()
         ..sort(
-          (a, b) => (d.balances[b.id!] ?? 0).compareTo(d.balances[a.id!] ?? 0),
+          (a, b) => ((d.balances[b.id!] ?? 0) * rateOf(b.currency))
+              .compareTo((d.balances[a.id!] ?? 0) * rateOf(a.currency)),
         );
       return ReportTable(
         headers: const ['الحساب', 'النوع', 'المستحق لنا (عليه)', 'العملة'],
@@ -773,7 +815,8 @@ ReportTable buildCardDetailTable(
           .where((a) => (d.balances[a.id!] ?? 0) < 0)
           .toList()
         ..sort(
-          (a, b) => (d.balances[a.id!] ?? 0).compareTo(d.balances[b.id!] ?? 0),
+          (a, b) => ((d.balances[a.id!] ?? 0) * rateOf(a.currency))
+              .compareTo((d.balances[b.id!] ?? 0) * rateOf(b.currency)),
         );
       return ReportTable(
         headers: const ['الحساب', 'النوع', 'المستحق علينا (له)', 'العملة'],
@@ -842,34 +885,7 @@ ReportTable buildReport(
       .name;
 
   final rawDefCode = (defaultCurrency ?? '').trim().toUpperCase();
-  double rawCurRate(String code) {
-    final norm = code.trim().toUpperCase();
-    for (final c in currencies) {
-      if (c.code.trim().toUpperCase() == norm) {
-        return (c.rate.isFinite && c.rate > 0) ? c.rate : 1.0;
-      }
-    }
-    return 1.0;
-  }
-
-  final defRate = rawDefCode.isNotEmpty ? rawCurRate(rawDefCode) : 1.0;
-  double rateOf(String code, [double? txRate]) {
-    final norm = code.trim().toUpperCase();
-    if (rawDefCode.isNotEmpty && norm == rawDefCode) {
-      return 1.0;
-    }
-    final baseRate =
-        (txRate != null && txRate.isFinite && txRate > 0 && txRate != 1.0)
-            ? txRate
-            : rawCurRate(code);
-    if (rawDefCode.isNotEmpty &&
-        defRate.isFinite &&
-        defRate > 0 &&
-        defRate != 1.0) {
-      return baseRate / defRate;
-    }
-    return baseRate;
-  }
+  final rateOf = _buildCurrencyRateResolver(currencies, defaultCurrency);
 
   bool isNonSalesDoc(Tx t) =>
       t.docKind == 'purchase' ||
@@ -1014,7 +1030,7 @@ ReportTable buildReport(
                 t.type == OpType.transfer
                     ? 'تحويل'
                     : t.resolvedPartyName(byId[t.accountId]),
-                t.description,
+                Fmt.stripInternalTags(t.description),
                 Fmt.money(t.amount),
                 sym(t.currency),
                 t.reference,
@@ -1173,9 +1189,13 @@ ReportTable buildReport(
           ['إجمالي المبيعات', Fmt.money(totalSales)],
           ['إجمالي الإيرادات', Fmt.money(revenue)],
           ['إجمالي المصروفات', Fmt.money(expense)],
-          ['صافي الأرباح / الخسائر', Fmt.money(profit)],
+          ['الصافي التشغيلي / النقدي (دون COGS)', Fmt.money(profit)],
           ['التحصيلات النقدية (قبض)', Fmt.money(collections)],
           ['المدفوعات النقدية (صرف)', Fmt.money(disbursements)],
+          [
+            'طبيعة الاحتساب',
+            'صافي تشغيلي/نقدي (الإيرادات − المصروفات) دون تكلفة البضاعة المباعة COGS',
+          ],
         ],
         summary: [
           ('إجمالي المبيعات', Fmt.money(totalSales)),
@@ -1184,6 +1204,7 @@ ReportTable buildReport(
           ('صافي الربح/الخسارة', Fmt.money(profit)),
           ('ذمم مستحقة لنا', Fmt.money(receivable)),
           ('ذمم مستحقة علينا', Fmt.money(payable)),
+          ('نطاق الصافي', 'تشغيلي/نقدي دون COGS'),
         ],
       );
 
@@ -1192,12 +1213,27 @@ ReportTable buildReport(
           .map((a) => (a, d.balances[a.id!] ?? 0))
           .where((x) => x.$2 > 0)
           .toList()
-        ..sort((x, y) => y.$2.compareTo(x.$2));
+        ..sort(
+          (x, y) => (y.$2 * rateOf(y.$1.currency))
+              .compareTo(x.$2 * rateOf(x.$1.currency)),
+        );
+      final topRows = list.take(20).toList();
+      final debtCurs = topRows
+          .map((x) => x.$1.currency.trim().toUpperCase())
+          .where((c) => c.isNotEmpty)
+          .toSet();
+      final rawDebtSum = topRows.fold<double>(0.0, (s, x) => s + x.$2);
+      final convDebtSum = topRows.fold<double>(
+        0.0,
+        (s, x) => s + x.$2 * rateOf(x.$1.currency),
+      );
+      final defCodeForLabel = rawDefCode.isNotEmpty
+          ? rawDefCode
+          : (currencies.isNotEmpty ? currencies.first.code : 'YER');
+      final defSymForLabel = sym(defCodeForLabel);
       return ReportTable(
         headers: const ['#', 'الحساب', 'المبلغ المستحق لنا', 'العملة'],
-        rows: list
-            .take(20)
-            .toList()
+        rows: topRows
             .asMap()
             .entries
             .map(
@@ -1209,6 +1245,15 @@ ReportTable buildReport(
               ],
             )
             .toList(),
+        summary: topRows.isEmpty
+            ? const []
+            : [
+                ('عدد كبار المدينين', '${topRows.length}'),
+                if (debtCurs.length > 1)
+                  ('إجمالي الديون ($defSymForLabel)', Fmt.money(convDebtSum))
+                else
+                  ('إجمالي الديون المستحقة لنا', Fmt.money(rawDebtSum)),
+              ],
       );
 
     case ReportTab.topActive:
@@ -1218,7 +1263,7 @@ ReportTable buildReport(
           .toList()
         ..sort((x, y) => y.$2.compareTo(x.$2));
       return ReportTable(
-        headers: const ['#', 'الحساب', 'عدد العمليات', 'الرصيد'],
+        headers: const ['#', 'الحساب', 'عدد العمليات', 'الرصيد', 'العملة'],
         rows: list
             .take(20)
             .toList()
@@ -1230,6 +1275,7 @@ ReportTable buildReport(
                 e.value.$1.name,
                 '${e.value.$2}',
                 Fmt.money(d.balances[e.value.$1.id!] ?? 0),
+                sym(e.value.$1.currency),
               ],
             )
             .toList(),
@@ -1437,6 +1483,45 @@ class _ReportView extends ConsumerWidget {
                   ),
                   const SizedBox(height: 14),
                 ],
+                if (tab == ReportTab.pl) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryOf(context).withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.primaryOf(context).withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.info_outline_rounded,
+                          size: 18,
+                          color: AppColors.primaryOf(context),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            context.tr(
+                              'ملاحظة: يعتمد تقرير الإيرادات والمصروفات على الصافي التشغيلي/النقدي (الإيرادات − المصروفات) ولا يخصم تكلفة البضاعة المباعة (COGS).',
+                            ),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textOf(context),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (table.rows.isEmpty)
                   EmptyState(
                     icon: Icons.bar_chart_outlined,
@@ -1503,6 +1588,10 @@ class _ReportView extends ConsumerWidget {
                                   final currencies =
                                       ref.read(currenciesProvider).valueOrNull ??
                                           kDefaultCurrencies;
+                                  final defCur = (ref.read(settingsProvider)
+                                              .valueOrNull?['defaultCurrency'] ??
+                                          'YER')
+                                      .trim();
                                   await _exportPdf(
                                     context,
                                     tab,
@@ -1515,6 +1604,9 @@ class _ReportView extends ConsumerWidget {
                                       accounts: accounts,
                                       currencies: currencies,
                                     ),
+                                    currencies: currencies,
+                                    defaultCurrency:
+                                        defCur.isEmpty ? null : defCur,
                                     stamp: stamp,
                                   );
                                 }
@@ -1588,6 +1680,8 @@ class _ReportView extends ConsumerWidget {
     ReportTable t, {
     ReportSummaryCard? selectedCard,
     List<String> scopeLines = const [],
+    List<CurrencyDef> currencies = const [],
+    String? defaultCurrency,
     bool stamp = false,
   }) async {
     // (2026-09-24) تحميل موحّد عبر خدمة الخطوط: مصدر واحد، تخزين مؤقت،
@@ -1660,115 +1754,12 @@ class _ReportView extends ConsumerWidget {
           pw.SizedBox(height: 12),
           // احتساب إجمالي التقرير لجميع التبويبات لعرض ملخص إحصائي واضح في ملف PDF
           () {
-            List<(String, String)> effectiveSummary = t.summary;
-            if (effectiveSummary.isEmpty && t.rows.isNotEmpty) {
-              double parseMoney(String s) =>
-                  double.tryParse(s.replaceAll(RegExp(r'[^0-9.-]'), '')) ?? 0.0;
-              switch (tab) {
-                case ReportTab.period:
-                  double sumIn = 0, sumOut = 0, sumNet = 0;
-                  for (final r in t.rows) {
-                    if (r.length >= 4) {
-                      sumIn += parseMoney(r[1]);
-                      sumOut += parseMoney(r[2]);
-                      sumNet += parseMoney(r[3]);
-                    }
-                  }
-                  effectiveSummary = [
-                    ('إجمالي الإيرادات / القبض', Fmt.money(sumIn)),
-                    ('إجمالي المصروفات / الصرف', Fmt.money(sumOut)),
-                    ('صافي الفترة', Fmt.money(sumNet)),
-                  ];
-                case ReportTab.account:
-                  double sumBal = 0;
-                  int totalOps = 0;
-                  final rowCurs = <String>{};
-                  for (final r in t.rows) {
-                    if (r.length >= 5) rowCurs.add(r[4].trim());
-                    if (r.length >= 4) {
-                      totalOps += int.tryParse(r[2].replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-                      sumBal += parseMoney(r[3]);
-                    }
-                  }
-                  effectiveSummary = [
-                    ('إجمالي عدد الحسابات', '${t.rows.length}'),
-                    ('إجمالي العمليات', '$totalOps'),
-                    ('مجموع الأرصدة', rowCurs.length > 1 ? 'متعدد العملات' : Fmt.money(sumBal)),
-                  ];
-                case ReportTab.currency:
-                  double sumIn = 0, sumOut = 0, sumNet = 0;
-                  int totalOps = 0;
-                  for (final r in t.rows) {
-                    if (r.length >= 5) {
-                      totalOps += int.tryParse(r[1].replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-                      sumIn += parseMoney(r[2]);
-                      sumOut += parseMoney(r[3]);
-                      sumNet += parseMoney(r[4]);
-                    }
-                  }
-                  final isMulti = t.rows.length > 1;
-                  effectiveSummary = [
-                    ('إجمالي العمليات', '$totalOps'),
-                    ('إجمالي المقبوضات', isMulti ? 'متعدد العملات' : Fmt.money(sumIn)),
-                    ('إجمالي المدفوعات', isMulti ? 'متعدد العملات' : Fmt.money(sumOut)),
-                    ('الصافي الكلي', isMulti ? 'متعدد العملات' : Fmt.money(sumNet)),
-                  ];
-                case ReportTab.topDebt:
-                  double sumDebt = 0;
-                  final rowCurs = <String>{};
-                  for (final r in t.rows) {
-                    if (r.length >= 4) rowCurs.add(r[3].trim());
-                    if (r.length >= 3) sumDebt += parseMoney(r[2]);
-                  }
-                  effectiveSummary = [
-                    ('عدد كبار المدينين', '${t.rows.length}'),
-                    ('إجمالي الديون المستحقة لنا', rowCurs.length > 1 ? 'متعدد العملات' : Fmt.money(sumDebt)),
-                  ];
-                case ReportTab.topActive:
-                  int totalOps = 0;
-                  double sumBal = 0;
-                  for (final r in t.rows) {
-                    if (r.length >= 4) {
-                      totalOps += int.tryParse(r[2].replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-                      sumBal += parseMoney(r[3]);
-                    }
-                  }
-                  effectiveSummary = [
-                    ('عدد الحسابات بالقائمة', '${t.rows.length}'),
-                    ('مجموع العمليات', '$totalOps'),
-                    ('مجموع الأرصدة', Fmt.money(sumBal)),
-                  ];
-                case ReportTab.overdue:
-                  double sumOver = 0;
-                  final rowCurs = <String>{};
-                  for (final r in t.rows) {
-                    if (r.length >= 5) rowCurs.add(r[4].trim());
-                    if (r.length >= 4) sumOver += parseMoney(r[3]);
-                  }
-                  effectiveSummary = [
-                    ('الحسابات المتجاوزة', '${t.rows.length}'),
-                    ('إجمالي مبالغ التجاوز', rowCurs.length > 1 ? 'متعدد العملات' : Fmt.money(sumOver)),
-                  ];
-                case ReportTab.categories:
-                  double sumBal = 0;
-                  int totalAccs = 0;
-                  for (final r in t.rows) {
-                    if (r.length >= 3) {
-                      totalAccs += int.tryParse(r[1].replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-                      sumBal += parseMoney(r[2]);
-                    }
-                  }
-                  effectiveSummary = [
-                    ('عدد التصنيفات', '${t.rows.length}'),
-                    ('إجمالي الحسابات', '$totalAccs'),
-                    ('إجمالي الأرصدة', Fmt.money(sumBal)),
-                  ];
-                default:
-                  effectiveSummary = [
-                    ('إجمالي السجلات', '${t.rows.length}'),
-                  ];
-              }
-            }
+            final effectiveSummary = buildPdfReportSummary(
+              tab,
+              t,
+              currencies: currencies,
+              defaultCurrency: defaultCurrency,
+            );
             if (effectiveSummary.isEmpty) return pw.SizedBox.shrink();
             return pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -2069,4 +2060,177 @@ String formatReportCsv({
     }
   }
   return b.toString();
+}
+
+List<(String, String)> buildPdfReportSummary(
+  ReportTab tab,
+  ReportTable t, {
+  List<CurrencyDef> currencies = const [],
+  String? defaultCurrency,
+}) {
+  if (t.summary.isNotEmpty) return t.summary;
+  if (t.rows.isEmpty) return const [];
+
+  double parseMoney(String s) =>
+      double.tryParse(s.replaceAll(RegExp(r'[^0-9.-]'), '')) ?? 0.0;
+
+  final rateOf = _buildCurrencyRateResolver(currencies, defaultCurrency);
+  final rawDefCode = (defaultCurrency ?? '').trim().toUpperCase();
+  var defSym = rawDefCode;
+  if (currencies.isNotEmpty) {
+    final targetCode =
+        rawDefCode.isNotEmpty ? rawDefCode : currencies.first.code.toUpperCase();
+    for (final c in currencies) {
+      if (c.code.trim().toUpperCase() == targetCode) {
+        defSym = c.symbol;
+        break;
+      }
+    }
+  }
+
+  String? resolveCurCode(String token) {
+    final norm = token.trim();
+    if (norm.isEmpty) return null;
+    for (final c in currencies) {
+      if (c.code.trim().toUpperCase() == norm.toUpperCase() ||
+          c.symbol.trim() == norm) {
+        return c.code;
+      }
+    }
+    return null;
+  }
+
+  (String, String) summarizeMixedAmount(
+    String label,
+    List<(double amount, String curToken)> entries,
+  ) {
+    final rowCurs = entries
+        .map((e) => e.$2.trim())
+        .where((s) => s.isNotEmpty)
+        .toSet();
+    if (rowCurs.length <= 1) {
+      final raw = entries.fold<double>(0.0, (s, e) => s + e.$1);
+      return (label, Fmt.money(raw));
+    }
+    if (currencies.isNotEmpty) {
+      var canConvert = true;
+      var conv = 0.0;
+      for (final e in entries) {
+        final code = resolveCurCode(e.$2);
+        if (code == null) {
+          canConvert = false;
+          break;
+        }
+        conv += e.$1 * rateOf(code);
+      }
+      if (canConvert) {
+        final symLabel = defSym.isNotEmpty ? ' ($defSym)' : '';
+        return ('$label$symLabel', Fmt.money(conv));
+      }
+    }
+    return (label, 'متعدد العملات');
+  }
+
+  switch (tab) {
+    case ReportTab.period:
+      double sumIn = 0, sumOut = 0, sumNet = 0;
+      for (final r in t.rows) {
+        if (r.length >= 4) {
+          sumIn += parseMoney(r[1]);
+          sumOut += parseMoney(r[2]);
+          sumNet += parseMoney(r[3]);
+        }
+      }
+      return [
+        ('إجمالي الإيرادات / القبض', Fmt.money(sumIn)),
+        ('إجمالي المصروفات / الصرف', Fmt.money(sumOut)),
+        ('صافي الفترة', Fmt.money(sumNet)),
+      ];
+    case ReportTab.account:
+      var totalOps = 0;
+      final balEntries = <(double, String)>[];
+      for (final r in t.rows) {
+        if (r.length >= 4) {
+          totalOps += int.tryParse(r[2].replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+          balEntries.add((parseMoney(r[3]), r.length >= 5 ? r[4] : ''));
+        }
+      }
+      return [
+        ('إجمالي عدد الحسابات', '${t.rows.length}'),
+        ('إجمالي العمليات', '$totalOps'),
+        summarizeMixedAmount('مجموع الأرصدة', balEntries),
+      ];
+    case ReportTab.currency:
+      double sumIn = 0, sumOut = 0, sumNet = 0;
+      var totalOps = 0;
+      for (final r in t.rows) {
+        if (r.length >= 5) {
+          totalOps += int.tryParse(r[1].replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+          sumIn += parseMoney(r[2]);
+          sumOut += parseMoney(r[3]);
+          sumNet += parseMoney(r[4]);
+        }
+      }
+      final isMulti = t.rows.length > 1;
+      return [
+        ('إجمالي العمليات', '$totalOps'),
+        ('إجمالي المقبوضات', isMulti ? 'متعدد العملات' : Fmt.money(sumIn)),
+        ('إجمالي المدفوعات', isMulti ? 'متعدد العملات' : Fmt.money(sumOut)),
+        ('الصافي الكلي', isMulti ? 'متعدد العملات' : Fmt.money(sumNet)),
+      ];
+    case ReportTab.topDebt:
+      final debtEntries = <(double, String)>[];
+      for (final r in t.rows) {
+        if (r.length >= 3) {
+          debtEntries.add((parseMoney(r[2]), r.length >= 4 ? r[3] : ''));
+        }
+      }
+      return [
+        ('عدد كبار المدينين', '${t.rows.length}'),
+        summarizeMixedAmount('إجمالي الديون المستحقة لنا', debtEntries),
+      ];
+    case ReportTab.topActive:
+      var totalOps = 0;
+      final balEntries = <(double, String)>[];
+      for (final r in t.rows) {
+        if (r.length >= 4) {
+          totalOps += int.tryParse(r[2].replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+          balEntries.add((parseMoney(r[3]), r.length >= 5 ? r[4] : ''));
+        }
+      }
+      return [
+        ('عدد الحسابات بالقائمة', '${t.rows.length}'),
+        ('مجموع العمليات', '$totalOps'),
+        summarizeMixedAmount('مجموع الأرصدة', balEntries),
+      ];
+    case ReportTab.overdue:
+      final overEntries = <(double, String)>[];
+      for (final r in t.rows) {
+        if (r.length >= 4) {
+          overEntries.add((parseMoney(r[3]), r.length >= 5 ? r[4] : ''));
+        }
+      }
+      return [
+        ('الحسابات المتجاوزة', '${t.rows.length}'),
+        summarizeMixedAmount('إجمالي مبالغ التجاوز', overEntries),
+      ];
+    case ReportTab.categories:
+      double sumBal = 0;
+      var totalAccs = 0;
+      for (final r in t.rows) {
+        if (r.length >= 3) {
+          totalAccs += int.tryParse(r[1].replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+          sumBal += parseMoney(r[2]);
+        }
+      }
+      return [
+        ('عدد التصنيفات', '${t.rows.length}'),
+        ('إجمالي الحسابات', '$totalAccs'),
+        ('إجمالي الأرصدة', Fmt.money(sumBal)),
+      ];
+    default:
+      return [
+        ('إجمالي السجلات', '${t.rows.length}'),
+      ];
+  }
 }

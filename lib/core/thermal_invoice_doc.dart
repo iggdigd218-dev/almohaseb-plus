@@ -187,7 +187,8 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
   String? orderTypeVal;
   String? paymentMethodVal;
   for (final l in tx.notes.split('\n')) {
-    final t = l.trim();
+    final t = Fmt.stripInternalTags(l);
+    if (t.isEmpty) continue;
     if (t.startsWith('المبلغ المدفوع:')) {
       paidVal = PdfFonts.sanitize(
           t.substring('المبلغ المدفوع:'.length).trim());

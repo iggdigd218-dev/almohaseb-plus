@@ -371,10 +371,10 @@ class _MovementRow extends StatelessWidget {
                           fontWeight: FontWeight.w700,
                           color: AppColors.text2Of(context)),
                     ),
-                    if (entry.notes.isNotEmpty) ...[
+                    if (Fmt.stripInternalTags(entry.notes).isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(
-                        entry.notes,
+                        Fmt.stripInternalTags(entry.notes),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

@@ -735,11 +735,13 @@ class _TxCard extends ConsumerWidget {
         ? (isDark ? const Color(0xFF1E293B) : Colors.white)
         : (isDark ? const Color(0xFF132A2E) : const Color(0xFFE6F7F5));
 
-    final hasItemsSummary = itemsSummary.trim().isNotEmpty;
+    final cleanItemsSummary = Fmt.stripInternalTags(itemsSummary);
+    final cleanDescription = Fmt.stripInternalTags(tx.description);
+    final hasItemsSummary = cleanItemsSummary.isNotEmpty;
     final detailsLine = hasItemsSummary
-        ? itemsSummary.trim()
-        : (tx.description.trim().isNotEmpty
-            ? tx.description.trim()
+        ? cleanItemsSummary
+        : (cleanDescription.isNotEmpty
+            ? cleanDescription
             : context.tr(tx.type.label));
     final cleanExecutor = executorName.trim();
 
@@ -1277,7 +1279,8 @@ Future<void> showTxDetails(
   String? remainValStr;
   String? discountValStr;
   for (final l in tx.notes.split('\n')) {
-    final t = l.trim();
+    final t = Fmt.stripInternalTags(l);
+    if (t.isEmpty) continue;
     if (t.startsWith('المبلغ المدفوع:')) {
       paidValStr = t.substring('المبلغ المدفوع:'.length).trim();
     } else if (t.startsWith('المبلغ المتبقي:')) {
@@ -1721,8 +1724,8 @@ Future<void> showTxDetails(
                       ],
 
                       // 4. البيان والملاحظات الإضافية
-                      if (tx.description.trim().isNotEmpty ||
-                          tx.notes.trim().isNotEmpty) ...[
+                      if (Fmt.stripInternalTags(tx.description).isNotEmpty ||
+                          Fmt.stripInternalTags(tx.notes).isNotEmpty) ...[
                         const SizedBox(height: 10),
                         Container(
                           padding: const EdgeInsets.all(10),
@@ -1737,11 +1740,18 @@ Future<void> showTxDetails(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              if (tx.description.trim().isNotEmpty)
+                              if (Fmt.stripInternalTags(tx.description).isNotEmpty)
                                 _detailKvRow(
-                                    ctx, 'البيان', tx.description.trim()),
-                              if (tx.notes.trim().isNotEmpty)
-                                _detailKvRow(ctx, 'ملاحظات', tx.notes.trim()),
+                                  ctx,
+                                  'البيان',
+                                  Fmt.stripInternalTags(tx.description),
+                                ),
+                              if (Fmt.stripInternalTags(tx.notes).isNotEmpty)
+                                _detailKvRow(
+                                  ctx,
+                                  'ملاحظات',
+                                  Fmt.stripInternalTags(tx.notes),
+                                ),
                             ],
                           ),
                         ),

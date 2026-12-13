@@ -112,7 +112,7 @@ class TxShare {
       refCode = '';
     }
 
-    final desc = tx.description.trim();
+    final desc = Fmt.stripInternalTags(tx.description);
     final isPosInvoice = items.isNotEmpty ||
         desc.startsWith('فاتورة مبيعات') ||
         desc.startsWith('فاتورة نقدية');
@@ -197,18 +197,8 @@ class TxShare {
 
     final extraNotes = <String>[];
     for (final line in tx.notes.split('\n')) {
-      final t = line
-          .replaceAll(
-            RegExp(r'\s*(?:\[#(?:sale_pay|pur_pay):[^\]]+\]|\[TRANSFER_(?:TO|RATE):[^\]]+\])'),
-            '',
-          )
-          .trim();
-      if (t.isEmpty ||
-          t.startsWith('[ORIG_TX:') ||
-          t.startsWith('[#sale_pay:') ||
-          t.startsWith('[#pur_pay:') ||
-          t.startsWith('[TRANSFER_TO:') ||
-          t.startsWith('[TRANSFER_RATE:')) {
+      final t = Fmt.stripInternalTags(line);
+      if (t.isEmpty) {
         continue;
       }
       if (t.startsWith('المبلغ المدفوع') ||

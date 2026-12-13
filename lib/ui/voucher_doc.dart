@@ -309,7 +309,8 @@ Future<Uint8List> buildVoucherPdf({
                 if (account != null && account.phone.isNotEmpty)
                   line('رقم الهاتف', '\u202A${account.phone}\u202C'),
                 line('رقم الحساب', account?.id?.toString() ?? '—'),
-                if (v.statement.isNotEmpty) line('مقابل', v.statement),
+                if (Fmt.stripInternalTags(v.statement).isNotEmpty)
+                  line('مقابل', Fmt.stripInternalTags(v.statement)),
                 line('العملة', '${currency.name} (${currency.symbol})'),
               ],
             ),
@@ -398,10 +399,7 @@ Future<Uint8List> buildVoucherPdf({
 
           if (v.notes.isNotEmpty) ...[
             () {
-              final cleanNotes = v.notes
-                  .replaceAll(RegExp(r'\[TRANSFER_(?:TO|RATE):[^\]]+\]'), '')
-                  .replaceAll(RegExp(r'\n{2,}'), '\n')
-                  .trim();
+              final cleanNotes = Fmt.stripInternalTags(v.notes);
               if (cleanNotes.isEmpty) return pw.SizedBox.shrink();
               return pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -484,6 +482,7 @@ String voucherText({
       .trim()
       .replaceFirst(RegExp(r'^#+'), '')
       .replaceFirst(RegExp(r'#+$'), '');
+  final cleanStatement = Fmt.stripInternalTags(v.statement);
   final b = StringBuffer()
     ..writeln('${v.kind.label} رقم $cleanNum')
     ..writeln('التاريخ: ${Fmt.date(v.date)}')
@@ -491,7 +490,7 @@ String voucherText({
     ..writeln(
       'المبلغ: ${Fmt.money(v.amount, currency.decimal)} ${currency.symbol}',
     )
-    ..writeln('مقابل: ${v.statement.isEmpty ? '—' : v.statement}');
+    ..writeln('مقابل: ${cleanStatement.isEmpty ? '—' : cleanStatement}');
   if (items.isNotEmpty) {
     b.writeln('تفاصيل المشتريات:');
     for (var i = 0; i < items.length; i++) {
