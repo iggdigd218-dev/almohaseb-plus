@@ -429,8 +429,8 @@ void main() {
           updatedAt: now,
         ));
         final acc = (await repo.account(accId))!;
-        final rawDesc = 'مبيع بضاعة $all10Tags';
-        final rawNotes = '[#sale_pay:88]\nملاحظة ظاهرة $all10Tags';
+        const rawDesc = 'مبيع بضاعة $all10Tags';
+        const rawNotes = '[#sale_pay:88]\nملاحظة ظاهرة $all10Tags';
         final txId = await repo.saveTx(Tx(
           accountId: accId,
           accountKind: AccountKind.customer,
@@ -491,8 +491,8 @@ void main() {
         expect(vText, contains('مقابل: دفعة عميل'));
 
         final shareCaption = await TxShare.caption(
-          repo,
-          savedTx,
+          repo: repo,
+          tx: savedTx,
           account: acc,
         );
         expect(shareCaption.contains('['), isFalse);
