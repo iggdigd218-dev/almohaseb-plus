@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -1307,8 +1308,14 @@ void main() {
         expect(txOps, isNotEmpty);
         expect(txOps.first['user_id'], opUserId);
 
-        final itemRow = (await db.query('items', where: 'id = ?', whereArgs: [itemId])).first;
-        expect(itemRow['created_by_name'], 'سالم الوكيل');
+        final itemOps = await db.query(
+          'operations',
+          where: 'entity_type = ? AND entity_id = ?',
+          whereArgs: ['item', '$itemId'],
+        );
+        expect(itemOps, isNotEmpty);
+        final itemPayload = jsonDecode(itemOps.first['payload'] as String) as Map<String, dynamic>;
+        expect(itemPayload['created_by_name'], 'سالم الوكيل');
 
         final opRows = await db.query(
           'operations',
