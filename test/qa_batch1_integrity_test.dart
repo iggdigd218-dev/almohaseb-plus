@@ -464,7 +464,7 @@ void main() {
       expect(movesBefore, hasLength(1));
 
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(420, 900);
+      tester.view.physicalSize = const Size(420, 1200);
 
       try {
         await tester.pumpWidget(
@@ -475,10 +475,31 @@ void main() {
               locale: const Locale('ar'),
               supportedLocales: const [Locale('ar')],
               localizationsDelegates: GlobalMaterialLocalizations.delegates,
-              home: Scaffold(body: TxForm(existing: saleTx)),
+              home: Scaffold(
+                body: Builder(
+                  builder: (ctx) => Center(
+                    child: FilledButton(
+                      onPressed: () {
+                        showModalBottomSheet<bool>(
+                          context: ctx,
+                          isScrollControlled: true,
+                          builder: (_) => Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: TxForm(existing: saleTx),
+                          ),
+                        );
+                      },
+                      child: const Text('فتح النموذج'),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         );
+        await tester.pump();
+        await tester.tap(find.text('فتح النموذج'));
+        await tester.pump(const Duration(milliseconds: 300));
         for (var i = 0; i < 6; i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 50)),
@@ -486,15 +507,17 @@ void main() {
           await tester.pump(const Duration(milliseconds: 80));
         }
 
-        // محاولة تغيير نوع الفاتورة إلى «له» يجب أن تُرفض
+        // محاولة تغيير نوع الفاتورة إلى «له» يجب أن تُرفض عبر نافذة الخطأ البارزة
         await tester.tap(find.text('له'));
-        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump(const Duration(milliseconds: 200));
         expect(
           find.text(
             'لا يمكن تغيير نوع الفاتورة أو المرتجع بعد الإنشاء للحفاظ على سلامة المخزون',
           ),
           findsOneWidget,
         );
+        await tester.tap(find.text('حسناً، فهمت'));
+        await tester.pump(const Duration(milliseconds: 200));
 
         // تعديل البيان فقط وحفظ العملية
         final descField = find.widgetWithText(TextFormField, 'البيان / الوصف');
@@ -502,7 +525,7 @@ void main() {
         await tester.pump();
         final saveBtn = find.text('حفظ العملية');
         await tester.ensureVisible(saveBtn);
-        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
         await tester.tap(saveBtn);
         for (var i = 0; i < 30; i++) {
           await tester.runAsync(

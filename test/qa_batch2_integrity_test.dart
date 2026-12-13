@@ -338,7 +338,8 @@ void main() {
         );
         expect(shareTxt, isNot(contains('[TRANSFER_TO:')));
         expect(shareTxt, isNot(contains('[TRANSFER_RATE:')));
-        expect(shareTxt, contains('ملاحظة تحويل'));
+        expect(shareTxt, contains('سند تحويل رقم ح0001'));
+        expect(shareTxt, contains('تمويل الصندوق المحلي'));
 
         final receiptData = ReceiptData.fromVoucher(
           v: approvedTr,
@@ -358,6 +359,9 @@ void main() {
       try {
         final now = DateTime.now();
         final todayMid = DateTime(now.year, now.month, now.day, 12, 0);
+
+        // نقل المستخدم البذري الافتراضي لجهاز آخر كي يتسع الجهاز المشترك لكاشيرين (الحد الأقصى 2 لكل جهاز)
+        await db.update('users', {'device_id': 'owner-other-dev'});
 
         final uidA = await repo.saveUser(AppUser(
           name: 'كاشير أ',
