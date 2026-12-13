@@ -1244,8 +1244,8 @@ void main() {
         final devId = repo.requireDeviceId;
         await seedOwner(repo, name: 'المدير الرئيسي');
         final opUserId = await repo.saveUser(AppUser(
-          name: 'سالم المحاسب',
-          role: UserRole.accountant,
+          name: 'سالم الوكيل',
+          role: UserRole.agent,
           deviceId: devId,
           pin: '4321',
           permissions: const {
@@ -1308,7 +1308,7 @@ void main() {
         expect(txOps.first['user_id'], opUserId);
 
         final itemRow = (await db.query('items', where: 'id = ?', whereArgs: [itemId])).first;
-        expect(itemRow['created_by_name'], 'سالم المحاسب');
+        expect(itemRow['created_by_name'], 'سالم الوكيل');
 
         final opRows = await db.query(
           'operations',
@@ -1328,7 +1328,7 @@ void main() {
         );
         expect(actRows.length, greaterThanOrEqualTo(2));
         for (final act in actRows) {
-          expect(act['user_name'], 'سالم المحاسب');
+          expect(act['user_name'], 'سالم الوكيل');
         }
       } finally {
         await disposeTestRepo(db, engine, tmp);
@@ -1403,10 +1403,18 @@ void main() {
         await tester.tap(find.byKey(ValueKey('enter_visit_mode_$cashierNoPinId')));
         await settle(tester);
         expect(repo.isVisitMode, isFalse);
+        if (find.text('حسناً، فهمت').evaluate().isNotEmpty) {
+          await tester.tap(find.text('حسناً، فهمت'));
+          await settle(tester);
+        }
 
         await tester.tap(find.byKey(ValueKey('switch_close_shift_$cashierNoPinId')));
         await settle(tester);
         expect(repo.isVisitMode, isFalse);
+        if (find.text('حسناً، فهمت').evaluate().isNotEmpty) {
+          await tester.tap(find.text('حسناً، فهمت'));
+          await settle(tester);
+        }
 
         // تعيين PIN للبائع ثم الدخول في وضع الزيارة والتحقق من تعطيل زر تسليم الوردية داخل وضع الزيارة
         await tester.runAsync(() async {
