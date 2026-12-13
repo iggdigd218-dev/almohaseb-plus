@@ -1910,6 +1910,8 @@ void main() {
         engine = opened.$3;
         tmp = opened.$4;
 
+        await repo.setSetting('phone', '770000003');
+        await repo.setSetting('email', 'owner@memberhandover.test');
         await repo.setSetting('businessActivity', 'general');
         final devId = repo.requireDeviceId;
         final seed = (await repo.currentUser())!;
@@ -1996,7 +1998,10 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('drawer_user_switch_tap')));
         await settle(tester);
 
-        await tester.tap(find.byKey(ValueKey('switch_close_shift_$cashierWithPinId')));
+        final switchBtn = find.byKey(ValueKey('switch_close_shift_$cashierWithPinId'));
+        await tester.ensureVisible(switchBtn);
+        await settle(tester);
+        await tester.tap(switchBtn);
         await settle(tester);
         await tester.enterText(find.byType(TextField).last, '2468');
         await tester.tap(find.text('تأكيد'));
