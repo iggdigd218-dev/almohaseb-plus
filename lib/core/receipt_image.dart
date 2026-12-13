@@ -154,7 +154,10 @@ class ReceiptData {
         amount: v.amount,
         currency: currency,
         statement: v.statement,
-        notes: v.notes,
+        notes: v.notes
+            .replaceAll(RegExp(r'\s*\[TRANSFER_(?:TO|RATE):[^\]]+\]'), '')
+            .replaceAll(RegExp(r'\n{2,}'), '\n')
+            .trim(),
         date: v.date,
         balanceAfter: balanceAfter,
         orgName: (settings['businessName'] ?? settings['org.name'] ?? '').trim(),
@@ -200,9 +203,20 @@ Future<String> buildReceiptImage(ReceiptData d) async {
   final paymentWayRegex = RegExp(r'^طريقة الدفع\s*:\s*(.+)$');
 
   for (final l in d.notes.split('\n')) {
-    final t = l.trim();
+    final t = l
+        .replaceAll(
+          RegExp(r'\s*(?:\[#(?:sale_pay|pur_pay):[^\]]+\]|\[TRANSFER_(?:TO|RATE):[^\]]+\])'),
+          '',
+        )
+        .trim();
     if (t.isEmpty) continue;
-    if (t.startsWith('[ORIG_TX:')) continue;
+    if (t.startsWith('[ORIG_TX:') ||
+        t.startsWith('[#sale_pay:') ||
+        t.startsWith('[#pur_pay:') ||
+        t.startsWith('[TRANSFER_TO:') ||
+        t.startsWith('[TRANSFER_RATE:')) {
+      continue;
+    }
     final paidMatch = paidRegex.firstMatch(t);
     final remainMatch = remainRegex.firstMatch(t);
     final discountMatch = discountRegex.firstMatch(t);

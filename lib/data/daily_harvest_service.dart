@@ -401,7 +401,7 @@ class DailyHarvestService {
         final opRows = await db.query(
           'operations',
           columns: ['entity_id', 'device_id'],
-          where: "entity_type = 'tx'",
+          where: "entity_type = 'tx' AND op_type = 'create'",
         );
         final map = <int, String>{};
         for (final r in opRows) {
@@ -419,22 +419,37 @@ class DailyHarvestService {
 
     bool belongsToScope(Tx t) {
       if (isManager) return true;
-      if (t.createdByUserId != null && myUserId != null) {
-        if (t.createdByUserId == myUserId) return true;
-      }
-      if (t.id != null && txOpDeviceMap.containsKey(t.id)) {
-        return myDeviceId.isNotEmpty && txOpDeviceMap[t.id] == myDeviceId;
-      }
+      // إذا كان للعملية معرّف منشئ وللموظف الحالي معرّف، فالمطابقة الصارمة بالمعرّف فقط
+      // تمنع تسرب فواتير كاشير إلى آخر على نفس الجهاز المشترك.
       if (t.createdByUserId != null && myUserId != null) {
         return t.createdByUserId == myUserId;
       }
       final cName = t.cashierName.trim();
+      if (t.id != null && txOpDeviceMap.containsKey(t.id)) {
+        final sameDevice =
+            myDeviceId.isNotEmpty && txOpDeviceMap[t.id] == myDeviceId;
+        if (!sameDevice) return false;
+        // إذا وُجد كاشير نشط بـ id واسم معروفين وكانت العملية القديمة بلا createdByUserId
+        // لكنها منسوبة بالاسم لكاشير آخر على نفس الجهاز، فلا تُحسب لغير صاحبها.
+        if (myUserId != null &&
+            cName.isNotEmpty &&
+            myUserName.isNotEmpty &&
+            cName != myUserName &&
+            cName != myDeviceName) {
+          return false;
+        }
+        return true;
+      }
+      if (t.createdByUserId != null) {
+        return false;
+      }
       if (cName.isNotEmpty) {
         if (myUserName.isNotEmpty && cName == myUserName) return true;
         if (myDeviceName.isNotEmpty && cName == myDeviceName) return true;
         return false;
       }
-      return t.createdByUserId == null;
+      // السجلات غير المنسوبة إطلاقاً (بدون منشئ، بدون اسم، وبدون أصل محلي) لا تُكشف للعضو.
+      return false;
     }
 
     bool isSameLocalCalendarDay(DateTime txDt, DateTime localDay) {
@@ -450,10 +465,15 @@ class DailyHarvestService {
 
     for (final t in allTxs) {
       if (!belongsToScope(t)) continue;
-      if (t.docKind == 'purchase' || t.docKind == 'purchase_payment') continue;
+      if (t.docKind == 'purchase' ||
+          t.docKind == 'purchase_payment' ||
+          t.docKind == 'sale_payment') {
+        continue;
+      }
       final desc = t.description.trim();
       if (desc.startsWith('دفعة مقدمة من فاتورة')) continue;
-      final isRet = desc.startsWith('مرتجع ') ||
+      final isRet = (t.originalTxId ?? '').trim().isNotEmpty ||
+          desc.startsWith('مرتجع ') ||
           t.category == 'مرتجع مبيعات' ||
           t.notes.contains('[ORIG_TX:');
       final isSale = !isRet &&

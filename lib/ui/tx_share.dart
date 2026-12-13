@@ -129,7 +129,7 @@ class TxShare {
       try {
         final bal = await repo.balanceOf(account);
         final balFormatted = Fmt.money(bal.abs(), cur.decimal);
-        final dir = bal > 0 ? 'له' : (bal < 0 ? 'عليه' : 'خالص');
+        final dir = bal > 0 ? 'عليه' : (bal < 0 ? 'له' : 'خالص');
         balanceLine = 'الرصيد الإجمالي للحساب: $balFormatted ${cur.symbol} ($dir)';
       } catch (_) {}
     }
@@ -197,8 +197,20 @@ class TxShare {
 
     final extraNotes = <String>[];
     for (final line in tx.notes.split('\n')) {
-      final t = line.trim();
-      if (t.isEmpty || t.startsWith('[ORIG_TX:')) continue;
+      final t = line
+          .replaceAll(
+            RegExp(r'\s*(?:\[#(?:sale_pay|pur_pay):[^\]]+\]|\[TRANSFER_(?:TO|RATE):[^\]]+\])'),
+            '',
+          )
+          .trim();
+      if (t.isEmpty ||
+          t.startsWith('[ORIG_TX:') ||
+          t.startsWith('[#sale_pay:') ||
+          t.startsWith('[#pur_pay:') ||
+          t.startsWith('[TRANSFER_TO:') ||
+          t.startsWith('[TRANSFER_RATE:')) {
+        continue;
+      }
       if (t.startsWith('المبلغ المدفوع') ||
           t.startsWith('المبلغ المتبقي') ||
           t.startsWith('المتبقي') ||

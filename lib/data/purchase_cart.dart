@@ -332,9 +332,12 @@ class PurchaseDraftNotifier extends StateNotifier<PurchaseDraft> {
   }
 
   void setSupplier(int? id, {String? currency}) {
+    final nextCur = (currency != null && currency.trim().isNotEmpty)
+        ? currency.trim()
+        : state.currency;
     state = state.copyWith(
       supplierId: id,
-      currency: currency ?? state.currency,
+      currency: nextCur,
     );
     _persist();
   }

@@ -120,12 +120,17 @@ class ReportsScreen extends ConsumerWidget {
                       rawSelectedCard != ReportSummaryCard.sales)
                   ? null
                   : rawSelectedCard;
+              final defCur = (ref.watch(settingsProvider).valueOrNull?[
+                          'defaultCurrency'] ??
+                      'YER')
+                  .trim();
               final baseTable = buildReport(
                 tab,
                 d,
                 currencies,
                 unit,
                 restaurantSimple: restaurantSimple,
+                defaultCurrency: defCur.isEmpty ? null : defCur,
               );
               final effectiveTable =
                   (tab == ReportTab.summary && selectedCard != null)
@@ -707,8 +712,15 @@ ReportTable buildCardDetailTable(
   switch (card) {
     case ReportSummaryCard.sales:
       final salesTxs = d.txs.where((t) {
+        if (t.docKind == 'purchase' ||
+            t.docKind == 'purchase_payment' ||
+            t.docKind == 'sale_payment' ||
+            t.description.trim().startsWith('دفعة مقدمة من فاتورة')) {
+          return false;
+        }
         final isRet = t.description.trim().startsWith('مرتجع ') ||
             t.category == 'مرتجع مبيعات' ||
+            (t.originalTxId ?? '').trim().isNotEmpty ||
             t.notes.contains('[ORIG_TX:');
         final isSale = !isRet &&
             (t.type == OpType.revenue ||
@@ -814,6 +826,7 @@ ReportTable buildReport(
   List<CurrencyDef> currencies,
   PeriodUnit unit, {
   bool restaurantSimple = false,
+  String? defaultCurrency,
 }) {
   String sym(String code) => currencies
       .firstWhere(
@@ -828,10 +841,8 @@ ReportTable buildReport(
       )
       .name;
 
-  double rateOf(String code, [double? txRate]) {
-    if (txRate != null && txRate.isFinite && txRate > 0 && txRate != 1.0) {
-      return txRate;
-    }
+  final rawDefCode = (defaultCurrency ?? '').trim().toUpperCase();
+  double rawCurRate(String code) {
     final norm = code.trim().toUpperCase();
     for (final c in currencies) {
       if (c.code.trim().toUpperCase() == norm) {
@@ -841,10 +852,50 @@ ReportTable buildReport(
     return 1.0;
   }
 
-  final multiCurrencyAccounts =
-      d.accounts.map((a) => a.currency.trim().toUpperCase()).toSet().length > 1;
-  final multiCurrencyTxs =
-      d.txs.map((t) => t.currency.trim().toUpperCase()).toSet().length > 1;
+  final defRate = rawDefCode.isNotEmpty ? rawCurRate(rawDefCode) : 1.0;
+  double rateOf(String code, [double? txRate]) {
+    final norm = code.trim().toUpperCase();
+    if (rawDefCode.isNotEmpty && norm == rawDefCode) {
+      return 1.0;
+    }
+    final baseRate =
+        (txRate != null && txRate.isFinite && txRate > 0 && txRate != 1.0)
+            ? txRate
+            : rawCurRate(code);
+    if (rawDefCode.isNotEmpty &&
+        defRate.isFinite &&
+        defRate > 0 &&
+        defRate != 1.0) {
+      return baseRate / defRate;
+    }
+    return baseRate;
+  }
+
+  bool isNonSalesDoc(Tx t) =>
+      t.docKind == 'purchase' ||
+      t.docKind == 'purchase_payment' ||
+      t.docKind == 'sale_payment' ||
+      t.description.trim().startsWith('دفعة مقدمة من فاتورة');
+
+  bool isReturnTx(Tx t) =>
+      t.description.trim().startsWith('مرتجع ') ||
+      t.category == 'مرتجع مبيعات' ||
+      (t.originalTxId ?? '').trim().isNotEmpty ||
+      t.notes.contains('[ORIG_TX:');
+
+  final accountCurSet = d.accounts
+      .map((a) => a.currency.trim().toUpperCase())
+      .where((c) => c.isNotEmpty)
+      .toSet();
+  final txCurSet = d.txs
+      .map((t) => t.currency.trim().toUpperCase())
+      .where((c) => c.isNotEmpty)
+      .toSet();
+  final multiCurrencyAccounts = accountCurSet.length > 1;
+  final multiCurrencyTxs = txCurSet.length > 1 ||
+      (rawDefCode.isNotEmpty &&
+          txCurSet.any((c) => c != rawDefCode) &&
+          multiCurrencyAccounts);
 
   switch (tab) {
     case ReportTab.summary:
@@ -873,16 +924,20 @@ ReportTable buildReport(
           Fmt.money(e.value[2]),
         ];
       }).toList();
+      final convertSales = multiCurrencyTxs ||
+          (convertAccTotals &&
+              txCurSet.isNotEmpty &&
+              !accountCurSet.containsAll(txCurSet));
       var tSales = 0.0;
       for (final t in d.txs) {
-        final isRet = t.description.trim().startsWith('مرتجع ') ||
-            t.category == 'مرتجع مبيعات' ||
-            t.notes.contains('[ORIG_TX:');
+        if (isNonSalesDoc(t)) continue;
+        final isRet = isReturnTx(t);
         final isSale = !isRet &&
             (t.type == OpType.revenue ||
                 (t.type == OpType.debit &&
                     t.accountKind != AccountKind.supplier));
-        final amt = multiCurrencyTxs ? t.amount * rateOf(t.currency, t.rate) : t.amount;
+        final amt =
+            convertSales ? t.amount * rateOf(t.currency, t.rate) : t.amount;
         if (isSale) {
           tSales += amt;
         } else if (isRet) {
@@ -893,9 +948,8 @@ ReportTable buildReport(
       if (restaurantSimple) {
         final byCur = <String, List<double>>{}; // [مبيعات, مرتجعات, عدد الفواتير]
         for (final t in d.txs) {
-          final isRet = t.description.trim().startsWith('مرتجع ') ||
-              t.category == 'مرتجع مبيعات' ||
-              t.notes.contains('[ORIG_TX:');
+          if (isNonSalesDoc(t)) continue;
+          final isRet = isReturnTx(t);
           final isSale = !isRet &&
               (t.type == OpType.revenue ||
                   (t.type == OpType.debit &&
@@ -1079,18 +1133,20 @@ ReportTable buildReport(
           payable = 0.0,
           totalSales = 0.0;
       for (final t in d.txs) {
-        final amt = multiCurrencyTxs ? t.amount * rateOf(t.currency, t.rate) : t.amount;
-        final isRet = t.description.trim().startsWith('مرتجع ') ||
-            t.category == 'مرتجع مبيعات' ||
-            t.notes.contains('[ORIG_TX:');
-        final isSale = !isRet &&
-            (t.type == OpType.revenue ||
-                (t.type == OpType.debit &&
-                    t.accountKind != AccountKind.supplier));
-        if (isSale) {
-          totalSales += amt;
-        } else if (isRet) {
-          totalSales -= amt;
+        final amt = txCurSet.length > 1
+            ? t.amount * rateOf(t.currency, t.rate)
+            : t.amount;
+        if (!isNonSalesDoc(t)) {
+          final isRet = isReturnTx(t);
+          final isSale = !isRet &&
+              (t.type == OpType.revenue ||
+                  (t.type == OpType.debit &&
+                      t.accountKind != AccountKind.supplier));
+          if (isSale) {
+            totalSales += amt;
+          } else if (isRet) {
+            totalSales -= amt;
+          }
         }
         switch (t.type) {
           case OpType.revenue:
@@ -1236,6 +1292,7 @@ class _ReportView extends ConsumerWidget {
         final d = t.description.trim();
         return d.startsWith('مرتجع ') ||
             t.category == 'مرتجع مبيعات' ||
+            (t.originalTxId ?? '').trim().isNotEmpty ||
             t.notes.contains('[ORIG_TX:');
       }).length;
       return Row(
@@ -1625,7 +1682,9 @@ class _ReportView extends ConsumerWidget {
                 case ReportTab.account:
                   double sumBal = 0;
                   int totalOps = 0;
+                  final rowCurs = <String>{};
                   for (final r in t.rows) {
+                    if (r.length >= 5) rowCurs.add(r[4].trim());
                     if (r.length >= 4) {
                       totalOps += int.tryParse(r[2].replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
                       sumBal += parseMoney(r[3]);
@@ -1634,7 +1693,7 @@ class _ReportView extends ConsumerWidget {
                   effectiveSummary = [
                     ('إجمالي عدد الحسابات', '${t.rows.length}'),
                     ('إجمالي العمليات', '$totalOps'),
-                    ('مجموع الأرصدة', Fmt.money(sumBal)),
+                    ('مجموع الأرصدة', rowCurs.length > 1 ? 'متعدد العملات' : Fmt.money(sumBal)),
                   ];
                 case ReportTab.currency:
                   double sumIn = 0, sumOut = 0, sumNet = 0;
@@ -1647,20 +1706,23 @@ class _ReportView extends ConsumerWidget {
                       sumNet += parseMoney(r[4]);
                     }
                   }
+                  final isMulti = t.rows.length > 1;
                   effectiveSummary = [
                     ('إجمالي العمليات', '$totalOps'),
-                    ('إجمالي المقبوضات', Fmt.money(sumIn)),
-                    ('إجمالي المدفوعات', Fmt.money(sumOut)),
-                    ('الصافي الكلي', Fmt.money(sumNet)),
+                    ('إجمالي المقبوضات', isMulti ? 'متعدد العملات' : Fmt.money(sumIn)),
+                    ('إجمالي المدفوعات', isMulti ? 'متعدد العملات' : Fmt.money(sumOut)),
+                    ('الصافي الكلي', isMulti ? 'متعدد العملات' : Fmt.money(sumNet)),
                   ];
                 case ReportTab.topDebt:
                   double sumDebt = 0;
+                  final rowCurs = <String>{};
                   for (final r in t.rows) {
+                    if (r.length >= 4) rowCurs.add(r[3].trim());
                     if (r.length >= 3) sumDebt += parseMoney(r[2]);
                   }
                   effectiveSummary = [
                     ('عدد كبار المدينين', '${t.rows.length}'),
-                    ('إجمالي الديون المستحقة لنا', Fmt.money(sumDebt)),
+                    ('إجمالي الديون المستحقة لنا', rowCurs.length > 1 ? 'متعدد العملات' : Fmt.money(sumDebt)),
                   ];
                 case ReportTab.topActive:
                   int totalOps = 0;
@@ -1678,12 +1740,14 @@ class _ReportView extends ConsumerWidget {
                   ];
                 case ReportTab.overdue:
                   double sumOver = 0;
+                  final rowCurs = <String>{};
                   for (final r in t.rows) {
+                    if (r.length >= 5) rowCurs.add(r[4].trim());
                     if (r.length >= 4) sumOver += parseMoney(r[3]);
                   }
                   effectiveSummary = [
                     ('الحسابات المتجاوزة', '${t.rows.length}'),
-                    ('إجمالي مبالغ التجاوز', Fmt.money(sumOver)),
+                    ('إجمالي مبالغ التجاوز', rowCurs.length > 1 ? 'متعدد العملات' : Fmt.money(sumOver)),
                   ];
                 case ReportTab.categories:
                   double sumBal = 0;

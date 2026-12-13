@@ -536,15 +536,18 @@ class _VoucherForm extends ConsumerStatefulWidget {
 class _VoucherFormState extends ConsumerState<_VoucherForm> {
   final _formKey = GlobalKey<FormState>();
   final _amount = TextEditingController();
+  final _rate = TextEditingController(text: '1');
   final _statement = TextEditingController();
   final _notes = TextEditingController();
 
   VoucherKind _kind = VoucherKind.receipt;
   int? _accountId;
+  int? _toAccountId;
   String _currency = 'YER';
   DateTime _date = DateTime.now();
   List<Account> _accounts = [];
   List<CurrencyDef> _currencies = [];
+  Map<int, double> _balances = {};
   bool _loading = true;
   bool _saving = false;
 
@@ -554,17 +557,63 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
     _load();
   }
 
+  Account? _findAccount(int? id) {
+    if (id == null) return null;
+    for (final a in _accounts) {
+      if (a.id == id) return a;
+    }
+    return null;
+  }
+
+  double _rateOfCode(String code) {
+    final norm = code.trim().toUpperCase();
+    for (final c in _currencies) {
+      if (c.code.trim().toUpperCase() == norm) {
+        return (c.rate.isFinite && c.rate > 0) ? c.rate : 1.0;
+      }
+    }
+    return 1.0;
+  }
+
+  void _syncTransferDefaults() {
+    if (_accounts.length >= 2) {
+      if (_toAccountId == null || _toAccountId == _accountId) {
+        _toAccountId = _accounts
+            .firstWhere((a) => a.id != _accountId, orElse: () => _accounts.first)
+            .id;
+      }
+    } else {
+      _toAccountId = null;
+    }
+    final fromAcc = _findAccount(_accountId);
+    final toAcc = _findAccount(_toAccountId);
+    if (fromAcc != null &&
+        toAcc != null &&
+        fromAcc.currency.trim().isNotEmpty &&
+        toAcc.currency.trim().isNotEmpty &&
+        fromAcc.currency.toUpperCase() != toAcc.currency.toUpperCase()) {
+      final ratio = _rateOfCode(fromAcc.currency) / _rateOfCode(toAcc.currency);
+      _rate.text = ratio.toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), '');
+    } else {
+      _rate.text = '1';
+    }
+  }
+
   Future<void> _load() async {
     final repo = ref.read(repoProvider);
     final accs = await repo.accounts(includeArchived: true);
     final curs = await repo.currencies();
     final st = await repo.settings();
+    final bals = await repo.allBalances(accs);
     if (!mounted) return;
     setState(() {
       _accounts = accs;
       _currencies = curs;
+      _balances = bals;
       _accountId = accs.isNotEmpty ? accs.first.id : null;
-      _currency = st['defaultCurrency'] ?? 'YER';
+      final firstCur = accs.isNotEmpty ? accs.first.currency.trim() : '';
+      _currency = firstCur.isNotEmpty ? firstCur : (st['defaultCurrency'] ?? 'YER');
+      _syncTransferDefaults();
       final defNotes = st['defaultVoucherNotes']?.trim();
       if (defNotes != null && defNotes.isNotEmpty && _notes.text.isEmpty) {
         _notes.text = defNotes;
@@ -576,6 +625,7 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
   @override
   void dispose() {
     _amount.dispose();
+    _rate.dispose();
     _statement.dispose();
     _notes.dispose();
     super.dispose();
@@ -588,20 +638,59 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
       showSnack(context, 'أدخل مبلغًا صحيحًا', error: true);
       return;
     }
+    final isTransfer = _kind == VoucherKind.transfer;
+    if (isTransfer) {
+      if (_accounts.length < 2 ||
+          _accountId == null ||
+          _toAccountId == null ||
+          _toAccountId == _accountId) {
+        showSnack(
+          context,
+          'يتطلب سند التحويل اختيار حسابين مختلفين (المصدر والوجهة).',
+          error: true,
+        );
+        return;
+      }
+      final rateVal = Fmt.parseAmount(_rate.text);
+      if (rateVal == null || rateVal <= 0) {
+        showSnack(context, 'أدخل سعر صرف صحيحًا أكبر من صفر.', error: true);
+        return;
+      }
+    }
+    final selAcc = _findAccount(_accountId);
+    final effectiveCurrency =
+        (selAcc != null && selAcc.currency.trim().isNotEmpty)
+            ? selAcc.currency.trim()
+            : _currency;
+
     setState(() => _saving = true);
     try {
       final repo = ref.read(repoProvider);
       final number = await repo.nextVoucherNumber(_kind);
       final now = DateTime.now();
       final me = await repo.activeShiftOperatorUser();
+      var statementText = _statement.text.trim();
+      var notesText = _notes.text.trim();
+      if (isTransfer) {
+        final toAcc = _findAccount(_toAccountId);
+        if (statementText.isEmpty && selAcc != null && toAcc != null) {
+          statementText = 'تحويل من ${selAcc.name} إلى ${toAcc.name}';
+        }
+        final rateVal = Fmt.parseAmount(_rate.text) ?? 1.0;
+        final tags = <String>[
+          '[TRANSFER_TO:$_toAccountId]',
+          if ((rateVal - 1.0).abs() > 1e-9) '[TRANSFER_RATE:$rateVal]',
+        ].join(' ');
+        notesText = notesText.isEmpty ? tags : '$notesText\n$tags';
+      }
       final v = Voucher(
         number: number,
         kind: _kind,
         accountId: _accountId,
         amount: amount,
-        currency: _currency,
-        statement: _statement.text.trim(),
-        notes: _notes.text.trim(),
+        currency: effectiveCurrency,
+        statement: statementText,
+        notes: notesText,
         status: 'draft',
         date: _date,
         createdByUserId: me?.id,
@@ -675,7 +764,12 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
                         .map(
                           (k) => ChoiceChip(
                             selected: _kind == k,
-                            onSelected: (_) => setState(() => _kind = k),
+                            onSelected: (_) => setState(() {
+                              _kind = k;
+                              if (k == VoucherKind.transfer) {
+                                _syncTransferDefaults();
+                              }
+                            }),
                             avatar: Text(k.icon),
                             label: Text(k.label),
                           ),
@@ -686,24 +780,117 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
                   DropdownButtonFormField<int>(
                     initialValue: _accountId,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'الحساب',
-                      prefixIcon: Icon(Icons.person_outline),
+                    decoration: InputDecoration(
+                      labelText: _kind == VoucherKind.transfer
+                          ? 'من حساب (المصدر)'
+                          : 'الحساب',
+                      prefixIcon: const Icon(Icons.person_outline),
                     ),
                     items: _accounts
                         .map(
                           (a) => DropdownMenuItem(
                             value: a.id,
                             child: Text(
-                              '${a.kind.icon}  ${a.name}',
+                              '${a.kind.icon}  ${a.name} (${a.currency})',
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         )
                         .toList(),
-                    onChanged: (v) => setState(() => _accountId = v),
+                    onChanged: (v) {
+                      final sel = _findAccount(v);
+                      setState(() {
+                        _accountId = v;
+                        if (sel != null && sel.currency.trim().isNotEmpty) {
+                          _currency = sel.currency.trim();
+                        }
+                        if (_kind == VoucherKind.transfer) {
+                          _syncTransferDefaults();
+                        }
+                      });
+                    },
                     validator: (v) => v == null ? 'اختر الحساب' : null,
                   ),
+                  if (_kind == VoucherKind.transfer) ...[
+                    const SizedBox(height: 12),
+                    if (_accounts.length < 2)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.orange.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: Colors.orange.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: const Text(
+                          'يلزم وجود حسابين على الأقل لإجراء سند تحويل بين الحسابات.',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                      )
+                    else ...[
+                      DropdownButtonFormField<int>(
+                        key: ValueKey('voucher_to_${_toAccountId ?? 0}'),
+                        initialValue: _accounts.any((a) => a.id == _toAccountId)
+                            ? _toAccountId
+                            : null,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'إلى حساب (الوجهة)',
+                          prefixIcon: Icon(Icons.swap_horiz_rounded),
+                        ),
+                        items: _accounts
+                            .where((a) => a.id != _accountId)
+                            .map(
+                              (a) => DropdownMenuItem(
+                                value: a.id,
+                                child: Text(
+                                  '${a.kind.icon}  ${a.name} (${a.currency})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) => setState(() {
+                          _toAccountId = v;
+                          _syncTransferDefaults();
+                        }),
+                        validator: (v) {
+                          if (_kind != VoucherKind.transfer) return null;
+                          if (v == null || v == _accountId) {
+                            return 'اختر حساب الوجهة (مختلفاً عن المصدر)';
+                          }
+                          return null;
+                        },
+                      ),
+                      if (() {
+                        final f = _findAccount(_accountId);
+                        final t = _findAccount(_toAccountId);
+                        return f != null &&
+                            t != null &&
+                            f.currency.toUpperCase() != t.currency.toUpperCase();
+                      }()) ...[
+                        const SizedBox(height: 10),
+                        TextFormField(
+                          controller: _rate,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'سعر التحويل إلى عملة الوجهة',
+                            prefixIcon: Icon(Icons.currency_exchange_rounded),
+                          ),
+                          validator: (v) {
+                            if (_kind != VoucherKind.transfer) return null;
+                            final r = Fmt.parseAmount(v ?? '');
+                            return (r == null || r <= 0)
+                                ? 'سعر صرف غير صالح'
+                                : null;
+                          },
+                        ),
+                      ],
+                    ],
+                  ],
                   if (_kind == VoucherKind.debit &&
                       _accounts.any((a) =>
                           a.id == _accountId &&
@@ -744,6 +931,52 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
                       ),
                     ),
                   ],
+                  if (_kind == VoucherKind.debit)
+                    () {
+                      final acc = _findAccount(_accountId);
+                      final limit = acc?.creditLimit ?? 0;
+                      if (acc == null ||
+                          acc.kind == AccountKind.supplier ||
+                          limit <= 0) {
+                        return const SizedBox.shrink();
+                      }
+                      final bal = _balances[acc.id] ?? 0.0;
+                      final entered = Fmt.parseAmount(_amount.text) ?? 0.0;
+                      final projected = bal + entered;
+                      final exceeds = projected > limit + 0.0001;
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: (exceeds
+                                    ? AppColors.dangerOf(context)
+                                    : Colors.amber.shade700)
+                                .withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: (exceeds
+                                      ? AppColors.dangerOf(context)
+                                      : Colors.amber.shade700)
+                                  .withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Text(
+                            exceeds
+                                ? '⚠️ المبلغ يتجاوز حد الائتمان (${Fmt.money(limit)}) — الرصيد الحالي ${Fmt.money(bal)} — المتوقع ${Fmt.money(projected)}. لن يُعتمد السند.'
+                                : 'حد الائتمان: ${Fmt.money(limit)} · الرصيد الحالي: ${Fmt.money(bal)}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: exceeds
+                                  ? AppColors.dangerOf(context)
+                                  : Colors.amber.shade900,
+                            ),
+                          ),
+                        ),
+                      );
+                    }(),
                   const SizedBox(height: 14),
                   Row(
                     children: [
@@ -756,6 +989,9 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
                           ),
                           // فواصل آلاف حية أثناء الكتابة.
                           inputFormatters: const [ThousandsFormatter()],
+                          onChanged: (_) {
+                            if (_kind == VoucherKind.debit) setState(() {});
+                          },
                           decoration: const InputDecoration(
                             labelText: 'المبلغ *',
                             prefixIcon: Icon(Icons.payments_outlined),
@@ -771,29 +1007,40 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
                       const SizedBox(width: 10),
                       Expanded(
                         flex: 2,
-                        child: DropdownButtonFormField<String>(
-                          initialValue:
+                        child: () {
+                          final accCur =
+                              _findAccount(_accountId)?.currency.trim() ?? '';
+                          final lockedToAccount = accCur.isNotEmpty;
+                          final curVal =
                               _currencies.any((c) => c.code == _currency)
                                   ? _currency
-                                  : _currencies.first.code,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'العملة',
-                          ),
-                          items: _currencies
-                              .map(
-                                (c) => DropdownMenuItem(
-                                  value: c.code,
-                                  child: Text(
-                                    c.symbol,
-                                    overflow: TextOverflow.ellipsis,
+                                  : _currencies.first.code;
+                          return DropdownButtonFormField<String>(
+                            key: ValueKey('voucher_cur_$curVal'),
+                            initialValue: curVal,
+                            isExpanded: true,
+                            decoration: InputDecoration(
+                              labelText: lockedToAccount
+                                  ? 'العملة (الحساب)'
+                                  : 'العملة',
+                            ),
+                            items: _currencies
+                                .map(
+                                  (c) => DropdownMenuItem(
+                                    value: c.code,
+                                    child: Text(
+                                      c.symbol,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) =>
-                              setState(() => _currency = v ?? _currency),
-                        ),
+                                )
+                                .toList(),
+                            onChanged: lockedToAccount
+                                ? null
+                                : (v) =>
+                                    setState(() => _currency = v ?? _currency),
+                          );
+                        }(),
                       ),
                     ],
                   ),

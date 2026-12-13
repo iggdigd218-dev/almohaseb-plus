@@ -2438,6 +2438,7 @@ class Repo {
         return out;
       }
 
+      var effectiveIsSaleType = isSaleType;
       if (t.id == null) {
         if (savedRef.isEmpty) {
           savedRef = await _nextSequence(txn, 'counter_tx', table: 'transactions');
@@ -2491,7 +2492,88 @@ class Repo {
         );
       } else {
         id = t.id!;
-        if (items != null && deductStock && isSaleType) {
+        final prevRows = await txn.query(
+          'transactions',
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        final prev = prevRows.isNotEmpty ? prevRows.first : null;
+        final prevDocKind = '${prev?['doc_kind'] ?? ''}'.trim();
+        final prevOrigTxId = '${prev?['original_tx_id'] ?? ''}'.trim();
+        final prevShiftId = (prev?['shift_id'] as num?)?.toInt();
+        final prevCategory = '${prev?['category'] ?? ''}'.trim();
+        final prevAttachment = '${prev?['attachment'] ?? ''}'.trim();
+        final prevAttHash = '${prev?['attachment_hash'] ?? ''}'.trim();
+        final prevCreatorId = (prev?['created_by_user_id'] as num?)?.toInt();
+        final prevCashier = '${prev?['cashier_name'] ?? ''}'.trim();
+
+        final effectiveDocKind =
+            t.docKind.trim().isNotEmpty ? t.docKind.trim() : prevDocKind;
+        final effectiveOrigTxId =
+            (t.originalTxId != null && t.originalTxId!.trim().isNotEmpty)
+                ? t.originalTxId!.trim()
+                : (prevOrigTxId.isNotEmpty ? prevOrigTxId : null);
+        final effectiveShiftId = t.shiftId ?? prevShiftId;
+        final effectiveCategory =
+            t.category.trim().isNotEmpty ? t.category.trim() : prevCategory;
+        final effectiveAttachment =
+            relAttachment.isNotEmpty ? relAttachment : prevAttachment;
+        final effectiveAttHash = attHash.isNotEmpty ? attHash : prevAttHash;
+        final effectiveCreatorId = t.createdByUserId ?? prevCreatorId;
+        final effectiveCashier =
+            t.cashierName.trim().isNotEmpty ? t.cashierName.trim() : prevCashier;
+
+        effectiveIsSaleType = effectiveDocKind != 'purchase' &&
+            effectiveDocKind != 'purchase_payment' &&
+            effectiveDocKind != 'sale_payment' &&
+            (effectiveOrigTxId == null || effectiveOrigTxId.isEmpty) &&
+            (t.type == OpType.revenue ||
+                t.type == OpType.debit ||
+                t.type == OpType.inflow);
+
+        // التحقق من سقف المرتجعات عند تعديل سند مرتجع مرتبط بفاتورة أصلية
+        if (effectiveOrigTxId != null && effectiveOrigTxId.isNotEmpty) {
+          final origNumId = int.tryParse(effectiveOrigTxId);
+          if (origNumId != null) {
+            final origRows = await txn.query(
+              'transactions',
+              columns: const <String>['amount'],
+              where: 'id = ?',
+              whereArgs: [origNumId],
+              limit: 1,
+            );
+            if (origRows.isNotEmpty) {
+              final origAmt =
+                  ((origRows.first['amount'] as num?) ?? 0).toDouble();
+              final otherRetRows = await txn.query(
+                'transactions',
+                columns: const <String>['amount'],
+                where:
+                    "id != ? AND (deleted_at IS NULL OR deleted_at = '') AND COALESCE(doc_kind, '') != 'sale_payment' AND (original_tx_id = ? OR notes LIKE ?)",
+                whereArgs: [id, effectiveOrigTxId, '%[ORIG_TX:$effectiveOrigTxId]%'],
+              );
+              final otherRetSum = otherRetRows.fold<double>(
+                0.0,
+                (s, r) => s + (((r['amount'] as num?) ?? 0).toDouble()),
+              );
+              if (origAmt > 0 && (otherRetSum + t.amount) > origAmt + 0.01) {
+                throw StateError(
+                  'مبلغ المرتجع يتجاوز صافي الفاتورة الأصلية المتاح للاسترداد.',
+                );
+              }
+            }
+          }
+        }
+
+        final isProtectedDoc = effectiveDocKind == 'purchase' ||
+            effectiveDocKind == 'purchase_payment' ||
+            effectiveDocKind == 'sale_payment' ||
+            (effectiveOrigTxId != null && effectiveOrigTxId.isNotEmpty);
+        final allowItemsMutation =
+            items != null && !(items.isEmpty && isProtectedDoc);
+
+        if (allowItemsMutation && deductStock && effectiveIsSaleType) {
           // إعادة كميات السطور القديمة قبل استبدالها وخصم الجديدة ذرياً
           final oldRows = await _lineMaps(txn, id);
           for (final oldMap in oldRows) {
@@ -2517,16 +2599,22 @@ class Repo {
         }
         final toSave = t.copyWith(
           syncState: newSync,
-          attachmentHash: attHash,
-          attachment: relAttachment,
+          category: effectiveCategory,
+          attachmentHash: effectiveAttHash,
+          attachment: effectiveAttachment,
           image: relImage,
+          createdByUserId: effectiveCreatorId,
+          cashierName: effectiveCashier,
+          originalTxId: effectiveOrigTxId,
+          shiftId: effectiveShiftId,
+          docKind: effectiveDocKind,
         );
         final map = toSave.toMap();
         map['workspace_id'] = requireWorkspaceId;
         map.remove('id');
         map['updated_at'] = now;
         await txn.update('transactions', map, where: 'id = ?', whereArgs: [id]);
-        if (items != null) {
+        if (allowItemsMutation) {
           final enriched = await enrichLinesCost(items);
           await txn.delete(
             'transaction_items',
@@ -2565,8 +2653,23 @@ class Repo {
               deviceId: _deviceId ?? '',
               user: activeOp,
             );
+        final rawCompDocKind = companionTx.docKind.trim();
+        final compDocKind = rawCompDocKind.isNotEmpty
+            ? rawCompDocKind
+            : (effectiveIsSaleType && companionTx.type == OpType.inflow
+                ? 'sale_payment'
+                : '');
+        var compNotes = companionTx.notes.trim();
+        if (compDocKind == 'sale_payment') {
+          final marker = '[#sale_pay:$id]';
+          if (!compNotes.contains(marker)) {
+            compNotes = compNotes.isEmpty ? marker : '$compNotes\n$marker';
+          }
+        }
         final compToSave = companionTx.copyWith(
           reference: compRef,
+          notes: compNotes,
+          docKind: compDocKind,
           syncState: newSync,
           createdByUserId: companionTx.createdByUserId ?? activeOp?.id ?? _currentUserId,
           cashierName: companionTx.cashierName.trim().isNotEmpty
@@ -2598,7 +2701,7 @@ class Repo {
 
       // خصم المخزون ذرياً بالوحدة الأساسية الصغرى داخل نفس المعاملة
       final effectiveMoves = stockMoves ??
-          ((deductStock && items != null && items.isNotEmpty && isSaleType)
+          ((deductStock && items != null && items.isNotEmpty && effectiveIsSaleType)
               ? [
                   for (final line in items)
                     if (line.itemId != null && line.quantity > 0)
@@ -2767,7 +2870,7 @@ class Repo {
     final db = await _db;
     final whereParts = <String>[
       "(t.deleted_at IS NULL OR t.deleted_at = '')",
-      "COALESCE(t.doc_kind, '') != 'purchase'",
+      "COALESCE(t.doc_kind, '') NOT IN ('purchase', 'purchase_payment', 'sale_payment')",
       "t.description NOT LIKE 'دفعة مقدمة من فاتورة%'",
       "("
           "EXISTS (SELECT 1 FROM transaction_items ti WHERE ti.tx_id = t.id) OR "
@@ -2775,6 +2878,7 @@ class Repo {
           "t.description LIKE 'فاتورة مبيعات%' OR "
           "t.description LIKE 'مرتجع %' OR "
           "t.category = 'مرتجع مبيعات' OR "
+          "COALESCE(t.original_tx_id, '') != '' OR "
           "t.notes LIKE '%[ORIG_TX:%'"
           ")",
     ];
@@ -2795,6 +2899,49 @@ class Repo {
       'SELECT t.* FROM transactions t WHERE ${whereParts.join(' AND ')} ORDER BY t.date DESC, t.id DESC',
       args,
     );
+
+    final curRates = <String, double>{
+      for (final c in kDefaultCurrencies)
+        c.code.trim().toUpperCase():
+            (c.rate.isFinite && c.rate > 0) ? c.rate : 1.0,
+    };
+    try {
+      final curRows = await db.query(
+        'currencies',
+        columns: const ['code', 'rate'],
+        where: 'workspace_id = ?',
+        whereArgs: [requireWorkspaceId],
+      );
+      for (final cr in curRows) {
+        final code = '${cr['code'] ?? ''}'.trim().toUpperCase();
+        final rate = (cr['rate'] as num?)?.toDouble() ?? 1.0;
+        if (code.isNotEmpty && rate.isFinite && rate > 0) {
+          curRates[code] = rate;
+        }
+      }
+    } catch (_) {}
+    var defCurrencyCode = 'YER';
+    try {
+      final stRows = await db.query(
+        'settings',
+        columns: const ['value'],
+        where: "key = 'defaultCurrency'",
+        limit: 1,
+      );
+      if (stRows.isNotEmpty) {
+        final v = '${stRows.first['value'] ?? ''}'.trim();
+        if (v.isNotEmpty) defCurrencyCode = v.toUpperCase();
+      }
+    } catch (_) {}
+    double convertAmt(double amt, String fromCur, String toCur) {
+      final f = fromCur.trim().toUpperCase();
+      final to = toCur.trim().toUpperCase();
+      if (f.isEmpty || to.isEmpty || f == to) return amt;
+      final rf = curRates[f];
+      final rt = curRates[to];
+      if (rf == null || rt == null || rf <= 0 || rt <= 0) return amt;
+      return (amt * rf) / rt;
+    }
 
     // جلب بيانات الفهرسة المساعدة (الأقسام، الفئات، الأصناف، الأجهزة، المستخدمين، وبنود الفواتير)
     final secRows = await db.query('sections');
@@ -2867,7 +3014,7 @@ class Repo {
 
     var invoiceCount = 0;
     var returnCount = 0;
-    var totalCostSum = 0.0;
+    final costByCur = <String, double>{};
     final grossByCur = <String, double>{};
     final returnsByCur = <String, double>{};
     final netByCur = <String, double>{};
@@ -2898,10 +3045,15 @@ class Repo {
 
     for (final r in rows) {
       final t = Tx.fromMap(r);
-      if (t.docKind == 'purchase') continue;
+      if (t.docKind == 'purchase' ||
+          t.docKind == 'purchase_payment' ||
+          t.docKind == 'sale_payment') {
+        continue;
+      }
       final desc = t.description.trim();
       final isRet = desc.startsWith('مرتجع ') ||
           t.category == 'مرتجع مبيعات' ||
+          (t.originalTxId ?? '').trim().isNotEmpty ||
           t.notes.contains('[ORIG_TX:');
       final isSale = !isRet &&
           (t.type == OpType.revenue ||
@@ -3013,14 +3165,29 @@ class Repo {
           final rawFactor = ((l['unit_factor'] as num?) ?? 1).toDouble();
           final unitFactor =
               (rawFactor.isFinite && rawFactor > 0) ? rawFactor : 1.0;
-          if (sameCurrencyCost) {
+          double? effectiveUnitCost;
+          if (unitCost <= 0) {
+            effectiveUnitCost = 0.0;
+          } else if (sameCurrencyCost) {
+            effectiveUnitCost = unitCost;
+          } else {
+            final rf = curRates[costCur.toUpperCase()];
+            final rt = (t.rate.isFinite && t.rate > 0 && t.rate != 1.0)
+                ? t.rate
+                : curRates[t.currency.trim().toUpperCase()];
+            if (rf != null && rt != null && rf > 0 && rt > 0) {
+              effectiveUnitCost = (unitCost * rf) / rt;
+            }
+          }
+          if (effectiveUnitCost != null) {
             eligibleRawRev += lineTotal;
-            if (unitCost > 0) {
-              matchedCost += unitCost * qty * unitFactor;
+            if (effectiveUnitCost > 0) {
+              matchedCost += effectiveUnitCost * qty * unitFactor;
             }
           }
         }
-        totalCostSum += isRet ? -matchedCost : matchedCost;
+        costByCur[t.currency] =
+            (costByCur[t.currency] ?? 0.0) + (isRet ? -matchedCost : matchedCost);
         final discountFactor =
             (totalRawLineRev > 0 && t.amount < totalRawLineRev)
                 ? (t.amount / totalRawLineRev)
@@ -3147,9 +3314,7 @@ class Repo {
       });
     }
 
-    for (final k in netByCur.keys.toList()) {
-      if ((netByCur[k] ?? 0) < 0) netByCur[k] = 0;
-    }
+    // إبقاء netByCur موقّعاً (سالب عند تجاوز المرتجعات للمبيعات) ليتطابق مع صافي الربح والتسلسل الزمني.
 
     // تعبئة السلسلة الزمنية الكثيفة (بالساعات لليوم الواحد، وبالأيام للنطاقات الأكبر)
     final denseBucketKeys = <String>[];
@@ -3199,7 +3364,7 @@ class Repo {
     for (final k in denseBucketKeys) {
       final b = timelineMap[k] ??
           (sales: 0.0, returns: 0.0, profit: 0.0, count: 0, retCount: 0);
-      final netVal = (b.sales - b.returns) < 0 ? 0.0 : (b.sales - b.returns);
+      final netVal = b.sales - b.returns;
       final focusVal = filterType == 'return' ? b.returns : netVal;
       final pct = totalTimelineBase > 0
           ? ((focusVal / totalTimelineBase) * 100.0).clamp(0.0, 100.0)
@@ -3209,9 +3374,9 @@ class Repo {
       if (prevFocusVal == null) {
         deltaPercent = null;
       } else if (prevFocusVal == 0) {
-        deltaPercent = focusVal > 0 ? 100.0 : 0.0;
+        deltaPercent = focusVal > 0 ? 100.0 : (focusVal < 0 ? -100.0 : 0.0);
       } else {
-        deltaPercent = ((delta / prevFocusVal) * 100.0);
+        deltaPercent = ((delta / prevFocusVal.abs()) * 100.0);
       }
       prevFocusVal = focusVal;
       timeline.add(<String, Object?>{
@@ -3269,6 +3434,18 @@ class Repo {
     ]..sort(
         (a, b) => ((b['amount'] as double)).compareTo(a['amount'] as double));
 
+    final double totalCostSum;
+    if (costByCur.isEmpty) {
+      totalCostSum = 0.0;
+    } else if (costByCur.length == 1) {
+      totalCostSum = costByCur.values.first;
+    } else {
+      totalCostSum = costByCur.entries.fold<double>(
+        0.0,
+        (sum, e) => sum + convertAmt(e.value, e.key, defCurrencyCode),
+      );
+    }
+
     return {
       'allowed': true,
       'isOwner': isOwner,
@@ -3280,6 +3457,7 @@ class Repo {
       'cashByCurrency': cashByCur,
       'creditByCurrency': creditByCur,
       if (isOwner) 'profitByCurrency': profitByCur,
+      'costByCurrency': costByCur,
       'totalCost': totalCostSum,
       'timeline': timeline,
       'bySection': buildRankedBreakdown(sectionTotals),
@@ -3333,7 +3511,7 @@ class Repo {
     final cleanNum = q.replaceAll('#', '').trim();
     final whereParts = <String>[
       "(t.deleted_at IS NULL OR t.deleted_at = '')",
-      "COALESCE(t.doc_kind, '') != 'purchase'",
+      "COALESCE(t.doc_kind, '') NOT IN ('purchase', 'purchase_payment', 'sale_payment')",
       "t.description NOT LIKE 'دفعة مقدمة من فاتورة%'",
       "("
           "EXISTS (SELECT 1 FROM transaction_items ti WHERE ti.tx_id = t.id) OR "
@@ -3899,10 +4077,11 @@ class Repo {
       // تحديداً (موسومة [#ret:<id>]) فيُحسم أثرها من الرصيد ويُرفع التصحيح
       // للسحابة. المرتجعات القديمة غير الموسومة لا تُمس إطلاقاً (توافق خلفي:
       // لم تكن تُغيّر الرصيد أصلاً فلا يصح خصمها عند حذفها).
-      final deletedCompanionPayments = <Map<String, Object?>>[];
+      final deletedPurchasePayments = <Map<String, Object?>>[];
+      final deletedSalePayments = <Map<String, Object?>>[];
+      final docKind = '${rows.first['doc_kind'] ?? ''}'.trim();
+      final origIdField = '${rows.first['original_tx_id'] ?? ''}'.trim();
       if (!isSaleType && itemRows.isNotEmpty) {
-        final docKind = '${rows.first['doc_kind'] ?? ''}'.trim();
-        final origIdField = '${rows.first['original_tx_id'] ?? ''}'.trim();
         if (docKind == 'purchase') {
           final seenPurMoveIds = <int>{};
           for (final row in itemRows) {
@@ -3930,7 +4109,7 @@ class Repo {
           for (final comp in companionRows) {
             final compId = (comp['id'] as num?)?.toInt();
             if (compId == null) continue;
-            deletedCompanionPayments.add(Map<String, Object?>.from(comp));
+            deletedPurchasePayments.add(Map<String, Object?>.from(comp));
             await txn.update(
               'transactions',
               {'deleted_at': now, 'deleted_by': _currentUserId, 'updated_at': now},
@@ -3961,6 +4140,94 @@ class Repo {
               await _deleteStockMoveRowInTxn(txn, rec, mv);
             }
           }
+        }
+      }
+
+      // حذف الدفعة المرافقة لفاتورة البيع الجزئي (الموسومة [#sale_pay:<id>] أو القديمة المطابقة بصرامة)
+      if (docKind != 'purchase' &&
+          docKind != 'purchase_payment' &&
+          docKind != 'sale_payment' &&
+          origIdField.isEmpty) {
+        final seenSalePayIds = <int>{};
+        final taggedSalePayRows = await txn.query(
+          'transactions',
+          where:
+              "id != ? AND COALESCE(deleted_at, '') = '' AND notes LIKE ?",
+          whereArgs: [id, '%[#sale_pay:$id]%'],
+        );
+        final salePayToDelete = <Map<String, Object?>>[];
+        for (final comp in taggedSalePayRows) {
+          final compId = (comp['id'] as num?)?.toInt();
+          if (compId != null && seenSalePayIds.add(compId)) {
+            salePayToDelete.add(comp);
+          }
+        }
+
+        // توافق خلفي للسجلات القديمة قبل إدخال وسم [#sale_pay:] دون المساس بأي دفعات مستقلة
+        final origAccId = (rows.first['account_id'] as num?)?.toInt();
+        final origCur = '${rows.first['currency'] ?? 'YER'}'.trim();
+        final origDesc = '${rows.first['description'] ?? ''}'.trim();
+        final origNotes = '${rows.first['notes'] ?? ''}'.trim();
+        final origAmount =
+            ((rows.first['amount'] as num?) ?? 0.0).toDouble();
+        final origShiftId = (rows.first['shift_id'] as num?)?.toInt();
+        final origCreatedDt =
+            safeParseNullableDateTime(rows.first['created_at']);
+        final isPartialSaleInvoice = txType == OpType.debit &&
+            origAccId != null &&
+            origAccId > 0 &&
+            origCreatedDt != null &&
+            (origDesc.startsWith('فاتورة مبيعات جزئية') ||
+                origNotes.contains('طريقة الدفع: جزئي'));
+        if (isPartialSaleInvoice) {
+          final legacyCandidates = await txn.query(
+            'transactions',
+            where:
+                "id != ? AND account_id = ? AND currency = ? AND type = ? "
+                "AND COALESCE(deleted_at, '') = '' "
+                "AND COALESCE(doc_kind, '') IN ('', 'sale_payment') "
+                "AND description LIKE 'دفعة مقدمة من فاتورة مبيعات%' "
+                "AND notes NOT LIKE '%[#sale_pay:%'",
+            whereArgs: [id, origAccId, origCur, OpType.inflow.code],
+          );
+          for (final cand in legacyCandidates) {
+            final compId = (cand['id'] as num?)?.toInt();
+            if (compId == null || seenSalePayIds.contains(compId)) continue;
+            final candCreatedDt =
+                safeParseNullableDateTime(cand['created_at']);
+            if (candCreatedDt == null) continue;
+            final diffMs =
+                candCreatedDt.difference(origCreatedDt).inMilliseconds.abs();
+            if (diffMs > 5000) continue;
+            final candAmt = ((cand['amount'] as num?) ?? 0.0).toDouble();
+            if (candAmt <= 0 || candAmt >= origAmount) continue;
+            final candShiftId = (cand['shift_id'] as num?)?.toInt();
+            if (origShiftId != null &&
+                candShiftId != null &&
+                candShiftId != origShiftId) {
+              continue;
+            }
+            seenSalePayIds.add(compId);
+            salePayToDelete.add(cand);
+          }
+        }
+
+        for (final comp in salePayToDelete) {
+          final compId = (comp['id'] as num?)?.toInt();
+          if (compId == null) continue;
+          deletedSalePayments.add(Map<String, Object?>.from(comp));
+          await txn.update(
+            'transactions',
+            {'deleted_at': now, 'deleted_by': _currentUserId, 'updated_at': now},
+            where: 'id = ?',
+            whereArgs: [compId],
+          );
+          await rec.record(
+            entityType: EntityKind.tx,
+            entityId: '$compId',
+            opType: OpKind.delete_,
+            payload: {...comp, 'deleted_at': now, 'updated_at': now},
+          );
         }
       }
 
@@ -3995,8 +4262,10 @@ class Repo {
         'payload': jsonEncode({
           'transaction': Map.from(rows.first),
           'items': itemRows,
-          if (deletedCompanionPayments.isNotEmpty)
-            'purchase_payments': deletedCompanionPayments,
+          if (deletedPurchasePayments.isNotEmpty)
+            'purchase_payments': deletedPurchasePayments,
+          if (deletedSalePayments.isNotEmpty)
+            'sale_payments': deletedSalePayments,
         }),
         'label':
             'عملية بمبلغ ${rows.first['amount']} ${rows.first['currency']}',
@@ -5108,25 +5377,87 @@ class Repo {
     final nowDt = DateTime.now();
     final nowIso = nowDt.toIso8601String();
 
-    if (v.status == 'approved' &&
-        v.kind == VoucherKind.debit &&
-        v.accountId != null) {
+    final parsedTransferTo = (() {
+      final m = RegExp(r'\[TRANSFER_TO:(\d+)\]').firstMatch(v.notes);
+      return m != null ? int.tryParse(m.group(1)!) : null;
+    })();
+    final parsedTransferRate = (() {
+      final m =
+          RegExp(r'\[TRANSFER_RATE:([0-9]+(?:\.[0-9]+)?)\]').firstMatch(v.notes);
+      final val = m != null ? double.tryParse(m.group(1)!) : null;
+      return (val != null && val.isFinite && val > 0) ? val : null;
+    })();
+    final cleanVoucherNotes = v.notes
+        .replaceAll(RegExp(r'\[TRANSFER_(?:TO|RATE):[^\]]+\]'), '')
+        .trim();
+
+    if (v.accountId != null) {
       final accRows = await db.query(
         'accounts',
-        columns: const <String>['name', 'kind', 'is_suspended', 'suspended_reason'],
         where: 'id = ?',
         whereArgs: [v.accountId!],
         limit: 1,
       );
       if (accRows.isNotEmpty) {
         final r = accRows.first;
-        final isSuspended = ((r['is_suspended'] as num?)?.toInt() ?? 0) == 1;
-        if (isSuspended && '${r['kind'] ?? ''}' != AccountKind.supplier.code) {
-          throw AccountCreditSuspendedException(
-            accountId: v.accountId!,
-            accountName: '${r['name'] ?? ''}',
-            reason: '${r['suspended_reason'] ?? ''}',
+        final acc = Account.fromMap(r);
+        final accCur = acc.currency.trim();
+        if (v.status != 'cancelled' &&
+            accCur.isNotEmpty &&
+            v.currency.trim().isNotEmpty &&
+            v.currency.trim().toUpperCase() != accCur.toUpperCase()) {
+          throw StateError(
+            'عملة السند (${v.currency.trim()}) لا تطابق عملة الحساب «${acc.name}» ($accCur).',
           );
+        }
+        if (v.kind == VoucherKind.transfer &&
+            v.status != 'cancelled' &&
+            parsedTransferTo != null &&
+            parsedTransferTo == v.accountId) {
+          throw StateError('لا يمكن التحويل من الحساب إلى نفس الحساب.');
+        }
+        if (v.status == 'approved' && v.kind == VoucherKind.debit) {
+          if (acc.isSuspended && acc.kind != AccountKind.supplier) {
+            throw AccountCreditSuspendedException(
+              accountId: v.accountId!,
+              accountName: acc.name,
+              reason: acc.suspendedReason,
+            );
+          }
+          final limit = acc.creditLimit ?? 0.0;
+          if (acc.kind != AccountKind.supplier && limit > 0 && v.amount > 0) {
+            var currentBal = await balanceOf(acc);
+            final existingTxId =
+                v.txId ?? (prev.isNotEmpty ? prev.first['tx_id'] as int? : null);
+            final prevWasApproved =
+                prev.isNotEmpty && '${prev.first['status'] ?? ''}' == 'approved';
+            if (prevWasApproved && existingTxId != null) {
+              final oldTxRows = await db.query(
+                'transactions',
+                columns: const ['type', 'account_id', 'amount', 'currency', 'deleted_at'],
+                where: 'id = ?',
+                whereArgs: [existingTxId],
+                limit: 1,
+              );
+              if (oldTxRows.isNotEmpty) {
+                final oldTx = oldTxRows.first;
+                final oldDel = '${oldTx['deleted_at'] ?? ''}'.trim();
+                if (oldDel.isEmpty &&
+                    oldTx['account_id'] == v.accountId &&
+                    '${oldTx['type'] ?? ''}' == OpType.debit.code &&
+                    '${oldTx['currency'] ?? ''}'.trim().toUpperCase() ==
+                        accCur.toUpperCase()) {
+                  currentBal -= ((oldTx['amount'] as num?) ?? 0.0).toDouble();
+                }
+              }
+            }
+            final projected = currentBal + v.amount;
+            if (projected > limit + 0.0001) {
+              throw StateError(
+                'تجاوز حد الائتمان للحساب «${acc.name}»: الحد ${Fmt.money(limit)} — الرصيد المتوقع بعد السند ${Fmt.money(projected)}.',
+              );
+            }
+          }
         }
       }
     }
@@ -5153,14 +5484,33 @@ class Repo {
           VoucherKind.transfer => OpType.transfer,
         };
         if (txType == OpType.transfer) {
-          // سند التحويل لا يُحوّل أبداً إلى OpType.inflow صامت؛
-          // يتطلب إما عملية تحويل مرتبطة مسبقاً بحسابين (from_id / to_id) أو وسوم تحويل صريحة.
           final desc = v.statement.trim().isNotEmpty
               ? '${v.kind.label} #${v.number}: ${v.statement.trim()}'
               : '${v.kind.label} رقم #${v.number}';
-          final txNotes = v.notes.trim().isNotEmpty
-              ? 'مرتبط بالسند #${v.number}\n${v.notes.trim()}'
+          final txNotes = cleanVoucherNotes.isNotEmpty
+              ? 'مرتبط بالسند #${v.number}\n$cleanVoucherNotes'
               : 'مرتبط بالسند #${v.number}';
+          final curRates = <String, double>{
+            for (final c in kDefaultCurrencies)
+              c.code.trim().toUpperCase():
+                  (c.rate.isFinite && c.rate > 0) ? c.rate : 1.0,
+          };
+          try {
+            final curRows = await txn.query(
+              'currencies',
+              columns: const ['code', 'rate'],
+              where: 'workspace_id = ?',
+              whereArgs: [requireWorkspaceId],
+            );
+            for (final cr in curRows) {
+              final code = '${cr['code'] ?? ''}'.trim().toUpperCase();
+              final rate = (cr['rate'] as num?)?.toDouble() ?? 1.0;
+              if (code.isNotEmpty && rate.isFinite && rate > 0) {
+                curRates[code] = rate;
+              }
+            }
+          } catch (_) {}
+
           var updatedExisting = false;
           if (linkedTxId != null) {
             final existingTx = await txn.query(
@@ -5171,8 +5521,9 @@ class Repo {
             );
             if (existingTx.isNotEmpty) {
               final existingFromId =
-                  (existingTx.first['from_id'] as int?) ?? v.accountId;
-              final existingToId = existingTx.first['to_id'] as int?;
+                  v.accountId ?? (existingTx.first['from_id'] as int?);
+              final existingToId =
+                  parsedTransferTo ?? (existingTx.first['to_id'] as int?);
               if (existingFromId == null ||
                   existingToId == null ||
                   existingFromId == existingToId) {
@@ -5180,12 +5531,17 @@ class Repo {
                   'لا يمكن اعتماد سند التحويل بدون تحديد حسابي التحويل (المصدر والوجهة).',
                 );
               }
+              final existingRate =
+                  ((existingTx.first['rate'] as num?)?.toDouble() ?? 1.0);
+              final resolvedRate = parsedTransferRate ??
+                  (existingRate.isFinite && existingRate > 0 ? existingRate : 1.0);
               final patch = <String, Object?>{
                 'from_id': existingFromId,
                 'to_id': existingToId,
                 'type': OpType.transfer.code,
                 'amount': v.amount,
                 'currency': v.currency,
+                'rate': resolvedRate,
                 'description': desc,
                 'reference': v.number,
                 'notes': txNotes,
@@ -5211,8 +5567,88 @@ class Repo {
             }
           }
           if (!updatedExisting) {
-            throw StateError(
-              'لا يمكن اعتماد سند التحويل بدون عملية تحويل مرتبطة تحدد حسابي المصدر والوجهة.',
+            final fromId = v.accountId;
+            final toId = parsedTransferTo;
+            if (fromId == null || toId == null || fromId == toId) {
+              throw StateError(
+                'لا يمكن اعتماد سند التحويل بدون تحديد حسابي المصدر والوجهة المختلفين.',
+              );
+            }
+            final fromRows = await txn.query(
+              'accounts',
+              columns: const ['id', 'currency'],
+              where: "id = ? AND COALESCE(deleted_at,'') = ''",
+              whereArgs: [fromId],
+              limit: 1,
+            );
+            final toRows = await txn.query(
+              'accounts',
+              columns: const ['id', 'currency'],
+              where: "id = ? AND COALESCE(deleted_at,'') = ''",
+              whereArgs: [toId],
+              limit: 1,
+            );
+            if (fromRows.isEmpty || toRows.isEmpty) {
+              throw StateError('أحد حسابي التحويل غير موجود أو محذوف.');
+            }
+            final fromCur = '${fromRows.first['currency'] ?? ''}'.trim();
+            final toCur = '${toRows.first['currency'] ?? ''}'.trim();
+            final txCur = fromCur.isNotEmpty ? fromCur : v.currency;
+            final double transferRate;
+            if (parsedTransferRate != null) {
+              transferRate = parsedTransferRate;
+            } else if (txCur.isNotEmpty &&
+                toCur.isNotEmpty &&
+                txCur.toUpperCase() != toCur.toUpperCase()) {
+              final rFrom = curRates[txCur.toUpperCase()] ?? 1.0;
+              final rTo = curRates[toCur.toUpperCase()] ?? 1.0;
+              transferRate = (rTo > 0) ? (rFrom / rTo) : 1.0;
+            } else {
+              transferRate = 1.0;
+            }
+            linkedTxId = newGlobalId();
+            final resolvedShiftId = v.shiftId ??
+                await ShiftService.ensureOpenShiftIdInTxn(
+                  txn,
+                  workspaceId: requireWorkspaceId,
+                  deviceId: _deviceId ?? '',
+                  user: activeOp,
+                );
+            final newTx = Tx(
+              id: linkedTxId,
+              accountId: null,
+              accountKind: AccountKind.general,
+              type: OpType.transfer,
+              amount: v.amount,
+              currency: txCur,
+              rate: transferRate,
+              fromId: fromId,
+              toId: toId,
+              description: desc,
+              reference: v.number,
+              notes: txNotes,
+              status: 'done',
+              syncState: newSync,
+              createdByUserId: v.createdByUserId ?? activeOp?.id ?? _currentUserId,
+              cashierName: v.cashierName.trim().isNotEmpty
+                  ? v.cashierName.trim()
+                  : (activeOp?.name ?? ''),
+              shiftId: resolvedShiftId,
+              date: v.date,
+              createdAt: v.createdAt,
+              updatedAt: nowDt,
+            );
+            final txMap = newTx.toMap()
+              ..['id'] = linkedTxId
+              ..['workspace_id'] = requireWorkspaceId
+              ..['updated_at'] = nowIso;
+            await txn.insert('transactions', txMap);
+            await rec.record(
+              entityType: EntityKind.tx,
+              entityId: '$linkedTxId',
+              opType: OpKind.create,
+              payload: Map<String, Object?>.from(txMap)
+                ..['items'] = const <Map<String, Object?>>[],
             );
           }
         } else if (v.accountId != null || _allowsAnonymousAccount(txType)) {
@@ -8720,6 +9156,43 @@ class Repo {
                     notes: 'مرتجع مبيعات (استرجاع من المهملات) [#ret:$txId]',
                   ),
                 );
+              }
+            }
+          }
+
+          if (docKind != 'purchase') {
+            // استرجاع أي دفعة مقدمة مرافقة لفاتورة البيع الجزئي
+            final rawSalePayments = decodedMap['sale_payments'];
+            if (rawSalePayments is List) {
+              for (final rp in rawSalePayments) {
+                if (rp is! Map) continue;
+                final comp = Map<String, Object?>.from(rp);
+                comp.removeWhere((k, _) => k.startsWith('__'));
+                await _ensureParentAccounts(txn, comp);
+                await _sanitizeOptionalForeignKeys(txn, 'transactions', comp);
+                comp['workspace_id'] = requireWorkspaceId;
+                comp['deleted_at'] = '';
+                comp['deleted_by'] = null;
+                comp['restore_op_id'] = '';
+                comp['updated_at'] = now;
+                await txn.insert(
+                  'transactions',
+                  comp,
+                  conflictAlgorithm: ConflictAlgorithm.replace,
+                );
+                final compIdRaw = comp['id'];
+                final compId =
+                    compIdRaw is int ? compIdRaw : int.tryParse('$compIdRaw');
+                if (compId != null) {
+                  await rec.record(
+                    entityType: EntityKind.tx,
+                    entityId: '$compId',
+                    opType: OpKind.restore,
+                    payload: Map<String, Object?>.from(comp)
+                      ..['items'] = const <Map<String, Object?>>[],
+                    parentOpId: '',
+                  );
+                }
               }
             }
           }
@@ -13082,7 +13555,7 @@ class Repo {
       if (supplierId != null) {
         final sRows = await txn.query(
           'accounts',
-          columns: ['id', 'name', 'kind'],
+          columns: ['id', 'name', 'kind', 'currency'],
           where: "id = ? AND COALESCE(deleted_at,'') = ''",
           whereArgs: [supplierId],
           limit: 1,
@@ -13091,6 +13564,13 @@ class Repo {
           throw StateError('حساب المورد غير موجود.');
         }
         supplierName = '${sRows.first['name'] ?? ''}'.trim();
+        final supCurrency = '${sRows.first['currency'] ?? ''}'.trim();
+        if (supCurrency.isNotEmpty &&
+            supCurrency.toUpperCase() != currency.trim().toUpperCase()) {
+          throw StateError(
+            'عملة فاتورة المشتريات (${currency.trim()}) لا تطابق عملة المورد «$supplierName» ($supCurrency).',
+          );
+        }
       }
 
       var ref = reference.trim();
@@ -13205,6 +13685,7 @@ class Repo {
           syncState: syncState,
           createdByUserId: me?.id,
           cashierName: me?.name ?? '',
+          shiftId: purchaseShiftId,
           docKind: 'purchase_payment',
           date: date,
           createdAt: compNowDt,
@@ -13227,11 +13708,70 @@ class Repo {
         );
       }
 
+      // جلب أسعار صرف العملات لتحديث التكلفة بمتوسط مرجح وحماية عملة الصنف الأساسية.
+      final curRates = <String, double>{
+        for (final c in kDefaultCurrencies)
+          c.code.trim().toUpperCase():
+              (c.rate.isFinite && c.rate > 0) ? c.rate : 1.0,
+      };
+      final curDecs = <String, int>{
+        for (final c in kDefaultCurrencies)
+          c.code.trim().toUpperCase(): c.decimal,
+      };
+      try {
+        final curRows = await txn.query(
+          'currencies',
+          columns: const ['code', 'rate', 'decimal'],
+          where: 'workspace_id = ?',
+          whereArgs: [requireWorkspaceId],
+        );
+        for (final cr in curRows) {
+          final code = '${cr['code'] ?? ''}'.trim().toUpperCase();
+          final rate = (cr['rate'] as num?)?.toDouble() ?? 1.0;
+          final d = (cr['decimal'] as num?)?.toInt();
+          if (code.isNotEmpty && rate.isFinite && rate > 0) {
+            curRates[code] = rate;
+          }
+          if (code.isNotEmpty && d != null && d >= 0 && d <= 6) {
+            curDecs[code] = d;
+          }
+        }
+      } catch (_) {}
+      double? convertCur(double amount, String fromCur, String toCur) {
+        final f = fromCur.trim().toUpperCase();
+        final to = toCur.trim().toUpperCase();
+        if (f.isEmpty || to.isEmpty || f == to) return amount;
+        final rf = curRates[f];
+        final rt = curRates[to];
+        if (rf == null || rt == null || rf <= 0 || rt <= 0) return null;
+        return (amount * rf) / rt;
+      }
+
       // تحديث المخزون بالوحدة الأساسية الصغرى + تحديث التكلفة/سعر البيع/الصلاحية
       for (final l in resolvedLines) {
+        final existingItemRows = await txn.query(
+          'items',
+          columns: ['id', 'currency', 'units_json', 'buy_price', 'quantity'],
+          where: 'id = ?',
+          whereArgs: [l.itemId],
+          limit: 1,
+        );
+        final prevQty = existingItemRows.isNotEmpty
+            ? (((existingItemRows.first['quantity'] as num?) ?? 0).toDouble())
+            : 0.0;
+        final prevBuyPrice = existingItemRows.isNotEmpty
+            ? (((existingItemRows.first['buy_price'] as num?) ?? 0).toDouble())
+            : 0.0;
+        final itemCur = existingItemRows.isNotEmpty
+            ? '${existingItemRows.first['currency'] ?? ''}'.trim()
+            : '';
+        final existingUnits = existingItemRows.isNotEmpty
+            ? ItemUnit.decodeList(existingItemRows.first['units_json'])
+            : const <ItemUnit>[];
+
         final factor = l.normalizedUnitFactor;
         final baseUnitBuyPrice = factor > 1.0001
-            ? Fmt.roundMoney(l.buyPrice / factor, dec)
+            ? Fmt.roundMoney(l.buyPrice / factor, dec < 4 ? 4 : dec)
             : l.buyPrice;
         await _applyStockMoveInTxn(
           txn,
@@ -13250,49 +13790,71 @@ class Repo {
           ),
         );
 
-        final existingItemRows = await txn.query(
-          'items',
-          columns: ['id', 'currency', 'units_json'],
-          where: 'id = ?',
-          whereArgs: [l.itemId],
-          limit: 1,
-        );
-        final itemCur = existingItemRows.isNotEmpty
-            ? '${existingItemRows.first['currency'] ?? ''}'.trim()
-            : '';
-        final existingUnits = existingItemRows.isNotEmpty
-            ? ItemUnit.decodeList(existingItemRows.first['units_json'])
-            : const <ItemUnit>[];
-        final sameCurrency = itemCur.isEmpty ||
-            itemCur.toUpperCase() == currency.toUpperCase();
+        final targetCur = itemCur.isNotEmpty ? itemCur : currency.trim();
+        final sameCurrency =
+            itemCur.isEmpty || itemCur.toUpperCase() == currency.trim().toUpperCase();
         final willUpdateSellPrice = updateItemSellPrice &&
             l.sellPrice != null &&
             l.sellPrice! >= 0;
         final patch = <String, Object?>{};
-        if (updateItemCost && (sameCurrency || willUpdateSellPrice)) {
-          patch['buy_price'] = baseUnitBuyPrice;
+        final convertedNewBuy = sameCurrency
+            ? baseUnitBuyPrice
+            : convertCur(baseUnitBuyPrice, currency, targetCur);
+        final targetDec = curDecs[targetCur.toUpperCase()] ?? dec;
+        final costDec = targetDec < 4 ? 4 : targetDec;
+        final switchSimpleItemCurrency = !sameCurrency &&
+            convertedNewBuy == null &&
+            willUpdateSellPrice &&
+            factor <= 1.0001 &&
+            existingUnits.isEmpty;
+
+        if (updateItemCost) {
+          if (switchSimpleItemCurrency) {
+            patch['buy_price'] = baseUnitBuyPrice;
+          } else if (convertedNewBuy != null) {
+            final effectivePrevQty = prevQty > 0 ? prevQty : 0.0;
+            final newQty = l.baseQuantity;
+            final avgBuy = (effectivePrevQty > 0 &&
+                    prevBuyPrice > 0 &&
+                    (effectivePrevQty + newQty) > 0)
+                ? ((effectivePrevQty * prevBuyPrice) +
+                        (newQty * convertedNewBuy)) /
+                    (effectivePrevQty + newQty)
+                : convertedNewBuy;
+            patch['buy_price'] = Fmt.roundMoney(avgBuy, costDec);
+          }
         }
         if (willUpdateSellPrice) {
-          if (factor <= 1.0001) {
-            patch['sell_price'] = l.sellPrice!;
-          } else {
-            var matchedUnit = false;
-            final updatedUnits = <ItemUnit>[
-              for (final u in existingUnits)
-                if ((u.normalizedFactor - factor).abs() < 1e-6 &&
-                    u.name.trim() == l.unit.trim())
-                  (() {
-                    matchedUnit = true;
-                    return u.copyWith(sellPrice: l.sellPrice!);
-                  })()
-                else
-                  u,
-            ];
-            if (matchedUnit) {
-              patch['units_json'] = ItemUnit.encodeList(updatedUnits);
+          final convertedSell = sameCurrency
+              ? l.sellPrice!
+              : convertCur(l.sellPrice!, currency, targetCur);
+          final nextSell = switchSimpleItemCurrency
+              ? l.sellPrice!
+              : (convertedSell != null
+                  ? Fmt.roundMoney(convertedSell, targetDec)
+                  : null);
+          if (nextSell != null) {
+            if (factor <= 1.0001) {
+              patch['sell_price'] = nextSell;
+            } else {
+              var matchedUnit = false;
+              final updatedUnits = <ItemUnit>[
+                for (final u in existingUnits)
+                  if ((u.normalizedFactor - factor).abs() < 1e-6 &&
+                      u.name.trim() == l.unit.trim())
+                    (() {
+                      matchedUnit = true;
+                      return u.copyWith(sellPrice: nextSell);
+                    })()
+                  else
+                    u,
+              ];
+              if (matchedUnit) {
+                patch['units_json'] = ItemUnit.encodeList(updatedUnits);
+              }
             }
           }
-          if (!sameCurrency) {
+          if (switchSimpleItemCurrency) {
             patch['currency'] = currency;
           }
         }

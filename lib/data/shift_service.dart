@@ -381,7 +381,9 @@ class ShiftService {
 
     for (final r in rows) {
       final tx = Tx.fromMap(r);
-      if (tx.docKind == 'purchase' || tx.docKind == 'purchase_payment') {
+      if (tx.docKind == 'purchase' ||
+          tx.docKind == 'purchase_payment' ||
+          tx.docKind == 'sale_payment') {
         continue;
       }
       final desc = tx.description.trim();
@@ -403,6 +405,7 @@ class ShiftService {
 
       final isRet = desc.startsWith('مرتجع ') ||
           tx.category == 'مرتجع مبيعات' ||
+          (tx.originalTxId ?? '').trim().isNotEmpty ||
           tx.notes.contains('[ORIG_TX:');
       final hasItems = tx.id != null && txIdsWithItems.contains(tx.id!);
       final isCreditInvoiceLike = tx.docKind == 'sale' ||

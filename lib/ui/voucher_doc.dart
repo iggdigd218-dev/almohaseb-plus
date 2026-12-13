@@ -397,19 +397,31 @@ Future<Uint8List> buildVoucherPdf({
           ),
 
           if (v.notes.isNotEmpty) ...[
-            pw.SizedBox(height: 12),
-            pw.Container(
-              width: double.infinity,
-              padding: const pw.EdgeInsets.all(10),
-              decoration: pw.BoxDecoration(
-                border: pw.Border.all(color: border),
-                borderRadius: pw.BorderRadius.circular(8),
-              ),
-              child: pw.Text(
-                'ملاحظات: ${v.notes}',
-                style: const pw.TextStyle(fontSize: 10),
-              ),
-            ),
+            () {
+              final cleanNotes = v.notes
+                  .replaceAll(RegExp(r'\[TRANSFER_(?:TO|RATE):[^\]]+\]'), '')
+                  .replaceAll(RegExp(r'\n{2,}'), '\n')
+                  .trim();
+              if (cleanNotes.isEmpty) return pw.SizedBox.shrink();
+              return pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+                children: [
+                  pw.SizedBox(height: 12),
+                  pw.Container(
+                    width: double.infinity,
+                    padding: const pw.EdgeInsets.all(10),
+                    decoration: pw.BoxDecoration(
+                      border: pw.Border.all(color: border),
+                      borderRadius: pw.BorderRadius.circular(8),
+                    ),
+                    child: pw.Text(
+                      'ملاحظات: $cleanNotes',
+                      style: const pw.TextStyle(fontSize: 10),
+                    ),
+                  ),
+                ],
+              );
+            }(),
           ],
 
           pw.Spacer(),
