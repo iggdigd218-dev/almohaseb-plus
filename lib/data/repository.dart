@@ -399,6 +399,7 @@ class Repo {
         'pin': '',
         'password': '',
         'permissions': permStr,
+        'device_id': _deviceId ?? '',
         'is_me': 1,
         'active': 1,
         'workspace_id': _workspaceId,
@@ -432,6 +433,14 @@ class Repo {
         }
       } catch (_) {}
       if (seatUid != null) {
+        try {
+          await db.update(
+            'users',
+            {'device_id': _deviceId},
+            where: "id = ? AND COALESCE(device_id, '') = ''",
+            whereArgs: [seatUid],
+          );
+        } catch (_) {}
         final myDev = await db.query(
           'devices',
           where: 'id = ?',
@@ -1632,13 +1641,56 @@ class Repo {
     });
   }
 
+  /// يحلّ معرّف المشغّل الفعلي حتى بعد إعادة تشغيل التطبيق قبل تهيئة الذاكرة.
+  Future<int?> _effectiveActorUserId({DatabaseExecutor? executor}) async {
+    if (_activeOperatorUserId != null && _activeOperatorUserId! > 0) {
+      return _activeOperatorUserId;
+    }
+    try {
+      final db = executor ?? await _db;
+      final rows = await db.query(
+        'sync_meta',
+        columns: ['value'],
+        where: 'key = ?',
+        whereArgs: [_kActiveOperatorMetaKey],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        final parsed = int.tryParse('${rows.first['value'] ?? ''}'.trim());
+        if (parsed != null && parsed > 0) {
+          _activeOperatorUserId = parsed;
+          return parsed;
+        }
+      }
+    } catch (_) {}
+    if (_currentUserId != null && _currentUserId! > 0) return _currentUserId;
+    try {
+      final db = executor ?? await _db;
+      final rows = await db.query(
+        'users',
+        columns: ['id'],
+        where: "is_me = 1 AND COALESCE(deleted_at,'') = ''",
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        final uid = (rows.first['id'] as num?)?.toInt();
+        if (uid != null && uid > 0) {
+          _currentUserId = uid;
+          return uid;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /// مسجّل جديد داخل معاملة.
   Future<SyncRecorder> newRecorder(Transaction txn) async {
+    final actorId = await _effectiveActorUserId(executor: txn);
     return SyncRecorder(
       db: txn,
       deviceId: requireDeviceId,
       workspaceId: requireWorkspaceId,
-      userId: _currentUserId,
+      userId: actorId,
     );
   }
 
@@ -1653,11 +1705,12 @@ class Repo {
     DatabaseExecutor? executor,
   }) async {
     final db = executor ?? await _db;
+    final actorId = await _effectiveActorUserId(executor: db);
     final rec = SyncRecorder(
       db: db,
       deviceId: requireDeviceId,
       workspaceId: requireWorkspaceId,
-      userId: _currentUserId,
+      userId: actorId,
     );
     await rec.record(
       entityType: entityType,
@@ -1776,17 +1829,13 @@ class Repo {
         await txn.update('accounts', map, where: 'id = ?', whereArgs: [newId]);
         op = OpKind.update;
       }
-      await SyncRecorder(
-        db: txn,
-        deviceId: requireDeviceId,
-        workspaceId: requireWorkspaceId,
-        userId: _currentUserId,
-      ).record(
+      await (await newRecorder(txn)).record(
         entityType: EntityKind.account,
         entityId: '$newId',
         opType: op,
         payload: {...map, 'id': newId},
       );
+      final actorName = await _resolveActorName(txn);
       await txn.insert(
           'activity',
           {
@@ -1795,6 +1844,7 @@ class Repo {
                 : 'تعديل حساب: ${a.name}',
             'ref_type': 'account',
             'ref_id': '$newId',
+            'user_name': actorName,
             'workspace_id': requireWorkspaceId,
             'created_at': DateTime.now().toIso8601String(),
           },
@@ -1816,12 +1866,7 @@ class Repo {
         where: 'id = ?',
         whereArgs: [id],
       );
-      final rec = SyncRecorder(
-        db: txn,
-        deviceId: requireDeviceId,
-        workspaceId: requireWorkspaceId,
-        userId: _currentUserId,
-      );
+      final rec = await newRecorder(txn);
       final row = (await txn.query(
         'accounts',
         where: 'id = ?',
@@ -1869,11 +1914,12 @@ class Repo {
         throw StateError('الحساب غير موجود.');
       }
       accName = '${rows.first['name'] ?? ''}';
+      final actorId = await _effectiveActorUserId(executor: txn);
       final patch = <String, Object?>{
         'is_suspended': suspended ? 1 : 0,
         'suspended_at': suspended ? nowIso : '',
         'suspended_reason': suspended ? reason.trim() : '',
-        'suspended_by': suspended ? _currentUserId : null,
+        'suspended_by': suspended ? actorId : null,
         'updated_at': nowIso,
       };
       await txn.update(
@@ -1886,7 +1932,7 @@ class Repo {
         db: txn,
         deviceId: requireDeviceId,
         workspaceId: requireWorkspaceId,
-        userId: _currentUserId,
+        userId: actorId,
       );
       await rec.record(
         entityType: EntityKind.account,
@@ -2069,9 +2115,10 @@ class Repo {
     final a = await account(id);
     if (a == null) return;
     await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
       await txn.update(
         'accounts',
-        {'deleted_at': now, 'deleted_by': _currentUserId, 'updated_at': now},
+        {'deleted_at': now, 'deleted_by': actorId, 'updated_at': now},
         where: 'id = ?',
         whereArgs: [id],
       );
@@ -2082,12 +2129,7 @@ class Repo {
         limit: 1,
       ))
           .first;
-      await SyncRecorder(
-        db: txn,
-        deviceId: requireDeviceId,
-        workspaceId: requireWorkspaceId,
-        userId: _currentUserId,
-      ).record(
+      await (await newRecorder(txn)).record(
         entityType: EntityKind.account,
         entityId: '$id',
         opType: OpKind.delete_,
@@ -2225,12 +2267,7 @@ class Repo {
       // لا نطمس تجزئة مرفق أصلي بصورة إيصال مولّدة.
       if (!hasAtt && imgHash.isNotEmpty) patch['attachment_hash'] = imgHash;
       await txn.update('transactions', patch, where: 'id = ?', whereArgs: [id]);
-      await SyncRecorder(
-              db: txn,
-              deviceId: requireDeviceId,
-              workspaceId: requireWorkspaceId,
-              userId: _currentUserId)
-          .record(
+      await (await newRecorder(txn)).record(
         entityType: EntityKind.tx,
         entityId: '$id',
         opType: OpKind.update,
@@ -2576,11 +2613,12 @@ class Repo {
             t.type == OpType.inflow);
 
     await db.transaction((txn) async {
+      final actorId = activeOp?.id ?? await _effectiveActorUserId(executor: txn);
       final rec = SyncRecorder(
         db: txn,
         deviceId: requireDeviceId,
         workspaceId: requireWorkspaceId,
-        userId: activeOp?.id ?? _currentUserId,
+        userId: actorId,
       );
       final nowDt = DateTime.now();
       final now = nowDt.toIso8601String();
@@ -2635,7 +2673,7 @@ class Repo {
               deviceId: _deviceId ?? '',
               user: activeOp,
             );
-        final resolvedCreatorId = t.createdByUserId ?? activeOp?.id ?? _currentUserId;
+        final resolvedCreatorId = t.createdByUserId ?? actorId;
         final resolvedCashier = t.cashierName.trim().isNotEmpty
             ? t.cashierName.trim()
             : (activeOp?.name ?? '');
@@ -2897,7 +2935,7 @@ class Repo {
           notes: compNotes,
           docKind: compDocKind,
           syncState: newSync,
-          createdByUserId: companionTx.createdByUserId ?? activeOp?.id ?? _currentUserId,
+          createdByUserId: companionTx.createdByUserId ?? actorId,
           cashierName: companionTx.cashierName.trim().isNotEmpty
               ? companionTx.cashierName.trim()
               : (activeOp?.name ?? ''),
@@ -3875,7 +3913,7 @@ class Repo {
         db: txn,
         deviceId: requireDeviceId,
         workspaceId: requireWorkspaceId,
-        userId: me?.id ?? _currentUserId,
+        userId: me?.id ?? await _effectiveActorUserId(executor: txn),
       );
 
       // 0. فحص صارم لسقف المرتجعات بالوحدة الأساسية وبصافي قيمة الفاتورة بعد الخصم
@@ -4153,7 +4191,7 @@ class Repo {
         description: 'مرتجع مبيعات فاتورة #$origRef',
         notes: notesParts.join(' | '),
         reference: retRef,
-        createdByUserId: me?.id ?? _currentUserId,
+        createdByUserId: me?.id ?? await _effectiveActorUserId(executor: txn),
         cashierName: cashier,
         shiftId: resolvedRetShiftId,
         syncState: 'pending',
@@ -4295,11 +4333,12 @@ class Repo {
     );
     if (rows.isEmpty) return;
     await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
       final rec = SyncRecorder(
         db: txn,
         deviceId: requireDeviceId,
         workspaceId: requireWorkspaceId,
-        userId: _currentUserId,
+        userId: actorId,
       );
       // 1. قراءة بنود وأسطر الفاتورة الفعلية قبل الحذف لحفظها في سلة المهملات وعكس حركات مخزونها
       final itemRows = await _lineMaps(txn, id);
@@ -4373,7 +4412,7 @@ class Repo {
             deletedPurchasePayments.add(Map<String, Object?>.from(comp));
             await txn.update(
               'transactions',
-              {'deleted_at': now, 'deleted_by': _currentUserId, 'updated_at': now},
+              {'deleted_at': now, 'deleted_by': actorId, 'updated_at': now},
               where: 'id = ?',
               whereArgs: [compId],
             );
@@ -4479,7 +4518,7 @@ class Repo {
           deletedSalePayments.add(Map<String, Object?>.from(comp));
           await txn.update(
             'transactions',
-            {'deleted_at': now, 'deleted_by': _currentUserId, 'updated_at': now},
+            {'deleted_at': now, 'deleted_by': actorId, 'updated_at': now},
             where: 'id = ?',
             whereArgs: [compId],
           );
@@ -4501,7 +4540,7 @@ class Repo {
 
       await txn.update(
         'transactions',
-        {'deleted_at': now, 'deleted_by': _currentUserId, 'updated_at': now},
+        {'deleted_at': now, 'deleted_by': actorId, 'updated_at': now},
         where: 'id = ?',
         whereArgs: [id],
       );
@@ -4814,7 +4853,21 @@ class Repo {
     return rows.first['value'] as String?;
   }
 
+  static const Set<String> _visitModeSafeLocalSettings = <String>{
+    'theme',
+    'language',
+    'bigText',
+    'sfxMute',
+    'sfxSound',
+    'sfxHaptic',
+    'hideBalances',
+    'first_use_at',
+  };
+
   Future<void> setSetting(String key, String value) async {
+    if (isVisitMode && !_visitModeSafeLocalSettings.contains(key)) {
+      _ensureNotVisitMode();
+    }
     if (key.startsWith('rate_')) {
       await _ensureCan('manage_currencies');
     }
@@ -5234,6 +5287,33 @@ class Repo {
 
   Future<String> _resolveActorName(DatabaseExecutor db) async {
     try {
+      int? opId = _activeOperatorUserId;
+      if (opId == null) {
+        final opMeta = await db.query(
+          'sync_meta',
+          columns: ['value'],
+          where: 'key = ?',
+          whereArgs: [_kActiveOperatorMetaKey],
+          limit: 1,
+        );
+        if (opMeta.isNotEmpty) {
+          opId = int.tryParse('${opMeta.first['value'] ?? ''}'.trim());
+        }
+      }
+      if (opId != null && opId > 0) {
+        final opRows = await db.query(
+          'users',
+          columns: ['name', 'active'],
+          where: "id = ? AND COALESCE(deleted_at,'') = ''",
+          whereArgs: [opId],
+          limit: 1,
+        );
+        if (opRows.isNotEmpty &&
+            ((opRows.first['active'] as num?)?.toInt() ?? 1) == 1) {
+          final n = '${opRows.first['name'] ?? ''}'.trim();
+          if (n.isNotEmpty && !isPlaceholderDeviceName(n)) return n;
+        }
+      }
       final devId = (_deviceId ?? '').trim();
       if (devId.isNotEmpty) {
         final devRows = await db.query(
@@ -5731,7 +5811,7 @@ class Repo {
         db: txn,
         deviceId: requireDeviceId,
         workspaceId: requireWorkspaceId,
-        userId: activeOp?.id ?? _currentUserId,
+        userId: activeOp?.id ?? await _effectiveActorUserId(executor: txn),
       );
       int? linkedTxId =
           v.txId ?? (prev.isNotEmpty ? prev.first['tx_id'] as int? : null);
@@ -5890,7 +5970,9 @@ class Repo {
               notes: txNotes,
               status: 'done',
               syncState: newSync,
-              createdByUserId: v.createdByUserId ?? activeOp?.id ?? _currentUserId,
+              createdByUserId: v.createdByUserId ??
+                  activeOp?.id ??
+                  await _effectiveActorUserId(executor: txn),
               cashierName: v.cashierName.trim().isNotEmpty
                   ? v.cashierName.trim()
                   : (activeOp?.name ?? ''),
@@ -5998,7 +6080,9 @@ class Repo {
               notes: txNotes,
               status: 'done',
               syncState: newSync,
-              createdByUserId: v.createdByUserId ?? activeOp?.id ?? _currentUserId,
+              createdByUserId: v.createdByUserId ??
+                  activeOp?.id ??
+                  await _effectiveActorUserId(executor: txn),
               cashierName: v.cashierName.trim().isNotEmpty
                   ? v.cashierName.trim()
                   : (activeOp?.name ?? ''),
@@ -6030,9 +6114,11 @@ class Repo {
           limit: 1,
         );
         if (existingTx.isNotEmpty) {
+          final actorId =
+              activeOp?.id ?? await _effectiveActorUserId(executor: txn);
           final patch = <String, Object?>{
             'deleted_at': nowIso,
-            'deleted_by': _currentUserId,
+            'deleted_by': actorId,
             'status': 'cancelled',
             'updated_at': nowIso,
           };
@@ -6110,11 +6196,12 @@ class Repo {
     final nowIso = DateTime.now().toIso8601String();
     final r = await db.query('vouchers', where: 'id = ?', whereArgs: [id]);
     await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
       final rec = SyncRecorder(
         db: txn,
         deviceId: requireDeviceId,
         workspaceId: requireWorkspaceId,
-        userId: _currentUserId,
+        userId: actorId,
       );
       if (r.isNotEmpty) {
         final linkedTxId = r.first['tx_id'] as int?;
@@ -6128,7 +6215,7 @@ class Repo {
           if (existingTx.isNotEmpty) {
             final patch = <String, Object?>{
               'deleted_at': nowIso,
-              'deleted_by': _currentUserId,
+              'deleted_by': actorId,
               'status': 'cancelled',
               'updated_at': nowIso,
             };
@@ -6214,12 +6301,87 @@ class Repo {
     return null;
   }
 
+  /// يتحقق من أن المستخدم الهدف فعّال وغير محذوف ومسموح بتشغيله على هذا الجهاز.
+  Future<AppUser> _validateOperatorTargetForDevice(AppUser candidate) async {
+    AppUser effective = candidate;
+    final db = await _db;
+    if (effective.id != null) {
+      final rows = await db.query(
+        'users',
+        where: "id = ? AND COALESCE(deleted_at,'') = ''",
+        whereArgs: [effective.id],
+        limit: 1,
+      );
+      if (rows.isEmpty) {
+        throw StateError('المستخدم المطلوب غير موجود أو تم حذفه.');
+      }
+      effective = AppUser.fromMap(rows.first);
+    }
+    if (!effective.active) {
+      throw StateError('لا يمكن تفعيل حساب مستخدم موقوف.');
+    }
+
+    final mode = await workspaceMode();
+    final isOwner = await isWorkspaceOwner();
+    final ownDevId = (_deviceId ?? '').trim().isNotEmpty
+        ? _deviceId!.trim()
+        : (await settings())['sync.deviceId']?.trim() ?? '';
+    final uDev = effective.deviceId.trim();
+
+    if (uDev.isNotEmpty && ownDevId.isNotEmpty && uDev != ownDevId) {
+      throw StateError('لا يمكن تفعيل حساب مستخدم مرتبط بجهاز آخر على هذا الجهاز.');
+    }
+
+    final otherDeviceAssignedUids = <int>{};
+    int? ownDeviceAssignedUid;
+    try {
+      final devRows = await db.query('devices', columns: ['id', 'user_id']);
+      for (final r in devRows) {
+        final dId = '${r['id'] ?? ''}'.trim();
+        final uId = (r['user_id'] as num?)?.toInt();
+        if (uId == null) continue;
+        if (dId == ownDevId && ownDevId.isNotEmpty) {
+          ownDeviceAssignedUid = uId;
+        } else if (dId.isNotEmpty && dId != ownDevId) {
+          otherDeviceAssignedUids.add(uId);
+        }
+      }
+    } catch (_) {}
+
+    if (effective.id != null &&
+        otherDeviceAssignedUids.contains(effective.id!) &&
+        uDev != ownDevId) {
+      throw StateError('لا يمكن تفعيل حساب موكّل لجهاز آخر على هذا الجهاز.');
+    }
+
+    if (mode == 'member' && !isOwner) {
+      if (effective.role == UserRole.admin) {
+        throw StateError('لا يمكن تفعيل حساب مدير النظام على جهاز عضو.');
+      }
+      final ceiling = await deviceAssignedUser();
+      final matchesOwnDevice = ownDevId.isNotEmpty && uDev == ownDevId;
+      final matchesCeiling = ceiling?.id != null && effective.id == ceiling!.id;
+      if (!matchesOwnDevice && !matchesCeiling && !effective.isMe) {
+        throw StateError('المستخدم غير مصرّح له بالعمل على جهاز العضو هذا.');
+      }
+    } else if (ownDevId.isNotEmpty &&
+        uDev.isEmpty &&
+        effective.id != null &&
+        !effective.isMe &&
+        effective.id != ownDeviceAssignedUid) {
+      throw StateError('المستخدم غير مرتبط بهذا الجهاز.');
+    }
+
+    return effective;
+  }
+
   /// تبديل المشغّل الفعّال على هذا الجهاز فقط:
   /// يُبقي `users.is_me` مثبّتاً على مالك/مقعد الجهاز دون تغييره، ويحفظ المشغّل المختار محلياً.
   Future<void> setActiveOperatorUser(AppUser user) async {
     _ensureNotVisitMode();
+    final validated = await _validateOperatorTargetForDevice(user);
     final db = await _db;
-    final uid = user.id;
+    final uid = validated.id ?? user.id;
     _activeOperatorUserId = uid;
     if (uid != null) {
       _currentUserId = uid;
@@ -6249,15 +6411,19 @@ class Repo {
         : (await settings())['sync.deviceId']?.trim() ?? '';
     final targetDevId = (deviceId ?? ownDevId).trim();
 
-    // معرفات المستخدمين المربوطين حصراً بسجلات أجهزة أخرى في الروستر (لمنع تسرّب مستخدم ظل جهاز آخر).
+    // معرفات المستخدمين المربوطين حصراً بسجلات أجهزة أخرى في الروستر مقابل الجهاز الهدف.
     final otherDeviceAssignedUids = <int>{};
+    final targetDeviceAssignedUids = <int>{};
     try {
       final db = await _db;
       final devRows = await db.query('devices', columns: ['id', 'user_id']);
       for (final r in devRows) {
         final dId = '${r['id'] ?? ''}'.trim();
         final uId = (r['user_id'] as num?)?.toInt();
-        if (uId != null && dId.isNotEmpty && dId != targetDevId) {
+        if (uId == null) continue;
+        if (targetDevId.isNotEmpty && dId == targetDevId) {
+          targetDeviceAssignedUids.add(uId);
+        } else if (dId.isNotEmpty && dId != targetDevId) {
           otherDeviceAssignedUids.add(uId);
         }
       }
@@ -6270,26 +6436,36 @@ class Repo {
     for (final u in all) {
       if (!includeInactive && !u.active) continue;
       final uDev = u.deviceId.trim();
+      final isAssignedToOther =
+          u.id != null && otherDeviceAssignedUids.contains(u.id!);
+      final isAssignedToTarget =
+          u.id != null && targetDeviceAssignedUids.contains(u.id!);
+
+      // حظر قاطع لأي مستخدم مربوط بجهاز آخر (بمن فيهم أصحاب role == admin).
+      if (isAssignedToOther && uDev != targetDevId) continue;
 
       if (mode == 'member' && !isOwner) {
         if (u.role == UserRole.admin) continue;
         final matchesTarget = targetDevId.isNotEmpty && uDev == targetDevId;
         final isMyCeiling = ceiling?.id != null && u.id == ceiling!.id;
-        final isSharedStaff = uDev.isEmpty &&
-            (u.id == null || !otherDeviceAssignedUids.contains(u.id!));
-        if (!matchesTarget && !isMyCeiling && !isSharedStaff) continue;
+        final isLegacyOwn =
+            uDev.isEmpty && !isAssignedToOther && (u.isMe || isAssignedToTarget);
+        if (!matchesTarget && !isMyCeiling && !isLegacyOwn) continue;
       } else if (targetDevId.isNotEmpty) {
         final matchesTarget = uDev == targetDevId;
-        final isShared = uDev.isEmpty &&
-            (u.id == null || !otherDeviceAssignedUids.contains(u.id!) || u.role == UserRole.admin);
-        if (!matchesTarget && !isShared) continue;
+        final isLegacyOwn =
+            uDev.isEmpty && !isAssignedToOther && (u.isMe || isAssignedToTarget);
+        if (!matchesTarget && !isLegacyOwn) continue;
       }
 
       if (u.id != null) seenIds.add(u.id!);
       out.add(u);
     }
 
-    if (ceiling != null && (ceiling.id == null || !seenIds.contains(ceiling.id!))) {
+    if (ceiling != null &&
+        ceiling.role != UserRole.admin &&
+        (includeInactive || ceiling.active) &&
+        (ceiling.id == null || !seenIds.contains(ceiling.id!))) {
       out.insert(0, ceiling);
     }
 
@@ -6341,7 +6517,11 @@ class Repo {
     if (allowVisitMode && _visitUser != null) {
       final visitor = _visitUser!;
       if (mode == 'member' && !isOwner) {
-        final assigned = await deviceAssignedUser();
+        final assignedRaw = await deviceAssignedUser();
+        final assigned =
+            (assignedRaw != null && assignedRaw.role != UserRole.admin)
+                ? assignedRaw
+                : null;
         return _clampUserToMemberCeiling(visitor, assigned);
       }
       return visitor.copyWith(isMe: true);
@@ -6350,7 +6530,11 @@ class Repo {
     // ══ في وضع العضو: السقف الصارم هو صلاحيات الجهاز الممنوحة من المدير،
     // مع السماح بتبديل اسم/هوية الموظف المسجّل لهذا الجهاز وتقييده ضمن السقف الأعلى ══
     if (mode == 'member' && !isOwner) {
-      final assigned = await deviceAssignedUser();
+      final assignedRaw = await deviceAssignedUser();
+      final assigned =
+          (assignedRaw != null && assignedRaw.role != UserRole.admin)
+              ? assignedRaw
+              : null;
       final ownDevId = (_deviceId ?? '').trim();
       final opId = await activeOperatorUserId();
       if (opId != null) {
@@ -6377,6 +6561,7 @@ class Repo {
         if (opUser.role == UserRole.admin && isOwner) {
           // متابعة فحص تعافي المالك أدناه عند كون المشغّل هو المدير
         } else {
+          _currentUserId = opUser.id;
           return opUser.copyWith(isMe: true);
         }
       }
@@ -6497,7 +6682,7 @@ class Repo {
     // 3. في وضع العضو أو لأي جهاز ليس مالك المنشأة:
     if (mode == 'member' || !isOwner) {
       final assigned = await deviceAssignedUser();
-      if (assigned != null) return assigned;
+      if (assigned != null && assigned.role != UserRole.admin) return assigned;
       // الرتبة الافتراضية الصارمة لأي جهاز/مستخدم منضم هي 'cashier'
       final devRow = await ownDeviceRow();
       final devName = (devRow?['name'] as String?)?.trim();
@@ -6716,6 +6901,11 @@ class Repo {
     final targetDev = effective.deviceId.trim().isNotEmpty
         ? effective.deviceId.trim()
         : ownDevId;
+    if (effective.id == null &&
+        effective.deviceId.trim().isEmpty &&
+        targetDev.isNotEmpty) {
+      effective = effective.copyWith(deviceId: targetDev);
+    }
     final oldTargetDev = existing == null
         ? null
         : (existing.deviceId.trim().isNotEmpty
@@ -6739,12 +6929,16 @@ class Repo {
     if (!isFirstBootstrap &&
         (effective.id == null || oldTargetDev != targetDev)) {
       final otherDeviceAssignedUids = <int>{};
+      final targetDeviceAssignedUids = <int>{};
       try {
         final devRows = await db.query('devices', columns: ['id', 'user_id']);
         for (final r in devRows) {
           final dId = '${r['id'] ?? ''}'.trim();
           final uId = (r['user_id'] as num?)?.toInt();
-          if (uId != null && dId.isNotEmpty && dId != targetDev) {
+          if (uId == null) continue;
+          if (targetDev.isNotEmpty && dId == targetDev) {
+            targetDeviceAssignedUids.add(uId);
+          } else if (dId.isNotEmpty && dId != targetDev) {
             otherDeviceAssignedUids.add(uId);
           }
         }
@@ -6758,8 +6952,10 @@ class Repo {
         }
         if (oDev == targetDev) return true;
         if (oDev.isEmpty && targetDev == ownDevId) {
-          return other.id == null ||
-              !otherDeviceAssignedUids.contains(other.id!);
+          return !otherDeviceAssignedUids.contains(other.id ?? -1) &&
+              (other.isMe ||
+                  (other.id != null &&
+                      targetDeviceAssignedUids.contains(other.id!)));
         }
         return false;
       }).length;
@@ -6935,6 +7131,11 @@ class Repo {
   /// يعيّن المشغّل النشط محلياً في الذاكرة و`sync_meta` دون المساس بهوية `is_me` الخاصة بمقعد الجهاز.
   Future<void> setCurrentUser(int id) async {
     _ensureNotVisitMode();
+    final u = await userById(id);
+    if (u == null) {
+      throw StateError('المستخدم المطلوب غير موجود.');
+    }
+    await _validateOperatorTargetForDevice(u);
     final db = await _db;
     _activeOperatorUserId = id;
     _currentUserId = id;
@@ -7173,6 +7374,7 @@ class Repo {
         'pin': '',
         'password': '',
         'permissions': permStr,
+        'device_id': deviceId,
         'is_me': 0,
         'active': 1,
         'workspace_id': requireWorkspaceId,
@@ -8029,6 +8231,7 @@ class Repo {
   /// مشاكل عرض/توافق (أندرويد قديم). تعتمد transferOwnership نفسها مع
   /// علامة handback تُظهر إشعار «عادت إليك الإدارة» عند المدير السابق.
   Future<String> handbackOwnershipToPreviousOwner() async {
+    _ensureNotVisitMode();
     if (!await isWorkspaceOwner()) {
       throw StateError('هذا الجهاز ليس المالك الحالي — لا شيء يُرجَع.');
     }
@@ -8078,6 +8281,7 @@ class Repo {
   /// فورية + يحدّث roster السحابي ليصبح Owner مجدداً — دون أي تدخل يدوي
   /// في Firebase.
   Future<void> creatorRecoverOwnership() async {
+    _ensureNotVisitMode();
     if (_deviceId == null) {
       throw StateError('جهازك غير مُعرَّف — أعد تشغيل التطبيق.');
     }
@@ -8247,6 +8451,7 @@ class Repo {
   /// ويبث عملية ownershipTransfer سيادية معاكسة لكل الأجهزة — تُستخدم
   /// عندما يتعثر تفعيل الإدارة على الجهاز المستلم (جهاز قديم/معطل).
   Future<void> reclaimOwnership() async {
+    _ensureNotVisitMode();
     if (!await reclaimOwnershipAvailable()) {
       throw StateError('استرجاع الإدارة غير متاح: انتهت مهلة الـ 24 ساعة '
           'أو لم تكن المدير السابق.');
@@ -8370,6 +8575,7 @@ class Repo {
   ///   تبقى المجموعة قائمة ببنيتها وتبدأ بدفاتر فارغة.
   /// - يقفل نفسه شهراً كاملاً بعد التنفيذ.
   Future<void> wipeGroupData() async {
+    _ensureNotVisitMode();
     final mode = await workspaceMode();
     if (mode != 'standalone' && !await isWorkspaceOwner()) {
       throw StateError('تهيئة المجموعة متاحة لجهاز المدير فقط.');
@@ -9324,7 +9530,7 @@ class Repo {
         db: txn,
         deviceId: requireDeviceId,
         workspaceId: requireWorkspaceId,
-        userId: _currentUserId,
+        userId: await _effectiveActorUserId(executor: txn),
       );
       if (store == 'transactions' &&
           decoded is Map &&
@@ -9336,6 +9542,8 @@ class Repo {
         // (سلامة السلة) لا استرجاع قبل التأكد من وجود الحساب الأب ونشاطه.
         await _ensureParentAccounts(txn, tx);
         tx['deleted_at'] = '';
+        tx['deleted_by'] = null;
+        tx['restore_op_id'] = '';
         tx['updated_at'] = now;
         await txn.insert(
           'transactions',
@@ -9476,6 +9684,8 @@ class Repo {
                 comp.removeWhere((k, _) => k.startsWith('__'));
                 await _ensureParentAccounts(txn, comp);
                 comp['deleted_at'] = '';
+                comp['deleted_by'] = null;
+                comp['restore_op_id'] = '';
                 comp['updated_at'] = now;
                 await txn.insert(
                   'transactions',
@@ -9606,6 +9816,13 @@ class Repo {
             'restore_op_id': '',
             'updated_at': now,
           };
+          if (store == 'accounts' ||
+              store == 'items' ||
+              store == 'vouchers' ||
+              store == 'transactions' ||
+              store == 'item_categories') {
+            upd['deleted_by'] = null;
+          }
           if (store == 'items') {
             upd['is_deleted'] = 0;
             upd['is_active'] = 1;
@@ -9636,6 +9853,7 @@ class Repo {
           );
         } else {
           payload.remove('deleted_at');
+          payload.remove('deleted_by');
           payload['updated_at'] = now;
           if (store == 'items') {
             payload['is_deleted'] = 0;
@@ -9761,6 +9979,7 @@ class Repo {
   }
 
   Future<void> clearActivity() async {
+    _ensureNotVisitMode();
     final db = await _db;
     await db.delete('activity');
   }
@@ -10268,6 +10487,7 @@ class Repo {
   /// دون هذا تبقى النسخة المستعادة حبيسة جهاز المدير.
   /// يعيد عدد السجلات التي جُدولت للمزامنة (0 خارج المجموعة).
   Future<int> resyncAllToGroup() async {
+    _ensureNotVisitMode();
     final mode = await workspaceMode();
     if (mode == 'standalone') return 0;
     if (!await isWorkspaceOwner()) return 0;
@@ -10290,12 +10510,7 @@ class Repo {
     ];
     var queued = 0;
     await db.transaction((txn) async {
-      final rec = SyncRecorder(
-        db: txn,
-        deviceId: requireDeviceId,
-        workspaceId: requireWorkspaceId,
-        userId: _currentUserId,
-      );
+      final rec = await newRecorder(txn);
       for (final (table, kind) in tables) {
         String? whereClause;
         if (table == 'items') {
@@ -11663,31 +11878,37 @@ class Repo {
         plu: await AppDatabase.nextPlu(db, workspaceId: _workspaceId),
       );
     }
+    final activeOp = await activeShiftOperatorUser();
     late final int id;
     ({int itemId, String name, double qty, double minQty})? lowStock;
     await db.transaction((txn) async {
       final rec = await newRecorder(txn);
       String creatorName = '';
       try {
-        final stRows = await txn.query(
-          'settings',
-          columns: ['key', 'value'],
-          where:
-              "key IN ('profile.owner_name', 'account.name', 'sync.deviceName')",
-        );
-        final stMap = <String, String>{
-          for (final r in stRows)
-            '${r['key'] ?? ''}'.trim(): '${r['value'] ?? ''}'.trim(),
-        };
-        for (final k in const [
-          'profile.owner_name',
-          'account.name',
-          'sync.deviceName',
-        ]) {
-          final name = (stMap[k] ?? '').trim();
-          if (isPlaceholderDeviceName(name)) continue;
-          creatorName = name;
-          break;
+        if (activeOp != null && isCustomDeviceName(activeOp.name)) {
+          creatorName = activeOp.name.trim();
+        }
+        if (creatorName.isEmpty) {
+          final stRows = await txn.query(
+            'settings',
+            columns: ['key', 'value'],
+            where:
+                "key IN ('profile.owner_name', 'account.name', 'sync.deviceName')",
+          );
+          final stMap = <String, String>{
+            for (final r in stRows)
+              '${r['key'] ?? ''}'.trim(): '${r['value'] ?? ''}'.trim(),
+          };
+          for (final k in const [
+            'profile.owner_name',
+            'account.name',
+            'sync.deviceName',
+          ]) {
+            final name = (stMap[k] ?? '').trim();
+            if (isPlaceholderDeviceName(name)) continue;
+            creatorName = name;
+            break;
+          }
         }
         if (creatorName.isEmpty) {
           final meRows = await txn.query(
@@ -11805,13 +12026,14 @@ class Repo {
     final r = await db.query('items', where: 'id = ?', whereArgs: [id]);
     if (r.isEmpty) return;
     await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
       await txn.update(
         'items',
         {
           'deleted_at': now,
           'is_deleted': 1,
           'is_active': 0,
-          'deleted_by': _currentUserId,
+          'deleted_by': actorId,
           'updated_at': now,
         },
         where: 'id = ?',
@@ -11824,12 +12046,7 @@ class Repo {
         limit: 1,
       ))
           .first;
-      await SyncRecorder(
-        db: txn,
-        deviceId: requireDeviceId,
-        workspaceId: requireWorkspaceId,
-        userId: _currentUserId,
-      ).record(
+      await (await newRecorder(txn)).record(
         entityType: EntityKind.item,
         entityId: '$id',
         opType: OpKind.delete_,
@@ -13042,6 +13259,7 @@ class Repo {
 
   /// يوسم كل رسائل الدردشة كمقروءة (يُستدعى عند فتح شاشة الدردشة).
   Future<void> markChatSeen() async {
+    _ensureNotVisitMode();
     await setSetting('chatLastSeenAt', DateTime.now().toIso8601String());
   }
 
@@ -13088,6 +13306,7 @@ class Repo {
 
   /// تعليم كل الإشعارات كمقروءة.
   Future<void> markAllNotificationsSeen() async {
+    _ensureNotVisitMode();
     final db = await _db;
     final cutoff10d =
         DateTime.now().subtract(kNotificationRetention).toIso8601String();
@@ -13149,6 +13368,7 @@ class Repo {
 
   /// حذف وفك العمليات المتعارضة أو العالقة في طابور المزامنة
   Future<int> cancelConflictingOperations() async {
+    _ensureNotVisitMode();
     final db = await _db;
     final now = DateTime.now().toIso8601String();
     final count = await db.update(
@@ -13168,6 +13388,7 @@ class Repo {
   /// يعيد فوراً لجهاز المستخدم صفة المالك (is_owner=1) ووضع المساحة (host)
   /// ودور المدير الكامل (admin) مع كل الصلاحيات.
   Future<void> restoreManagerOwnership({bool syncToCloud = true}) async {
+    _ensureNotVisitMode();
     if (await isWorkspaceExpelledOrRevoked()) {
       return;
     }
@@ -13271,6 +13492,7 @@ class Repo {
 
   /// حذف البيانات المحلية واستيراد نسخة السحابة كلياً كما هي (Download-then-Validate-then-Swap)
   Future<bool> wipeLocalAndImportCloudSnapshot({dynamic engine}) async {
+    _ensureNotVisitMode();
     final bool amIOwnerBefore = await isWorkspaceOwner();
     var db = await _db;
     final st = await settings();
@@ -13853,7 +14075,7 @@ class Repo {
         db: txn,
         deviceId: requireDeviceId,
         workspaceId: requireWorkspaceId,
-        userId: me?.id ?? _currentUserId,
+        userId: me?.id ?? await _effectiveActorUserId(executor: txn),
       );
       final resolvedIds = <int, int>{};
       if (usedPendingTempIds.isNotEmpty) {

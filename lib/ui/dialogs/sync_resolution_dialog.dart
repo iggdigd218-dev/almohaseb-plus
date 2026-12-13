@@ -150,6 +150,14 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
 
   /// حذف العمليات المتعارضة
   Future<void> _handleDeleteConflicting() async {
+    if (ref.read(isVisitModeProvider) || ref.read(repoProvider).isVisitMode) {
+      showSnack(
+        context,
+        'وضع الزيارة للمعاينة فقط — أنهِ الزيارة لتنفيذ هذا الإجراء',
+        error: true,
+      );
+      return;
+    }
     final ok = await confirmDialog(
       context,
       title: 'حذف العمليات المتعارضة',
@@ -187,6 +195,14 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
 
   /// حذف البيانات المحلية واستيراد نسخة السحابة كما هي
   Future<void> _handleWipeAndImportCloud() async {
+    if (ref.read(isVisitModeProvider) || ref.read(repoProvider).isVisitMode) {
+      showSnack(
+        context,
+        'وضع الزيارة للمعاينة فقط — أنهِ الزيارة لتنفيذ هذا الإجراء',
+        error: true,
+      );
+      return;
+    }
     final ok = await confirmDialog(
       context,
       title: 'استيراد نسخة السحابة كلياً',
@@ -246,6 +262,7 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final diag = SyncDiagnostics.instance.snapshot;
+    final isVisit = ref.watch(isVisitModeProvider);
 
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -578,9 +595,38 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                       ),
                     )
                   else ...[
+                    if (isVisit) ...[
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF3C7),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFF59E0B)),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.visibility_outlined,
+                                size: 17, color: Color(0xFFB45309)),
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'وضع الزيارة نشط — إجراءات الحذف والاستيراد محجوبة للمعاينة فقط.',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF92400E),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     // زر حذف العمليات المتعارضة
                     FilledButton.tonalIcon(
-                      onPressed: _handleDeleteConflicting,
+                      onPressed: isVisit ? null : _handleDeleteConflicting,
                       icon: const Icon(Icons.delete_sweep_outlined, size: 18),
                       label: const Text('حذف العمليات المتعارضة وفك التعليق'),
                       style: FilledButton.styleFrom(
@@ -598,7 +644,7 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
 
                     // زر استيراد نسخة السحابة كما هي ومسح البيانات المحلية
                     OutlinedButton.icon(
-                      onPressed: _handleWipeAndImportCloud,
+                      onPressed: isVisit ? null : _handleWipeAndImportCloud,
                       icon: const Icon(Icons.cloud_download_outlined, size: 18),
                       label: const Text(
                           'مسح البيانات المحلية واستيراد نسخة السحابة كلياً'),
