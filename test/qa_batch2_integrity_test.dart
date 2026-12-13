@@ -443,7 +443,7 @@ void main() {
         await repo.setCurrentUser(uidA);
         final resA = await DailyHarvestService.evaluate(
           repo,
-          now: todayMid.add(const Duration(hours: 1)),
+          date: todayMid.add(const Duration(hours: 1)),
           isManagerOverride: false,
         );
         expect(resA.shouldShow, isTrue);
@@ -453,7 +453,7 @@ void main() {
         // عند تشغيل التقييم كمدير: يرى الكل (4000 + 6000 + 9000 = 19000)
         final resMgr = await DailyHarvestService.evaluate(
           repo,
-          now: todayMid.add(const Duration(hours: 1)),
+          date: todayMid.add(const Duration(hours: 1)),
           isManagerOverride: true,
         );
         expect(resMgr.totalSales, closeTo(19000.0, 1e-6));
@@ -648,11 +648,12 @@ void main() {
         expect(dashSummary.outflow, closeTo(30.0, 0.01));
         // ShiftService.computeShiftMetrics تستبعد sale_payment وتكتشف مرتجع originalTxId
         final activeOp = await repo.activeShiftOperatorUser();
+        expect(activeOp, isNotNull);
         final openShift = await ShiftService.ensureOpenShift(
           db,
           workspaceId: repo.requireWorkspaceId,
           deviceId: repo.requireDeviceId,
-          user: activeOp,
+          user: activeOp!,
         );
         final metrics = await ShiftService.computeShiftMetrics(
           db,
