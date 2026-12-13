@@ -524,6 +524,29 @@ class AppDatabase {
     if (!await sourceDbFile.exists()) {
       throw StateError('ملف قاعدة البيانات المستخرج غير موجود.');
     }
+    Database? probeDb;
+    try {
+      probeDb = await databaseFactory.openDatabase(
+        sourceDbFile.path,
+        options: OpenDatabaseOptions(readOnly: true),
+      );
+      final vRows = await probeDb.rawQuery('PRAGMA user_version');
+      final srcVersion = vRows.isNotEmpty
+          ? ((vRows.first.values.first as num?)?.toInt() ?? 0)
+          : 0;
+      if (srcVersion > _version) {
+        throw StateError(
+          'نسخة قاعدة البيانات ($srcVersion) أحدث من إصدار التطبيق الحالي ($_version). '
+          'يرجى تحديث التطبيق أولاً قبل الاستعادة.',
+        );
+      }
+    } finally {
+      if (probeDb != null && probeDb.isOpen) {
+        try {
+          await probeDb.close();
+        } catch (_) {}
+      }
+    }
     final requestedWs = (workspaceId ?? '').trim();
     final targetWs =
         requestedWs.isNotEmpty ? requestedWs : _activeWorkspaceId;
@@ -1811,6 +1834,14 @@ class AppDatabase {
     return out;
   }
 
+  /// ترقية مخطط قاعدة بيانات مستعادة من إصدار أقدم إلى أحدث مخطط بأمان.
+  static Future<void> upgradeSchemaForRestore(
+    Database db,
+    int from,
+    int to,
+  ) =>
+      _migrate(db, from, to);
+
   static Future<void> _migrate(Database db, int from, int to) async {
     // هذا يُصلح الحالات التي كانت فيها قواعد البيانات القديمة مفقودة لبعض الجداول
     // (مثل sync_meta) بسبب نسخ سابقة من التطبيق.
@@ -2870,15 +2901,19 @@ class AppDatabase {
 
     // 2) Workspace افتراضي.
     final now = DateTime.now().toIso8601String();
-    await db.insert('workspaces', {
-      'id': 'default',
-      'name': 'متجري',
-      'owner_google_id': '',
-      'owner_email': '',
-      'owner_name': '',
-      'created_at': now,
-      'updated_at': now,
-    });
+    await db.insert(
+      'workspaces',
+      {
+        'id': 'default',
+        'name': 'متجري',
+        'owner_google_id': '',
+        'owner_email': '',
+        'owner_name': '',
+        'created_at': now,
+        'updated_at': now,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
 
     // 3) إضافة أعمدة workspace_id / deleted_at للجداول الموجودة (إن لم تكن موجودة).
     const entityTables = [

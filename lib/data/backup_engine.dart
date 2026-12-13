@@ -20,6 +20,21 @@ class BackupRestoreException extends BackupImportException {
   const BackupRestoreException(super.message);
 }
 
+/// يُرمى عند محاولة استعادة نسخة ذات مخطط قاعدة بيانات أحدث من إصدار التطبيق الحالي.
+class BackupSchemaTooNewException extends BackupRestoreException {
+  final int backupSchemaVersion;
+  final int currentSchemaVersion;
+
+  const BackupSchemaTooNewException({
+    required this.backupSchemaVersion,
+    required this.currentSchemaVersion,
+  }) : super(
+          'لا يمكن استعادة هذه النسخة لأنها من إصدار أحدث من التطبيق '
+          '(مخطط النسخة v$backupSchemaVersion مقابل الإصدار الحالي v$currentSchemaVersion). '
+          'يرجى تحديث التطبيق أولاً ثم إعادة المحاولة.',
+        );
+}
+
 /// يُرمى عند محاولة استعادة نسخة تنتمي لمنشأة أخرى غير المنشأة الحالية.
 class BackupWorkspaceMismatchException extends BackupRestoreException {
   final String backupWorkspaceId;
@@ -145,6 +160,8 @@ class BackupInspectionResult {
   final DateTime? localLastTransactionTime;
   final DateTime? backupComparisonTime;
   final bool isOutdated;
+  final bool requiresSchemaUpgrade;
+  final String? schemaUpgradeWarning;
 
   const BackupInspectionResult({
     required this.manifest,
@@ -154,6 +171,8 @@ class BackupInspectionResult {
     this.localLastTransactionTime,
     this.backupComparisonTime,
     required this.isOutdated,
+    this.requiresSchemaUpgrade = false,
+    this.schemaUpgradeWarning,
   });
 
   bool get isOlderThanLocal => isOutdated;
@@ -272,6 +291,34 @@ class BackupEngine {
       if (bytes[i] != _sqliteMagicHeader[i]) return false;
     }
     return true;
+  }
+
+  static void _validateSchemaVersion(int schemaVersion) {
+    if (schemaVersion > AppDatabase.schemaVersion) {
+      throw BackupSchemaTooNewException(
+        backupSchemaVersion: schemaVersion,
+        currentSchemaVersion: AppDatabase.schemaVersion,
+      );
+    }
+  }
+
+  static String? _schemaUpgradeNotice(int schemaVersion) {
+    if (schemaVersion > 0 && schemaVersion < AppDatabase.schemaVersion) {
+      return 'تنبيه توافق: هذه النسخة الاحتياطية من إصدار أقدم '
+          '(v$schemaVersion)، وسيتم ترقية مخطط قاعدة البيانات تلقائياً '
+          'إلى الإصدار الحالي (v${AppDatabase.schemaVersion}) بأمان دون فقدان البيانات.';
+    }
+    return null;
+  }
+
+  static Future<int> _readSqliteUserVersion(Database db) async {
+    try {
+      final rows = await db.rawQuery('PRAGMA user_version');
+      if (rows.isNotEmpty) {
+        return (rows.first.values.first as num?)?.toInt() ?? 0;
+      }
+    } catch (_) {}
+    return 0;
   }
 
   /// تجاوز اختباري لحالة المزامنة النشطة.
@@ -924,9 +971,12 @@ class BackupEngine {
         if (decodedManifest is! Map) {
           throw const BackupRestoreException('بنية manifest.json غير صالحة.');
         }
-        final manifest = BackupManifest.fromJson(
-          Map<String, dynamic>.from(decodedManifest),
-        );
+        final decodedManifestMap = Map<String, dynamic>.from(decodedManifest);
+        final hasExplicitManifestSchema =
+            decodedManifestMap['schema_version'] != null ||
+                decodedManifestMap['db_version'] != null;
+        final manifest = BackupManifest.fromJson(decodedManifestMap);
+        _validateSchemaVersion(manifest.schemaVersion);
 
         // التحقق من هوية المنشأة (workspace_id) مع السماح بالاستعادة على هاتف جديد فارغ أو عند تفعيل allowCrossWorkspace
         if (!isFreshLocal &&
@@ -951,6 +1001,7 @@ class BackupEngine {
 
         // فحص سلامة قاعدة البيانات المستخرجة وقراءة أحدث حركة فعلية بداخلها
         DateTime? embeddedDbLatestTx;
+        int dbUserVersion = 0;
         Database? inspectDb;
         try {
           inspectDb = await databaseFactory.openDatabase(
@@ -966,6 +1017,8 @@ class BackupEngine {
               );
             }
           }
+          dbUserVersion = await _readSqliteUserVersion(inspectDb);
+          _validateSchemaVersion(dbUserVersion);
           embeddedDbLatestTx = await Repo.latestTransactionTimeFromDb(inspectDb);
         } catch (e) {
           if (e is BackupRestoreException) rethrow;
@@ -980,13 +1033,32 @@ class BackupEngine {
           }
         }
 
+        final effectiveSchemaVersion = hasExplicitManifestSchema
+            ? (dbUserVersion > 0 && dbUserVersion < manifest.schemaVersion
+                ? dbUserVersion
+                : manifest.schemaVersion)
+            : (dbUserVersion > 0 ? dbUserVersion : manifest.schemaVersion);
+        final effectiveManifest = effectiveSchemaVersion == manifest.schemaVersion
+            ? manifest
+            : BackupManifest(
+                app: manifest.app,
+                version: manifest.version,
+                workspaceId: manifest.workspaceId,
+                createdAt: manifest.createdAt,
+                schemaVersion: effectiveSchemaVersion,
+                lastTransactionTime: manifest.lastTransactionTime,
+              );
+        final schemaNotice = _schemaUpgradeNotice(effectiveSchemaVersion);
+
         final effectiveTxDate =
-            embeddedDbLatestTx != null && manifest.lastTransactionDate != null
-                ? (embeddedDbLatestTx.isAfter(manifest.lastTransactionDate!)
+            embeddedDbLatestTx != null &&
+                    effectiveManifest.lastTransactionDate != null
+                ? (embeddedDbLatestTx.isAfter(effectiveManifest.lastTransactionDate!)
                     ? embeddedDbLatestTx
-                    : manifest.lastTransactionDate)
-                : (embeddedDbLatestTx ?? manifest.lastTransactionDate);
-        final backupCompareTime = effectiveTxDate ?? manifest.createdAtDate;
+                    : effectiveManifest.lastTransactionDate)
+                : (embeddedDbLatestTx ?? effectiveManifest.lastTransactionDate);
+        final backupCompareTime =
+            effectiveTxDate ?? effectiveManifest.createdAtDate;
         final isOutdated = _isBackupOlder(
           backupTime: backupCompareTime,
           localLastTxTime: localLastTx,
@@ -994,12 +1066,14 @@ class BackupEngine {
         );
 
         return BackupInspectionResult(
-          manifest: manifest,
+          manifest: effectiveManifest,
           extractedDbFile: extractedDbFile,
           tempDir: tempExtractDir,
           localLastTransactionTime: localLastTx,
           backupComparisonTime: backupCompareTime,
           isOutdated: isOutdated,
+          requiresSchemaUpgrade: schemaNotice != null,
+          schemaUpgradeWarning: schemaNotice,
         );
       } catch (e) {
         try {
@@ -1020,6 +1094,7 @@ class BackupEngine {
         await extractedDbFile.writeAsBytes(rawBytes, flush: true);
 
         DateTime? embeddedDbLatestTx;
+        int dbUserVersion = 0;
         String detectedWsId = currentWorkspaceId;
         Database? inspectDb;
         try {
@@ -1037,6 +1112,8 @@ class BackupEngine {
               );
             }
           }
+          dbUserVersion = await _readSqliteUserVersion(inspectDb);
+          _validateSchemaVersion(dbUserVersion);
           try {
             final wsRows = await inspectDb.query(
               'settings',
@@ -1075,13 +1152,16 @@ class BackupEngine {
           );
         }
 
+        final effectiveSchema =
+            dbUserVersion > 0 ? dbUserVersion : AppDatabase.schemaVersion;
+        final schemaNotice = _schemaUpgradeNotice(effectiveSchema);
         final nowIso = DateTime.now().toUtc().toIso8601String();
         final manifest = BackupManifest(
           app: 'Nexora',
           version: kAppVersion,
           workspaceId: detectedWsId,
           createdAt: embeddedDbLatestTx?.toUtc().toIso8601String() ?? nowIso,
-          schemaVersion: AppDatabase.schemaVersion,
+          schemaVersion: effectiveSchema,
           lastTransactionTime:
               embeddedDbLatestTx?.toUtc().toIso8601String() ?? '',
         );
@@ -1100,6 +1180,8 @@ class BackupEngine {
           localLastTransactionTime: localLastTx,
           backupComparisonTime: backupCompareTime,
           isOutdated: isOutdated,
+          requiresSchemaUpgrade: schemaNotice != null,
+          schemaUpgradeWarning: schemaNotice,
         );
       } catch (e) {
         try {
@@ -1168,6 +1250,8 @@ class BackupEngine {
         lastTransactionTime: backupLatestTx?.toUtc().toIso8601String() ??
             '${map['last_transaction_time'] ?? ''}',
       );
+      _validateSchemaVersion(manifest.schemaVersion);
+      final schemaNotice = _schemaUpgradeNotice(manifest.schemaVersion);
 
       final compareTime = manifest.effectiveComparisonDate;
       final isOutdated = _isBackupOlder(
@@ -1182,6 +1266,8 @@ class BackupEngine {
         localLastTransactionTime: localLastTx,
         backupComparisonTime: compareTime,
         isOutdated: isOutdated,
+        requiresSchemaUpgrade: schemaNotice != null,
+        schemaUpgradeWarning: schemaNotice,
       );
     } catch (e) {
       if (e is BackupRestoreException) rethrow;
@@ -1292,6 +1378,28 @@ class BackupEngine {
     if (enforceSyncGuard &&
         await isLiveCloudSyncActive(repo, engine: engine, sub: sub)) {
       throw const BackupRestoreException(kActiveSyncRestoreBlockedMessage);
+    }
+
+    _validateSchemaVersion(inspection.manifest.schemaVersion);
+    final extractedDb = inspection.extractedDbFile;
+    if (extractedDb != null && await extractedDb.exists()) {
+      Database? probeDb;
+      try {
+        probeDb = await databaseFactory.openDatabase(
+          extractedDb.path,
+          options: OpenDatabaseOptions(readOnly: true),
+        );
+        final dbVer = await _readSqliteUserVersion(probeDb);
+        _validateSchemaVersion(dbVer);
+      } catch (e) {
+        if (e is BackupRestoreException) rethrow;
+      } finally {
+        if (probeDb != null && probeDb.isOpen) {
+          try {
+            await probeDb.close();
+          } catch (_) {}
+        }
+      }
     }
 
     final liveLocalLastTx =

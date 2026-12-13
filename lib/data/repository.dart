@@ -210,6 +210,32 @@ class Repo {
 
     final currentDb = await _db;
     final currentPath = currentDb.path;
+    Database? probeDb;
+    try {
+      probeDb = await databaseFactory.openDatabase(
+        sourceDbFile.path,
+        options: OpenDatabaseOptions(readOnly: true),
+      );
+      final vRows = await probeDb.rawQuery('PRAGMA user_version');
+      final srcVersion = vRows.isNotEmpty
+          ? ((vRows.first.values.first as num?)?.toInt() ?? 0)
+          : 0;
+      if (srcVersion > AppDatabase.schemaVersion) {
+        throw BackupImportException(
+          'لا يمكن استعادة هذه النسخة لأنها من إصدار أحدث من التطبيق '
+          '(مخطط النسخة v$srcVersion مقابل الإصدار الحالي v${AppDatabase.schemaVersion}). '
+          'يرجى تحديث التطبيق أولاً ثم إعادة المحاولة.',
+        );
+      }
+    } catch (e) {
+      if (e is BackupImportException) rethrow;
+    } finally {
+      if (probeDb != null && probeDb.isOpen) {
+        try {
+          await probeDb.close();
+        } catch (_) {}
+      }
+    }
     String? preservedDevId = _deviceId;
     String? preservedFp;
     if (currentDb.isOpen) {
@@ -254,9 +280,12 @@ class Repo {
       options: OpenDatabaseOptions(
         version: AppDatabase.schemaVersion,
         onConfigure: (d) => d.execute('PRAGMA foreign_keys = ON'),
+        onUpgrade: (d, from, to) =>
+            AppDatabase.upgradeSchemaForRestore(d, from, to),
       ),
     );
     await AppDatabase.ensureFullSchema(reopened);
+    await AppDatabase.ensureLatestColumns(reopened);
     await AppDatabase.repairOwnerAdminStatus(reopened);
     if (preservedDevId != null && preservedDevId.isNotEmpty) {
       try {
@@ -2253,6 +2282,128 @@ class Repo {
     return rows.map(Tx.fromMap).toList();
   }
 
+  static final RegExp _internalTxTagRx = RegExp(
+    r'\[(?:#(?:sale_pay|pur_pay)|PURCHASE_PAID|PURCHASE_MODE|ORIG_TX|PAY_CHANNEL|TRANSFER_TO|TRANSFER_RATE):[^\]]+\]',
+  );
+  static final RegExp _purchasePaidValRx =
+      RegExp(r'\[PURCHASE_PAID:\s*([0-9]+(?:\.[0-9]+)?)\s*\]');
+  static final RegExp _companionParentRefRx =
+      RegExp(r'\[#(?:sale_pay|pur_pay):(\d+)\]');
+
+  static bool hasPositivePurchasePaidTag(String notes) {
+    final m = _purchasePaidValRx.firstMatch(notes);
+    if (m == null) return false;
+    final val = double.tryParse(m.group(1) ?? '') ?? 0.0;
+    return val > 0.0001;
+  }
+
+  /// يحفظ الوسوم الداخلية النظامية عند تعديل الملاحظات حتى لا تطمسها شاشة التعديل.
+  static String preserveInternalTxTags(
+    String editedNotes,
+    String originalNotes,
+  ) {
+    final preserved = <String>[];
+    for (final m in _internalTxTagRx.allMatches(originalNotes)) {
+      final tag = m.group(0);
+      if (tag == null || tag.isEmpty) continue;
+      if (!editedNotes.contains(tag) && !preserved.contains(tag)) {
+        preserved.add(tag);
+      }
+    }
+    if (preserved.isEmpty) return editedNotes;
+    final trimmed = editedNotes.trim();
+    if (trimmed.isEmpty) return preserved.join('\n');
+    return '$trimmed\n${preserved.join('\n')}';
+  }
+
+  /// يتحقق مما إذا كانت العملية (فاتورة بيع/شراء أو دفعتها) مرتبطة بدفعة مرافقة.
+  Future<bool> hasCompanionPayment(int txId) async {
+    final db = await _db;
+    final rows = await db.query(
+      'transactions',
+      where: 'id = ?',
+      whereArgs: [txId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return false;
+    return _hasCompanionPaymentInExecutor(db, rows.first);
+  }
+
+  Future<bool> _hasCompanionPaymentInExecutor(
+    DatabaseExecutor ex,
+    Map<String, Object?> txRow,
+  ) async {
+    final id = (txRow['id'] as num?)?.toInt();
+    final docKind = '${txRow['doc_kind'] ?? ''}'.trim();
+    final notes = '${txRow['notes'] ?? ''}';
+
+    if (docKind == 'sale_payment' || docKind == 'purchase_payment') {
+      return true;
+    }
+    if (docKind == 'purchase' && hasPositivePurchasePaidTag(notes)) {
+      return true;
+    }
+    if (_companionParentRefRx.hasMatch(notes)) {
+      return true;
+    }
+    if (id == null) return false;
+
+    final tagged = await ex.query(
+      'transactions',
+      columns: const <String>['id'],
+      where:
+          "id != ? AND COALESCE(deleted_at, '') = '' AND (notes LIKE ? OR notes LIKE ?)",
+      whereArgs: [id, '%[#sale_pay:$id]%', '%[#pur_pay:$id]%'],
+      limit: 1,
+    );
+    if (tagged.isNotEmpty) return true;
+
+    final txType = OpType.fromCode('${txRow['type'] ?? ''}');
+    final origAccId = (txRow['account_id'] as num?)?.toInt();
+    final origCur = '${txRow['currency'] ?? 'YER'}'.trim();
+    final origDesc = '${txRow['description'] ?? ''}'.trim();
+    final origAmount = ((txRow['amount'] as num?) ?? 0.0).toDouble();
+    final origShiftId = (txRow['shift_id'] as num?)?.toInt();
+    final origCreatedDt = safeParseNullableDateTime(txRow['created_at']);
+    final isPartialSaleInvoice = docKind != 'purchase' &&
+        txType == OpType.debit &&
+        origAccId != null &&
+        origAccId > 0 &&
+        origCreatedDt != null &&
+        (origDesc.startsWith('فاتورة مبيعات جزئية') ||
+            notes.contains('طريقة الدفع: جزئي'));
+    if (isPartialSaleInvoice) {
+      final legacyCandidates = await ex.query(
+        'transactions',
+        columns: const <String>['id', 'amount', 'shift_id', 'created_at'],
+        where:
+            "id != ? AND account_id = ? AND currency = ? AND type = ? "
+            "AND COALESCE(deleted_at, '') = '' "
+            "AND COALESCE(doc_kind, '') IN ('', 'sale_payment') "
+            "AND description LIKE 'دفعة مقدمة من فاتورة مبيعات%' "
+            "AND notes NOT LIKE '%[#sale_pay:%'",
+        whereArgs: [id, origAccId, origCur, OpType.inflow.code],
+      );
+      for (final cand in legacyCandidates) {
+        final candCreatedDt = safeParseNullableDateTime(cand['created_at']);
+        if (candCreatedDt == null) continue;
+        final diffMs =
+            candCreatedDt.difference(origCreatedDt).inMilliseconds.abs();
+        if (diffMs > 5000) continue;
+        final candAmt = ((cand['amount'] as num?) ?? 0.0).toDouble();
+        if (candAmt <= 0 || candAmt >= origAmount) continue;
+        final candShiftId = (cand['shift_id'] as num?)?.toInt();
+        if (origShiftId != null &&
+            candShiftId != null &&
+            candShiftId != origShiftId) {
+          continue;
+        }
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// يحفظ العملية وسطور الفاتورة وحركات خصم المخزون والدفعة المرافقة في معاملة ذرية موحدة.
   /// تمرير [items] (حتى لو كانت فارغة) يستبدل السطور القديمة، أما null فيُبقيها كما هي عند تحديث الصورة.
   Future<int> saveTx(
@@ -2261,6 +2412,40 @@ class Repo {
     bool deductStock = true,
     List<StockMove>? stockMoves,
     Tx? companionTx,
+  }) =>
+      _saveTxCore(
+        tx,
+        items: items,
+        deductStock: deductStock,
+        stockMoves: stockMoves,
+        companionTx: companionTx,
+        allowCompanionLinkedMutation: false,
+      );
+
+  /// مسار مخصص لتحديث الفواتير المرتبطة بدفعات مرافقة بشكل متزامن ومنضبط.
+  Future<int> saveCompanionLinkedTx(
+    Tx tx, {
+    List<InvoiceLine>? items,
+    bool deductStock = true,
+    List<StockMove>? stockMoves,
+    Tx? companionTx,
+  }) =>
+      _saveTxCore(
+        tx,
+        items: items,
+        deductStock: deductStock,
+        stockMoves: stockMoves,
+        companionTx: companionTx,
+        allowCompanionLinkedMutation: true,
+      );
+
+  Future<int> _saveTxCore(
+    Tx tx, {
+    List<InvoiceLine>? items,
+    bool deductStock = true,
+    List<StockMove>? stockMoves,
+    Tx? companionTx,
+    required bool allowCompanionLinkedMutation,
   }) async {
     _ensureNotVisitMode();
     // معرّف الحساب 0 يعني "بدون حساب" (بيع نقدي لعميل عابر). نخزّنه NULL
@@ -2499,6 +2684,46 @@ class Repo {
           limit: 1,
         );
         final prev = prevRows.isNotEmpty ? prevRows.first : null;
+        var effectiveNotes = t.notes;
+        if (prev != null && !allowCompanionLinkedMutation) {
+          effectiveNotes = preserveInternalTxTags(
+            t.notes,
+            '${prev['notes'] ?? ''}',
+          );
+          final isCompanionLinked =
+              await _hasCompanionPaymentInExecutor(txn, prev);
+          if (isCompanionLinked) {
+            final prevAmt = ((prev['amount'] as num?) ?? 0.0).toDouble();
+            final prevCur = '${prev['currency'] ?? ''}'.trim().toUpperCase();
+            final prevAccRaw = (prev['account_id'] as num?)?.toInt();
+            final prevAcc =
+                (prevAccRaw != null && prevAccRaw > 0) ? prevAccRaw : null;
+            final nextAcc =
+                (t.accountId != null && t.accountId! > 0) ? t.accountId : null;
+            final prevFromRaw = (prev['from_id'] as num?)?.toInt();
+            final prevFrom =
+                (prevFromRaw != null && prevFromRaw > 0) ? prevFromRaw : null;
+            final nextFrom =
+                (t.fromId != null && t.fromId! > 0) ? t.fromId : null;
+            final prevToRaw = (prev['to_id'] as num?)?.toInt();
+            final prevTo =
+                (prevToRaw != null && prevToRaw > 0) ? prevToRaw : null;
+            final nextTo = (t.toId != null && t.toId! > 0) ? t.toId : null;
+            final prevType = OpType.fromCode('${prev['type'] ?? ''}');
+            if (!Fmt.sameMoney(t.amount, prevAmt) ||
+                t.currency.trim().toUpperCase() != prevCur ||
+                nextAcc != prevAcc ||
+                nextFrom != prevFrom ||
+                nextTo != prevTo ||
+                t.type != prevType) {
+              throw StateError(
+                'هذه الفاتورة مرتبطة بدفعة مرافقة؛ لا يمكن تعديل المبلغ الإجمالي '
+                'أو العملة أو الحساب أو نوع العملية بشكل منفرد. '
+                'يمكنك تعديل الوصف أو الملاحظات فقط.',
+              );
+            }
+          }
+        }
         final prevDocKind = '${prev?['doc_kind'] ?? ''}'.trim();
         final prevOrigTxId = '${prev?['original_tx_id'] ?? ''}'.trim();
         final prevShiftId = (prev?['shift_id'] as num?)?.toInt();
@@ -2599,6 +2824,7 @@ class Repo {
         }
         final toSave = t.copyWith(
           syncState: newSync,
+          notes: effectiveNotes,
           category: effectiveCategory,
           attachmentHash: effectiveAttHash,
           attachment: effectiveAttachment,
@@ -9010,6 +9236,74 @@ class Repo {
     return Map<String, Object?>.from(decoded);
   }
 
+  Future<bool> _prepareItemForStockMoveRestoreInTxn(
+    Transaction txn,
+    SyncRecorder rec, {
+    required int? itemId,
+    required String itemName,
+    required int txId,
+    required String now,
+    Set<int>? warnedMissingItemIds,
+  }) async {
+    if (itemId == null || itemId <= 0) return false;
+    final rows = await txn.query(
+      'items',
+      where: 'id = ?',
+      whereArgs: [itemId],
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      if (warnedMissingItemIds == null || warnedMissingItemIds.add(itemId)) {
+        final label = itemName.trim().isNotEmpty ? itemName.trim() : '#$itemId';
+        debugPrint(
+          'restoreFromTrash: skipped orphan stock move for hard-deleted item $itemId ($label) on tx $txId',
+        );
+        await logActivityTx(
+          txn,
+          'تحذير استعادة الفاتورة #$txId: تم تخطي حركة مخزون الصنف «$label» (#$itemId) لأنه محذوف نهائياً من النظام.',
+          'stock',
+          '$txId',
+        );
+      }
+      return false;
+    }
+    final row = rows.first;
+    final isHidden = ((row['archived'] as num?)?.toInt() ?? 0) != 0 ||
+        ((row['is_deleted'] as num?)?.toInt() ?? 0) != 0 ||
+        ((row['is_active'] as num?)?.toInt() ?? 1) != 1 ||
+        '${row['deleted_at'] ?? ''}'.trim().isNotEmpty;
+    if (isHidden) {
+      await txn.update(
+        'items',
+        {
+          'archived': 0,
+          'is_deleted': 0,
+          'is_active': 1,
+          'deleted_at': '',
+          'restore_op_id': '',
+          'updated_at': now,
+        },
+        where: 'id = ?',
+        whereArgs: [itemId],
+      );
+      final restoredRows = await txn.query(
+        'items',
+        where: 'id = ?',
+        whereArgs: [itemId],
+        limit: 1,
+      );
+      if (restoredRows.isNotEmpty) {
+        await rec.record(
+          entityType: EntityKind.item,
+          entityId: '$itemId',
+          opType: OpKind.restore,
+          payload: Map<String, Object?>.from(restoredRows.first),
+        );
+      }
+    }
+    return true;
+  }
+
   /// يعيد سجلًا محذوفًا إلى جدوله الأصلي.
   /// يدعم السجلات القديمة (hard delete مع payload محفوظ) والسجلات الجديدة التي تحمل entity_id.
   Future<void> restoreFromTrash(int trashId) async {
@@ -9051,9 +9345,10 @@ class Repo {
         final txIdRaw = tx['id'];
         final txId = txIdRaw is int ? txIdRaw : int.tryParse('$txIdRaw');
         if (txId != null) {
-          // استعادة أسطر وأصناف الفاتورة كاملة من حمولة المهملات
+          // استعادة أسطر وأصناف الفاتورة كاملة من حمولة المهملات مع حفظ معرف الصنف
+          // الأصلي قبل تعقيم المفاتيح الأجنبية لرصد الأصناف المحذوفة نهائياً.
           final rawItems = decodedMap['items'];
-          final restoredLines = <InvoiceLine>[];
+          final restoredEntries = <({InvoiceLine line, int? originalItemId})>[];
           if (rawItems is List && rawItems.isNotEmpty) {
             await txn.delete(
               'transaction_items',
@@ -9064,6 +9359,9 @@ class Repo {
               if (raw is Map) {
                 final lm = Map<String, Object?>.from(raw);
                 lm.removeWhere((k, _) => k.startsWith('__'));
+                final rawItemId = lm['item_id'];
+                final origItemId =
+                    rawItemId is int ? rawItemId : int.tryParse('$rawItemId');
                 lm['tx_id'] = txId;
                 lm['workspace_id'] = requireWorkspaceId;
                 lm['id'] ??= newGlobalId();
@@ -9073,12 +9371,18 @@ class Repo {
                   lm,
                   conflictAlgorithm: ConflictAlgorithm.replace,
                 );
-                restoredLines.add(InvoiceLine.fromMap(lm));
+                restoredEntries.add((
+                  line: InvoiceLine.fromMap(lm),
+                  originalItemId: origItemId,
+                ));
               }
             }
           } else {
             final existingRows = await _lineMaps(txn, txId);
-            restoredLines.addAll(existingRows.map(InvoiceLine.fromMap));
+            for (final row in existingRows) {
+              final line = InvoiceLine.fromMap(row);
+              restoredEntries.add((line: line, originalItemId: line.itemId));
+            }
           }
 
           // إعادة عكس/ترحيل حركات المخزون ذرياً حسب نوع الفاتورة
@@ -9088,16 +9392,29 @@ class Repo {
               (txType == OpType.revenue ||
                   txType == OpType.debit ||
                   txType == OpType.inflow);
-          if (isSaleType && restoredLines.isNotEmpty) {
+          final warnedMissingItemIds = <int>{};
+          if (isSaleType && restoredEntries.isNotEmpty) {
             final nowDt = DateTime.now();
             final refLabel = '${tx['reference'] ?? ''}'.trim();
-            for (final line in restoredLines) {
-              if (line.itemId != null && line.quantity > 0) {
+            for (final entry in restoredEntries) {
+              final line = entry.line;
+              final targetItemId = line.itemId ?? entry.originalItemId;
+              if (targetItemId != null && targetItemId > 0 && line.quantity > 0) {
+                final itemReady = await _prepareItemForStockMoveRestoreInTxn(
+                  txn,
+                  rec,
+                  itemId: targetItemId,
+                  itemName: line.name,
+                  txId: txId,
+                  now: now,
+                  warnedMissingItemIds: warnedMissingItemIds,
+                );
+                if (!itemReady) continue;
                 await _applyStockMoveInTxn(
                   txn,
                   rec,
                   StockMove(
-                    itemId: line.itemId!,
+                    itemId: targetItemId,
                     quantity: line.baseQuantity,
                     kind: StockKind.sale,
                     unitPrice: line.normalizedUnitFactor > 1
@@ -9117,13 +9434,25 @@ class Repo {
             final accIdRaw = tx['account_id'];
             final accId =
                 accIdRaw is int ? accIdRaw : int.tryParse('$accIdRaw');
-            for (final line in restoredLines) {
-              if (line.itemId != null && line.quantity > 0) {
+            for (final entry in restoredEntries) {
+              final line = entry.line;
+              final targetItemId = line.itemId ?? entry.originalItemId;
+              if (targetItemId != null && targetItemId > 0 && line.quantity > 0) {
+                final itemReady = await _prepareItemForStockMoveRestoreInTxn(
+                  txn,
+                  rec,
+                  itemId: targetItemId,
+                  itemName: line.name,
+                  txId: txId,
+                  now: now,
+                  warnedMissingItemIds: warnedMissingItemIds,
+                );
+                if (!itemReady) continue;
                 await _applyStockMoveInTxn(
                   txn,
                   rec,
                   StockMove(
-                    itemId: line.itemId!,
+                    itemId: targetItemId,
                     quantity: line.baseQuantity,
                     kind: StockKind.purchase,
                     unitPrice: line.normalizedUnitFactor > 1
@@ -9168,19 +9497,31 @@ class Repo {
                 }
               }
             }
-          } else if (restoredLines.isNotEmpty &&
+          } else if (restoredEntries.isNotEmpty &&
               '${tx['original_tx_id'] ?? ''}'.trim().isNotEmpty) {
             // (PR-2) استرجاع مرتجع محذوف: إعادة إرجاع كمياته للمخزون بنفس
             // الوسم [#ret:<id>] فيبقى قابلاً للحذف/الاسترجاع مرات أخرى،
             // ويتعادل مع حركة العكس التي أحدثها الحذف سابقاً.
             final nowDt = DateTime.now();
-            for (final line in restoredLines) {
-              if (line.itemId != null && line.quantity > 0) {
+            for (final entry in restoredEntries) {
+              final line = entry.line;
+              final targetItemId = line.itemId ?? entry.originalItemId;
+              if (targetItemId != null && targetItemId > 0 && line.quantity > 0) {
+                final itemReady = await _prepareItemForStockMoveRestoreInTxn(
+                  txn,
+                  rec,
+                  itemId: targetItemId,
+                  itemName: line.name,
+                  txId: txId,
+                  now: now,
+                  warnedMissingItemIds: warnedMissingItemIds,
+                );
+                if (!itemReady) continue;
                 await _applyStockMoveInTxn(
                   txn,
                   rec,
                   StockMove(
-                    itemId: line.itemId!,
+                    itemId: targetItemId,
                     quantity: line.baseQuantity,
                     kind: StockKind.ret,
                     unitPrice: line.normalizedUnitFactor > 1
