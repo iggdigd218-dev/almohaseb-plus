@@ -1,5 +1,5 @@
 {
-  "version": "3.98.92+407",
+  "version": "3.98.93+408",
   "minSupported": "3.13.0",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.92-407/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.93-408/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.92-407/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.92-407/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.93-408/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.93-408/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.92-407/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.93-408/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-12T00:00:00Z",
-  "notes": "• توحيد اتجاه الرصيد (عليه/له) في رسائل المشاركة، وحماية حقول التعديل وربط دفعات البيع والشراء الجزئية بالوردية وسلة المحذوفات.\n• ضبط توافق عملة الفواتير والسندات مع الحسابات، وإتاحة سند التحويل، ومراقبة الحد الائتماني، وحساب تكلفة الشراء بالمتوسط المرجح.\n• تشديد عزل التحصيل اليومي على الأجهزة المشتركة، وتوحيد تقييم العملات واستبعاد دفعات التسوية في التقارير وأرباح نقطة البيع."
+  "publishedAt": "2026-12-13T00:00:00Z",
+  "notes": "• توحيد احتساب مبيعات وفواتير الورديات والحصاد اليومي، وضبط إشعارات الإغلاق الصامتة عند انعدام النشاط.\n• دعم تقارير متعددة العملات وترتيب أعلى الديون الحقيقية وتوضيح نطاق صافي الأرباح التشغيلي.\n• حجب وسوم النظام الداخلية عن فواتير وسندات ومشاركات العملاء لحماية سرية العمليات المالية.\n• تشديد تكامل الفواتير مع الدفعات المرافقة وحماية حركات المخزون في سلة المحذوفات ومنع تعارض المرتجعات."
 }
