@@ -739,10 +739,21 @@ class AccountWorkspace {
     final cleanWs =
         workspaceId.trim().isNotEmpty && workspaceId.trim() != 'default'
             ? workspaceId.trim()
-            : 'RECOVERY_${phoneToKey(phone).substring(0, 12)}';
+            : 'RECOVERY_${phoneToKey(phone).padRight(12, '0').substring(0, 12)}';
+    await _ensureToken();
+    final senderUid = FirebaseAuthRest.currentUid.trim();
+    if (senderUid.isEmpty || senderUid.startsWith('email:')) {
+      return const RecoveryRequestOutcome(
+        errors: [
+          'تعذّر التحقق من هوية الجلسة السحابية — تأكد من الاتصال بالإنترنت ثم أعد المحاولة.',
+        ],
+      );
+    }
+
     final now = DateTime.now().millisecondsSinceEpoch;
     final ticketId = 'PRQ-$now';
     final encWs = Uri.encodeComponent(cleanWs);
+    final trimmedStore = storeName.trim();
 
     // 1) تذكرة رسمية (سجل دائم لكل طلب، بمفتاح فريد لكل محاولة).
     try {
@@ -751,10 +762,11 @@ class AccountWorkspace {
         body: jsonEncode({
           'ticket_id': ticketId,
           'workspaceId': cleanWs,
+          'sender_uid': senderUid,
           'deviceId': deviceId.trim(),
           'phone_index_key': phoneToKey(phone),
           if (email.trim().isNotEmpty) 'email': email.trim().toLowerCase(),
-          if (storeName.trim().isNotEmpty) 'storeName': storeName.trim(),
+          if (trimmedStore.isNotEmpty) 'storeName': trimmedStore,
           'ai_packet': aiPacketCode,
           'status': 'pending_admin_approval',
           'created_at': now,
@@ -776,6 +788,7 @@ class AccountWorkspace {
         body: jsonEncode({
           'id': ticketId,
           'sender': 'client',
+          'sender_uid': senderUid,
           'type': 'ai_password_recovery_rpc',
           'text': aiPacketCode,
           'timestamp': now,
@@ -788,11 +801,15 @@ class AccountWorkspace {
             '$root/support_chats/$encWs/meta.json',
             body: jsonEncode({
               'workspaceId': cleanWs,
-              'storeName':
-                  storeName.trim().isNotEmpty ? storeName.trim() : cleanWs,
+              if (trimmedStore.isNotEmpty)
+                'storeName': trimmedStore
+              else if (cleanWs.startsWith('RECOVERY_'))
+                'storeName': cleanWs,
               'unread_by_admin': true,
               'unreadByAdmin': true,
               'last_message': '[NEXORA_AI_CORE_RPC :: 0x7F_AUTH_RESET]',
+              'last_recovery_at': now,
+              'last_recovery_uid': senderUid,
               'updated_at': now,
             }),
           );
@@ -5164,6 +5181,13 @@ class AccountWorkspace {
     // 4) تحديث ربط الجهاز بالمنشأة النشطة حالياً وجلب حالة اشتراكها الفعلية وتسجيله في السجل وبادئة الترقيم فوراً
     if (backendUrl.isNotEmpty) {
       try {
+        await CloudJoin.ensureOwnerMembership(
+          repo,
+          backendUrl: backendUrl,
+          workspaceId: target,
+        );
+      } catch (_) {}
+      try {
         await syncMemberDeviceInWorkspace(
           repo,
           backendUrl: backendUrl,
@@ -5172,13 +5196,6 @@ class AccountWorkspace {
           phone: (stAfter['phone'] ?? stAfter['whatsapp'] ?? '').trim(),
           displayName: finalDisplayName.isNotEmpty ? finalDisplayName : storeName,
           isOwner: true,
-        );
-      } catch (_) {}
-      try {
-        await CloudJoin.ensureOwnerMembership(
-          repo,
-          backendUrl: backendUrl,
-          workspaceId: target,
         );
       } catch (_) {}
       try {

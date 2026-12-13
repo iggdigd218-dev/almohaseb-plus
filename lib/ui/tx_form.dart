@@ -105,6 +105,7 @@ class _TxFormState extends ConsumerState<TxForm> {
 
   List<Account> _accounts = [];
   List<CurrencyDef> _currencies = [];
+  Map<String, String> _settings = const {};
 
   /// العملة الأساسية = الأولى في قائمة العملات (سعرها 1 دوماً).
   String get _baseCurrencyCode =>
@@ -165,6 +166,7 @@ class _TxFormState extends ConsumerState<TxForm> {
       final repo = ref.read(repoProvider);
       final accs = await repo.accounts(includeArchived: true);
       final curs = await repo.currencies();
+      final s = await repo.settings();
       final t = widget.existing;
       final invoiceLines = t?.id == null
           ? const <InvoiceLine>[]
@@ -172,6 +174,7 @@ class _TxFormState extends ConsumerState<TxForm> {
 
       _accounts = accs;
       _currencies = curs;
+      _settings = s;
 
       if (t != null) {
         _type = t.type;
@@ -201,7 +204,6 @@ class _TxFormState extends ConsumerState<TxForm> {
         if (widget.presetType != null) {
           _type = widget.presetType!;
         } else {
-          final s = await repo.settings();
           final mapped = {
             'inflow': OpType.inflow,
             'outflow': OpType.outflow,
@@ -223,6 +225,9 @@ class _TxFormState extends ConsumerState<TxForm> {
 
       final acc = accs.where((a) => a.id == _accountId).firstOrNull;
       if (t == null && acc != null) _currency = acc.currency;
+      if (t == null && _isTransfer) {
+        _syncTransferRate();
+      }
     } catch (e) {
       if (mounted) {
         Sfx.error();
@@ -253,6 +258,54 @@ class _TxFormState extends ConsumerState<TxForm> {
 
   Account? get _account =>
       _accounts.where((a) => a.id == _accountId).firstOrNull;
+
+  Account? get _toAccount =>
+      _accounts.where((a) => a.id == _toId).firstOrNull;
+
+  double _rateOfCode(String code) {
+    final norm = code.trim().toUpperCase();
+    if (norm.isEmpty) return 1.0;
+    for (final c in _currencies) {
+      if (c.code.trim().toUpperCase() == norm) {
+        var r = (c.rate.isFinite && c.rate > 0) ? c.rate : 1.0;
+        if (r == 1.0) {
+          final legacy = Fmt.parseAmount(_settings['rate_$norm'] ?? '') ??
+              Fmt.parseAmount(_settings['rate_${code.trim()}'] ?? '');
+          if (legacy != null && legacy > 0) r = legacy;
+        }
+        return r;
+      }
+    }
+    final legacy = Fmt.parseAmount(_settings['rate_$norm'] ?? '') ??
+        Fmt.parseAmount(_settings['rate_${code.trim()}'] ?? '');
+    if (legacy != null && legacy > 0) return legacy;
+    return 1.0;
+  }
+
+  void _syncTransferRate() {
+    if (!_isTransfer) return;
+    if (_accounts.length >= 2 && (_toId == null || _toId == _accountId)) {
+      _toId = _accounts
+          .firstWhere((a) => a.id != _accountId, orElse: () => _accounts.first)
+          .id;
+    }
+    final fromAcc = _account;
+    final toAcc = _toAccount;
+    if (fromAcc != null && fromAcc.currency.trim().isNotEmpty) {
+      _currency = fromAcc.currency.trim();
+    }
+    if (fromAcc != null &&
+        toAcc != null &&
+        fromAcc.currency.trim().isNotEmpty &&
+        toAcc.currency.trim().isNotEmpty &&
+        fromAcc.currency.trim().toUpperCase() !=
+            toAcc.currency.trim().toUpperCase()) {
+      final ratio = _rateOfCode(fromAcc.currency) / _rateOfCode(toAcc.currency);
+      _rate.text = ratio.toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), '');
+    } else {
+      _rate.text = '1';
+    }
+  }
 
   bool get _isCreditSuspended {
     if (_type != OpType.debit) return false;
@@ -299,7 +352,14 @@ class _TxFormState extends ConsumerState<TxForm> {
       );
       return;
     }
-    setState(() => _type = next);
+    setState(() {
+      _type = next;
+      if (_isTransfer) {
+        _syncTransferRate();
+      } else if (widget.existing == null && _currency == _baseCurrencyCode) {
+        _rate.text = '1';
+      }
+    });
   }
 
   void _openPosShortcut() {
@@ -350,6 +410,30 @@ class _TxFormState extends ConsumerState<TxForm> {
       if (_isTransfer && (rate == null || rate <= 0)) {
         throw StateError('أدخل سعر صرف صحيحًا أكبر من صفر');
       }
+      final effectiveCurrency = (_isTransfer &&
+              _account != null &&
+              _account!.currency.trim().isNotEmpty)
+          ? _account!.currency.trim()
+          : _currency;
+      if (_isTransfer) {
+        final fromCur =
+            (_account?.currency ?? effectiveCurrency).trim().toUpperCase();
+        final toCur = (_toAccount?.currency ?? '').trim().toUpperCase();
+        if (fromCur.isNotEmpty &&
+            toCur.isNotEmpty &&
+            fromCur != toCur &&
+            (rate! - 1.0).abs() < 1e-9) {
+          final proceed = await confirmDialog(
+            context,
+            title: '⚠️ تأكيد سعر التحويل (1:1)',
+            message:
+                'حساب المصدر بعملة ($fromCur) وحساب الوجهة بعملة ($toCur)، '
+                'لكن معامل التحويل يساوي 1.\nهل تريد المتابعة بمعامل تحويل 1:1؟',
+            confirmText: 'متابعة بمعامل 1',
+          );
+          if (proceed != true || !mounted) return;
+        }
+      }
       final repo = ref.read(repoProvider);
       final now = DateTime.now();
       final old = widget.existing;
@@ -364,7 +448,7 @@ class _TxFormState extends ConsumerState<TxForm> {
             _account?.kind ?? (isEdit ? old.accountKind : AccountKind.general),
         type: _type,
         amount: amount,
-        currency: _currency,
+        currency: effectiveCurrency,
         sign: _type == OpType.settle ? _sign : '',
         fromId: _isTransfer ? _accountId : null,
         toId: _isTransfer ? _toId : null,
@@ -921,7 +1005,9 @@ class _TxFormState extends ConsumerState<TxForm> {
                     _accountId = v;
                     if (_toId == v) _toId = null;
                     final acc = _account;
-                    if (acc != null && widget.existing == null) {
+                    if (_isTransfer) {
+                      _syncTransferRate();
+                    } else if (acc != null && widget.existing == null) {
                       _currency = acc.currency;
                     }
                   });
@@ -1002,7 +1088,10 @@ class _TxFormState extends ConsumerState<TxForm> {
                   ),
                 )
                 .toList(),
-            onChanged: (v) => setState(() => _toId = v),
+            onChanged: (v) => setState(() {
+              _toId = v;
+              _syncTransferRate();
+            }),
             validator: (v) => v == null ? 'اختر حساب الوجهة' : null,
           ),
         ],
@@ -1060,6 +1149,7 @@ class _TxFormState extends ConsumerState<TxForm> {
         Expanded(
           flex: 4,
           child: DropdownButtonFormField<String>(
+            key: ValueKey('cur_${_currency}_$_isTransfer'),
             initialValue: _currencies.any((c) => c.code == _currency)
                 ? _currency
                 : (_currencies.isNotEmpty ? _currencies.first.code : null),
@@ -1081,18 +1171,20 @@ class _TxFormState extends ConsumerState<TxForm> {
                   ),
                 )
                 .toList(),
-            onChanged: (v) async {
-              setState(() => _currency = v ?? _currency);
-              if (!_isTransfer && _currency != _baseCurrencyCode) {
-                try {
-                  final st = await ref.read(repoProvider).settings();
-                  final r = st['rate_$_currency'];
-                  if (r != null && mounted) {
-                    setState(() => _rate.text = r);
-                  }
-                } catch (_) {}
-              }
-            },
+            onChanged: _isTransfer
+                ? null
+                : (v) async {
+                    setState(() => _currency = v ?? _currency);
+                    if (_currency != _baseCurrencyCode) {
+                      try {
+                        final st = await ref.read(repoProvider).settings();
+                        final r = st['rate_$_currency'];
+                        if (r != null && mounted) {
+                          setState(() => _rate.text = r);
+                        }
+                      } catch (_) {}
+                    }
+                  },
           ),
         ),
         if (_isTransfer || _currency != _baseCurrencyCode) ...[

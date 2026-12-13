@@ -1925,6 +1925,7 @@ extension ApplyRemoteOp on Repo {
                 if (columns.contains('restore_op_id')) 'restore_op_id': op.id,
                 if (columns.contains('is_deleted')) 'is_deleted': 0,
                 if (columns.contains('is_active')) 'is_active': 1,
+                if (columns.contains('archived')) 'archived': 0,
                 if (columns.contains('updated_at')) 'updated_at': now,
                 if (columns.contains('sync_state')) 'sync_state': 'synced',
               },

@@ -1990,7 +1990,7 @@ class Repo {
           balByCur[tCur] = (balByCur[tCur] ?? 0.0) - t.amount;
         }
         if (t.toId == accountId) {
-          if (tCur == accCur || t.rate <= 0 || t.rate == 1.0) {
+          if (tCur == accCur || t.rate <= 0) {
             balByCur[tCur] = (balByCur[tCur] ?? 0.0) + t.amount;
           } else {
             balByCur[accCur] = (balByCur[accCur] ?? 0.0) + (t.amount * t.rate);
@@ -3827,13 +3827,48 @@ class Repo {
         }
 
         if (targetItemId != null) {
-          // تفعيل الصنف إن كان مؤرشفاً حتى يظهر فوراً في شبكة المبيعات
+          final prevRows = await txn.query(
+            'items',
+            where: 'id = ?',
+            whereArgs: [targetItemId],
+            limit: 1,
+          );
+          final prevRow = prevRows.isNotEmpty ? prevRows.first : null;
+          final wasHidden = prevRow != null &&
+              (((prevRow['archived'] as num?)?.toInt() ?? 0) != 0 ||
+                  ((prevRow['is_deleted'] as num?)?.toInt() ?? 0) != 0 ||
+                  ((prevRow['is_active'] as num?)?.toInt() ?? 1) != 1 ||
+                  '${prevRow['deleted_at'] ?? ''}'.trim().isNotEmpty);
+          // تفعيل الصنف وإلغاء الحذف اللين إن كان مؤرشفاً أو محذوفاً ليظهر فوراً في القوائم ونقاط البيع والمزامنة
           await txn.update(
             'items',
-            {'archived': 0, 'is_deleted': 0, 'is_active': 1, 'updated_at': nowIso},
+            {
+              'archived': 0,
+              'is_deleted': 0,
+              'is_active': 1,
+              'deleted_at': '',
+              'restore_op_id': '',
+              'updated_at': nowIso,
+            },
             where: 'id = ?',
             whereArgs: [targetItemId],
           );
+          if (wasHidden) {
+            final restoredRows = await txn.query(
+              'items',
+              where: 'id = ?',
+              whereArgs: [targetItemId],
+              limit: 1,
+            );
+            if (restoredRows.isNotEmpty) {
+              await rec.record(
+                entityType: EntityKind.item,
+                entityId: '$targetItemId',
+                opType: OpKind.restore,
+                payload: Map<String, Object?>.from(restoredRows.first),
+              );
+            }
+          }
           await _applyStockMoveInTxn(
             txn,
             rec,
@@ -4306,7 +4341,7 @@ class Repo {
         if (!sameCur) continue;
       } else {
         if (t.fromId == a.id && !sameCur) continue;
-        if (t.toId == a.id && !sameCur && (t.rate <= 0 || t.rate == 1.0)) {
+        if (t.toId == a.id && !sameCur && t.rate <= 0) {
           continue;
         }
       }
@@ -4373,7 +4408,7 @@ class Repo {
           if (!sameCur) continue;
         } else {
           if (t.fromId == id && !sameCur) continue;
-          if (t.toId == id && !sameCur && (t.rate <= 0 || t.rate == 1.0)) {
+          if (t.toId == id && !sameCur && t.rate <= 0) {
             continue;
           }
         }

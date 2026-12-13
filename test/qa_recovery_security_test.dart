@@ -415,12 +415,20 @@ void main() {
       expect(jsonEncode(mainJson), jsonEncode(adminJson));
 
       final reg = (mainJson['rules']['workspaces']['_registry']) as Map;
+      final emailsRead = (reg['emails_index'] as Map)['.read'] as String;
+      final phonesRead = (reg['phones_index'] as Map)['.read'] as String;
+      final deviceRead = (reg['device_index'] as Map)['.read'] as String;
+      final deviceWrite = (reg['device_index'] as Map)['.write'] as String;
       final emailsWrite =
           (reg['emails_index'][r'$emailKey'] as Map)['.write'] as String;
       final phonesWrite =
           (reg['phones_index'][r'$phoneKey'] as Map)['.write'] as String;
       final uwWrite = (reg['user_workspaces'][r'$emailKey'][r'$wsId']
           as Map)['.write'] as String;
+      expect(emailsRead, contains('auth.token.admin'));
+      expect(phonesRead, contains('auth.token.admin'));
+      expect(deviceRead, contains('auth.token.admin'));
+      expect(deviceWrite, contains('auth.token.admin'));
       expect(emailsWrite, contains('password_reset_code'));
       expect(phonesWrite, contains('password_reset_code'));
       expect(uwWrite, contains('password_reset_code'));
