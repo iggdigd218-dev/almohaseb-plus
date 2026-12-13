@@ -19,6 +19,7 @@ import 'package:nexora_app/data/backup_engine.dart';
 import 'package:nexora_app/data/providers.dart';
 import 'package:nexora_app/data/repository.dart';
 import 'package:nexora_app/data/sync/cloud_control_service.dart';
+import 'package:nexora_app/data/sync/operation.dart';
 import 'package:nexora_app/data/sync/sync_engine.dart';
 import 'package:nexora_app/ui/tx_form.dart';
 import 'package:path/path.dart' as p;
@@ -88,7 +89,7 @@ void main() {
     final dbBytes = await dbFile.readAsBytes();
     archive.addFile(ArchiveFile('database.db', dbBytes.length, dbBytes));
     final tarBytes = TarEncoder().encode(archive);
-    final gzBytes = GZipEncoder().encode(tarBytes);
+    final gzBytes = const GZipEncoder().encode(tarBytes);
     final outFile = File(p.join(dir.path, fileName));
     await outFile.writeAsBytes(gzBytes, flush: true);
     return outFile;
@@ -99,12 +100,9 @@ void main() {
       final (db, repo, engine, tmp) = await openTestRepo('companion_guard');
       try {
         final now = DateTime(2026, 12, 12, 10, 0);
-        await repo.saveCurrency(const CurrencyDef(
-          code: 'SAR',
-          name: 'ريال سعودي',
-          symbol: 'ر.س',
-          rate: 140,
-        ));
+        await repo.saveCurrency(
+          const CurrencyDef('SAR', 'ريال سعودي', 'ر.س', 2, 140),
+        );
         final cust1 = await repo.saveAccount(Account(
           name: 'عميل رئيسي',
           kind: AccountKind.customer,
@@ -232,10 +230,10 @@ void main() {
         expect((await repo.transactionById(saleId))!.amount, 1400);
 
         // 2) فاتورة مشتريات جزئية ([PURCHASE_PAID:] + [#pur_pay:])
-        final purId = await repo.savePurchase(
+        final purId = await repo.savePurchaseInvoice(
           supplierId: supId,
           currency: 'YER',
-          mode: 'partial',
+          paymentMode: 'partial',
           paidAmount: 400,
           date: now,
           notes: 'شراء تجريبي',
@@ -638,10 +636,10 @@ void main() {
           updatedAt: now,
         ));
 
-        final purId = await repo.savePurchase(
+        final purId = await repo.savePurchaseInvoice(
           supplierId: supId,
           currency: 'YER',
-          mode: 'credit',
+          paymentMode: 'credit',
           date: now,
           lines: [
             PurchaseLineInput(

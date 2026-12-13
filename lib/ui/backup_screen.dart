@@ -1894,10 +1894,10 @@ class _OlderBackupConflictDialogState extends State<OlderBackupConflictDialog> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: AppColors.warningOf(context).withValues(alpha: 0.12),
+                  color: AppColors.accentOf(context).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: AppColors.warningOf(context).withValues(alpha: 0.45),
+                    color: AppColors.accentOf(context).withValues(alpha: 0.45),
                   ),
                 ),
                 child: Text(

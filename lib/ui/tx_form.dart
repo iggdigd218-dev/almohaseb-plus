@@ -1449,7 +1449,7 @@ class _TxFormState extends ConsumerState<TxForm> {
   }
 
   Widget _companionLockedBanner() {
-    final warn = AppColors.warningOf(context);
+    final warn = AppColors.accentOf(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
