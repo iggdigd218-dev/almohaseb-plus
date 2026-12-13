@@ -1921,7 +1921,6 @@ void main() {
           where: 'id = ?',
           whereArgs: [seed.id],
         );
-        await repo.setCurrentUser(seed.id!);
 
         cashierNoPinId = await repo.saveUser(AppUser(
           name: 'موظف عضو بلا رمز',

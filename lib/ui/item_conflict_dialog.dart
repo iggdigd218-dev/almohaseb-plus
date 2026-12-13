@@ -557,6 +557,7 @@ class _ItemConflictResolutionDialogState
                   children: [
                     DropdownButtonFormField<int>(
                       initialValue: _selectedItemForBarcode,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'الصنف المراد تغيير باركوده',
                         isDense: true,
@@ -633,6 +634,7 @@ class _ItemConflictResolutionDialogState
                   children: [
                     DropdownButtonFormField<bool>(
                       initialValue: _keepItem1OnMerge,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'بطاقة الصنف المعتمدة بعد الدمج',
                         isDense: true,
