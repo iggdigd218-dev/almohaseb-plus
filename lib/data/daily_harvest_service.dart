@@ -459,27 +459,45 @@ class DailyHarvestService {
           d.day == localDay.day;
     }
 
+    final txIdsWithItems = <int>{};
+    try {
+      final candidateIds = allTxs
+          .where((t) =>
+              t.id != null &&
+              t.type == OpType.debit &&
+              t.accountKind != AccountKind.supplier)
+          .map((t) => t.id!)
+          .toList();
+      if (candidateIds.isNotEmpty) {
+        final db = await repo.database;
+        for (var i = 0; i < candidateIds.length; i += 200) {
+          final slice = candidateIds.sublist(
+            i,
+            i + 200 > candidateIds.length ? candidateIds.length : i + 200,
+          );
+          final placeholders = List.filled(slice.length, '?').join(',');
+          final itemTxRows = await db.rawQuery(
+            'SELECT DISTINCT tx_id FROM transaction_items WHERE tx_id IN ($placeholders)',
+            slice,
+          );
+          for (final ir in itemTxRows) {
+            final tid = (ir['tx_id'] as num?)?.toInt();
+            if (tid != null) txIdsWithItems.add(tid);
+          }
+        }
+      }
+    } catch (_) {}
+
     double todaySales = 0.0;
     int todayInvoices = 0;
     double prevSales = 0.0;
 
     for (final t in allTxs) {
       if (!belongsToScope(t)) continue;
-      if (t.docKind == 'purchase' ||
-          t.docKind == 'purchase_payment' ||
-          t.docKind == 'sale_payment') {
-        continue;
-      }
-      final desc = t.description.trim();
-      if (desc.startsWith('دفعة مقدمة من فاتورة')) continue;
-      final isRet = (t.originalTxId ?? '').trim().isNotEmpty ||
-          desc.startsWith('مرتجع ') ||
-          t.category == 'مرتجع مبيعات' ||
-          t.notes.contains('[ORIG_TX:');
-      final isSale = !isRet &&
-          (t.type == OpType.revenue ||
-              (t.type == OpType.debit &&
-                  t.accountKind != AccountKind.supplier));
+      if (ShiftService.isNonSalesDoc(t)) continue;
+      final isRet = ShiftService.isReturnSaleTx(t);
+      final hasItems = t.id != null && txIdsWithItems.contains(t.id!);
+      final isSale = ShiftService.isSaleTx(t, hasItems: hasItems);
       if (!isSale && !isRet) continue;
 
       final converted = ShiftService.convertToDefaultCurrency(

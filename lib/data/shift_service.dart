@@ -381,13 +381,7 @@ class ShiftService {
 
     for (final r in rows) {
       final tx = Tx.fromMap(r);
-      if (tx.docKind == 'purchase' ||
-          tx.docKind == 'purchase_payment' ||
-          tx.docKind == 'sale_payment') {
-        continue;
-      }
-      final desc = tx.description.trim();
-      if (desc.startsWith('دفعة مقدمة من فاتورة')) continue;
+      if (isNonSalesDoc(tx)) continue;
 
       bool belongs = false;
       if (shift.id != null && tx.shiftId != null) {
@@ -403,22 +397,9 @@ class ShiftService {
       }
       if (!belongs) continue;
 
-      final isRet = desc.startsWith('مرتجع ') ||
-          tx.category == 'مرتجع مبيعات' ||
-          (tx.originalTxId ?? '').trim().isNotEmpty ||
-          tx.notes.contains('[ORIG_TX:');
+      final isRet = isReturnSaleTx(tx);
       final hasItems = tx.id != null && txIdsWithItems.contains(tx.id!);
-      final isCreditInvoiceLike = tx.docKind == 'sale' ||
-          hasItems ||
-          desc.startsWith('فاتورة') ||
-          desc.contains('بيع') ||
-          desc.contains('مبيعات') ||
-          tx.category == 'مبيعات';
-      final isSale = !isRet &&
-          (tx.type == OpType.revenue ||
-              (tx.type == OpType.debit &&
-                  tx.accountKind != AccountKind.supplier &&
-                  isCreditInvoiceLike));
+      final isSale = isSaleTx(tx, hasItems: hasItems);
       if (!isSale && !isRet) continue;
 
       final converted = convertToDefaultCurrency(
@@ -443,6 +424,44 @@ class ShiftService {
       netSales: net,
       invoiceCount: invoices,
     );
+  }
+
+  /// مستندات لا تُحتسب كمبيعات أو مرتجعات مبيعات.
+  static bool isNonSalesDoc(Tx tx) {
+    if (tx.docKind == 'purchase' ||
+        tx.docKind == 'purchase_payment' ||
+        tx.docKind == 'sale_payment') {
+      return true;
+    }
+    return tx.description.trim().startsWith('دفعة مقدمة من فاتورة');
+  }
+
+  /// هل العملية مرتجع مبيعات؟
+  static bool isReturnSaleTx(Tx tx) {
+    final desc = tx.description.trim();
+    return desc.startsWith('مرتجع ') ||
+        tx.category == 'مرتجع مبيعات' ||
+        (tx.originalTxId ?? '').trim().isNotEmpty ||
+        tx.notes.contains('[ORIG_TX:');
+  }
+
+  /// الضابط الموحّد لتمييز قيد المدين باعتباره فاتورة مبيعات آجلة (مشترك مع الحصاد اليومي).
+  static bool isCreditInvoiceLike(Tx tx, {bool hasItems = false}) {
+    if (tx.docKind == 'sale' || hasItems) return true;
+    final desc = tx.description.trim();
+    return desc.startsWith('فاتورة') ||
+        desc.contains('بيع') ||
+        desc.contains('مبيعات') ||
+        tx.category == 'مبيعات';
+  }
+
+  /// هل العملية فاتورة بيع (نقدية أو آجلة مستوفية لضابط `isCreditInvoiceLike`)؟
+  static bool isSaleTx(Tx tx, {bool hasItems = false}) {
+    if (isNonSalesDoc(tx) || isReturnSaleTx(tx)) return false;
+    if (tx.type == OpType.revenue) return true;
+    return tx.type == OpType.debit &&
+        tx.accountKind != AccountKind.supplier &&
+        isCreditInvoiceLike(tx, hasItems: hasItems);
   }
 
   /// بناء نص إشعار نهاية الوردية للموظف/المدير.
@@ -472,6 +491,7 @@ class ShiftService {
     required AppUser targetUser,
     required bool closePreviousShift,
     String notes = '',
+    bool notifyEvenIfEmpty = false,
   }) async {
     final db = await repo.database;
     final wsId = repo.requireWorkspaceId;
@@ -524,6 +544,11 @@ class ShiftService {
         currencies: curs,
         defaultCurrency: defCode,
       );
+      final hasActivity = metrics.invoiceCount > 0 ||
+          metrics.salesTotal > 0 ||
+          metrics.returnsTotal > 0;
+      final shouldNotify =
+          closePreviousShift && (hasActivity || notifyEvenIfEmpty);
       final newStatus = closePreviousShift ? 'closed' : 'parked';
       final mergedNotes = notes.trim().isNotEmpty
           ? notes.trim()
@@ -538,7 +563,7 @@ class ShiftService {
         'handover_to_user_id': targetUser.id,
         'handover_to_user_name': targetUser.name,
         'notes': mergedNotes,
-        if (closePreviousShift) 'notified_at': nowIso,
+        if (shouldNotify) 'notified_at': nowIso,
         'updated_at': nowIso,
       };
       await db.update(
@@ -557,7 +582,7 @@ class ShiftService {
         handoverToUserId: targetUser.id,
         handoverToUserName: targetUser.name,
         notes: mergedNotes,
-        notifiedAt: closePreviousShift ? nowIso : prevShift.notifiedAt,
+        notifiedAt: shouldNotify ? nowIso : prevShift.notifiedAt,
         updatedAt: now,
       );
       await _recordShiftSync(
@@ -569,7 +594,7 @@ class ShiftService {
         userId: previousUser?.id,
       );
 
-      if (closePreviousShift) {
+      if (shouldNotify) {
         final cfg = await DailyHarvestService.loadConfig(repo);
         final (t, b) = buildShiftEndCopy(
           userName: prevShift.userName,
@@ -636,6 +661,7 @@ class ShiftService {
   static Future<ShiftClosureResult?> closeCurrentShiftAndNotify(
     Repo repo, {
     String notes = '',
+    bool notifyEvenIfEmpty = false,
   }) async {
     if (repo.isVisitMode) {
       throw StateError(
@@ -681,6 +707,10 @@ class ShiftService {
       currencies: curs,
       defaultCurrency: defCode,
     );
+    final hasActivity = metrics.invoiceCount > 0 ||
+        metrics.salesTotal > 0 ||
+        metrics.returnsTotal > 0;
+    final shouldNotify = hasActivity || notifyEvenIfEmpty;
 
     final mergedNotes = notes.trim().isNotEmpty ? notes.trim() : open.notes;
     final patch = <String, Object?>{
@@ -691,7 +721,7 @@ class ShiftService {
       'net_sales': metrics.netSales,
       'invoice_count': metrics.invoiceCount,
       'notes': mergedNotes,
-      'notified_at': nowIso,
+      if (shouldNotify) 'notified_at': nowIso,
       'updated_at': nowIso,
     };
     await db.update(
@@ -708,7 +738,7 @@ class ShiftService {
       netSales: metrics.netSales,
       invoiceCount: metrics.invoiceCount,
       notes: mergedNotes,
-      notifiedAt: nowIso,
+      notifiedAt: shouldNotify ? nowIso : open.notifiedAt,
       updatedAt: now,
     );
     await _recordShiftSync(
@@ -720,32 +750,38 @@ class ShiftService {
       userId: me.id,
     );
 
-    final (title, body) = buildShiftEndCopy(
-      userName: me.name,
-      netSales: metrics.netSales,
-      invoiceCount: metrics.invoiceCount,
-      currencySymbol: defaultCur.symbol,
-      currencyDecimals: defaultCur.decimal,
-    );
+    var title = '';
+    var body = '';
+    if (shouldNotify) {
+      final copy = buildShiftEndCopy(
+        userName: me.name,
+        netSales: metrics.netSales,
+        invoiceCount: metrics.invoiceCount,
+        currencySymbol: defaultCur.symbol,
+        currencyDecimals: defaultCur.decimal,
+      );
+      title = copy.$1;
+      body = copy.$2;
 
-    final cfg = await DailyHarvestService.loadConfig(repo);
-    if (cfg.shiftEnabled && me.shiftNotify) {
-      try {
-        await repo.notify(
-          title: title,
-          body: body,
-          kind: 'shift_end',
-          entityType: 'work_shift',
-          entityId: '${open.id}',
-        );
-        await Sfx.systemNotify(
-          title: title,
-          body: body,
-          peaceful: true,
-          entityType: 'work_shift',
-          entityId: '${open.id}',
-        );
-      } catch (_) {}
+      final cfg = await DailyHarvestService.loadConfig(repo);
+      if (cfg.shiftEnabled && me.shiftNotify) {
+        try {
+          await repo.notify(
+            title: title,
+            body: body,
+            kind: 'shift_end',
+            entityType: 'work_shift',
+            entityId: '${open.id}',
+          );
+          await Sfx.systemNotify(
+            title: title,
+            body: body,
+            peaceful: true,
+            entityType: 'work_shift',
+            entityId: '${open.id}',
+          );
+        } catch (_) {}
+      }
     }
 
     final next = await ensureOpenShift(
@@ -770,11 +806,14 @@ class ShiftService {
     );
   }
 
-  /// إغلاق وردية محددة بالمعرّف (بما في ذلك الورديات المعلّقة parked) واعتماد أرقامها.
+  /// إغلاق وردية محددة بالمعرّف (بما في ذلك الورديات المعلّقة parked) واعتماد أرقامها
+  /// مع إصدار إشعار الإغلاق عند وجود حركة مبيعات/مرتجعات (أو عند طلبه صراحة).
   static Future<WorkShift?> closeShiftById(
     Repo repo,
     int shiftId, {
     String notes = '',
+    bool notify = true,
+    bool notifyEvenIfEmpty = false,
   }) async {
     if (repo.isVisitMode) {
       throw StateError('لا يمكن إغلاق وردية أثناء وضع الزيارة.');
@@ -803,11 +842,18 @@ class ShiftService {
 
     List<CurrencyDef> curs = kDefaultCurrencies;
     var defCode = 'YER';
+    CurrencyDef defaultCur = kDefaultCurrencies.first;
     try {
       final fetched = await repo.currencies();
       final st = await repo.settings();
       defCode = (st['defaultCurrency'] ?? 'YER').trim();
-      if (fetched.isNotEmpty) curs = fetched;
+      if (fetched.isNotEmpty) {
+        curs = fetched;
+        defaultCur = curs.firstWhere(
+          (c) => c.code == defCode,
+          orElse: () => curs.first,
+        );
+      }
     } catch (_) {}
 
     final now = DateTime.now();
@@ -819,6 +865,10 @@ class ShiftService {
       currencies: curs,
       defaultCurrency: defCode,
     );
+    final hasActivity = metrics.invoiceCount > 0 ||
+        metrics.salesTotal > 0 ||
+        metrics.returnsTotal > 0;
+    final shouldNotify = notify && (hasActivity || notifyEvenIfEmpty);
     final mergedNotes = notes.trim().isNotEmpty ? notes.trim() : shift.notes;
     final patch = <String, Object?>{
       'status': 'closed',
@@ -828,6 +878,7 @@ class ShiftService {
       'net_sales': metrics.netSales,
       'invoice_count': metrics.invoiceCount,
       'notes': mergedNotes,
+      if (shouldNotify) 'notified_at': nowIso,
       'updated_at': nowIso,
     };
     await db.update(
@@ -844,6 +895,7 @@ class ShiftService {
       netSales: metrics.netSales,
       invoiceCount: metrics.invoiceCount,
       notes: mergedNotes,
+      notifiedAt: shouldNotify ? nowIso : shift.notifiedAt,
       updatedAt: now,
     );
     await _recordShiftSync(
@@ -858,6 +910,38 @@ class ShiftService {
       opType: OpKind.update,
       userId: me?.id ?? shift.userId,
     );
+    if (shouldNotify) {
+      try {
+        final cfg = await DailyHarvestService.loadConfig(repo);
+        final shiftUser = shift.userId != null
+            ? await repo.userById(shift.userId!)
+            : null;
+        if (cfg.shiftEnabled && (shiftUser?.shiftNotify ?? true)) {
+          final (title, body) = buildShiftEndCopy(
+            userName: shift.userName,
+            netSales: metrics.netSales,
+            invoiceCount: metrics.invoiceCount,
+            currencySymbol: defaultCur.symbol,
+            currencyDecimals: defaultCur.decimal,
+            handoverToName: shift.handoverToUserName,
+          );
+          await repo.notify(
+            title: title,
+            body: body,
+            kind: 'shift_end',
+            entityType: 'work_shift',
+            entityId: '$shiftId',
+          );
+          await Sfx.systemNotify(
+            title: title,
+            body: body,
+            peaceful: true,
+            entityType: 'work_shift',
+            entityId: '$shiftId',
+          );
+        }
+      } catch (_) {}
+    }
     await repo.logActivity(
       'إغلاق وردية ${shift.userName}',
       'work_shift',

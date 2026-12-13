@@ -112,8 +112,8 @@ class ReceiptData {
         accountPhone: account?.phone ?? '',
         amount: tx.amount,
         currency: currency,
-        statement: tx.description,
-        notes: tx.notes,
+        statement: Fmt.stripInternalTags(tx.description),
+        notes: Fmt.stripInternalTags(tx.notes),
         date: tx.date,
         balanceAfter: balanceAfter,
         orgName: (settings['businessName'] ?? settings['org.name'] ?? '').trim(),
@@ -153,11 +153,8 @@ class ReceiptData {
         accountPhone: account?.phone ?? '',
         amount: v.amount,
         currency: currency,
-        statement: v.statement,
-        notes: v.notes
-            .replaceAll(RegExp(r'\s*\[TRANSFER_(?:TO|RATE):[^\]]+\]'), '')
-            .replaceAll(RegExp(r'\n{2,}'), '\n')
-            .trim(),
+        statement: Fmt.stripInternalTags(v.statement),
+        notes: Fmt.stripInternalTags(v.notes),
         date: v.date,
         balanceAfter: balanceAfter,
         orgName: (settings['businessName'] ?? settings['org.name'] ?? '').trim(),
@@ -203,20 +200,8 @@ Future<String> buildReceiptImage(ReceiptData d) async {
   final paymentWayRegex = RegExp(r'^طريقة الدفع\s*:\s*(.+)$');
 
   for (final l in d.notes.split('\n')) {
-    final t = l
-        .replaceAll(
-          RegExp(r'\s*(?:\[#(?:sale_pay|pur_pay):[^\]]+\]|\[TRANSFER_(?:TO|RATE):[^\]]+\])'),
-          '',
-        )
-        .trim();
+    final t = Fmt.stripInternalTags(l);
     if (t.isEmpty) continue;
-    if (t.startsWith('[ORIG_TX:') ||
-        t.startsWith('[#sale_pay:') ||
-        t.startsWith('[#pur_pay:') ||
-        t.startsWith('[TRANSFER_TO:') ||
-        t.startsWith('[TRANSFER_RATE:')) {
-      continue;
-    }
     final paidMatch = paidRegex.firstMatch(t);
     final remainMatch = remainRegex.firstMatch(t);
     final discountMatch = discountRegex.firstMatch(t);
@@ -271,7 +256,7 @@ Future<String> buildReceiptImage(ReceiptData d) async {
   }
 
   // تنظيف البيان واستخراج الخصم إن وُجد مضمناً في وصف العملية
-  var rawStmt = d.statement.trim();
+  var rawStmt = Fmt.stripInternalTags(d.statement);
   if (d.items.isNotEmpty && rawStmt.isNotEmpty) {
     final stmtParts = <String>[];
     for (final part in rawStmt.split(RegExp(r'\s*—\s*|\s*-\s*(?=الخصم|طريقة الدفع)'))) {

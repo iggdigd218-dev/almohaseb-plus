@@ -216,6 +216,27 @@ class Fmt {
     if (d.length == 9 && d.startsWith('7')) return '967$d';
     return d;
   }
+
+  /// تعبير موحد للوسوم النظامية الداخلية التي يجب إخفاؤها عند العرض والمشاركة والطباعة فقط.
+  static final RegExp internalTagsRx = RegExp(
+    r'\[(?:#(?:sale_pay|pur_pay|pur|ret)|PURCHASE_PAID|PURCHASE_MODE|ORIG_TX|PAY_CHANNEL|TRANSFER_TO|TRANSFER_RATE):[^\]]*\]',
+  );
+
+  /// يزيل كافة الوسوم الداخلية للعرض والطباعة والمشاركة دون تعديل السجل المخزّن.
+  static String stripInternalTags(String raw) {
+    if (raw.isEmpty) return '';
+    final cleanedLines = <String>[];
+    for (final line in raw.split('\n')) {
+      final cleaned = line
+          .replaceAll(internalTagsRx, ' ')
+          .replaceAll(RegExp(r'[ \t]{2,}'), ' ')
+          .trim();
+      if (cleaned.isNotEmpty) {
+        cleanedLines.add(cleaned);
+      }
+    }
+    return cleanedLines.join('\n').trim();
+  }
 }
 
 /// فواصل آلاف حيّة أثناء الكتابة في حقول المبالغ: 1000000 → 1,000,000
