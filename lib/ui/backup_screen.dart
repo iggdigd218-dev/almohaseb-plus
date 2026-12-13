@@ -300,6 +300,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 ? Fmt.dateTime(m.createdAtDate!.toLocal())
                 : m.createdAt);
         final wsInfo = m.workspaceId.isNotEmpty ? '\n• المنشأة: ${m.workspaceId}' : '';
+        final schemaNote = (inspection.schemaUpgradeWarning ?? '').trim();
+        final schemaSection = schemaNote.isNotEmpty ? '\n\n⚠️ $schemaNote' : '';
         final ok = await confirmDialog(
           context,
           title: '⚠️ تأكيد استعادة النسخة الاحتياطية',
@@ -308,7 +310,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               '(${BackupEngine.safetySnapshotPrefix}) ثم استبدال قاعدة البيانات بالكامل.\n\n'
               'تفاصيل التوافق:$wsInfo\n'
               '• تاريخ النسخة: $backupDateStr\n'
-              '• إصدار المخطط: v${m.schemaVersion}\n\n'
+              '• إصدار المخطط: v${m.schemaVersion}'
+              '$schemaSection\n\n'
               'هل تريد المتابعة؟',
           confirmText: 'استعادة الآن',
           danger: true,
@@ -1886,6 +1889,28 @@ class _OlderBackupConflictDialogState extends State<OlderBackupConflictDialog> {
                 ),
               ),
             ),
+            if ((widget.inspection.schemaUpgradeWarning ?? '').trim().isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.accentOf(context).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppColors.accentOf(context).withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Text(
+                  widget.inspection.schemaUpgradeWarning!.trim(),
+                  style: TextStyle(
+                    color: AppColors.textOf(context),
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12.5,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             Text(
               'لتأكيد المتابعة على مسؤوليتك، اكتب كلمة «استعادة» في الحقل أدناه '
