@@ -154,7 +154,10 @@ class ReceiptData {
         amount: v.amount,
         currency: currency,
         statement: v.statement,
-        notes: v.notes,
+        notes: v.notes
+            .replaceAll(RegExp(r'\s*\[TRANSFER_(?:TO|RATE):[^\]]+\]'), '')
+            .replaceAll(RegExp(r'\n{2,}'), '\n')
+            .trim(),
         date: v.date,
         balanceAfter: balanceAfter,
         orgName: (settings['businessName'] ?? settings['org.name'] ?? '').trim(),

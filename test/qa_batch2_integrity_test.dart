@@ -363,6 +363,14 @@ void main() {
         // نقل المستخدم البذري الافتراضي لجهاز آخر كي يتسع الجهاز المشترك لكاشيرين (الحد الأقصى 2 لكل جهاز)
         await db.update('users', {'device_id': 'owner-other-dev'});
 
+        await repo.saveItem(Item(
+          name: 'صنف تجريبي للحصاد',
+          sellPrice: 1000,
+          quantity: 100,
+          createdAt: now,
+          updatedAt: now,
+        ));
+
         final uidA = await repo.saveUser(AppUser(
           name: 'كاشير أ',
           pin: '1111',
