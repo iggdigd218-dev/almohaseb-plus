@@ -305,7 +305,7 @@ void main() {
 
         final usdId = await repo.saveAccount(Account(
           name: 'صندوق دولار',
-          kind: AccountKind.cash,
+          kind: AccountKind.general,
           currency: 'USD',
           openingBalance: 100,
           notifyChannel: 'none',
@@ -314,7 +314,7 @@ void main() {
         ));
         final yerId = await repo.saveAccount(Account(
           name: 'صندوق محلي',
-          kind: AccountKind.cash,
+          kind: AccountKind.general,
           currency: 'YER',
           openingBalance: 1000,
           notifyChannel: 'none',
@@ -323,7 +323,7 @@ void main() {
         ));
         final eurId = await repo.saveAccount(Account(
           name: 'صندوق يورو',
-          kind: AccountKind.cash,
+          kind: AccountKind.general,
           currency: 'EUR',
           openingBalance: 50,
           notifyChannel: 'none',
@@ -397,7 +397,7 @@ void main() {
         );
         usdId = await repo.saveAccount(Account(
           name: 'صندوق USD',
-          kind: AccountKind.cash,
+          kind: AccountKind.general,
           currency: 'USD',
           openingBalance: 100,
           notifyChannel: 'none',
@@ -406,7 +406,7 @@ void main() {
         ));
         yerId = await repo.saveAccount(Account(
           name: 'صندوق YER',
-          kind: AccountKind.cash,
+          kind: AccountKind.general,
           currency: 'YER',
           openingBalance: 0,
           notifyChannel: 'none',
@@ -501,24 +501,20 @@ void main() {
             () => Future<void>.delayed(const Duration(milliseconds: 50)),
           );
           await tester.pump(const Duration(milliseconds: 80));
-          final yerBal = await tester.runAsync(
+          final yerBal = await tester.runAsync<double>(
             () async => repo.balanceOf((await repo.account(yerId))!),
           );
-          if (yerBal >= 10) break;
+          if ((yerBal ?? 0) >= 10) break;
         }
 
-        expect(
-          await tester.runAsync(
-            () async => repo.balanceOf((await repo.account(usdId))!),
-          ),
-          closeTo(90, 1e-6),
+        final usdFinal = await tester.runAsync<double>(
+          () async => repo.balanceOf((await repo.account(usdId))!),
         );
-        expect(
-          await tester.runAsync(
-            () async => repo.balanceOf((await repo.account(yerId))!),
-          ),
-          closeTo(10, 1e-6),
+        final yerFinal = await tester.runAsync<double>(
+          () async => repo.balanceOf((await repo.account(yerId))!),
         );
+        expect(usdFinal ?? 0, closeTo(90, 1e-6));
+        expect(yerFinal ?? 0, closeTo(10, 1e-6));
         expect(tester.takeException(), isNull);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
