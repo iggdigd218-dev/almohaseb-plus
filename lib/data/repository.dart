@@ -409,12 +409,11 @@ class Repo {
       });
     }
 
-    // المستخدم الحالي.
+    // المستخدم الحالي (يُستخدم فقط للعمليات التشغيلية؛ أما بريد الحساب وتعيين الجهاز فيرتبطان دائماً بصف صاحب المقعد is_me = 1).
     final me = await currentUser();
     _currentUserId = me?.id;
 
-    // (3.70) املأ بريد حساب السحابة في صف المستخدم المحلي — مفتاح RBAC
-    // (user_email) يصبح معروفاً ويُزامَن لبقية الأجهزة.
+    // (3.70) املأ بريد حساب السحابة في صف صاحب الحساب الأساسي فقط — دون المساس بأي مشغّل محلي ثانٍ.
     await ensureSelfUserEmail();
 
     // تأكد من أن جهازنا مرتبط بالمستخدم الرئيسي للمقعد (في الوضع المستقل/المضيف) دون الكتابة بمشغّل مؤقت.
@@ -5121,24 +5120,56 @@ class Repo {
     }
   }
 
-  /// يملأ بريد الحساب السحابي في صف المستخدم الحالي ويبثّه للأجهزة.
+  /// يملأ بريد الحساب السحابي في صف صاحب الحساب الأساسي (`is_me = 1` أو مستخدم
+  /// الجهاز المعين في وضع العضو) ويبثّه للأجهزة، دون المساس بأي مشغّل محلي ثانٍ.
   Future<void> ensureSelfUserEmail() async {
     try {
       final st = await settings();
       final em = (st[accountEmailKey] ?? '').trim();
       if (em.isEmpty) return;
-      final uid = _currentUserId;
-      if (uid == null) return;
       final db = await _db;
-      final rows =
-          await db.query('users', where: 'id = ?', whereArgs: [uid], limit: 1);
+      final mode = await workspaceMode();
+      final isOwner = await isWorkspaceOwner();
+      List<Map<String, Object?>> rows = const [];
+
+      if (mode == 'member' && !isOwner) {
+        final assigned = await deviceAssignedUser();
+        if (assigned?.id != null && assigned!.role != UserRole.admin) {
+          rows = await db.query(
+            'users',
+            where: "id = ? AND COALESCE(deleted_at,'') = ''",
+            whereArgs: [assigned.id],
+            limit: 1,
+          );
+        }
+        if (rows.isEmpty) {
+          rows = await db.query(
+            'users',
+            where: "is_me = 1 AND role <> 'admin' AND COALESCE(deleted_at,'') = ''",
+            orderBy: 'id ASC',
+            limit: 1,
+          );
+        }
+      } else {
+        rows = await db.query(
+          'users',
+          where: "is_me = 1 AND COALESCE(deleted_at,'') = ''",
+          orderBy: "CASE WHEN role = 'admin' THEN 0 ELSE 1 END, id ASC",
+          limit: 1,
+        );
+      }
+
       if (rows.isEmpty) return;
-      if ('${rows.first['email'] ?? ''}'.trim().isNotEmpty) return;
+      final seatRow = rows.first;
+      final uid = (seatRow['id'] as num?)?.toInt();
+      if (uid == null) return;
+      if ('${seatRow['email'] ?? ''}'.trim().isNotEmpty) return;
       final now = DateTime.now().toIso8601String();
       await db.update('users', {'email': em, 'updated_at': now},
           where: 'id = ?', whereArgs: [uid]);
       final urow =
           await db.query('users', where: 'id = ?', whereArgs: [uid], limit: 1);
+      if (urow.isEmpty) return;
       await queueOperation(
         entityType: EntityKind.user,
         entityId: '$uid',
@@ -8592,11 +8623,12 @@ class Repo {
     // 1) بث عمليات حذف للأعضاء + 2) المسح المحلي الكامل لبيانات الأعمال ذرياً داخل db.transaction
     await db.transaction((txn) async {
       if (inGroup) {
+        final actorUid = await _effectiveActorUserId(executor: txn);
         final rec = SyncRecorder(
           db: txn,
           deviceId: requireDeviceId,
           workspaceId: requireWorkspaceId,
-          userId: _currentUserId,
+          userId: actorUid,
         );
         const wipeTables = <(String, EntityKind)>[
           ('transactions', EntityKind.tx),
@@ -12305,6 +12337,8 @@ class Repo {
     int? targetItemId,
     String? newBarcode,
   }) async {
+    _ensureNotVisitMode();
+    await _ensureCan('edit_tx');
     final conflict = await itemConflictByKey(conflictKey);
     if (conflict == null) {
       throw StateError('سجل التعارض غير موجود.');
@@ -12399,6 +12433,8 @@ class Repo {
     int? keepItemId,
     int? mergeFromItemId,
   }) async {
+    _ensureNotVisitMode();
+    await _ensureCan('edit_tx');
     final conflict = await itemConflictByKey(conflictKey);
     if (conflict == null) {
       throw StateError('سجل التعارض غير موجود.');
@@ -12610,6 +12646,8 @@ class Repo {
   Future<void> resolveItemConflictKeepSeparate({
     required String conflictKey,
   }) async {
+    _ensureNotVisitMode();
+    await _ensureCan('edit_tx');
     final conflict = await itemConflictByKey(conflictKey);
     if (conflict == null) {
       throw StateError('سجل التعارض غير موجود.');

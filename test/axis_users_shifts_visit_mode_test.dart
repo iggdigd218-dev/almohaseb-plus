@@ -9,6 +9,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:nexora_app/core/accounting.dart';
 import 'package:nexora_app/core/cloud_config.dart';
 import 'package:nexora_app/core/database.dart';
+import 'package:nexora_app/core/item_conflict.dart';
 import 'package:nexora_app/core/models.dart';
 import 'package:nexora_app/core/security.dart';
 import 'package:nexora_app/core/sfx.dart';
@@ -23,6 +24,7 @@ import 'package:nexora_app/data/sync/operation.dart';
 import 'package:nexora_app/data/sync/subscription_guard.dart';
 import 'package:nexora_app/data/sync/sync_engine.dart';
 import 'package:nexora_app/ui/home_shell.dart';
+import 'package:nexora_app/ui/item_conflict_dialog.dart';
 import 'package:nexora_app/ui/users_screen.dart';
 import 'package:nexora_app/ui/tx_share.dart';
 import 'package:nexora_app/ui/voucher_doc.dart';
@@ -1575,6 +1577,451 @@ void main() {
             userId: cashierNoPinId,
           );
           expect(cashierOpen, isNull);
+        });
+      } finally {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        CloudControlService.instance.stop();
+        engine.stop();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 120)),
+        );
+        await tester.pump(const Duration(seconds: 15));
+        await tester.runAsync(() async {
+          container?.dispose();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await db.close().timeout(const Duration(seconds: 5), onTimeout: () {});
+          if (await tmp.exists()) await tmp.delete(recursive: true);
+        });
+      }
+    });
+  });
+
+  group('المحور 5: معالجة ملاحظات التدقيق الأمني المتقدمة', () {
+    test('ensureSelfUserEmail و initSyncInfra لا يلوّثان بريد المشغّل المحلي الثاني عند إعادة التشغيل', () async {
+      final (db, repo, engine, tmp) = await openTestRepo('self_email_no_cashier_leak');
+      try {
+        final devId = repo.requireDeviceId;
+        final ownerId = await seedOwner(repo, name: 'مالك المنشأة', email: '');
+        await repo.saveUser(
+          (await repo.userById(ownerId))!.copyWith(pin: '1111'),
+        );
+        await repo.setSetting(Repo.accountEmailKey, 'owner@clean-seat.test');
+
+        final cashierId = await repo.saveUser(AppUser(
+          name: 'كاشير الفترة الثانية',
+          role: UserRole.cashier,
+          deviceId: devId,
+          pin: '2222',
+          email: '',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+
+        await repo.setCurrentUser(cashierId);
+        expect((await repo.activeShiftOperatorUser())?.id, cashierId);
+
+        // محاكاة إعادة تشغيل التطبيق بينما المشغّل النشط هو الكاشير الثاني
+        final restartedRepo = Repo(databaseProvider: () async => db);
+        await restartedRepo.initSyncInfra();
+        await restartedRepo.ensureSelfUserEmail();
+
+        expect((await restartedRepo.activeShiftOperatorUser())?.id, cashierId);
+        expect((await restartedRepo.userById(cashierId))?.email, '');
+        expect(
+          (await restartedRepo.userById(ownerId))?.email,
+          'owner@clean-seat.test',
+        );
+
+        final leakedOps = await db.query(
+          'operations',
+          where: "entity_type = 'user' AND entity_id = ? AND payload LIKE ?",
+          whereArgs: ['$cashierId', '%owner@clean-seat.test%'],
+        );
+        expect(leakedOps, isEmpty);
+      } finally {
+        await disposeTestRepo(db, engine, tmp);
+      }
+    });
+
+    test('رفض دوال حل تعارض الأصناف ومنع إشعار الحصاد المكرر أثناء وضع الزيارة', () async {
+      final (db, repo, engine, tmp) = await openTestRepo('visit_mode_conflict_harvest_guard');
+      try {
+        final devId = repo.requireDeviceId;
+        final ownerId = await seedOwner(repo, name: 'المدير');
+        final ownerUser = (await repo.userById(ownerId))!;
+
+        final cashierId = await repo.saveUser(AppUser(
+          name: 'كاشير المناوبة',
+          role: UserRole.cashier,
+          deviceId: devId,
+          pin: '3333',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+
+        final nowIso = DateTime.now().toIso8601String();
+        final wsId = repo.requireWorkspaceId;
+        final item1Id = await db.insert('items', {
+          'workspace_id': wsId,
+          'name': 'صنف متعارض 1',
+          'sku': 'DUP-9901',
+          'sell_price': 100.0,
+          'buy_price': 60.0,
+          'quantity': 5.0,
+          'created_at': nowIso,
+          'updated_at': nowIso,
+        });
+        final item2Id = await db.insert('items', {
+          'workspace_id': wsId,
+          'name': 'صنف متعارض 2',
+          'sku': 'DUP-9901',
+          'sell_price': 120.0,
+          'buy_price': 70.0,
+          'quantity': 4.0,
+          'created_at': nowIso,
+          'updated_at': nowIso,
+        });
+
+        final conflictKey = 'item_conflict:${item1Id}_$item2Id';
+        final conflict = OfflineItemConflict(
+          key: conflictKey,
+          conflictType: 'sku',
+          sharedSku: 'DUP-9901',
+          item1Id: item1Id,
+          item1Name: 'صنف متعارض 1',
+          item1Creator: 'جهاز المدير',
+          item2Id: item2Id,
+          item2Name: 'صنف متعارض 2',
+          item2Creator: 'جهاز الكاشير',
+          createdAt: nowIso,
+        );
+        await repo.setSetting(conflictKey, conflict.toJson());
+
+        // تسجيل فاتورة بيع حتى يكون ملخص الحصاد اليومي مؤهلاً للظهور
+        await repo.saveTx(Tx(
+          type: OpType.revenue,
+          amount: 250.0,
+          currency: 'YER',
+          description: 'مبيعات اختبار وضع الزيارة',
+          date: DateTime.now(),
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+
+        // التبديل للكاشير ثم الدخول بوضع الزيارة على حساب المدير (لاختبار أن وضع الزيارة يمنع الحل حتى بصلاحية admin)
+        await repo.setCurrentUser(cashierId);
+        repo.enterVisitMode(ownerUser);
+        expect(repo.isVisitMode, isTrue);
+
+        await expectLater(
+          () => repo.resolveItemConflictChangeBarcode(
+            conflictKey: conflictKey,
+            targetItemId: item2Id,
+            newBarcode: 'NEW-9901',
+          ),
+          throwsStateError,
+        );
+        await expectLater(
+          () => repo.resolveItemConflictMergeItems(
+            conflictKey: conflictKey,
+            keepItemId: item1Id,
+          ),
+          throwsStateError,
+        );
+        await expectLater(
+          () => repo.resolveItemConflictKeepSeparate(
+            conflictKey: conflictKey,
+          ),
+          throwsStateError,
+        );
+
+        expect((await repo.pendingItemConflicts()).length, 1);
+        final item2Row = (await db.query('items', where: 'id = ?', whereArgs: [item2Id])).first;
+        expect(item2Row['sku'], 'DUP-9901');
+
+        final harvestBefore = await db.query(
+          'notifications',
+          where: "entity_type = 'daily_harvest'",
+        );
+        final harvestResult = await DailyHarvestService.checkAndNotify(
+          repo,
+          force: false,
+        );
+        expect(harvestResult, isNull);
+        final harvestAfter = await db.query(
+          'notifications',
+          where: "entity_type = 'daily_harvest'",
+        );
+        expect(harvestAfter.length, harvestBefore.length);
+
+        // الخروج من وضع الزيارة ثم عودة المدير يسمح بحل التعارض بشكل طبيعي
+        repo.exitVisitMode();
+        await repo.setCurrentUser(ownerId);
+        await repo.resolveItemConflictKeepSeparate(conflictKey: conflictKey);
+        expect(await repo.pendingItemConflicts(), isEmpty);
+      } finally {
+        await disposeTestRepo(db, engine, tmp);
+      }
+    });
+
+    testWidgets('تعطيل أزرار نافذة تعارض الأصناف وظهور تنبيه وضع الزيارة داخل الواجهة', (tester) async {
+      late Database db;
+      late Repo repo;
+      late SyncEngine engine;
+      late Directory tmp;
+      late String conflictKey;
+      ProviderContainer? container;
+
+      await tester.runAsync(() async {
+        final opened = await openTestRepo('visit_mode_conflict_dialog_ui');
+        db = opened.$1;
+        repo = opened.$2;
+        engine = opened.$3;
+        tmp = opened.$4;
+        final ownerId = await seedOwner(repo, name: 'المدير');
+        final ownerUser = (await repo.userById(ownerId))!;
+
+        final nowIso = DateTime.now().toIso8601String();
+        final wsId = repo.requireWorkspaceId;
+        final item1Id = await db.insert('items', {
+          'workspace_id': wsId,
+          'name': 'صنف واجهة 1',
+          'sku': 'UI-DUP-1',
+          'sell_price': 50.0,
+          'buy_price': 25.0,
+          'quantity': 3.0,
+          'created_at': nowIso,
+          'updated_at': nowIso,
+        });
+        final item2Id = await db.insert('items', {
+          'workspace_id': wsId,
+          'name': 'صنف واجهة 2',
+          'sku': 'UI-DUP-1',
+          'sell_price': 60.0,
+          'buy_price': 30.0,
+          'quantity': 2.0,
+          'created_at': nowIso,
+          'updated_at': nowIso,
+        });
+        conflictKey = 'item_conflict:${item1Id}_$item2Id';
+        await repo.setSetting(
+          conflictKey,
+          OfflineItemConflict(
+            key: conflictKey,
+            conflictType: 'sku',
+            sharedSku: 'UI-DUP-1',
+            item1Id: item1Id,
+            item1Name: 'صنف واجهة 1',
+            item1Creator: 'جهاز 1',
+            item2Id: item2Id,
+            item2Name: 'صنف واجهة 2',
+            item2Creator: 'جهاز 2',
+            createdAt: nowIso,
+          ).toJson(),
+        );
+        repo.enterVisitMode(ownerUser);
+        container = await warmTestContainer(repo, engine);
+      });
+
+      try {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container!,
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              locale: const Locale('ar'),
+              supportedLocales: const [Locale('ar')],
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              home: Consumer(
+                builder: (ctx, ref, _) => Scaffold(
+                  body: Center(
+                    child: FilledButton(
+                      key: const ValueKey('open_conflict_dlg_btn'),
+                      onPressed: () => showItemConflictResolutionDialog(
+                        ctx,
+                        ref,
+                        conflictKey: conflictKey,
+                      ),
+                      child: const Text('فتح'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await settle(tester);
+
+        await tester.tap(find.byKey(const ValueKey('open_conflict_dlg_btn')));
+        await settle(tester);
+
+        expect(
+          find.byKey(const ValueKey('item_conflict_visit_mode_banner')),
+          findsOneWidget,
+        );
+        final changeBtn = tester.widget<FilledButton>(
+          find.byKey(const ValueKey('conflict_action_change_barcode')),
+        );
+        final mergeBtn = tester.widget<FilledButton>(
+          find.byKey(const ValueKey('conflict_action_merge_items')),
+        );
+        final separateBtn = tester.widget<OutlinedButton>(
+          find.byKey(const ValueKey('conflict_action_keep_separate')),
+        );
+        final barcodeField = tester.widget<TextField>(
+          find.byKey(const ValueKey('conflict_new_barcode_field')),
+        );
+        expect(changeBtn.onPressed, isNull);
+        expect(mergeBtn.onPressed, isNull);
+        expect(separateBtn.onPressed, isNull);
+        expect(barcodeField.enabled, isFalse);
+      } finally {
+        CloudControlService.instance.stop();
+        engine.stop();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 120)),
+        );
+        await tester.pump(const Duration(seconds: 5));
+        await tester.runAsync(() async {
+          container?.dispose();
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await db.close().timeout(const Duration(seconds: 5), onTimeout: () {});
+          if (await tmp.exists()) await tmp.delete(recursive: true);
+        });
+      }
+    });
+
+    testWidgets('تسليم وردية مفتوحة لمشغّل بلا PIN على جهاز عضو إلى مشغّل موثّق دون تعذّر', (tester) async {
+      late Database db;
+      late Repo repo;
+      late SyncEngine engine;
+      late Directory tmp;
+      late int cashierNoPinId;
+      late int cashierWithPinId;
+      ProviderContainer? container;
+
+      await tester.runAsync(() async {
+        final opened = await openTestRepo('member_unpinned_shift_handover_ui');
+        db = opened.$1;
+        repo = opened.$2;
+        engine = opened.$3;
+        tmp = opened.$4;
+
+        await repo.setSetting('businessActivity', 'general');
+        final devId = repo.requireDeviceId;
+        final seed = (await repo.currentUser())!;
+
+        // إبعاد صف المدير إلى جهاز المالك وتكوين جهاز العضو بمشغّلَين فقط
+        await db.update(
+          'users',
+          {'device_id': 'owner-host-device', 'pin': '9999'},
+          where: 'id = ?',
+          whereArgs: [seed.id],
+        );
+        await repo.setCurrentUser(seed.id!);
+
+        cashierNoPinId = await repo.saveUser(AppUser(
+          name: 'موظف عضو بلا رمز',
+          role: UserRole.cashier,
+          deviceId: devId,
+          pin: '',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+        cashierWithPinId = await repo.saveUser(AppUser(
+          name: 'موظف عضو موثّق',
+          role: UserRole.cashier,
+          deviceId: devId,
+          pin: '2468',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+
+        await db.update('users', {'is_me': 0}, where: 'id = ?', whereArgs: [seed.id]);
+        await db.update('users', {'is_me': 1}, where: 'id = ?', whereArgs: [cashierNoPinId]);
+        await db.update(
+          'devices',
+          {'is_owner': 0, 'user_id': cashierNoPinId},
+          where: 'id = ?',
+          whereArgs: [devId],
+        );
+        await db.insert(
+          'sync_meta',
+          {'key': 'workspaceMode', 'value': 'member'},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+
+        await repo.setCurrentUser(cashierNoPinId);
+        final cashierNoPin = (await repo.userById(cashierNoPinId))!;
+        await ShiftService.ensureOpenShift(
+          db,
+          workspaceId: repo.requireWorkspaceId,
+          deviceId: devId,
+          user: cashierNoPin,
+        );
+
+        expect(await repo.isWorkspaceOwner(), isFalse);
+        expect(await repo.hasAdminFallbackPassword(), isFalse);
+        expect(
+          (await repo.usersForDevice()).any((u) => u.role == UserRole.admin),
+          isFalse,
+        );
+
+        container = await warmTestContainer(repo, engine);
+      });
+
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 1600);
+      try {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container!,
+            child: MaterialApp(
+              theme: AppTheme.light(),
+              locale: const Locale('ar'),
+              supportedLocales: const [Locale('ar')],
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              home: const HomeShell(),
+            ),
+          ),
+        );
+        await settle(tester);
+
+        await tester.tap(find.byIcon(Icons.menu).first);
+        await waitDrawer(tester, open: true);
+        await settle(tester);
+
+        await tester.tap(find.byKey(const ValueKey('drawer_user_switch_tap')));
+        await settle(tester);
+
+        await tester.tap(find.byKey(ValueKey('switch_close_shift_$cashierWithPinId')));
+        await settle(tester);
+        await tester.enterText(find.byType(TextField).last, '2468');
+        await tester.tap(find.text('تأكيد'));
+        await settle(tester);
+
+        // يتجاوز قفل جهاز العضو ويصل مباشرة لحوار تسليم وإغلاق الوردية
+        expect(find.text('إغلاق والانتقال الآن'), findsOneWidget);
+        await tester.tap(find.text('إغلاق والانتقال الآن'));
+        await waitForFinder(
+          tester,
+          find.byKey(const ValueKey('users_switch_popup_dialog')),
+          present: false,
+        );
+        await settle(tester);
+
+        await tester.runAsync(() async {
+          expect((await repo.activeShiftOperatorUser())?.id, cashierWithPinId);
+          final prevOpen = await ShiftService.getOpenShift(
+            db,
+            workspaceId: repo.requireWorkspaceId,
+            deviceId: repo.requireDeviceId,
+            userId: cashierNoPinId,
+          );
+          expect(prevOpen, isNull);
         });
       } finally {
         tester.view.resetPhysicalSize();

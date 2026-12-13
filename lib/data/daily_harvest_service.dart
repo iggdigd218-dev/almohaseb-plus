@@ -631,6 +631,10 @@ class DailyHarvestService {
       }
     }
 
+    if (repo.isVisitMode) {
+      return force ? summary : null;
+    }
+
     try {
       await repo.notify(
         title: summary.title,
