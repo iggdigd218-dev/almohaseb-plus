@@ -283,7 +283,7 @@ Future<bool> showItemConflictResolutionDialog(
   return res == true;
 }
 
-class _ItemConflictResolutionDialog extends StatefulWidget {
+class _ItemConflictResolutionDialog extends ConsumerStatefulWidget {
   final OfflineItemConflict conflict;
   final Repo repo;
   final WidgetRef parentRef;
@@ -295,12 +295,12 @@ class _ItemConflictResolutionDialog extends StatefulWidget {
   });
 
   @override
-  State<_ItemConflictResolutionDialog> createState() =>
+  ConsumerState<_ItemConflictResolutionDialog> createState() =>
       _ItemConflictResolutionDialogState();
 }
 
 class _ItemConflictResolutionDialogState
-    extends State<_ItemConflictResolutionDialog> {
+    extends ConsumerState<_ItemConflictResolutionDialog> {
   late int _selectedItemForBarcode;
   late bool _keepItem1OnMerge;
   final TextEditingController _barcodeCtrl = TextEditingController();
@@ -329,6 +329,14 @@ class _ItemConflictResolutionDialogState
 
   Future<void> _handleChangeBarcode() async {
     if (_busy) return;
+    if (widget.repo.isVisitMode) {
+      showSnack(
+        context,
+        'وضع الزيارة للمعاينة فقط — اخرج من وضع الزيارة لمعالجة التعارض.',
+        error: true,
+      );
+      return;
+    }
     setState(() => _busy = true);
     try {
       final newSku = await widget.repo.resolveItemConflictChangeBarcode(
@@ -352,6 +360,14 @@ class _ItemConflictResolutionDialogState
 
   Future<void> _handleMergeItems() async {
     if (_busy) return;
+    if (widget.repo.isVisitMode) {
+      showSnack(
+        context,
+        'وضع الزيارة للمعاينة فقط — اخرج من وضع الزيارة لمعالجة التعارض.',
+        error: true,
+      );
+      return;
+    }
     setState(() => _busy = true);
     try {
       await widget.repo.resolveItemConflictMergeItems(
@@ -375,6 +391,14 @@ class _ItemConflictResolutionDialogState
 
   Future<void> _handleKeepSeparate() async {
     if (_busy) return;
+    if (widget.repo.isVisitMode) {
+      showSnack(
+        context,
+        'وضع الزيارة للمعاينة فقط — اخرج من وضع الزيارة لمعالجة التعارض.',
+        error: true,
+      );
+      return;
+    }
     setState(() => _busy = true);
     try {
       await widget.repo.resolveItemConflictKeepSeparate(
@@ -398,6 +422,8 @@ class _ItemConflictResolutionDialogState
   Widget build(BuildContext context) {
     final c = widget.conflict;
     final cs = Theme.of(context).colorScheme;
+    final isVisit = ref.watch(isVisitModeProvider) || widget.repo.isVisitMode;
+    final actionsDisabled = _busy || isVisit;
 
     final amber = AppColors.accentOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -480,6 +506,43 @@ class _ItemConflictResolutionDialogState
                   ],
                 ),
               ),
+              if (isVisit) ...[
+                const SizedBox(height: 10),
+                Container(
+                  key: const ValueKey('item_conflict_visit_mode_banner'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.dangerOf(context).withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: AppColors.dangerOf(context).withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.visibility_outlined,
+                        size: 18,
+                        color: AppColors.dangerOf(context),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'أنت في وضع الزيارة للمعاينة فقط — اخرج من وضع الزيارة لتنفيذ إجراءات حل التعارض.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.dangerOf(context),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
               // الخيار 1: توليد/تعديل الباركود
               _optionCard(
@@ -494,6 +557,7 @@ class _ItemConflictResolutionDialogState
                   children: [
                     DropdownButtonFormField<int>(
                       initialValue: _selectedItemForBarcode,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'الصنف المراد تغيير باركوده',
                         isDense: true,
@@ -514,7 +578,7 @@ class _ItemConflictResolutionDialogState
                           ),
                         ),
                       ],
-                      onChanged: _busy
+                      onChanged: actionsDisabled
                           ? null
                           : (v) {
                               if (v != null) {
@@ -529,7 +593,7 @@ class _ItemConflictResolutionDialogState
                           child: TextField(
                             key: const ValueKey('conflict_new_barcode_field'),
                             controller: _barcodeCtrl,
-                            enabled: !_busy,
+                            enabled: !actionsDisabled,
                             decoration: const InputDecoration(
                               labelText:
                                   'الباركود الجديد (اتركه فارغاً للتوليد التلقائي)',
@@ -540,7 +604,8 @@ class _ItemConflictResolutionDialogState
                         const SizedBox(width: 6),
                         IconButton(
                           tooltip: 'توليد باركود تلقائي',
-                          onPressed: _busy ? null : _generatePreviewBarcode,
+                          onPressed:
+                              actionsDisabled ? null : _generatePreviewBarcode,
                           icon: const Icon(Icons.autorenew_rounded),
                         ),
                       ],
@@ -548,7 +613,7 @@ class _ItemConflictResolutionDialogState
                     const SizedBox(height: 8),
                     FilledButton.icon(
                       key: const ValueKey('conflict_action_change_barcode'),
-                      onPressed: _busy ? null : _handleChangeBarcode,
+                      onPressed: actionsDisabled ? null : _handleChangeBarcode,
                       icon: const Icon(Icons.qr_code_rounded, size: 18),
                       label: const Text('توليد/تعديل الباركود'),
                     ),
@@ -569,6 +634,7 @@ class _ItemConflictResolutionDialogState
                   children: [
                     DropdownButtonFormField<bool>(
                       initialValue: _keepItem1OnMerge,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'بطاقة الصنف المعتمدة بعد الدمج',
                         isDense: true,
@@ -589,7 +655,7 @@ class _ItemConflictResolutionDialogState
                           ),
                         ),
                       ],
-                      onChanged: _busy
+                      onChanged: actionsDisabled
                           ? null
                           : (v) {
                               if (v != null) {
@@ -600,7 +666,7 @@ class _ItemConflictResolutionDialogState
                     const SizedBox(height: 8),
                     FilledButton.icon(
                       key: const ValueKey('conflict_action_merge_items'),
-                      onPressed: _busy ? null : _handleMergeItems,
+                      onPressed: actionsDisabled ? null : _handleMergeItems,
                       style: FilledButton.styleFrom(
                         backgroundColor: AppColors.greenOf(context),
                         foregroundColor: isDark ? AppColors.dBg : Colors.white,
@@ -622,7 +688,7 @@ class _ItemConflictResolutionDialogState
                 accent: amber,
                 child: OutlinedButton.icon(
                   key: const ValueKey('conflict_action_keep_separate'),
-                  onPressed: _busy ? null : _handleKeepSeparate,
+                  onPressed: actionsDisabled ? null : _handleKeepSeparate,
                   icon: const Icon(Icons.call_split_rounded, size: 18),
                   label: const Text('اعتماد الفصل'),
                 ),

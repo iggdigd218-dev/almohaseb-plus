@@ -1561,6 +1561,20 @@ Future<bool> _verifyHandoverCloseAuthorization(
     );
   }
 
+  // في جهاز العضو (mode == 'member'): تستبعد usersForDevice() حسابات admin،
+  // فإذا غابت البصمة وكلمة مرور المنشأة البديلة وكان المشغّل الهدف مؤمّناً
+  // وموثّقاً في الخطوة الأولى، نُجيز تسليم الوردية المفتوحة بدلاً من قفل الجهاز.
+  final wsMode = await repo.workspaceMode();
+  final isOwner = await repo.isWorkspaceOwner();
+  final targetHasOwnSecret =
+      target.pin.trim().isNotEmpty || target.password.trim().isNotEmpty;
+  if (wsMode == 'member' &&
+      !isOwner &&
+      targetHasOwnSecret &&
+      !(await Security.biometricsAvailable())) {
+    return true;
+  }
+
   if (!context.mounted) return false;
   return _verifyTargetUserCredentials(
     context,
@@ -1928,7 +1942,10 @@ Future<void> _openUserEditor(
                   border: OutlineInputBorder(),
                 ),
                 child: Text(
-                  'هذا الجهاز فقط (${ownDevId.isNotEmpty ? ownDevId : 'الحالي'})',
+                  (deviceId.isEmpty ||
+                          (ownDevId.isNotEmpty && deviceId == ownDevId))
+                      ? 'هذا الجهاز فقط (${ownDevId.isNotEmpty ? ownDevId : 'الحالي'})'
+                      : 'جهاز آخر ($deviceId)',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
