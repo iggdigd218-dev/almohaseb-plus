@@ -197,6 +197,12 @@ void main() {
       try {
         final now = DateTime.now();
         final owner = await seedOwner(repo, name: 'المدير');
+        await ShiftService.ensureOpenShift(
+          db,
+          workspaceId: repo.requireWorkspaceId,
+          deviceId: repo.requireDeviceId,
+          user: owner,
+        );
         final cashierId = await repo.saveUser(AppUser(
           name: 'كاشير 1',
           role: UserRole.cashier,
