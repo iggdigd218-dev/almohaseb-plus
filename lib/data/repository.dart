@@ -7399,11 +7399,9 @@ class Repo {
     final permStr = effectivePerms.join(',');
 
     await db.transaction((txn) async {
-      final userMap = <String, Object?>{
+      final baseUserMap = <String, Object?>{
         'name': devName,
         'role': role.code,
-        'pin': '',
-        'password': '',
         'permissions': permStr,
         'device_id': deviceId,
         'is_me': 0,
@@ -7414,9 +7412,13 @@ class Repo {
       };
       if (uid == null) {
         uid = newGlobalId();
-        userMap['id'] = uid;
-        userMap['created_at'] = now;
-        await txn.insert('users', userMap);
+        await txn.insert('users', {
+          ...baseUserMap,
+          'id': uid,
+          'pin': '',
+          'password': '',
+          'created_at': now,
+        });
       } else {
         final ex = await txn.query('users',
             where: 'id = ?', whereArgs: [uid], limit: 1);
@@ -7434,11 +7436,16 @@ class Repo {
             curRole == UserRole.admin.code ||
             sharedWithOther.isNotEmpty) {
           uid = newGlobalId();
-          userMap['id'] = uid;
-          userMap['created_at'] = now;
-          await txn.insert('users', userMap);
+          await txn.insert('users', {
+            ...baseUserMap,
+            'id': uid,
+            'pin': '',
+            'password': '',
+            'created_at': now,
+          });
         } else {
-          await txn.update('users', userMap, where: 'id = ?', whereArgs: [uid]);
+          await txn.update('users', baseUserMap,
+              where: 'id = ?', whereArgs: [uid]);
         }
       }
       await txn.update(
@@ -9968,8 +9975,60 @@ class Repo {
       await txn.delete('trash', where: 'id = ?', whereArgs: [trashId]);
       if (accountId > 0) {
         await _purgeTrashReferencingAccount(txn, accountId);
+        await _purgeSoftDeletedAccounts(txn, onlyAccountId: accountId);
       }
     });
+  }
+
+  /// يحذف نهائياً الحسابات المحذوفة ناعماً التي لا ترتبط بأي حركات أو سندات نشطة
+  /// حتى لا تبقى في جدول الحسابات أو تتراكم في الإحصائيات والنسخ الاحتياطية.
+  Future<int> _purgeSoftDeletedAccounts(
+    DatabaseExecutor ex, {
+    int? onlyAccountId,
+  }) async {
+    final whereAcc = onlyAccountId != null
+        ? "id = ? AND COALESCE(TRIM(deleted_at), '') <> '' AND LOWER(TRIM(deleted_at)) <> 'null'"
+        : "COALESCE(TRIM(deleted_at), '') <> '' AND LOWER(TRIM(deleted_at)) <> 'null'";
+    final argsAcc = onlyAccountId != null ? <Object?>[onlyAccountId] : null;
+    final candidates = await ex.query(
+      'accounts',
+      columns: ['id'],
+      where: whereAcc,
+      whereArgs: argsAcc,
+    );
+    var purged = 0;
+    for (final c in candidates) {
+      final accId = (c['id'] as num?)?.toInt();
+      if (accId == null || accId <= 0) continue;
+      final activeTx = Sqflite.firstIntValue(await ex.rawQuery(
+            "SELECT COUNT(*) FROM transactions WHERE (account_id = ? OR from_id = ? OR to_id = ?) AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')",
+            [accId, accId, accId],
+          )) ??
+          0;
+      final activeVouchers = Sqflite.firstIntValue(await ex.rawQuery(
+            "SELECT COUNT(*) FROM vouchers WHERE account_id = ? AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')",
+            [accId],
+          )) ??
+          0;
+      if (activeTx > 0 || activeVouchers > 0) continue;
+      await ex.delete(
+        'transactions',
+        where: 'account_id = ? OR from_id = ? OR to_id = ?',
+        whereArgs: [accId, accId, accId],
+      );
+      await ex.delete(
+        'vouchers',
+        where: 'account_id = ?',
+        whereArgs: [accId],
+      );
+      await ex.delete(
+        'reminders',
+        where: 'account_id = ?',
+        whereArgs: [accId],
+      );
+      purged += await ex.delete('accounts', where: 'id = ?', whereArgs: [accId]);
+    }
+    return purged;
   }
 
   /// (تنظيف متتالٍ) يمسح كل حمولات السلة التي تُحيل إلى [accountId] ويعيد
@@ -10006,7 +10065,10 @@ class Repo {
   Future<void> emptyTrash() async {
     await _ensureCan('delete_tx');
     final db = await _db;
-    await db.delete('trash');
+    await db.transaction((txn) async {
+      await txn.delete('trash');
+      await _purgeSoftDeletedAccounts(txn);
+    });
     await logActivity('تفريغ سلة المهملات', 'trash', '');
   }
 
@@ -10730,7 +10792,8 @@ class Repo {
               if (b64 == null || b64.isEmpty) continue;
               final payload = Map<String, Object?>.from(row)
                 ..['thumb_b64'] = b64
-                ..['__qty_changed'] = 0;
+                ..['__qty_changed'] = 0
+                ..['__media_backfill'] = 1;
               await rec.record(
                 entityType: EntityKind.item,
                 entityId: '$id',
@@ -13370,11 +13433,14 @@ class Repo {
         ) ??
         0;
     return {
-      'accounts': await c('accounts', 'archived = 0'),
-      'transactions': await c('transactions'),
-      'vouchers': await c('vouchers'),
+      'accounts': await c('accounts',
+          "archived = 0 AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')"),
+      'transactions': await c('transactions',
+          "(deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')"),
+      'vouchers': await c('vouchers',
+          "(deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')"),
       'items': await c('items',
-          "archived = 0 AND (is_deleted = 0 OR is_deleted IS NULL) AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR TRIM(deleted_at) = 'null')"),
+          "archived = 0 AND (is_deleted = 0 OR is_deleted IS NULL) AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')"),
       'trash': await c('trash'),
     };
   }

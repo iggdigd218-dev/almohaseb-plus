@@ -3567,21 +3567,26 @@ class AccountWorkspace {
                   .trim()
                   .toLowerCase();
 
+          final candProduct =
+              '${v['app_product'] ?? ''}'.trim().toLowerCase();
+          final sameAppProduct = candProduct == 'almohaseb_plus';
           final sameEmail = cleanEmail.isNotEmpty &&
               candEmail.isNotEmpty &&
               candEmail == cleanEmail;
-          final sameEmailAndPhone = sameEmail &&
+          final sameEmailAndPhone = sameAppProduct &&
+              sameEmail &&
               (cleanPhone.isEmpty ||
                   candPhone.isEmpty ||
                   candPhone == cleanPhone);
-          final sameFp = fpHash.isNotEmpty &&
+          final sameFp = sameAppProduct &&
+              fpHash.isNotEmpty &&
               candFp.isNotEmpty &&
               candFp == fpHash.toLowerCase();
           final sameId = candId.toUpperCase() == devId.toUpperCase();
           final bothHaveFp = fpHash.isNotEmpty && candFp.isNotEmpty;
           final differentHardware = bothHaveFp && !sameFp;
 
-          // لا تُدمج أجهزة عتاد مادية مختلفة رغم اشتراكها في البريد/الهاتف: لكل جهاز معرّفه وبادئته ومقعده المستقل.
+          // لا تُدمج أجهزة عتاد مادية مختلفة ولا تطبيقات مستقلة (مثل v2 والبلس): لكل تطبيق وجهاز معرّفه وبادئته ومقعده المستقل.
           final matchesThisPhysicalDevice = sameId ||
               sameFp ||
               (!differentHardware && sameEmailAndPhone);
@@ -3593,7 +3598,8 @@ class AccountWorkspace {
                 matchedRosterEntry = Map<String, dynamic>.from(v);
               }
             } else if (candId.toUpperCase() != matchedDeviceId!.toUpperCase() &&
-                sameFp) {
+                sameFp &&
+                sameAppProduct) {
               duplicateIds.add(candId);
             }
           }
@@ -3735,7 +3741,7 @@ class AccountWorkspace {
           if (fpHash.isNotEmpty) 'fingerprint': fpHash,
           if (fpHash.isNotEmpty) 'hw_fingerprint': fpHash,
           'role': isOwner ? 'owner' : 'member',
-          'user_role': isOwner ? 'admin' : 'member',
+          if (isOwner) 'user_role': 'admin',
           'is_owner': isOwner ? 1 : 0,
           'is_paired': 1,
           'revoked_at': '',

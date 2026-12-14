@@ -736,10 +736,47 @@ class BackupEngine {
       }
 
       // تجريد النسخة الاحتياطية من صور الأصناف لتكون خفيفة وسريعة النقل السحابي والمحلي
+      // وتنظيف الحسابات المحذوفة ناعماً التي لا ترتبط بأي عمليات أو سندات نشطة لمنع عودتها عند الاستعادة
       try {
         final vacDb = await databaseFactory.openDatabase(vacuumDbPath);
         try {
           await vacDb.execute("UPDATE items SET image = '' WHERE COALESCE(image, '') != ''");
+          final delAccRows = await vacDb.query(
+            'accounts',
+            columns: ['id'],
+            where: "COALESCE(TRIM(deleted_at), '') <> '' AND LOWER(TRIM(deleted_at)) <> 'null'",
+          );
+          for (final ar in delAccRows) {
+            final accId = (ar['id'] as num?)?.toInt();
+            if (accId == null || accId <= 0) continue;
+            final activeTx = Sqflite.firstIntValue(await vacDb.rawQuery(
+                  "SELECT COUNT(*) FROM transactions WHERE (account_id = ? OR from_id = ? OR to_id = ?) AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')",
+                  [accId, accId, accId],
+                )) ??
+                0;
+            final activeVouchers = Sqflite.firstIntValue(await vacDb.rawQuery(
+                  "SELECT COUNT(*) FROM vouchers WHERE account_id = ? AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')",
+                  [accId],
+                )) ??
+                0;
+            if (activeTx > 0 || activeVouchers > 0) continue;
+            await vacDb.delete(
+              'transactions',
+              where: 'account_id = ? OR from_id = ? OR to_id = ?',
+              whereArgs: [accId, accId, accId],
+            );
+            await vacDb.delete(
+              'vouchers',
+              where: 'account_id = ?',
+              whereArgs: [accId],
+            );
+            await vacDb.delete(
+              'reminders',
+              where: 'account_id = ?',
+              whereArgs: [accId],
+            );
+            await vacDb.delete('accounts', where: 'id = ?', whereArgs: [accId]);
+          }
           final itemOps = await vacDb.query(
             'operations',
             columns: ['id', 'payload'],

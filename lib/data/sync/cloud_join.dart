@@ -84,6 +84,19 @@ String newPairPin() {
   return List.generate(6, (_) => '${rnd.nextInt(10)}').join();
 }
 
+/// تطبيع رمز دور المستخدم (`UserRole`) القادم من سجل الروستر السحابي:
+/// يمنع تفسير دور عضوية المجموعة (`member` / `owner`) كدور مستخدم افتراضي (`cashier`).
+String normalizeRosterUserRoleCode(Object? raw) {
+  final clean = '${raw ?? ''}'.trim().toLowerCase();
+  if (clean.isEmpty || clean == 'member' || clean == 'owner') {
+    return '';
+  }
+  for (final role in UserRole.values) {
+    if (role.code == clean) return role.code;
+  }
+  return '';
+}
+
 /// بيانات دعوة انضمام سحابية جاهزة للعرض/المشاركة.
 class CloudInviteInfo {
   final String backendUrl;
@@ -2597,7 +2610,7 @@ class CloudJoin {
     }) async {
       final rawUid = r['user_id'];
       final uid = rawUid is int ? rawUid : int.tryParse('${rawUid ?? ''}');
-      final roleCode = '${r['user_role'] ?? ''}'.trim();
+      final roleCode = normalizeRosterUserRoleCode(r['user_role']);
       if (uid == null || roleCode.isEmpty) return;
       if (isOwner && isSelf) return;
       final peerDevId = rosterDeviceId.trim().isNotEmpty
@@ -2662,19 +2675,20 @@ class CloudJoin {
                       ? updMs >= curUpdMs
                       : upd.compareTo(curUpd) >= 0));
           final needsDeviceBind = peerDevId.isNotEmpty && curDevId.isEmpty;
-          if ((updMs > curUpdMs) ||
-              curRole != role.code ||
-              '${existing.first['permissions'] ?? ''}' != permStr ||
-              shouldSyncName ||
-              needsDeviceBind) {
+          final isIncomingRoleFresher =
+              curUpdMs == 0 || updMs == 0 || updMs >= curUpdMs;
+          final roleOrPermsChanged = isIncomingRoleFresher &&
+              (curRole != role.code ||
+                  '${existing.first['permissions'] ?? ''}' != permStr);
+          if (roleOrPermsChanged || shouldSyncName || needsDeviceBind) {
             final patch = <String, Object?>{
-              'role': role.code,
-              'permissions': permStr,
+              if (isIncomingRoleFresher) 'role': role.code,
+              if (isIncomingRoleFresher) 'permissions': permStr,
               if (shouldSyncName) 'name': devName,
               if (needsDeviceBind) 'device_id': peerDevId,
               'active': 1,
               'deleted_at': '',
-              'updated_at': upd,
+              'updated_at': (updMs >= curUpdMs || curUpd.isEmpty) ? upd : curUpd,
             };
             if (isSelf) {
               await db.update('users', {'is_me': 0});
@@ -2685,7 +2699,9 @@ class CloudJoin {
             changed = true;
           }
         } else if (isOwner && !isSelf) {
-          // المدير يستقبل اسم العضو الموحد المحدّث وربط جهازه دون المساس بدوره أو صلاحياته.
+          // تقارب أجهزة المالك المتعددة (مثل البلس وv2): يعتمد التحديث الأحدث زمنياً دون كسر صلاحيات المالك.
+          final curRole = '${existing.first['role'] ?? ''}';
+          final curPerms = '${existing.first['permissions'] ?? ''}';
           final curUpd = '${existing.first['updated_at'] ?? ''}';
           final curDevId = '${existing.first['device_id'] ?? ''}'.trim();
           final curUpdMs = parseSyncMs(curUpd);
@@ -2698,17 +2714,42 @@ class CloudJoin {
                       ? updMs >= curUpdMs
                       : upd.compareTo(curUpd) >= 0));
           final needsDeviceBind = peerDevId.isNotEmpty && curDevId.isEmpty;
-          if (shouldSyncName || needsDeviceBind) {
+          final isStrictlyNewerRole = updMs > 0 &&
+              curUpdMs > 0 &&
+              updMs > curUpdMs &&
+              (curRole != role.code || curPerms != permStr);
+          if (shouldSyncName || needsDeviceBind || isStrictlyNewerRole) {
             await db.update(
               'users',
               {
+                if (isStrictlyNewerRole) 'role': role.code,
+                if (isStrictlyNewerRole) 'permissions': permStr,
                 if (shouldSyncName) 'name': devName,
                 if (needsDeviceBind) 'device_id': peerDevId,
-                'updated_at': upd,
+                'updated_at': (updMs >= curUpdMs || curUpd.isEmpty) ? upd : curUpd,
               },
               where: 'id = ? AND COALESCE(is_me, 0) = 0',
               whereArgs: [uid],
             );
+            if (isStrictlyNewerRole) {
+              final uEm = '${existing.first['email'] ?? ''}'.trim().toLowerCase();
+              final effEm = uEm.isNotEmpty ? uEm : 'user_$uid@local';
+              await repo.upsertUserPermission(
+                email: effEm,
+                role: role.code,
+                userId: uid,
+                canDiscount: permStr.contains('discount') ||
+                    permStr.contains('edit_tx') ||
+                    roleGrantsAdvanced(role),
+                canDeleteTx: permStr.contains('delete_tx'),
+                canViewReports: permStr.contains('view_reports'),
+                canManageItems: permStr.contains('manage_items') ||
+                    permStr.contains('items') ||
+                    permStr.contains('edit_tx') ||
+                    roleGrantsAdvanced(role),
+                sync: false,
+              );
+            }
             changed = true;
           }
         }
@@ -2788,9 +2829,10 @@ class CloudJoin {
                     _isUnpairedValue(ex['is_paired']) ||
                     '${ex['status'] ?? ''}' == 'expelled';
             if (!exExpelled && mInfo != null) {
-              if ('${ex['user_role'] ?? ''}'.trim().isEmpty &&
-                  '${mInfo['role'] ?? ''}'.trim().isNotEmpty) {
-                ex['user_role'] = mInfo['role'];
+              final mRole = normalizeRosterUserRoleCode(mInfo['role']);
+              if (normalizeRosterUserRoleCode(ex['user_role']).isEmpty &&
+                  mRole.isNotEmpty) {
+                ex['user_role'] = mRole;
               }
             }
             merged[devId] = ex;
@@ -2804,13 +2846,20 @@ class CloudJoin {
           final resolvedName =
               '${dMap['name'] ?? dMap['deviceName'] ?? dMap['device_name'] ?? mInfo?['name'] ?? 'جهاز عضو'}'
                   .trim();
-          final roleStr =
-              '${dMap['user_role'] ?? dMap['role'] ?? mInfo?['role'] ?? ''}'
-                  .trim();
+          final rawMemberRole =
+              '${dMap['role'] ?? mInfo?['role'] ?? ''}'.trim().toLowerCase();
           final isDevOwner = dMap['is_owner'] == 1 ||
               dMap['is_owner'] == true ||
               '${dMap['is_owner'] ?? 0}' == '1' ||
-              roleStr == 'owner';
+              rawMemberRole == 'owner';
+          final normRoleStr = [
+            normalizeRosterUserRoleCode(dMap['user_role']),
+            normalizeRosterUserRoleCode(mInfo?['role']),
+            normalizeRosterUserRoleCode(dMap['role']),
+          ].firstWhere(
+            (s) => s.isNotEmpty,
+            orElse: () => isDevOwner ? 'admin' : '',
+          );
           merged[devId] = <String, Object?>{
             'id': devId,
             'device_id': devId,
@@ -2818,8 +2867,7 @@ class CloudJoin {
             'is_paired': 1,
             'is_owner': isDevOwner ? 1 : 0,
             if (isDevOwner) 'role': 'owner',
-            if (roleStr.isNotEmpty)
-              'user_role': roleStr == 'owner' ? 'admin' : roleStr,
+            if (normRoleStr.isNotEmpty) 'user_role': normRoleStr,
             if ('${dMap['email'] ?? ''}'.trim().isNotEmpty)
               'email': dMap['email'],
             if ('${dMap['owner_email'] ?? ''}'.trim().isNotEmpty)
@@ -3290,11 +3338,11 @@ class CloudJoin {
       // الأجهزة شارة الدور الصحيحة فور تغييرها من المدير أو الوكيل.
       final rows = canManage
           ? await db.rawQuery(
-              "SELECT d.*, u.role AS user_role, u.permissions AS user_permissions "
+              "SELECT d.*, u.role AS user_role, u.permissions AS user_permissions, u.updated_at AS user_updated_at "
               "FROM devices d LEFT JOIN users u ON u.id = d.user_id "
               "WHERE COALESCE(d.revoked_at,'') = '' AND COALESCE(d.expelled_at,'') = '' AND d.is_paired = 1")
           : await db.rawQuery(
-              "SELECT d.*, u.role AS user_role, u.permissions AS user_permissions FROM devices d "
+              "SELECT d.*, u.role AS user_role, u.permissions AS user_permissions, u.updated_at AS user_updated_at FROM devices d "
               "LEFT JOIN users u ON u.id = d.user_id "
               "WHERE d.id = ? AND COALESCE(d.revoked_at,'') = '' AND COALESCE(d.expelled_at,'') = '' AND d.is_paired = 1",
               [ourId]);
@@ -3311,8 +3359,9 @@ class CloudJoin {
         if (!canManage && devIdStr == ourId) {
           final effJoinedAtMs =
               joinedAtMs > 0 ? joinedAtMs : parseSyncMs(d['created_at']);
-          // صمام أمان للعضو (Heartbeat Guard): التحقق المباشر من العقدة وشاهدة الطرد
-          // قبل إيقاف المزامنة أو وسم الطرد — يمنع الخروج الجماعي عند غياب عابر في الدمج.
+          // صمام أمان للعضو (Heartbeat Guard): التحقق المباشر من roster و devices وشاهدة الطرد.
+          // إذا غاب العضو مؤقتاً دون شاهدة طرد في /evictions: تُوقَف المزامنة مؤقتاً (revoked_at)
+          // دون وسمه بطرد نهائي (expelled_at / selfRevoked) حتى لا يُحذف أو يُطرَد.
           if (remote != null && remote.isNotEmpty && remoteEntry == null) {
             final hasOwnerInRemote = remote.values.any((v) =>
                 v is Map &&
@@ -3321,11 +3370,18 @@ class CloudJoin {
                     '${v['is_owner'] ?? 0}' == '1'));
             if (hasOwnerInRemote && lastPush.isNotEmpty) {
               Map<String, dynamic>? directRoster;
+              Map<String, dynamic>? directDevice;
               try {
-                directRoster = await _getJson(
-                    '$root/roster/${Uri.encodeComponent(devIdStr)}.json');
+                final checks = await Future.wait<Map<String, dynamic>?>([
+                  _getJson('$root/roster/${Uri.encodeComponent(devIdStr)}.json')
+                      .catchError((_) => null),
+                  _getJson('$root/devices/${Uri.encodeComponent(devIdStr)}.json')
+                      .catchError((_) => null),
+                ]);
+                directRoster = checks[0];
+                directDevice = checks[1];
               } catch (_) {}
-              if (directRoster == null) {
+              if (directRoster == null && directDevice == null) {
                 final nowMs = DateTime.now().millisecondsSinceEpoch;
                 final withinJoinGrace = effJoinedAtMs > 0 &&
                     (nowMs - effJoinedAtMs) < 60000;
@@ -3444,13 +3500,25 @@ class CloudJoin {
             (devIdStr == ourId || isOwner || canManage);
         final updMs = parseSyncMs(upd);
         final lastPushMs = parseSyncMs(lastPush);
+        final localUserUpdMs = parseSyncMs(d['user_updated_at'] ?? d['updated_at']);
+        final remoteUserUpdMs =
+            remoteEntry is Map ? parseSyncMs(remoteEntry['updated_at']) : 0;
+        final remoteHasFresherUserRole = remoteEntry is Map &&
+            normalizeRosterUserRoleCode(remoteEntry['user_role']).isNotEmpty &&
+            remoteUserUpdMs > 0 &&
+            localUserUpdMs > 0 &&
+            remoteUserUpdMs > localUserUpdMs;
+        final roleOrPermsMismatch = remoteEntry is Map &&
+            !remoteHasFresherUserRole &&
+            ('${remoteEntry['user_role'] ?? ''}' != '${d['user_role'] ?? ''}' ||
+                '${remoteEntry['user_permissions'] ?? ''}' !=
+                    '${d['user_permissions'] ?? ''}');
         final missingOrRevokedInCloud = remote == null ||
             remoteEntry is! Map ||
             '${remoteEntry['revoked_at'] ?? ''}'.isNotEmpty ||
             '${remoteEntry['expelled_at'] ?? ''}'.isNotEmpty ||
             _isUnpairedValue(remoteEntry['is_paired']) ||
-            '${remoteEntry['user_role'] ?? ''}' != '${d['user_role'] ?? ''}' ||
-            '${remoteEntry['user_permissions'] ?? ''}' != '${d['user_permissions'] ?? ''}' ||
+            roleOrPermsMismatch ||
             '${remoteEntry['user_id'] ?? ''}' != '${d['user_id'] ?? ''}' ||
             staleCloudOwnerFlag ||
             staleCloudName ||
@@ -3469,7 +3537,7 @@ class CloudJoin {
         if (!isOwner) {
           map['is_owner'] = 0;
         }
-        // إرفاق هوية ودور وصلاحيات المستخدم المعيّن للجهاز من جدول users لضمان وصولها للعضو السحابي
+        // إرفاق هوية ودور وصلاحيات المستخدم المعيّن للجهاز من جدول users ما لم يحمل الروستر دوراً أحدث
         final assignedUid = d['user_id'];
         if (assignedUid != null) {
           try {
@@ -3482,8 +3550,15 @@ class CloudJoin {
             if (uRows.isNotEmpty) {
               final u = uRows.first;
               map['user_id'] = assignedUid;
-              map['user_role'] = u['role'];
-              map['user_permissions'] = u['permissions'];
+              if (remoteHasFresherUserRole) {
+                map['user_role'] = remoteEntry['user_role'];
+                if (remoteEntry['user_permissions'] != null) {
+                  map['user_permissions'] = remoteEntry['user_permissions'];
+                }
+              } else {
+                map['user_role'] = u['role'];
+                map['user_permissions'] = u['permissions'];
+              }
               final uName = '${u['name'] ?? ''}'.trim();
               if (uName.isNotEmpty) {
                 map['name'] = uName;
@@ -3578,6 +3653,9 @@ class CloudJoin {
                   remEmail != selfEmail) {
                 continue;
               }
+              final remProduct =
+                  '${remVal['app_product'] ?? ''}'.trim().toLowerCase();
+              if (remProduct != 'almohaseb_plus') continue;
               final remFp =
                   '${remVal['fingerprint'] ?? remVal['hw_fingerprint'] ?? ''}'
                       .trim();
@@ -5488,6 +5566,7 @@ class CloudJoin {
     final now = DateTime.now().toIso8601String();
     var fixed = 0;
 
+    final coIdsSet = <String>{};
     // تحديث قائمة أجهزة المالك الشريكة المعتمدة أثناء المصالحة
     try {
       final trustedEmail =
@@ -5518,6 +5597,7 @@ class CloudJoin {
         if (match) coIds.add(rId);
       }
       coIds.sort();
+      coIdsSet.addAll(coIds);
       await db.insert(
         'sync_meta',
         {'key': 'coOwnerDeviceIds', 'value': coIds.join(',')},
@@ -5527,7 +5607,7 @@ class CloudJoin {
 
     // ══ (تمكين تعدد أجهزة المالك + منع التخفيض التلقائي إلى وكيل) ══
     // يُحظر تخفيض أي جهاز أو تحويله تلقائياً إلى دور «وكيل» (agent)؛
-    // وإذا كان الجهاز متطابقاً مع حساب المالك الموثق تتطهر أي آثار تخفيض قديمة.
+    // وإذا كان الجهاز متطابقاً مع حساب المالك الموثق تتطهر أي آثار تخفيض قديمة، مع إبقاء أجهزة المالك الشريكة ظاهرة.
     if (isAuthenticatedSameOwner && ourId.isNotEmpty) {
       try {
         await db.delete('sync_meta', where: "key = 'demotedToAgentBy'");
@@ -5548,12 +5628,18 @@ class CloudJoin {
             where: 'id = ?',
             whereArgs: [ourId],
           );
-          await db.update(
-            'devices',
-            {'is_owner': 0, 'updated_at': now},
-            where: 'id != ?',
-            whereArgs: [ourId],
-          );
+          for (final r in rows) {
+            final rid = '${r['id'] ?? ''}'.trim();
+            if (rid.isEmpty || rid == ourId || coIdsSet.contains(rid)) continue;
+            if ((r['is_owner'] as int? ?? 0) == 1) {
+              await db.update(
+                'devices',
+                {'is_owner': 0, 'updated_at': now},
+                where: 'id = ?',
+                whereArgs: [rid],
+              );
+            }
+          }
           fixed++;
         }
       } catch (_) {}
@@ -5582,7 +5668,7 @@ class CloudJoin {
           row['created_at'] = '${cloudDev['created_at'] ?? now}';
           row['updated_at'] = '${cloudDev['updated_at'] ?? now}';
           row['is_paired'] = 1;
-          row['is_owner'] = 0;
+          row['is_owner'] = coIdsSet.contains(rId) ? 1 : 0;
           row['revoked_at'] = '';
           row['expelled_at'] = '';
           await db.insert('devices', row,
@@ -5596,8 +5682,8 @@ class CloudJoin {
     for (final r in rows) {
       final id = '${r['id']}';
       if (id.isEmpty) continue;
-      final isOwner = (r['is_owner'] as int? ?? 0) == 1;
-      if (isOwner || id == ourId) continue; // لا نفصل المدير ولا أنفسنا
+      final isOwner = (r['is_owner'] as int? ?? 0) == 1 || coIdsSet.contains(id);
+      if (isOwner || id == ourId) continue; // لا نفصل المدير أو أجهزته الشريكة ولا أنفسنا
       final entry = roster[id];
       if (entry is Map && active(entry)) {
         final remoteSyncMs = [
@@ -5630,15 +5716,19 @@ class CloudJoin {
         }
         continue;
       }
-      // بلا عضوية سحابية = شبح (أو مفصول من جهاز آخر) ⇒ وسمه مفصولاً.
+      final explicitRemoteRevoke = entry is Map && !active(entry);
       if ('${r['expelled_at'] ?? ''}'.isEmpty ||
           (r['is_paired'] as int? ?? 0) == 1) {
+        final isExp = explicitRemoteRevoke
+            ? ('${entry['expelled_at'] ?? ''}'.isNotEmpty ||
+                '${entry['status'] ?? ''}' == 'expelled')
+            : true;
         await db.update(
           'devices',
           {
             'is_paired': 0,
             'revoked_at': now,
-            'expelled_at': now,
+            if (isExp) 'expelled_at': now,
             'updated_at': now,
           },
           where: 'id = ?',

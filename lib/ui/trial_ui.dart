@@ -1898,8 +1898,8 @@ class SeatUsageBadge extends ConsumerWidget {
     final color = full ? const Color(0xFFDC2626) : const Color(0xFF0EA5E9);
     return Tooltip(
       message: full
-          ? 'استُنفدت مقاعد الباقة — رقِّ الاشتراك لإضافة أجهزة'
-          : 'الأجهزة المتصلة من أصل الحد الأقصى للباقة',
+          ? 'استُنفدت مقاعد الباقة (المالك والأعضاء) — رقِّ الاشتراك لإضافة أجهزة'
+          : 'إجمالي الأجهزة النشطة في المجموعة (المالك والأعضاء) من الحد الأقصى للباقة',
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
         decoration: BoxDecoration(

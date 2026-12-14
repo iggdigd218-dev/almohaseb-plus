@@ -143,7 +143,7 @@ class SyncEngine {
         : switch (role) {
             'admin' || 'manager' => 'المدير',
             'agent' => 'الشريك / الوكيل',
-            'accountant' => 'الكاشير',
+            'accountant' || 'cashier' => 'الكاشير',
             'dataentry' => 'مدخل البيانات',
             _ => '',
           };
@@ -612,11 +612,16 @@ class SyncEngine {
         return;
       }
       final me = await repo.deviceAssignedUser();
+      final sortedPerms = me == null
+          ? const <String>[]
+          : (me.permissions.entries
+              .where((e) => e.value)
+              .map((e) => e.key)
+              .toList()
+            ..sort());
       final sig = me == null
           ? ''
-          : '${me.role.code}|'
-              '${me.permissions.entries.where((e) => e.value).map((e) => e.key).join(',')}|'
-              '${me.active}';
+          : '${me.role.code}|${sortedPerms.join(',')}|${me.active}';
       if (_memberPermsSig == null) {
         _memberPermsSig = sig; // خط أساس عند الإقلاع — لا إخطار بأثر رجعي.
       } else if (sig != _memberPermsSig && sig.isNotEmpty) {
