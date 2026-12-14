@@ -265,15 +265,20 @@ class CloudControlService {
                 '${v['phone'] ?? v['phone_number'] ?? ''}'
                     .replaceAll(RegExp(r'[^0-9]'), '');
 
+            final candProduct =
+                '${v['app_product'] ?? ''}'.trim().toLowerCase();
+            final sameProduct = candProduct == 'almohaseb_plus';
             final hasDifferentFp = fpHash.isNotEmpty &&
                 candFp.isNotEmpty &&
                 candFp.toLowerCase() != fpHash.toLowerCase();
-            final sameEmailAndPhone = !hasDifferentFp &&
+            final sameEmailAndPhone = sameProduct &&
+                !hasDifferentFp &&
                 memberEmail.isNotEmpty &&
                 candEmail == memberEmail &&
                 memberPhone.isNotEmpty &&
                 candPhone == memberPhone;
-            final sameFp = fpHash.isNotEmpty &&
+            final sameFp = sameProduct &&
+                fpHash.isNotEmpty &&
                 candFp.isNotEmpty &&
                 candFp.toLowerCase() == fpHash.toLowerCase();
             final sameId = candId.toUpperCase() == devId.toUpperCase();
@@ -284,6 +289,7 @@ class CloudControlService {
                 canonicalId = candId;
               } else if (isOwnerRole &&
                   !candIsOwner &&
+                  sameProduct &&
                   candId.toUpperCase() != canonicalId!.toUpperCase() &&
                   sameFp &&
                   candId.toUpperCase() != devId.toUpperCase()) {
@@ -330,8 +336,14 @@ class CloudControlService {
             (featMap is Map &&
                 (featMap['allow_cloud_media_sync'] == true ||
                     featMap['cloud_media_sync'] == true));
+        final prevAllowMedia =
+            (await repo.getSetting('allow_cloud_media_sync')) == '1';
         await repo.setSetting('allow_cloud_media_sync', allowMedia ? '1' : '0');
-        unawaited(repo.backfillCloudMediaIfNeeded());
+        unawaited(
+          repo.backfillCloudMediaIfNeeded(
+            forceItems: allowMedia && !prevAllowMedia,
+          ),
+        );
 
         // التحقق من فك ارتباط الجهاز (Unlink Device) للمدير فقط
         final isOwner = await repo.isWorkspaceOwner();

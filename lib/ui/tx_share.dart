@@ -24,6 +24,27 @@ import 'widgets.dart';
 enum TxShareOutcome { skipped, opened, failed }
 
 class TxShare {
+  /// يتحقق هل المسار يعود لصورة إيصال مولّدة آلياً أم لصورة إثبات/مرفق التقطها المستخدم.
+  static bool isGeneratedReceiptPath(String rawPath) {
+    final norm = rawPath.trim().replaceAll('\\', '/').toLowerCase();
+    if (norm.isEmpty) return false;
+    final fileName = norm.split('/').last;
+    return norm.contains('/receipts/') || fileName.startsWith('receipt-');
+  }
+
+  /// يعيد المسار المطلق الفعلي لصورة الإثبات المرفقة بالعملية إن وُجدت على القرص.
+  static String resolveAttachedProofPhotoPath(Tx tx) {
+    for (final raw in [tx.image, tx.attachment]) {
+      final clean = raw.trim();
+      if (clean.isEmpty || isGeneratedReceiptPath(clean)) continue;
+      final abs = MediaPaths.toAbsolute(clean);
+      if (abs.isNotEmpty && File(abs).existsSync()) {
+        return abs;
+      }
+    }
+    return '';
+  }
+
   /// يولّد صورة الإيصال محلياً (للقراءة فقط) دون أي تعديل على سجل العملية
   /// في قاعدة البيانات أو تسجيل أي عملية مزامنة.
   static Future<String> renderReceiptFile({
@@ -283,6 +304,7 @@ class TxShare {
     WidgetRef ref, {
     required Tx tx,
     Account? account,
+    String? overrideImagePath,
   }) async {
     final repo = _repoOf(context, ref);
     final acc = account ??
@@ -290,14 +312,19 @@ class TxShare {
     final phone = _phoneOf(acc, 'whatsapp');
 
     if (context.mounted) {
-      showSnack(context, 'جارٍ تجهيز صورة السند عالية الدقة للمشاركة…');
+      showSnack(context, 'جارٍ تجهيز صورة السند للمشاركة…');
     }
 
     late final String text;
     late final String path;
     try {
       text = await caption(repo: repo, tx: tx, account: acc);
-      path = await renderReceiptFile(repo: repo, tx: tx, account: acc);
+      final override = (overrideImagePath ?? '').trim();
+      if (override.isNotEmpty && File(override).existsSync()) {
+        path = override;
+      } else {
+        path = await renderReceiptFile(repo: repo, tx: tx, account: acc);
+      }
     } catch (e) {
       if (context.mounted) {
         showSnack(context, 'تعذّر تجهيز بيانات المشاركة: $e', error: true);
@@ -453,7 +480,10 @@ class TxShare {
     // === فرع واتساب ===
     String path;
     try {
-      if (needsFreshReceipt) {
+      final attachedPath = resolveAttachedProofPhotoPath(tx);
+      if (attachedPath.isNotEmpty) {
+        path = attachedPath;
+      } else if (needsFreshReceipt) {
         path = await renderReceiptFile(repo: repo, tx: tx, account: acc);
       } else if (tx.image.isNotEmpty && MediaPaths.exists(tx.image)) {
         path = MediaPaths.toAbsolute(tx.image);
@@ -699,7 +729,7 @@ class _TxSuccessDialogState extends ConsumerState<_TxSuccessDialog> {
   }
 }
 
-/// معاينة صورة الإيصال مع أزرار الإرسال وإعادة التوليد.
+/// معاينة الصورة المرفقة أو صورة الإيصال مع أزرار الإرسال والتبديل.
 Future<void> showReceiptPreview(
   BuildContext context,
   WidgetRef ref, {
@@ -710,7 +740,9 @@ Future<void> showReceiptPreview(
   final repo = TxShare._repoOf(context, ref);
   final acc = account ??
       (tx.accountId == null ? null : await repo.account(tx.accountId!));
-  var path = MediaPaths.toAbsolute(tx.image);
+  final attachedPhotoPath = TxShare.resolveAttachedProofPhotoPath(tx);
+  final hasAttachedPhoto = attachedPhotoPath.isNotEmpty;
+  var path = hasAttachedPhoto ? attachedPhotoPath : MediaPaths.toAbsolute(tx.image);
   final itemLines = tx.id == null
       ? const <InvoiceLine>[]
       : await repo.transactionItems(tx.id!);
@@ -723,9 +755,9 @@ Future<void> showReceiptPreview(
   final needsFreshReceipt =
       tx.type == OpType.debit || itemLines.isNotEmpty || hasLogo;
   try {
-    // وضع القراءة فقط: نعرض الصورة الموجودة أو نرسم نسخة معاينة مؤقتة
-    // دون أي تعديل على سجل العملية في قاعدة البيانات أو إطلاق تحديث للسحابة.
-    if (path.isEmpty || !File(path).existsSync() || needsFreshReceipt) {
+    // إذا أرفق المستخدم صورة إثبات فعلية (من الكاميرا أو المعرض) نعرضها أولاً ولا نطمسها بالإيصال المولّد.
+    if (!hasAttachedPhoto &&
+        (path.isEmpty || !File(path).existsSync() || needsFreshReceipt)) {
       path = await TxShare.renderReceiptFile(repo: repo, tx: tx, account: acc);
     }
   } catch (e) {
@@ -737,6 +769,7 @@ Future<void> showReceiptPreview(
   if (!context.mounted) return;
 
   var currentPath = path;
+  var showingAttachedPhoto = hasAttachedPhoto;
   var regenerating = false;
 
   await showModalBottomSheet<void>(
@@ -756,7 +789,9 @@ Future<void> showReceiptPreview(
                     Icon(Icons.image_outlined, color: AppColors.primaryOf(ctx)),
                     const SizedBox(width: 8),
                     Text(
-                      'إيصال العملية',
+                      showingAttachedPhoto
+                          ? 'الصورة المرفقة بالعملية'
+                          : 'إيصال العملية',
                       style: Theme.of(ctx).textTheme.titleMedium,
                     ),
                     const Spacer(),
@@ -792,6 +827,44 @@ Future<void> showReceiptPreview(
                           onPressed: regenerating
                               ? null
                               : () async {
+                                  if (hasAttachedPhoto) {
+                                    if (showingAttachedPhoto) {
+                                      setSheetState(() => regenerating = true);
+                                      try {
+                                        final receiptPath =
+                                            await TxShare.renderReceiptFile(
+                                          repo: repo,
+                                          tx: tx,
+                                          account: acc,
+                                        );
+                                        if (ctx.mounted) {
+                                          setSheetState(() {
+                                            currentPath = receiptPath;
+                                            showingAttachedPhoto = false;
+                                            regenerating = false;
+                                          });
+                                        }
+                                      } catch (e) {
+                                        if (ctx.mounted) {
+                                          setSheetState(
+                                              () => regenerating = false);
+                                        }
+                                        if (context.mounted) {
+                                          showSnack(
+                                            context,
+                                            'تعذّر تجهيز الإيصال الرقمي: $e',
+                                            error: true,
+                                          );
+                                        }
+                                      }
+                                    } else {
+                                      setSheetState(() {
+                                        currentPath = attachedPhotoPath;
+                                        showingAttachedPhoto = true;
+                                      });
+                                    }
+                                    return;
+                                  }
                                   setSheetState(() => regenerating = true);
                                   try {
                                     final canPersist = !repo.isVisitMode &&
@@ -838,9 +911,21 @@ Future<void> showReceiptPreview(
                                   height: 16,
                                   child: CircularProgressIndicator(strokeWidth: 2),
                                 )
-                              : const Icon(Icons.refresh),
+                              : Icon(
+                                  hasAttachedPhoto
+                                      ? (showingAttachedPhoto
+                                          ? Icons.receipt_long_outlined
+                                          : Icons.photo_outlined)
+                                      : Icons.refresh,
+                                ),
                           label: Text(
-                            regenerating ? 'جارٍ التوليد…' : 'إعادة التوليد',
+                            regenerating
+                                ? 'جارٍ التوليد…'
+                                : (hasAttachedPhoto
+                                    ? (showingAttachedPhoto
+                                        ? 'عرض الإيصال الرقمي'
+                                        : 'الصورة المرفقة')
+                                    : 'إعادة التوليد'),
                           ),
                         ),
                       ),
@@ -855,6 +940,7 @@ Future<void> showReceiptPreview(
                                     sheetRef,
                                     tx: tx.copyWith(image: currentPath),
                                     account: acc,
+                                    overrideImagePath: currentPath,
                                   );
                                   if (ctx.mounted) {
                                     Navigator.pop(ctx);

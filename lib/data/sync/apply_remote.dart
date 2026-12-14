@@ -955,7 +955,15 @@ extension ApplyRemoteOp on Repo {
       localVersion: localLatest?.version ?? 0,
       localLatest: localLatest,
     );
-    if (!shouldApply) return false;
+    if (!shouldApply) {
+      if (existing.isEmpty &&
+          op.opType == OpKind.delete_ &&
+          (localLatest == null ||
+              op.timestamp.compareTo(localLatest.timestamp) >= 0)) {
+        await _insertStoredOperation(txn, op);
+      }
+      return false;
+    }
 
     if (table == 'items' &&
         existing.isNotEmpty &&
@@ -998,6 +1006,38 @@ extension ApplyRemoteOp on Repo {
                 (localLatest == null &&
                     incomingEffMs > 0 &&
                     incomingEffMs < existingRowMs))) {
+          if (op.payload['__media_backfill'] == 1 ||
+              op.payload['__media_backfill'] == true) {
+            final tb = op.payload['thumb_b64'];
+            if (tb is String && tb.trim().isNotEmpty) {
+              var localAllowMedia = false;
+              try {
+                final amRows = await txn.query(
+                  'settings',
+                  columns: ['value'],
+                  where: "key = 'allow_cloud_media_sync'",
+                  limit: 1,
+                );
+                localAllowMedia = amRows.isNotEmpty &&
+                    '${amRows.first['value'] ?? ''}'.trim() == '1';
+              } catch (_) {}
+              final allowMediaSync = localAllowMedia ||
+                  SubscriptionGuard.lastState.features.allowCloudMediaSync;
+              if (allowMediaSync) {
+                final localImg = await MediaPaths.materializeThumbBase64(tb);
+                if (localImg.isNotEmpty) {
+                  await txn.update(
+                    'items',
+                    {'image': localImg},
+                    where: 'id = ?',
+                    whereArgs: [existingRow['id']],
+                  );
+                  await _insertStoredOperation(txn, op);
+                  return true;
+                }
+              }
+            }
+          }
           return false;
         }
       }
@@ -2318,6 +2358,57 @@ extension ApplyRemoteOp on Repo {
     return true;
   }
 
+  static bool _isItemMediaOnlyUpdate(
+    SyncOperation op,
+    Map<String, Object?> row,
+    List<Map<String, Object?>> existing,
+  ) {
+    if (op.entityType != EntityKind.item || op.opType != OpKind.update) {
+      return false;
+    }
+    if (op.payload['__media_backfill'] == 1 ||
+        op.payload['__media_backfill'] == true) {
+      return true;
+    }
+    if (existing.isEmpty) return false;
+    final hasMediaTouch = row.containsKey('image') ||
+        (op.payload['thumb_b64'] is String &&
+            (op.payload['thumb_b64'] as String).trim().isNotEmpty) ||
+        op.payload['image_cleared'] == 1;
+    if (!hasMediaTouch) return false;
+    final prev = existing.first;
+    const protectedCols = <String>[
+      'name',
+      'barcode',
+      'unit',
+      'buy_price',
+      'sell_price',
+      'wholesale_price',
+      'quantity',
+      'min_quantity',
+      'category_id',
+      'section_id',
+      'archived',
+      'is_active',
+      'is_deleted',
+      'deleted_at',
+    ];
+    for (final col in protectedCols) {
+      if (!row.containsKey(col)) continue;
+      final a = row[col];
+      final b = prev[col];
+      if (a == null && b == null) continue;
+      if (a is num && b is num) {
+        if ((a.toDouble() - b.toDouble()).abs() > 1e-6) return false;
+        continue;
+      }
+      if ('${a ?? ''}'.trim() != '${b ?? ''}'.trim()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /// إشعارات تفاضلية حسب الدور ومسؤولية الجهاز:
   /// - تقمع العمليات التاريخية أثناء الانضمام أو التأسيس لمنع طوفان الإشعارات.
   /// - المدير يرى كافة عمليات الأجهزة (ودفع خارجي للعمليات المهمة أو كلها حسب إعداد «notify.ownerAllPeerOps»).
@@ -2473,9 +2564,9 @@ extension ApplyRemoteOp on Repo {
         return;
       }
 
-      // استثناء تحديث/توليد صورة الإيصال من إشعارات «تعديل بيانات العملية المالية»
-      // حتى لا يصل للمدير تنبيه كاذب عند معاينة أو إعادة توليد صورة الإيصال فقط.
-      if (_isReceiptImageOnlyTxUpdate(op, row, existing)) {
+      // استثناء تحديث/توليد صورة الإيصال وتحديث صور الأصناف الخلفي من الإشعارات الكاذبة.
+      if (_isReceiptImageOnlyTxUpdate(op, row, existing) ||
+          _isItemMediaOnlyUpdate(op, row, existing)) {
         return;
       }
 

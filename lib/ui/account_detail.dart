@@ -2052,19 +2052,22 @@ class _TxTile extends ConsumerWidget {
                 ),
                 onTap: () => Navigator.pop(sheetCtx, 'share'),
               ),
-              if (ref.read(restaurantAccountingModeProvider))
-                ListTile(
-                  leading: const Icon(Icons.image_outlined),
-                  title: Text(
-                    sheetCtx.tr('معاينة صورة السند'),
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+              ListTile(
+                leading: const Icon(Icons.image_outlined),
+                title: Text(
+                  sheetCtx.tr(
+                    tx.image.trim().isNotEmpty || tx.attachment.trim().isNotEmpty
+                        ? 'معاينة الصورة المرفقة / السند'
+                        : 'معاينة صورة السند',
                   ),
-                  subtitle: Text(
-                    sheetCtx.tr('معاينة سند العملية وإعادة توليده أو مشاركته'),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  onTap: () => Navigator.pop(sheetCtx, 'image'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
+                subtitle: Text(
+                  sheetCtx.tr('معاينة الصورة المرفقة أو سند العملية ومشاركتها'),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                onTap: () => Navigator.pop(sheetCtx, 'image'),
+              ),
               ListTile(
                 leading: const Icon(Icons.print_outlined),
                 title: Text(
@@ -2306,7 +2309,7 @@ class _TxTile extends ConsumerWidget {
                   ),
                 ),
               ),
-              // 3) العمود الثالث (يسار الوسط): التفاصيل مع التفاف النص تلقائياً
+              // 3) العمود الثالث (يسار الوسط): التفاصيل مع التفاف النص تلقائياً وأيقونة المرفق
               Expanded(
                 flex: 26,
                 child: Center(
@@ -2315,16 +2318,53 @@ class _TxTile extends ConsumerWidget {
                       horizontal: 4,
                       vertical: 4,
                     ),
-                    child: Text(
-                      detailsText,
-                      textAlign: TextAlign.center,
-                      softWrap: true,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.3,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textOf(context),
-                      ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          detailsText,
+                          textAlign: TextAlign.center,
+                          softWrap: true,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            height: 1.3,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textOf(context),
+                          ),
+                        ),
+                        if (tx.image.trim().isNotEmpty ||
+                            tx.attachment.trim().isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          GestureDetector(
+                            onTap: () => showReceiptPreview(
+                              context,
+                              ref,
+                              tx: tx,
+                              account: account,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.photo_camera_back_outlined,
+                                  size: 13,
+                                  color: AppColors.primaryOf(context),
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  context.tr('صورة مرفقة'),
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.primaryOf(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ),

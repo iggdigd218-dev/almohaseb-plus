@@ -280,7 +280,7 @@ class SyncQueueOps {
         "WHERE q.status = ? AND (q.next_try_at = '' OR q.next_try_at <= ?)"
         '$targetSql '
         'AND COALESCE(o.is_synced, o.synced, 0) = 0 '
-        'ORDER BY q.attempts ASC, q.created_at ASC '
+        'ORDER BY COALESCE(o.timestamp, q.created_at) ASC, q.created_at ASC, q.id ASC '
         'LIMIT $limit',
         sqlArgs,
       );
@@ -300,7 +300,7 @@ class SyncQueueOps {
         'sync_queue',
         where: where.toString(),
         whereArgs: args,
-        orderBy: 'attempts ASC, created_at ASC',
+        orderBy: 'created_at ASC, id ASC',
         limit: limit,
       );
     }

@@ -690,6 +690,13 @@ class SnapshotApply {
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
       }
+      if (allowMediaSync) {
+        await txn.insert(
+          'settings',
+          {'key': 'allow_cloud_media_sync', 'value': '1'},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
       final orgSettings = snap['orgSettings'];
       if (orgSettings is Map) {
         for (final e in orgSettings.entries) {

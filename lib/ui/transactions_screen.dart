@@ -783,6 +783,28 @@ class _TxCard extends ConsumerWidget {
                             ),
                           ),
                         ),
+                        if (tx.image.trim().isNotEmpty ||
+                            tx.attachment.trim().isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          InkWell(
+                            onTap: () => showReceiptPreview(
+                              context,
+                              ref,
+                              tx: tx,
+                              account: account,
+                            ),
+                            borderRadius: BorderRadius.circular(8),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 3, vertical: 2),
+                              child: Icon(
+                                Icons.photo_outlined,
+                                size: 16,
+                                color: AppColors.primaryOf(context),
+                              ),
+                            ),
+                          ),
+                        ],
                         const SizedBox(width: 6),
                         _buildCompactSyncBadge(context, ref),
                       ],
@@ -1184,13 +1206,16 @@ class _TxCard extends ConsumerWidget {
               subtitle: const Text('يفتح محادثة العميل بالصورة والنص'),
               onTap: () => Navigator.pop(context, 'send'),
             ),
-            if (ref.read(restaurantAccountingModeProvider))
-              ListTile(
-                leading: const Icon(Icons.image_outlined),
-                title: const Text('صورة الإيصال'),
-                subtitle: const Text('معاينة الإيصال'),
-                onTap: () => Navigator.pop(context, 'image'),
+            ListTile(
+              leading: const Icon(Icons.image_outlined),
+              title: Text(
+                tx.image.trim().isNotEmpty || tx.attachment.trim().isNotEmpty
+                    ? 'معاينة الصورة المرفقة / الإيصال'
+                    : 'صورة الإيصال',
               ),
+              subtitle: const Text('معاينة الصورة المرفقة أو الإيصال'),
+              onTap: () => Navigator.pop(context, 'image'),
+            ),
             if (canDeleteTx)
               ListTile(
                 leading: Icon(
@@ -1790,15 +1815,19 @@ Future<void> showTxDetails(
                         size: 17, color: AppColors.greenOf(context)),
                     label: const Text('مشاركة واتساب'),
                   ),
-                  if (ref.read(restaurantAccountingModeProvider))
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        Navigator.pop(ctx);
-                        await showReceiptPreview(context, ref, tx: tx);
-                      },
-                      icon: const Icon(Icons.image_outlined, size: 17),
-                      label: const Text('عرض الإيصال كصورة'),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      await showReceiptPreview(context, ref, tx: tx);
+                    },
+                    icon: const Icon(Icons.image_outlined, size: 17),
+                    label: Text(
+                      tx.image.trim().isNotEmpty ||
+                              tx.attachment.trim().isNotEmpty
+                          ? 'عرض الصورة / الإيصال'
+                          : 'عرض الإيصال كصورة',
                     ),
+                  ),
                 ],
               ),
               const SizedBox(height: 8),

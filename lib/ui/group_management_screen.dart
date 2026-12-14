@@ -564,6 +564,18 @@ class _DevicesTabState extends ConsumerState<_DevicesTab> {
                       ),
                     ],
                   ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      context.tr(
+                        'العداد العلوي يشمل جميع أجهزة المنشأة النشطة (المالك وأجهزته المرتبطة + الأعضاء)',
+                      ),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.text3Of(context),
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 8),
 
                   if (memberDevices.isEmpty)

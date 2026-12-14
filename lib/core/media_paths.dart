@@ -396,7 +396,7 @@ class MediaPaths {
         return b64;
       }
       // إن تجاوزت الصورة الخام 3MB ثنائياً، نعيد ترميزها دون تشويه بأعلى حد آمن للنقل
-      for (final dim in const <int>[1024, 720, 480]) {
+      for (final dim in const <int>[1024, 720, 480, 320, 240, 160]) {
         final resized = await compressThumbnailBytes(
           raw,
           targetSize: dim,
@@ -405,6 +405,17 @@ class MediaPaths {
         final fb64 = base64Encode(resized);
         if (fb64.length <= kMaxSyncedRawItemImageBase64Chars) {
           return fb64;
+        }
+      }
+      final emergency = await _resizeAndQuantizePng(
+        raw,
+        maxDimension: 180,
+        quantMask: 0xF0,
+      );
+      if (emergency != null && emergency.isNotEmpty) {
+        final eb64 = base64Encode(emergency);
+        if (eb64.length <= kMaxSyncedRawItemImageBase64Chars) {
+          return eb64;
         }
       }
     } catch (_) {}

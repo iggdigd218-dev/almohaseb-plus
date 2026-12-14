@@ -385,9 +385,10 @@ class CloudFirebaseTransport implements SyncTransport {
     final auth =
         token == null ? null : 'auth=${Uri.encodeQueryComponent(token)}';
     final targetUri = auth == null ? uri : uri.replace(query: auth);
+    final putTimeout = Duration(seconds: body.length > 200000 ? 45 : 15);
     var res = await http
         .put(targetUri, body: body, headers: _authHeaders)
-        .timeout(const Duration(seconds: 10));
+        .timeout(putTimeout);
     if ((res.statusCode == 401 || res.statusCode == 403) && token != null) {
       // (المرحلة 2) إعادة المحاولة **بلا مصادقة** أُلغيت نهائياً: القواعد
       // تشترط `auth != null`، والطلب العاري كان يخفي غياب الهوية فقط
@@ -400,7 +401,7 @@ class CloudFirebaseTransport implements SyncTransport {
               body: body,
               headers: _authHeaders,
             )
-            .timeout(const Duration(seconds: 10));
+            .timeout(putTimeout);
       }
     }
     if (res.statusCode == 401 || res.statusCode == 403) {
@@ -1013,31 +1014,29 @@ class CloudFirebaseTransport implements SyncTransport {
             continue;
           }
 
-          final roleCode = '${op.payload['role'] ?? ''}';
+          final roleCode = '${op.payload['role'] ?? ''}'.trim();
           final opUid = int.tryParse(op.entityId);
-          if (opUid != null) {
-            await db.update('users', {'is_me': 0});
-            await db.update('users', {
-              'is_me': 1,
-              'role': roleCode,
-              'active': 1,
-            }, where: 'id = ?', whereArgs: [opUid]);
+          if (opUid != null && roleCode.isNotEmpty && roleCode != 'member') {
+            final devRows = await db.query(
+              'devices',
+              columns: ['user_id'],
+              where: 'id = ?',
+              whereArgs: [ourId],
+              limit: 1,
+            );
+            final assignedUid = devRows.isNotEmpty
+                ? (devRows.first['user_id'] as num?)?.toInt()
+                : null;
+            if (assignedUid == null || assignedUid == opUid) {
+              await db.update('users', {'is_me': 0});
+              await db.update('users', {
+                'is_me': 1,
+                'role': roleCode,
+                'active': 1,
+              }, where: 'id = ?', whereArgs: [opUid]);
+            }
           }
-
-          final roleLabel = switch (roleCode) {
-            'admin' => 'المدير',
-            'agent' => 'وكيل المدير',
-            'accountant' => 'محاسب',
-            'dataentry' => 'مدخل بيانات',
-            'viewer' => 'عرض فقط',
-            _ => roleCode,
-          };
-          ChatHooks.onMemberNotice?.call(
-            'تحدّثت صلاحياتك',
-            roleLabel.isEmpty
-                ? 'قام المدير بتحديث صلاحيات حسابك — سرى التغيير فوراً.'
-                : 'دورك الآن: $roleLabel — سرى التغيير فوراً على هذا الجهاز.',
-          );
+          // الإخطار يتم حصراً عبر SyncEngine._checkMemberPermissions لتوحيد الإشعار ومنع التكرار.
         } catch (_) {}
       }
       roleOps.clear();
