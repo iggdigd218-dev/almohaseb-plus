@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nexora_app/core/accounting.dart';
 import 'package:nexora_app/core/cloud_config.dart';
 import 'package:nexora_app/core/database.dart';
 import 'package:nexora_app/core/media_paths.dart';
@@ -74,8 +75,8 @@ void main() {
     final (db, _, tmp) = await openTestDb('queue_order');
     try {
       final queue = SyncQueueOps(db);
-      final tCreate = '2026-12-14T10:00:00.000Z';
-      final tDelete = '2026-12-14T10:01:00.000Z';
+      const tCreate = '2026-12-14T10:00:00.000Z';
+      const tDelete = '2026-12-14T10:01:00.000Z';
 
       await db.insert('operations', {
         'id': 'op-create-1',
