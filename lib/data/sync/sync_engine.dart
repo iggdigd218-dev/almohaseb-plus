@@ -143,8 +143,7 @@ class SyncEngine {
         : switch (role) {
             'admin' || 'manager' => 'المدير',
             'agent' => 'الشريك / الوكيل',
-            'accountant' => 'المحاسب',
-            'cashier' => 'الكاشير',
+            'accountant' || 'cashier' => 'الكاشير',
             'dataentry' => 'مدخل البيانات',
             _ => '',
           };

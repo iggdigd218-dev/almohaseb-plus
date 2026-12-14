@@ -3359,9 +3359,9 @@ class CloudJoin {
         if (!canManage && devIdStr == ourId) {
           final effJoinedAtMs =
               joinedAtMs > 0 ? joinedAtMs : parseSyncMs(d['created_at']);
-          final missKey = 'roster_miss_count:$workspaceId';
-          // صمام أمان للعضو (Heartbeat Guard): التحقق المباشر من roster و devices وشاهدة الطرد
-          // مع اشتراط تكرار الغياب (2+ مرات) أو وجود طرد صريح قبل فك الاقتران — يمنع الطرد الوهمي.
+          // صمام أمان للعضو (Heartbeat Guard): التحقق المباشر من roster و devices وشاهدة الطرد.
+          // إذا غاب العضو مؤقتاً دون شاهدة طرد في /evictions: تُوقَف المزامنة مؤقتاً (revoked_at)
+          // دون وسمه بطرد نهائي (expelled_at / selfRevoked) حتى لا يُحذف أو يُطرَد.
           if (remote != null && remote.isNotEmpty && remoteEntry == null) {
             final hasOwnerInRemote = remote.values.any((v) =>
                 v is Map &&
@@ -3397,30 +3397,6 @@ class CloudJoin {
                       (effJoinedAtMs == 0 ||
                           evDirectMs == 0 ||
                           evDirectMs > effJoinedAtMs + 5000);
-                  var missCount = 0;
-                  try {
-                    final mRows = await db.query(
-                      'sync_meta',
-                      columns: ['value'],
-                      where: 'key = ?',
-                      whereArgs: [missKey],
-                      limit: 1,
-                    );
-                    missCount = mRows.isNotEmpty
-                        ? (int.tryParse('${mRows.first['value'] ?? '0'}') ?? 0)
-                        : 0;
-                  } catch (_) {}
-                  missCount++;
-                  try {
-                    await db.insert(
-                      'sync_meta',
-                      {'key': missKey, 'value': '$missCount'},
-                      conflictAlgorithm: ConflictAlgorithm.replace,
-                    );
-                  } catch (_) {}
-                  if (!hasFreshEviction && missCount < 2) {
-                    continue;
-                  }
                   final nowIso = DateTime.now().toIso8601String();
                   try {
                     await db.update(
@@ -3445,18 +3421,8 @@ class CloudJoin {
                   } catch (_) {}
                   continue;
                 }
-              } else {
-                try {
-                  await db.delete('sync_meta',
-                      where: 'key = ?', whereArgs: [missKey]);
-                } catch (_) {}
               }
             }
-          } else if (remoteEntry != null) {
-            try {
-              await db.delete('sync_meta',
-                  where: 'key = ?', whereArgs: [missKey]);
-            } catch (_) {}
           }
           if (remoteEntry is Map &&
               ('${remoteEntry['revoked_at'] ?? ''}'.trim().isNotEmpty ||
@@ -5719,11 +5685,7 @@ class CloudJoin {
       final isOwner = (r['is_owner'] as int? ?? 0) == 1 || coIdsSet.contains(id);
       if (isOwner || id == ourId) continue; // لا نفصل المدير أو أجهزته الشريكة ولا أنفسنا
       final entry = roster[id];
-      final missKey = 'reconcile_miss:$workspaceId:$id';
       if (entry is Map && active(entry)) {
-        try {
-          await db.delete('sync_meta', where: 'key = ?', whereArgs: [missKey]);
-        } catch (_) {}
         final remoteSyncMs = [
           parseSyncMs(entry['last_synced_time']),
           parseSyncMs(entry['last_sync_at']),
@@ -5754,40 +5716,7 @@ class CloudJoin {
         }
         continue;
       }
-      // إذا كان العضو موسوماً بالطرد أو الإلغاء صراحةً أو وُجد له سجل طرد سحابي -> نُثبت الفصل فوراً.
-      // أما عند غيابه العابر عن السحابة بدون سجل طرد (مثل الكتابة المتوازية لتطبيقين)، ننتظر 3 دورات متتالية.
       final explicitRemoteRevoke = entry is Map && !active(entry);
-      Map<String, dynamic>? evRec;
-      if (!explicitRemoteRevoke) {
-        try {
-          evRec = await _getJson(
-              '$root/evictions/${Uri.encodeComponent(id)}.json');
-        } catch (_) {}
-      }
-      if (!explicitRemoteRevoke && evRec == null) {
-        var misses = 0;
-        try {
-          final mRows = await db.query(
-            'sync_meta',
-            columns: ['value'],
-            where: 'key = ?',
-            whereArgs: [missKey],
-            limit: 1,
-          );
-          misses = mRows.isNotEmpty
-              ? (int.tryParse('${mRows.first['value'] ?? '0'}') ?? 0)
-              : 0;
-        } catch (_) {}
-        misses++;
-        try {
-          await db.insert(
-            'sync_meta',
-            {'key': missKey, 'value': '$misses'},
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
-        } catch (_) {}
-        if (misses < 3) continue;
-      }
       if ('${r['expelled_at'] ?? ''}'.isEmpty ||
           (r['is_paired'] as int? ?? 0) == 1) {
         final isExp = explicitRemoteRevoke
