@@ -3722,7 +3722,6 @@ class _Drawer extends ConsumerWidget {
             ListTile(
               leading: const Icon(Icons.image_outlined),
               title: const Text('تغيير أيقونة المؤسسة'),
-              subtitle: const Text('تظهر لكل أجهزة المجموعة'),
               onTap: () => Navigator.pop(ctx, 'change'),
             ),
             if (hasIcon)

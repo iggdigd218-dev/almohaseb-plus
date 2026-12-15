@@ -1058,9 +1058,6 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                   'مشاركة كشف الحساب كملف PDF',
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
-                subtitle: const Text(
-                  'إرسال كشف حساب رسمي منسق عبر واتساب أو أي تطبيق',
-                ),
                 onTap: () => Navigator.pop(ctx, 'pdf_share'),
               ),
               ListTile(
@@ -1074,11 +1071,6 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                 title: const Text(
                   'إرسال سجل العمليات نصياً عبر واتساب',
                   style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  account.contactNumber.isNotEmpty
-                      ? 'إرسال مباشر إلى رقم العميل (${account.contactNumber})'
-                      : 'مشاركة نص كشف الحساب والرصيد النهائي',
                 ),
                 onTap: () => Navigator.pop(ctx, 'wa_text'),
               ),
@@ -1094,9 +1086,6 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                 title: const Text(
                   'طباعة / معاينة / حفظ PDF',
                   style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: const Text(
-                  'فتح معاينة الطباعة أو الحفظ المباشر على الجهاز',
                 ),
                 onTap: () => Navigator.pop(ctx, 'pdf_print'),
               ),
@@ -2013,10 +2002,6 @@ class _TxTile extends ConsumerWidget {
                   sheetCtx.tr('عرض التفاصيل الكاملة / الفاتورة'),
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
-                subtitle: Text(
-                  sheetCtx.tr('عرض البيان الكامل وتفاصيل الأصناف والفاتورة'),
-                  style: const TextStyle(fontSize: 12),
-                ),
                 onTap: () => Navigator.pop(sheetCtx, 'view'),
               ),
               if (canEdit)
@@ -2029,12 +2014,6 @@ class _TxTile extends ConsumerWidget {
                     sheetCtx.tr('تعديل العملية'),
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
-                  subtitle: Text(
-                    sheetCtx.tr(
-                      'تعديل المبلغ أو البيان أو التاريخ وتحديث الرصيد فوراً',
-                    ),
-                    style: const TextStyle(fontSize: 12),
-                  ),
                   onTap: () => Navigator.pop(sheetCtx, 'edit'),
                 ),
               ListTile(
@@ -2045,10 +2024,6 @@ class _TxTile extends ConsumerWidget {
                 title: Text(
                   sheetCtx.tr('مشاركة سند الإشعار (واتساب / صورة)'),
                   style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  sheetCtx.tr('إرسال سند العملية كصورة إشعار أو عبر واتساب'),
-                  style: const TextStyle(fontSize: 12),
                 ),
                 onTap: () => Navigator.pop(sheetCtx, 'share'),
               ),
@@ -2062,10 +2037,6 @@ class _TxTile extends ConsumerWidget {
                   ),
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
-                subtitle: Text(
-                  sheetCtx.tr('معاينة الصورة المرفقة أو سند العملية ومشاركتها'),
-                  style: const TextStyle(fontSize: 12),
-                ),
                 onTap: () => Navigator.pop(sheetCtx, 'image'),
               ),
               ListTile(
@@ -2073,10 +2044,6 @@ class _TxTile extends ConsumerWidget {
                 title: Text(
                   sheetCtx.tr('طباعة السند / الفاتورة (حرارية / PDF)'),
                   style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  sheetCtx.tr('طباعة حرارية مباشرة أو حفظ كملف PDF'),
-                  style: const TextStyle(fontSize: 12),
                 ),
                 onTap: () => Navigator.pop(sheetCtx, 'print'),
               ),
@@ -2093,12 +2060,6 @@ class _TxTile extends ConsumerWidget {
                       color: AppColors.dangerOf(sheetCtx),
                       fontWeight: FontWeight.w800,
                     ),
-                  ),
-                  subtitle: Text(
-                    sheetCtx.tr(
-                      'نقل العملية لسلة المهملات وتحديث رصيد العميل فوراً',
-                    ),
-                    style: const TextStyle(fontSize: 12),
                   ),
                   onTap: () => Navigator.pop(sheetCtx, 'delete'),
                 ),

@@ -481,7 +481,6 @@ class _AccountsHeaderControlsState
                   value: false,
                   groupValue: compact,
                   title: const Text('عرض مفصل'),
-                  subtitle: const Text('إظهار الهاتف وعدد الحركات والعملة أسفل الاسم'),
                   onChanged: (v) {
                     rref.read(_accountCompactViewProvider.notifier).state =
                         false;
@@ -492,7 +491,6 @@ class _AccountsHeaderControlsState
                   value: true,
                   groupValue: compact,
                   title: const Text('عرض مدمج'),
-                  subtitle: const Text('سطر مضغوط لعرض عدد أكبر من الحسابات'),
                   onChanged: (v) {
                     rref.read(_accountCompactViewProvider.notifier).state =
                         true;

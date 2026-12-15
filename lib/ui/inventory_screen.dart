@@ -253,10 +253,6 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   'ملف كتالوج شامل (JSON)',
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
-                subtitle: const Text(
-                  'يحفظ الأقسام والفئات والأصناف لإعادة الاستيراد بسهولة',
-                  style: TextStyle(fontSize: 11.5),
-                ),
                 onTap: () => Navigator.pop(ctx, CatalogExportFormat.json),
               ),
               const SizedBox(height: 8),
@@ -273,10 +269,6 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   'جدول بيانات (CSV / Excel)',
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
-                subtitle: const Text(
-                  'متوافق مع Excel والجداول الإلكترونية مع دعم اللغة العربية',
-                  style: TextStyle(fontSize: 11.5),
-                ),
                 onTap: () => Navigator.pop(ctx, CatalogExportFormat.csv),
               ),
               const SizedBox(height: 8),
@@ -292,10 +284,6 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 title: const Text(
                   'تقرير كتالوج منسق (PDF)',
                   style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: const Text(
-                  'قائمة جاهزة للطباعة أو الإرسال للعملاء والموردين',
-                  style: TextStyle(fontSize: 11.5),
                 ),
                 onTap: () => Navigator.pop(ctx, CatalogExportFormat.pdf),
               ),
@@ -4732,7 +4720,6 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
                 leading: Icon(Icons.history_rounded,
                     color: AppColors.accentOf(ctx)),
                 title: const Text('تتبع حركات الصنف'),
-                subtitle: const Text('سجل كامل للكمية الافتتاحية والحركات'),
                 onTap: () {
                   Navigator.pop(ctx);
                   Navigator.push(
