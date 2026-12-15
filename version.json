@@ -1,5 +1,5 @@
 {
-  "version": "3.98.95+410",
+  "version": "3.98.96+411",
   "minSupported": "3.13.0",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.95-410/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.96-411/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.95-410/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.95-410/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.96-411/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.96-411/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.95-410/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.96-411/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-14T00:00:00Z",
-  "notes": "• تثبيت أدوار وصلاحيات الأعضاء ومنع تراجع الدور أو تكرار الإشعارات وعزل الأجهزة حسب التطبيق في العمل الثنائي.\n• ترتيب مزامنة العمليات والحذف حسب التسلسل الزمني وحفظ شواهد الحذف لمنع عودة العمليات المحذوفة.\n• توحيد إحصاءات الحسابات الفعلية وتنظيف الحسابات المحذوفة نهائياً من السلة والنسخ الاحتياطية.\n• تحسين مزامنة صور الأصناف ومنع إشعارات المزامنة الصامتة، وإتاحة معاينة الصور المرفقة للعمليات في كافة الأوضاع."
+  "publishedAt": "2026-12-15T00:00:00Z",
+  "notes": "• تبسيط قوائم الخيارات في الحسابات والعمليات والأصناف لإظهار اسم الخيار فقط بشكل أوضح وأسرع.\n• تثبيت أدوار وصلاحيات الأعضاء ومنع تراجع الدور أو تكرار الإشعارات وعزل الأجهزة حسب التطبيق.\n• ترتيب مزامنة العمليات والحذف حسب التسلسل الزمني ومنع عودة العمليات المحذوفة وتحسين مزامنة صور الأصناف ومعاينة المرفقات."
 }

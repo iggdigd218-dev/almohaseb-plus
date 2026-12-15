@@ -1186,7 +1186,6 @@ class _TxCard extends ConsumerWidget {
               leading: Icon(Icons.visibility_outlined,
                   color: AppColors.infoOf(context)),
               title: const Text('عرض العملية'),
-              subtitle: const Text('كل تفاصيل العملية في نافذة واحدة'),
               onTap: () => Navigator.pop(context, 'view'),
             ),
             if (canEditTx)
@@ -1203,7 +1202,6 @@ class _TxCard extends ConsumerWidget {
             ListTile(
               leading: Icon(Icons.send, color: AppColors.primaryOf(context)),
               title: const Text('إرسال واتساب'),
-              subtitle: const Text('يفتح محادثة العميل بالصورة والنص'),
               onTap: () => Navigator.pop(context, 'send'),
             ),
             ListTile(
@@ -1213,7 +1211,6 @@ class _TxCard extends ConsumerWidget {
                     ? 'معاينة الصورة المرفقة / الإيصال'
                     : 'صورة الإيصال',
               ),
-              subtitle: const Text('معاينة الصورة المرفقة أو الإيصال'),
               onTap: () => Navigator.pop(context, 'image'),
             ),
             if (canDeleteTx)
