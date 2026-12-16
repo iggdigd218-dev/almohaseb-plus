@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/accounting.dart';
+import '../core/database.dart';
 import '../core/format.dart';
 import '../core/keep_alive_service.dart';
 import '../core/media_paths.dart';
@@ -15,7 +16,8 @@ import '../core/sfx.dart';
 import '../core/receipt_image.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
-import '../data/repository.dart' show AccountCreditSuspendedException, Repo;
+import '../data/repository.dart'
+    show AccountCreditSuspendedException, Repo, RepoErpExtension;
 import 'calculator.dart';
 import 'pos_screen.dart';
 import 'tx_share.dart';
@@ -105,6 +107,10 @@ class _TxFormState extends ConsumerState<TxForm> {
 
   List<Account> _accounts = [];
   List<CurrencyDef> _currencies = [];
+  List<Cashbox> _cashboxes = [];
+  List<ExpenseCategory> _expenseCategories = [];
+  int? _cashboxId;
+  int? _expenseCategoryId;
   Map<String, String> _settings = const {};
 
   /// العملة الأساسية = الأولى في قائمة العملات (سعرها 1 دوماً).
@@ -184,6 +190,8 @@ class _TxFormState extends ConsumerState<TxForm> {
         _currency = t.currency;
         _sign = t.sign.isEmpty ? '+' : t.sign;
         _status = t.status;
+        _cashboxId = t.cashboxId;
+        _expenseCategoryId = t.expenseCategoryId;
         _image = MediaPaths.toAbsolute(t.image);
         _date = t.date;
         _amount.text = Fmt.money(t.amount, 2).replaceAll(',', '');
@@ -257,8 +265,30 @@ class _TxFormState extends ConsumerState<TxForm> {
     } finally {
       if (mounted) {
         setState(() => _loading = false);
+        unawaited(_loadCashboxMeta(ref.read(repoProvider)));
       }
     }
+  }
+
+  Future<void> _loadCashboxMeta(Repo repo) async {
+    if (!repo.hasCustomDatabaseProvider && !AppDatabase.hasOpenDatabase) {
+      return;
+    }
+    try {
+      final results = await Future.wait<Object>([
+        repo.cashboxes(),
+        repo.expenseCategories(),
+      ]);
+      if (!mounted) return;
+      final cbs = results[0] as List<Cashbox>;
+      final expCats = results[1] as List<ExpenseCategory>;
+      if (cbs.isNotEmpty || expCats.isNotEmpty) {
+        setState(() {
+          _cashboxes = cbs;
+          _expenseCategories = expCats;
+        });
+      }
+    } catch (_) {}
   }
 
   @override
@@ -475,6 +505,14 @@ class _TxFormState extends ConsumerState<TxForm> {
           ? Repo.preserveInternalTxTags(_notes.text.trim(), old.notes)
           : _notes.text.trim();
       final lockFin = isEdit && _isCompanionFinancialLocked;
+      final selectedExpCat = _expenseCategoryId == null
+          ? null
+          : _expenseCategories
+              .where((c) => c.id == _expenseCategoryId)
+              .firstOrNull;
+      final effectiveCategory = selectedExpCat != null
+          ? selectedExpCat.name
+          : (isEdit ? old.category : '');
       final tx = Tx(
         id: keepId,
         accountId: lockFin
@@ -494,7 +532,7 @@ class _TxFormState extends ConsumerState<TxForm> {
         description: _desc.text.trim(),
         reference: _ref.text.trim(),
         notes: safeNotes,
-        category: isEdit ? old.category : '',
+        category: effectiveCategory,
         attachment: isEdit ? old.attachment : '',
         attachmentHash: isEdit ? old.attachmentHash : '',
         image: _image,
@@ -505,6 +543,9 @@ class _TxFormState extends ConsumerState<TxForm> {
         originalTxId: isEdit ? old.originalTxId : null,
         shiftId: isEdit ? old.shiftId : null,
         docKind: isEdit ? old.docKind : '',
+        cashboxId: lockFin ? old.cashboxId : _cashboxId,
+        warehouseId: isEdit ? old.warehouseId : null,
+        expenseCategoryId: lockFin ? old.expenseCategoryId : _expenseCategoryId,
         date: _date,
         createdAt: isEdit ? old.createdAt : now,
         updatedAt: now,
@@ -765,6 +806,11 @@ class _TxFormState extends ConsumerState<TxForm> {
 
                     // ══ الصف 4: البيان / الوصف + أيقونة الكاميرا/المعرض المدمجة ══
                     _descriptionWithImageField(),
+
+                    if (_isCashType && _cashboxes.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      _cashboxAndExpenseRow(),
+                    ],
 
                     if (_saveSlow)
                       const Padding(
@@ -1612,6 +1658,98 @@ class _TxFormState extends ConsumerState<TxForm> {
           ),
         ],
       ),
+    );
+  }
+
+  bool get _isCashType =>
+      _type == OpType.inflow ||
+      _type == OpType.outflow ||
+      _type == OpType.revenue ||
+      _type == OpType.expense;
+
+  bool get _isExpenseType => _type == OpType.expense || _type == OpType.outflow;
+
+  Widget _cashboxAndExpenseRow() {
+    final validCbIds = _cashboxes.map((c) => c.id).whereType<int>().toSet();
+    final safeCbVal =
+        (_cashboxId != null && validCbIds.contains(_cashboxId)) ? _cashboxId : null;
+    final validCatIds =
+        _expenseCategories.map((c) => c.id).whereType<int>().toSet();
+    final safeCatVal = (_expenseCategoryId != null &&
+            validCatIds.contains(_expenseCategoryId))
+        ? _expenseCategoryId
+        : null;
+    return Row(
+      children: [
+        Expanded(
+          child: DropdownButtonFormField<int?>(
+            key: ValueKey('cb_${safeCbVal}_${_cashboxes.length}'),
+            initialValue: safeCbVal,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'الصندوق / الخزينة',
+              isDense: true,
+              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            ),
+            items: [
+              const DropdownMenuItem<int?>(
+                value: null,
+                child: Text('تلقائي (الصندوق الافتراضي)',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12)),
+              ),
+              for (final c in _cashboxes)
+                DropdownMenuItem<int?>(
+                  value: c.id,
+                  child: Text(
+                    '${c.name} (${c.currency})',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+            ],
+            onChanged: _isCompanionFinancialLocked
+                ? null
+                : (v) => setState(() => _cashboxId = v),
+          ),
+        ),
+        if (_isExpenseType && _expenseCategories.isNotEmpty) ...[
+          const SizedBox(width: 6),
+          Expanded(
+            child: DropdownButtonFormField<int?>(
+              key: ValueKey('ec_${safeCatVal}_${_expenseCategories.length}'),
+              initialValue: safeCatVal,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'بند المصروف',
+                isDense: true,
+                contentPadding:
+                    EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              ),
+              items: [
+                const DropdownMenuItem<int?>(
+                  value: null,
+                  child: Text('عام',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12)),
+                ),
+                for (final cat in _expenseCategories)
+                  DropdownMenuItem<int?>(
+                    value: cat.id,
+                    child: Text(
+                      cat.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+              ],
+              onChanged: _isCompanionFinancialLocked
+                  ? null
+                  : (v) => setState(() => _expenseCategoryId = v),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

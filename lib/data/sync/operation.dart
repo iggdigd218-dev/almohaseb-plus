@@ -26,7 +26,15 @@ enum EntityKind {
   userPermission, // (3.70) صفوف الصلاحيات المحلية user_permissions
   section, // (2026-09-22) أقسام المتجر (sections)
   reminder, // (3.98.63) تنبيهات وتذكيرات يدوية (reminders)
-  workShift; // (3.98.87) ورديات الموظفين (work_shifts)
+  workShift, // (3.98.87) ورديات الموظفين (work_shifts)
+  cashbox, // (v35) الصناديق والخزائن (cashboxes)
+  cashboxMove, // (v35) حركات الصناديق (cashbox_moves)
+  expenseCategory, // (v35) بنود المصروفات التشغيلية (expense_categories)
+  warehouse, // (v35) المخازن (warehouses)
+  warehouseStock, // (v35) أرصدة الأصناف في المخازن (warehouse_stocks)
+  warehouseTransfer, // (v35) التحويلات المخزنية (warehouse_transfers)
+  employee, // (v35) ملفات الموظفين المالية (employees)
+  employeeLedger; // (v35) سجل الرواتب والسلف والخصومات (employee_ledger)
 
   /// ══ (2026-09-22) أمان الإصدارات المختلطة ══
   /// كان أي نوع غير معروف يسقط على `tx` فيُدرج صف القسم/الكيان الجديد في

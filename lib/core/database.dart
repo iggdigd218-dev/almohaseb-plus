@@ -26,12 +26,13 @@ class AppDatabase {
   static Future<Database>? _opening;
   static String _activeWorkspaceId = defaultWorkspaceIdConst;
   static bool _isTestOverride = false;
-  static const int _version = 34;
+  static const int _version = 35;
 
   /// مفتاح التخزين الدائم للمنشأة النشطة في SharedPreferences
   static const String kPrefActiveWorkspaceId = 'nexora_active_workspace_id';
 
   static int get schemaVersion => _version;
+  static bool get hasOpenDatabase => _db != null && _db!.isOpen;
 
   /// ضمان وجود سجل المنشأة الأب في جدول `workspaces` محلياً قبل إدراج أي سجلات
   /// فرعية مرتبطة به (مثل `devices` أو الأعضاء أو الأصناف) لمنع خطأ
@@ -963,6 +964,7 @@ class AppDatabase {
     );
     await _addColumn(db, 'users', 'email', "TEXT DEFAULT ''");
 
+    await migrateToV35(db);
     await _seed(db);
   }
 
@@ -1045,6 +1047,10 @@ class AppDatabase {
     try {
       // (v34) تعدد المستخدمين لكل جهاز + الورديات + إشعارات الدوام.
       await migrateToV34(db);
+    } catch (_) {}
+    try {
+      // (v35) عزل إجمالي الجهاز + الصناديق + المصروفات + تعدد المخازن + الموظفين.
+      await migrateToV35(db);
     } catch (_) {}
     try {
       // (2026-09-26) أعمدة حالة الحذف والنشاط للأصناف (is_deleted, is_active)
@@ -1610,6 +1616,176 @@ class AppDatabase {
         updated_at            TEXT NOT NULL
       )''';
 
+  static const createCashboxesSql = '''
+      CREATE TABLE IF NOT EXISTS cashboxes (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id    TEXT NOT NULL DEFAULT 'default',
+        name            TEXT NOT NULL,
+        kind            TEXT NOT NULL DEFAULT 'drawer',
+        currency        TEXT NOT NULL DEFAULT 'YER',
+        opening_balance REAL NOT NULL DEFAULT 0,
+        owner_user_id   INTEGER,
+        device_id       TEXT DEFAULT '',
+        is_main         INTEGER NOT NULL DEFAULT 0,
+        active          INTEGER NOT NULL DEFAULT 1,
+        notes           TEXT DEFAULT '',
+        deleted_at      TEXT DEFAULT '',
+        deleted_by      INTEGER,
+        restore_op_id   TEXT DEFAULT '',
+        created_at      TEXT NOT NULL,
+        updated_at      TEXT NOT NULL
+      )''';
+
+  static const createCashboxMovesSql = '''
+      CREATE TABLE IF NOT EXISTS cashbox_moves (
+        id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id       TEXT NOT NULL DEFAULT 'default',
+        cashbox_id         INTEGER NOT NULL,
+        direction          TEXT NOT NULL,
+        amount             REAL NOT NULL CHECK (amount > 0),
+        currency           TEXT NOT NULL DEFAULT 'YER',
+        tx_id              INTEGER,
+        voucher_id         INTEGER,
+        shift_id           INTEGER,
+        ref_kind           TEXT DEFAULT '',
+        description        TEXT DEFAULT '',
+        device_id          TEXT DEFAULT '',
+        created_by_user_id INTEGER,
+        date               TEXT NOT NULL,
+        deleted_at         TEXT DEFAULT '',
+        deleted_by         INTEGER,
+        restore_op_id      TEXT DEFAULT '',
+        created_at         TEXT NOT NULL,
+        updated_at         TEXT NOT NULL,
+        FOREIGN KEY (cashbox_id) REFERENCES cashboxes (id) ON DELETE CASCADE
+      )''';
+
+  static const createExpenseCategoriesSql = '''
+      CREATE TABLE IF NOT EXISTS expense_categories (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id   TEXT NOT NULL DEFAULT 'default',
+        name           TEXT NOT NULL,
+        icon           TEXT DEFAULT 'receipt_long',
+        monthly_budget REAL NOT NULL DEFAULT 0,
+        active         INTEGER NOT NULL DEFAULT 1,
+        deleted_at     TEXT DEFAULT '',
+        deleted_by     INTEGER,
+        restore_op_id  TEXT DEFAULT '',
+        created_at     TEXT NOT NULL,
+        updated_at     TEXT NOT NULL
+      )''';
+
+  static const createWarehousesSql = '''
+      CREATE TABLE IF NOT EXISTS warehouses (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id  TEXT NOT NULL DEFAULT 'default',
+        name          TEXT NOT NULL,
+        code          TEXT DEFAULT '',
+        location      TEXT DEFAULT '',
+        manager_name  TEXT DEFAULT '',
+        is_default    INTEGER NOT NULL DEFAULT 0,
+        active        INTEGER NOT NULL DEFAULT 1,
+        notes         TEXT DEFAULT '',
+        deleted_at    TEXT DEFAULT '',
+        deleted_by    INTEGER,
+        restore_op_id TEXT DEFAULT '',
+        created_at    TEXT NOT NULL,
+        updated_at    TEXT NOT NULL
+      )''';
+
+  static const createWarehouseStocksSql = '''
+      CREATE TABLE IF NOT EXISTS warehouse_stocks (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id TEXT NOT NULL DEFAULT 'default',
+        warehouse_id INTEGER NOT NULL,
+        item_id      INTEGER NOT NULL,
+        quantity     REAL NOT NULL DEFAULT 0,
+        min_quantity REAL NOT NULL DEFAULT 0,
+        updated_at   TEXT NOT NULL,
+        UNIQUE(warehouse_id, item_id),
+        FOREIGN KEY (warehouse_id) REFERENCES warehouses (id) ON DELETE CASCADE,
+        FOREIGN KEY (item_id) REFERENCES items (id) ON DELETE CASCADE
+      )''';
+
+  static const createWarehouseTransfersSql = '''
+      CREATE TABLE IF NOT EXISTS warehouse_transfers (
+        id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id       TEXT NOT NULL DEFAULT 'default',
+        number             TEXT NOT NULL,
+        from_warehouse_id  INTEGER NOT NULL,
+        to_warehouse_id    INTEGER NOT NULL,
+        status             TEXT NOT NULL DEFAULT 'completed',
+        notes              TEXT DEFAULT '',
+        created_by_user_id INTEGER,
+        device_id          TEXT DEFAULT '',
+        date               TEXT NOT NULL,
+        deleted_at         TEXT DEFAULT '',
+        deleted_by         INTEGER,
+        restore_op_id      TEXT DEFAULT '',
+        created_at         TEXT NOT NULL,
+        updated_at         TEXT NOT NULL,
+        FOREIGN KEY (from_warehouse_id) REFERENCES warehouses (id) ON DELETE CASCADE,
+        FOREIGN KEY (to_warehouse_id) REFERENCES warehouses (id) ON DELETE CASCADE
+      )''';
+
+  static const createWarehouseTransferItemsSql = '''
+      CREATE TABLE IF NOT EXISTS warehouse_transfer_items (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        transfer_id INTEGER NOT NULL,
+        item_id     INTEGER NOT NULL,
+        item_name   TEXT NOT NULL DEFAULT '',
+        qty         REAL NOT NULL CHECK (qty > 0),
+        unit        TEXT DEFAULT 'حبة',
+        unit_factor REAL NOT NULL DEFAULT 1,
+        FOREIGN KEY (transfer_id) REFERENCES warehouse_transfers (id) ON DELETE CASCADE,
+        FOREIGN KEY (item_id) REFERENCES items (id) ON DELETE CASCADE
+      )''';
+
+  static const createEmployeesSql = '''
+      CREATE TABLE IF NOT EXISTS employees (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id  TEXT NOT NULL DEFAULT 'default',
+        name          TEXT NOT NULL,
+        phone         TEXT DEFAULT '',
+        job_title     TEXT DEFAULT '',
+        department    TEXT DEFAULT '',
+        base_salary   REAL NOT NULL DEFAULT 0,
+        currency      TEXT NOT NULL DEFAULT 'YER',
+        hire_date     TEXT DEFAULT '',
+        user_id       INTEGER,
+        account_id    INTEGER,
+        active        INTEGER NOT NULL DEFAULT 1,
+        notes         TEXT DEFAULT '',
+        deleted_at    TEXT DEFAULT '',
+        deleted_by    INTEGER,
+        restore_op_id TEXT DEFAULT '',
+        created_at    TEXT NOT NULL,
+        updated_at    TEXT NOT NULL
+      )''';
+
+  static const createEmployeeLedgerSql = '''
+      CREATE TABLE IF NOT EXISTS employee_ledger (
+        id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id       TEXT NOT NULL DEFAULT 'default',
+        employee_id        INTEGER NOT NULL,
+        kind               TEXT NOT NULL,
+        amount             REAL NOT NULL CHECK (amount > 0),
+        currency           TEXT NOT NULL DEFAULT 'YER',
+        period_month       TEXT DEFAULT '',
+        cashbox_id         INTEGER,
+        tx_id              INTEGER,
+        notes              TEXT DEFAULT '',
+        created_by_user_id INTEGER,
+        device_id          TEXT DEFAULT '',
+        date               TEXT NOT NULL,
+        deleted_at         TEXT DEFAULT '',
+        deleted_by         INTEGER,
+        restore_op_id      TEXT DEFAULT '',
+        created_at         TEXT NOT NULL,
+        updated_at         TEXT NOT NULL,
+        FOREIGN KEY (employee_id) REFERENCES employees (id) ON DELETE CASCADE
+      )''';
+
   /// ترقية المخطط مع الحفاظ على كل البيانات القائمة.
   /// ينشئ جداول المزامنة المفقودة بأمان (للدفاع ضد قواعد قديمة ناقصة).
   static Future<void> _ensureCoreSyncTables(Database db) async {
@@ -2152,6 +2328,10 @@ class AppDatabase {
     if (from < 34) {
       await migrateToV34(db);
     }
+    // ====== v35: عزل إجمالي الجهاز + الصناديق + المصروفات + المخازن + الموظفون ======
+    if (from < 35) {
+      await migrateToV35(db);
+    }
     // ====== v17: ضمان المخطط الكامل عند كل فتح (إصلاح قواعد ويندوز الناقصة) ======
     // أي جدول ناقص من بناء سابق يُنشأ، والبذرة idempotent. هذا يغلق نهائيًا
     // خطأ "table workspaces already exists" و"تعذّر تحميل الفئات/الإعدادات".
@@ -2692,9 +2872,199 @@ class AppDatabase {
       'CREATE INDEX IF NOT EXISTS idx_work_shifts_user_open ON work_shifts(user_id, opened_at)',
     );
     try {
-      await db.insert(
+      await insert(
+        db,
         'sync_meta',
         {'key': 'schema_ensured_v', 'value': '34'},
+      );
+    } catch (_) {}
+  }
+
+  static Future<void> insert(
+    Database db,
+    String table,
+    Map<String, Object?> values,
+  ) =>
+      db.insert(table, values, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  /// (v35) المنظومة المحاسبية المتكاملة + عزل إجمالي الوارد والمبيعات للجهاز:
+  ///  - transactions.device_id, cashbox_id, warehouse_id, expense_category_id
+  ///  - vouchers.cashbox_id, stock_moves.warehouse_id, transaction_items.warehouse_id
+  ///  - work_shifts cash custody columns
+  ///  - cashboxes, cashbox_moves, expense_categories
+  ///  - warehouses, warehouse_stocks, warehouse_transfers, warehouse_transfer_items
+  ///  - employees, employee_ledger
+  /// idempotent بالكامل.
+  static Future<void> migrateToV35(DatabaseExecutor db) async {
+    await _addColumn(db, 'transactions', 'device_id', "TEXT DEFAULT ''");
+    await _addColumn(db, 'transactions', 'cashbox_id', 'INTEGER');
+    await _addColumn(db, 'transactions', 'warehouse_id', 'INTEGER');
+    await _addColumn(db, 'transactions', 'expense_category_id', 'INTEGER');
+    await _addColumn(db, 'vouchers', 'cashbox_id', 'INTEGER');
+    await _addColumn(db, 'stock_moves', 'warehouse_id', 'INTEGER');
+    await _addColumn(db, 'transaction_items', 'warehouse_id', 'INTEGER');
+    await _addColumn(db, 'work_shifts', 'cashbox_id', 'INTEGER');
+    await _addColumn(db, 'work_shifts', 'opening_cash', 'REAL NOT NULL DEFAULT 0');
+    await _addColumn(
+        db, 'work_shifts', 'closing_cash_expected', 'REAL NOT NULL DEFAULT 0');
+    await _addColumn(
+        db, 'work_shifts', 'closing_cash_actual', 'REAL NOT NULL DEFAULT 0');
+    await _addColumn(db, 'work_shifts', 'cash_variance', 'REAL NOT NULL DEFAULT 0');
+
+    await db.execute(createCashboxesSql);
+    await db.execute(createCashboxMovesSql);
+    await db.execute(createExpenseCategoriesSql);
+    await db.execute(createWarehousesSql);
+    await db.execute(createWarehouseStocksSql);
+    await db.execute(createWarehouseTransfersSql);
+    await db.execute(createWarehouseTransferItemsSql);
+    await db.execute(createEmployeesSql);
+    await db.execute(createEmployeeLedgerSql);
+
+    await _tryCreateIndex(
+      db,
+      'idx_tx_device_id',
+      'CREATE INDEX IF NOT EXISTS idx_tx_device_id ON transactions(device_id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_tx_cashbox_id',
+      'CREATE INDEX IF NOT EXISTS idx_tx_cashbox_id ON transactions(cashbox_id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_tx_warehouse_id',
+      'CREATE INDEX IF NOT EXISTS idx_tx_warehouse_id ON transactions(warehouse_id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_cashbox_moves_cb',
+      'CREATE INDEX IF NOT EXISTS idx_cashbox_moves_cb ON cashbox_moves(cashbox_id, date)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_wh_stocks_item',
+      'CREATE INDEX IF NOT EXISTS idx_wh_stocks_item ON warehouse_stocks(item_id, warehouse_id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_emp_ledger_emp',
+      'CREATE INDEX IF NOT EXISTS idx_emp_ledger_emp ON employee_ledger(employee_id, date)',
+    );
+
+    // Seed idempotent defaults (Main Cashbox, Expense Categories, Main Warehouse + Stock Backfill)
+    final now = DateTime.now().toIso8601String();
+    final ws = _activeWorkspaceId.trim().isEmpty
+        ? defaultWorkspaceIdConst
+        : _activeWorkspaceId.trim();
+
+    try {
+      final cbRows = await db.query(
+        'cashboxes',
+        columns: ['id'],
+        where: "COALESCE(deleted_at, '') = ''",
+        limit: 1,
+      );
+      if (cbRows.isEmpty) {
+        var defCur = 'YER';
+        try {
+          final stRows = await db.query(
+            'settings',
+            columns: ['value'],
+            where: "key = 'defaultCurrency'",
+            limit: 1,
+          );
+          if (stRows.isNotEmpty) {
+            final v = '${stRows.first['value'] ?? ''}'.trim();
+            if (v.isNotEmpty) defCur = v;
+          }
+        } catch (_) {}
+        await db.insert('cashboxes', {
+          'workspace_id': ws,
+          'name': 'الصندوق الرئيسي',
+          'kind': 'main',
+          'currency': defCur,
+          'opening_balance': 0.0,
+          'is_main': 1,
+          'active': 1,
+          'created_at': now,
+          'updated_at': now,
+        });
+      }
+    } catch (_) {}
+
+    try {
+      final expRows = await db.query(
+        'expense_categories',
+        columns: ['id'],
+        where: "COALESCE(deleted_at, '') = ''",
+        limit: 1,
+      );
+      if (expRows.isEmpty) {
+        const defaults = [
+          ('إيجار', 'home_work'),
+          ('كهرباء ومياه', 'bolt'),
+          ('رواتب وأجور', 'badge'),
+          ('نقل وشحن', 'local_shipping'),
+          ('صيانة ومستلزمات', 'build'),
+          ('اتصالات وإنترنت', 'wifi'),
+          ('مصروفات متنوعة', 'receipt_long'),
+        ];
+        for (final d in defaults) {
+          await db.insert('expense_categories', {
+            'workspace_id': ws,
+            'name': d.$1,
+            'icon': d.$2,
+            'monthly_budget': 0.0,
+            'active': 1,
+            'created_at': now,
+            'updated_at': now,
+          });
+        }
+      }
+    } catch (_) {}
+
+    try {
+      int? defWhId;
+      final whRows = await db.query(
+        'warehouses',
+        columns: ['id', 'is_default'],
+        where: "COALESCE(deleted_at, '') = ''",
+        orderBy: 'is_default DESC, id ASC',
+        limit: 1,
+      );
+      if (whRows.isEmpty) {
+        defWhId = await db.insert('warehouses', {
+          'workspace_id': ws,
+          'name': 'المخزن الرئيسي',
+          'code': 'MAIN',
+          'is_default': 1,
+          'active': 1,
+          'created_at': now,
+          'updated_at': now,
+        });
+      } else {
+        defWhId = (whRows.first['id'] as num?)?.toInt();
+      }
+      if (defWhId != null) {
+        // ترحيل أرصدة الأصناف الحالية إلى المخزن الرئيسي إن لم تكن مُسجّلة بعد في warehouse_stocks.
+        await db.rawInsert(
+          '''
+          INSERT OR IGNORE INTO warehouse_stocks (workspace_id, warehouse_id, item_id, quantity, min_quantity, updated_at)
+          SELECT COALESCE(workspace_id, ?), ?, id, quantity, min_quantity, ?
+          FROM items
+          WHERE COALESCE(deleted_at, '') = ''
+            AND id NOT IN (SELECT DISTINCT item_id FROM warehouse_stocks)
+          ''',
+          [ws, defWhId, now],
+        );
+      }
+    } catch (_) {}
+
+    try {
+      await db.insert(
+        'sync_meta',
+        {'key': 'schema_ensured_v', 'value': '35'},
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     } catch (_) {}
@@ -2718,6 +3088,9 @@ class AppDatabase {
     } catch (_) {}
     try {
       await migrateToV34(db);
+    } catch (_) {}
+    try {
+      await migrateToV35(db);
     } catch (_) {}
     await _addColumn(
       db,
@@ -2983,7 +3356,7 @@ class AppDatabase {
   }
 
   static Future<void> _tryCreateIndex(
-    Database db,
+    DatabaseExecutor db,
     String name,
     String sql,
   ) async {
@@ -2996,7 +3369,7 @@ class AppDatabase {
 
   /// إضافة عمود إن لم يكن موجودًا — آمنة للتكرار.
   static Future<void> _addColumn(
-    Database db,
+    DatabaseExecutor db,
     String table,
     String column,
     String type,

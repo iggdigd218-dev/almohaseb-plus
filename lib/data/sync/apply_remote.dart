@@ -42,20 +42,34 @@ const Map<String, String> kForeignParentTable = {
   'category_id': 'item_categories',
   'section_id': 'sections',
   'conversation_id': 'conversations',
+  'from_warehouse_id': 'warehouses',
+  'to_warehouse_id': 'warehouses',
+  'employee_id': 'employees',
+  'transfer_id': 'warehouse_transfers',
 };
 
 /// رتبة التبعية: الأصغر يُطبَّق أولاً (أقسام ← فئات ← أصناف ← فواتير).
 int dependencyRank(SyncOperation op) {
   final base = switch (op.entityType) {
     EntityKind.section => 0,
-    EntityKind.account || EntityKind.category => 1,
+    EntityKind.account ||
+    EntityKind.category ||
+    EntityKind.cashbox ||
+    EntityKind.expenseCategory ||
+    EntityKind.warehouse ||
+    EntityKind.employee =>
+      1,
     EntityKind.itemCategory => 2,
     EntityKind.item => 3,
     EntityKind.tx => 4,
     EntityKind.voucher ||
     EntityKind.stockMove ||
     EntityKind.reminder ||
-    EntityKind.workShift =>
+    EntityKind.workShift ||
+    EntityKind.cashboxMove ||
+    EntityKind.warehouseStock ||
+    EntityKind.warehouseTransfer ||
+    EntityKind.employeeLedger =>
       5,
     EntityKind.user || EntityKind.userPermission ||
     EntityKind.currency ||
@@ -73,11 +87,25 @@ int dependencyRankOfMap(Object? v) {
   if (v is! Map) return 99;
   final base = switch ('${v['entity_type'] ?? ''}') {
     'section' => 0,
-    'account' || 'category' => 1,
+    'account' ||
+    'category' ||
+    'cashbox' ||
+    'expenseCategory' ||
+    'warehouse' ||
+    'employee' =>
+      1,
     'itemCategory' => 2,
     'item' => 3,
     'tx' => 4,
-    'voucher' || 'stockMove' || 'reminder' || 'workShift' => 5,
+    'voucher' ||
+    'stockMove' ||
+    'reminder' ||
+    'workShift' ||
+    'cashboxMove' ||
+    'warehouseStock' ||
+    'warehouseTransfer' ||
+    'employeeLedger' =>
+      5,
     'user' || 'userPermission' || 'currency' || 'setting' => 6,
     _ => 7,
   };
@@ -124,7 +152,11 @@ Future<({String table, String id})?> findMissingForeignParent(
 }) async {
   for (final entry in row.entries) {
     if (entry.key == 'section_id') continue;
-    final parent = kForeignParentTable[entry.key];
+    final parent = switch ((table, entry.key)) {
+      ('cashbox_moves', 'cashbox_id') => 'cashboxes',
+      ('warehouse_stocks', 'warehouse_id') => 'warehouses',
+      _ => kForeignParentTable[entry.key],
+    };
     final id = entry.value;
     if (parent == null || parent == table || id == null) continue;
     if (id is String && id.trim().isEmpty) continue;
@@ -1758,6 +1790,13 @@ extension ApplyRemoteOp on Repo {
         if (op.entityType == EntityKind.tx && lines != null) {
           await _replaceInvoiceLines(txn, op, lines);
         }
+        if (op.entityType == EntityKind.warehouseTransfer && lines != null) {
+          await _replaceWarehouseTransferLines(txn, op, lines);
+        }
+        if (op.entityType == EntityKind.warehouseStock) {
+          final itemId = row['item_id'] ?? existing.firstOrNull?['item_id'];
+          await _recalculateItemQtyFromWarehouses(txn, itemId, now: now);
+        }
         if (op.entityType == EntityKind.section) {
           final secId = int.tryParse(op.entityId);
           await _autoHealOrphanItems(txn, sectionId: secId);
@@ -2017,6 +2056,13 @@ extension ApplyRemoteOp on Repo {
         }
         if (op.entityType == EntityKind.tx && lines != null) {
           await _replaceInvoiceLines(txn, op, lines);
+        }
+        if (op.entityType == EntityKind.warehouseTransfer && lines != null) {
+          await _replaceWarehouseTransferLines(txn, op, lines);
+        }
+        if (op.entityType == EntityKind.warehouseStock) {
+          final itemId = row['item_id'] ?? existing.firstOrNull?['item_id'];
+          await _recalculateItemQtyFromWarehouses(txn, itemId, now: now);
         }
         if (op.entityType == EntityKind.section) {
           final secId = int.tryParse(op.entityId);
@@ -3251,6 +3297,71 @@ extension ApplyRemoteOp on Repo {
     }
   }
 
+  Future<void> _replaceWarehouseTransferLines(
+    DatabaseExecutor txn,
+    SyncOperation op,
+    List<Map<String, Object?>> lines,
+  ) async {
+    final cols =
+        (await txn.rawQuery('PRAGMA table_info(warehouse_transfer_items)'))
+            .map((c) => c['name'] as String)
+            .toSet();
+    final trId = int.tryParse(op.entityId) ?? op.entityId;
+    await txn.delete('warehouse_transfer_items',
+        where: 'transfer_id = ?', whereArgs: [trId]);
+    for (final line in lines) {
+      final row = <String, Object?>{
+        for (final e in line.entries)
+          if (cols.contains(e.key)) e.key: e.value,
+        'transfer_id': trId,
+        if (cols.contains('workspace_id')) 'workspace_id': op.workspaceId,
+      };
+      if (cols.contains('item_name') &&
+          (row['item_name'] == null || '${row['item_name']}'.trim().isEmpty)) {
+        row['item_name'] = 'صنف';
+      }
+      if (cols.contains('qty') && row['qty'] == null) {
+        row['qty'] = 1.0;
+      }
+      await txn.insert('warehouse_transfer_items', row,
+          conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+  }
+
+  Future<void> _recalculateItemQtyFromWarehouses(
+    DatabaseExecutor txn,
+    Object? rawItemId, {
+    required String now,
+  }) async {
+    final itemId = rawItemId is int
+        ? rawItemId
+        : int.tryParse('${rawItemId ?? ''}') ?? 0;
+    if (itemId <= 0) return;
+    try {
+      final rows = await txn.rawQuery(
+        '''
+        SELECT SUM(ws.quantity) AS total_qty, COUNT(*) AS cnt
+        FROM warehouse_stocks ws
+        LEFT JOIN warehouses w ON w.id = ws.warehouse_id
+        WHERE ws.item_id = ?
+          AND COALESCE(TRIM(w.deleted_at), '') = ''
+          AND COALESCE(w.active, 1) = 1
+        ''',
+        [itemId],
+      );
+      final cnt = (rows.firstOrNull?['cnt'] as num?)?.toInt() ?? 0;
+      if (cnt <= 0) return;
+      final totalQty =
+          (rows.firstOrNull?['total_qty'] as num?)?.toDouble() ?? 0.0;
+      await txn.update(
+        'items',
+        {'quantity': totalQty, 'updated_at': now},
+        where: 'id = ?',
+        whereArgs: [itemId],
+      );
+    } catch (_) {}
+  }
+
   String _tableFor(EntityKind kind) => switch (kind) {
         EntityKind.account => 'accounts',
         EntityKind.tx => 'transactions',
@@ -3268,6 +3379,14 @@ extension ApplyRemoteOp on Repo {
         EntityKind.section => 'sections',
         EntityKind.reminder => 'reminders',
         EntityKind.workShift => 'work_shifts',
+        EntityKind.cashbox => 'cashboxes',
+        EntityKind.cashboxMove => 'cashbox_moves',
+        EntityKind.expenseCategory => 'expense_categories',
+        EntityKind.warehouse => 'warehouses',
+        EntityKind.warehouseStock => 'warehouse_stocks',
+        EntityKind.warehouseTransfer => 'warehouse_transfers',
+        EntityKind.employee => 'employees',
+        EntityKind.employeeLedger => 'employee_ledger',
         EntityKind.unknown => '__unknown__',
       };
 

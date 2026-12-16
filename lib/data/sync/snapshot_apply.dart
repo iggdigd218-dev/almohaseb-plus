@@ -35,6 +35,15 @@ class SnapshotApply {
     'currencies',
     'conversations',
     'messages',
+    'cashboxes',
+    'expense_categories',
+    'cashbox_moves',
+    'warehouses',
+    'warehouse_stocks',
+    'warehouse_transfers',
+    'warehouse_transfer_items',
+    'employees',
+    'employee_ledger',
     'trash',
     'activity',
     'templates',
@@ -249,6 +258,15 @@ class SnapshotApply {
         'stock_moves',
         'conversations',
         'messages',
+        'cashbox_moves',
+        'cashboxes',
+        'expense_categories',
+        'warehouse_transfer_items',
+        'warehouse_transfers',
+        'warehouse_stocks',
+        'warehouses',
+        'employee_ledger',
+        'employees',
         'users',
         'work_shifts',
         'trash',
@@ -644,11 +662,24 @@ class SnapshotApply {
       await insertAll('work_shifts');
       await insertAll('stock_moves');
       await insertAll('currencies');
+      await insertAll('cashboxes');
+      await insertAll('expense_categories');
+      await insertAll('cashbox_moves');
+      await insertAll('warehouses');
+      await insertAll('warehouse_stocks');
+      await insertAll('warehouse_transfers');
+      await insertAll('warehouse_transfer_items');
+      await insertAll('employees');
+      await insertAll('employee_ledger');
       await insertAll('conversations');
       await insertAll('messages');
       await insertAll('trash');
       await insertAll('activity');
       await insertAll('templates');
+      // ضمان البذر التلقائي لأرصدة المخازن والمصروفات إذا كانت اللقطة من إصدار سابق.
+      try {
+        await AppDatabase.migrateToV35(txn);
+      } catch (_) {}
 
       // 2ب) إعدادات المؤسسة: تُمسح إعدادات العمل القديمة على الجهاز المنضم
       // (اسم المؤسسة/العنوان/التذييل/الشعار القديم...) وتُستبدل بإعدادات

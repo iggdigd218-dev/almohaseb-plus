@@ -1,0 +1,1172 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/accounting.dart';
+import '../core/format.dart';
+import '../core/models.dart';
+import '../core/sfx.dart';
+import '../core/theme.dart';
+import '../data/providers.dart';
+import '../data/repository.dart' show RepoErpExtension;
+import 'widgets.dart';
+
+/// شاشة الصناديق والخزائن والمصروفات التشغيلية (Phase 1 ERP).
+class CashboxesScreen extends ConsumerStatefulWidget {
+  const CashboxesScreen({super.key});
+
+  @override
+  ConsumerState<CashboxesScreen> createState() => _CashboxesScreenState();
+}
+
+class _CashboxesScreenState extends ConsumerState<CashboxesScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 2, vsync: this);
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canManage = ref.watch(totalsScopeContextProvider).valueOrNull?.isManagerScope ??
+        false;
+    return Column(
+      children: [
+        Container(
+          color: AppColors.surfaceOf(context),
+          child: TabBar(
+            controller: _tabs,
+            labelColor: AppColors.primaryOf(context),
+            indicatorColor: AppColors.primaryOf(context),
+            tabs: const [
+              Tab(
+                icon: Icon(Icons.account_balance_wallet_outlined, size: 19),
+                text: 'الصناديق والخزائن',
+              ),
+              Tab(
+                icon: Icon(Icons.receipt_long_outlined, size: 19),
+                text: 'المصروفات التشغيلية',
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            children: [
+              _CashboxesTab(canManageMain: canManage),
+              const _OperatingExpensesTab(),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CashboxesTab extends ConsumerWidget {
+  final bool canManageMain;
+  const _CashboxesTab({required this.canManageMain});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final asyncList = ref.watch(cashboxesProvider);
+    final currencies =
+        ref.watch(currenciesProvider).valueOrNull ?? kDefaultCurrencies;
+    final curByCode = {
+      for (final c in currencies) c.code.trim().toUpperCase(): c,
+    };
+
+    return asyncList.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => EmptyState(
+        icon: Icons.error_outline,
+        title: 'تعذّر تحميل الصناديق',
+        message: '$e',
+      ),
+      data: (list) {
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: () => _openCashboxDialog(
+                    context,
+                    ref,
+                    currencies: currencies,
+                  ),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('صندوق جديد'),
+                ),
+                if (list.length >= 2)
+                  OutlinedButton.icon(
+                    onPressed: () => _openTransferDialog(
+                      context,
+                      ref,
+                      cashboxes: list,
+                    ),
+                    icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                    label: const Text('تحويل بين الصناديق'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (list.isEmpty)
+              const EmptyState(
+                icon: Icons.account_balance_wallet_outlined,
+                title: 'لا توجد صناديق متاحة',
+                message: 'أضف درج كاشير أو خزينة لمتابعة السيولة النقدية.',
+              )
+            else
+              for (final cb in list)
+                _CashboxCard(
+                  cashbox: cb,
+                  currencyDef: curByCode[cb.currency.trim().toUpperCase()],
+                  canEdit: canManageMain || !cb.isMain,
+                  onTapStatement: () => _openMovesSheet(context, ref, cb),
+                  onDeposit: () => _openManualMoveDialog(
+                    context,
+                    ref,
+                    cb,
+                    direction: 'in',
+                  ),
+                  onWithdraw: () => _openManualMoveDialog(
+                    context,
+                    ref,
+                    cb,
+                    direction: 'out',
+                  ),
+                  onEdit: () => _openCashboxDialog(
+                    context,
+                    ref,
+                    existing: cb,
+                    currencies: currencies,
+                  ),
+                  onDelete: cb.isMain
+                      ? null
+                      : () async {
+                          final ok = await confirmDialog(
+                            context,
+                            title: 'حذف الصندوق',
+                            message:
+                                'هل تريد حذف «${cb.name}»؟ لن تُحذف القيود المالية السابقة.',
+                            confirmText: 'حذف',
+                            danger: true,
+                          );
+                          if (!ok) return;
+                          try {
+                            await ref.read(repoProvider).deleteCashbox(cb.id!);
+                            bump(ref);
+                            if (context.mounted) {
+                              showSnack(context, 'تم حذف الصندوق');
+                            }
+                          } catch (e) {
+                            if (context.mounted) {
+                              showSnack(context, '$e', error: true);
+                            }
+                          }
+                        },
+                ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _CashboxCard extends StatelessWidget {
+  final Cashbox cashbox;
+  final CurrencyDef? currencyDef;
+  final bool canEdit;
+  final VoidCallback onTapStatement;
+  final VoidCallback onDeposit;
+  final VoidCallback onWithdraw;
+  final VoidCallback onEdit;
+  final VoidCallback? onDelete;
+
+  const _CashboxCard({
+    required this.cashbox,
+    required this.currencyDef,
+    required this.canEdit,
+    required this.onTapStatement,
+    required this.onDeposit,
+    required this.onWithdraw,
+    required this.onEdit,
+    this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final dec = currencyDef?.decimal ?? 0;
+    final sym = currencyDef?.symbol ?? cashbox.currency;
+    final pos = cashbox.currentBalance >= 0;
+    final toneColor = cashbox.isMain
+        ? AppColors.primaryOf(context)
+        : (cashbox.kind == CashboxKind.bank
+            ? AppColors.violetOf(context)
+            : AppColors.greenOf(context));
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: InkWell(
+        borderRadius: AppRadius.cardAll,
+        onTap: onTapStatement,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: toneColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Icon(
+                      cashbox.isMain
+                          ? Icons.account_balance_rounded
+                          : (cashbox.kind == CashboxKind.bank
+                              ? Icons.credit_card_rounded
+                              : Icons.point_of_sale_rounded),
+                      color: toneColor,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                cashbox.name,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            if (cashbox.isMain) ...[
+                              const SizedBox(width: 6),
+                              Pill('الرئيسي', color: AppColors.primaryOf(context)),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${cashbox.kind.label} • ${cashbox.currency}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.text3Of(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        '${Fmt.money(cashbox.currentBalance, dec)} $sym',
+                        style: TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w900,
+                          color: pos
+                              ? AppColors.greenOf(context)
+                              : AppColors.dangerOf(context),
+                        ),
+                      ),
+                      Text(
+                        'الرصيد الحالي',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppColors.text3Of(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ActionChip(
+                    avatar: Icon(
+                      Icons.arrow_downward_rounded,
+                      size: 16,
+                      color: AppColors.greenOf(context),
+                    ),
+                    label: const Text('إيداع / تغذية'),
+                    onPressed: onDeposit,
+                  ),
+                  ActionChip(
+                    avatar: Icon(
+                      Icons.arrow_upward_rounded,
+                      size: 16,
+                      color: AppColors.dangerOf(context),
+                    ),
+                    label: const Text('سحب'),
+                    onPressed: onWithdraw,
+                  ),
+                  ActionChip(
+                    avatar: const Icon(Icons.list_alt_rounded, size: 16),
+                    label: const Text('الحركات'),
+                    onPressed: onTapStatement,
+                  ),
+                  if (canEdit)
+                    ActionChip(
+                      avatar: const Icon(Icons.edit_outlined, size: 16),
+                      label: const Text('تعديل'),
+                      onPressed: onEdit,
+                    ),
+                  if (onDelete != null && canEdit)
+                    ActionChip(
+                      avatar: Icon(
+                        Icons.delete_outline,
+                        size: 16,
+                        color: AppColors.dangerOf(context),
+                      ),
+                      label: const Text('حذف'),
+                      onPressed: onDelete,
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OperatingExpensesTab extends ConsumerWidget {
+  const _OperatingExpensesTab();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final catsAsync = ref.watch(expenseCategoriesProvider);
+    final breakdownAsync = ref.watch(expenseBreakdownProvider);
+    final currencies =
+        ref.watch(currenciesProvider).valueOrNull ?? kDefaultCurrencies;
+    final defCur = currencies.isNotEmpty ? currencies.first : kDefaultCurrencies.first;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.icon(
+              onPressed: () => _openQuickExpenseDialog(
+                context,
+                ref,
+                currencies: currencies,
+              ),
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: const Text('تسجيل مصروف تشغيلي'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _openExpenseCategoryDialog(context, ref),
+              icon: const Icon(Icons.category_outlined, size: 18),
+              label: const Text('بند مصروف جديد'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        const SectionTitle('ملخص مصروفات الشهر الحالي'),
+        breakdownAsync.when(
+          loading: () => const Padding(
+            padding: EdgeInsets.all(20),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+          error: (e, _) => Text('تعذّر التحميل: $e'),
+          data: (rows) {
+            if (rows.isEmpty) {
+              return const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('لا توجد مصروفات مسجلة خلال الشهر الحالي.'),
+                ),
+              );
+            }
+            final totalAll = rows.fold<double>(0, (s, r) => s + r.total);
+            return Card(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'إجمالي مصروفات الشهر',
+                          style: TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        Text(
+                          '${Fmt.money(totalAll, defCur.decimal)} ${defCur.symbol}',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                            color: AppColors.dangerOf(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 18),
+                    for (final item in rows) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${item.label} (${item.count})',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                                Text(
+                                  '${Fmt.money(item.total, defCur.decimal)} ${defCur.symbol}',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800),
+                                ),
+                              ],
+                            ),
+                            if ((item.category?.monthlyBudget ?? 0) > 0) ...[
+                              const SizedBox(height: 4),
+                              LinearProgressIndicator(
+                                value: (item.total /
+                                        item.category!.monthlyBudget)
+                                    .clamp(0.0, 1.0),
+                                minHeight: 6,
+                                borderRadius: BorderRadius.circular(4),
+                                color: item.total >
+                                        item.category!.monthlyBudget
+                                    ? AppColors.dangerOf(context)
+                                    : AppColors.primaryOf(context),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'الميزانية الشهرية: ${Fmt.money(item.category!.monthlyBudget, defCur.decimal)} ${defCur.symbol}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.text3Of(context),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 14),
+        const SectionTitle('بنود المصروفات المعتمدة'),
+        catsAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => Text('$e'),
+          data: (cats) {
+            if (cats.isEmpty) {
+              return const EmptyState(
+                icon: Icons.category_outlined,
+                title: 'لا توجد بنود مصروفات',
+              );
+            }
+            return Column(
+              children: [
+                for (final cat in cats)
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor:
+                            AppColors.primaryOf(context).withValues(alpha: 0.1),
+                        child: Icon(
+                          Icons.label_outline_rounded,
+                          color: AppColors.primaryOf(context),
+                        ),
+                      ),
+                      title: Text(
+                        cat.name,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: cat.monthlyBudget > 0
+                          ? Text(
+                              'حد شهري: ${Fmt.money(cat.monthlyBudget, defCur.decimal)} ${defCur.symbol}',
+                            )
+                          : null,
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.edit_outlined, size: 20),
+                            onPressed: () => _openExpenseCategoryDialog(
+                              context,
+                              ref,
+                              existing: cat,
+                            ),
+                          ),
+                          IconButton(
+                            icon: Icon(
+                              Icons.delete_outline,
+                              size: 20,
+                              color: AppColors.dangerOf(context),
+                            ),
+                            onPressed: () async {
+                              final ok = await confirmDialog(
+                                context,
+                                title: 'حذف البند',
+                                message: 'حذف بند «${cat.name}»؟',
+                                confirmText: 'حذف',
+                                danger: true,
+                              );
+                              if (!ok) return;
+                              try {
+                                await ref
+                                    .read(repoProvider)
+                                    .deleteExpenseCategory(cat.id!);
+                                bump(ref);
+                              } catch (e) {
+                                if (context.mounted) {
+                                  showSnack(context, '$e', error: true);
+                                }
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> _openCashboxDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  Cashbox? existing,
+  required List<CurrencyDef> currencies,
+}) async {
+  final nameCtrl = TextEditingController(text: existing?.name ?? '');
+  final openBalCtrl = TextEditingController(
+    text: existing != null && existing.openingBalance != 0
+        ? '${existing.openingBalance}'
+        : '0',
+  );
+  final notesCtrl = TextEditingController(text: existing?.notes ?? '');
+  var kind = existing?.kind ?? CashboxKind.drawer;
+  var cur = existing?.currency ??
+      (currencies.isNotEmpty ? currencies.first.code : 'YER');
+  var isMain = existing?.isMain ?? false;
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setS) => AlertDialog(
+        title: Text(existing == null ? 'إضافة صندوق / خزينة' : 'تعديل الصندوق'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'اسم الصندوق *'),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<CashboxKind>(
+                initialValue: kind,
+                decoration: const InputDecoration(labelText: 'النوع'),
+                items: [
+                  for (final k in CashboxKind.values)
+                    DropdownMenuItem(value: k, child: Text(k.label)),
+                ],
+                onChanged: (v) {
+                  if (v != null) setS(() => kind = v);
+                },
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: currencies.any((c) => c.code == cur)
+                    ? cur
+                    : currencies.first.code,
+                decoration: const InputDecoration(labelText: 'العملة'),
+                items: [
+                  for (final c in currencies)
+                    DropdownMenuItem(
+                      value: c.code,
+                      child: Text('${c.name} (${c.symbol})'),
+                    ),
+                ],
+                onChanged: (v) {
+                  if (v != null) setS(() => cur = v);
+                },
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: openBalCtrl,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'الرصيد الافتتاحي'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: notesCtrl,
+                decoration: const InputDecoration(labelText: 'ملاحظات'),
+              ),
+              if (existing == null || !existing.isMain)
+                CheckboxListTile(
+                  value: isMain,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('صندوق / خزينة رئيسية (للمدير فقط)'),
+                  onChanged: (v) => setS(() => isMain = v ?? false),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              try {
+                final openBal = Fmt.parseAmount(openBalCtrl.text) ?? 0.0;
+                final now = DateTime.now();
+                await ref.read(repoProvider).saveCashbox(
+                      Cashbox(
+                        id: existing?.id,
+                        name: nameCtrl.text.trim(),
+                        kind: kind,
+                        currency: cur,
+                        openingBalance: openBal,
+                        isMain: existing?.isMain ?? isMain,
+                        deviceId: existing?.deviceId ?? '',
+                        ownerUserId: existing?.ownerUserId,
+                        notes: notesCtrl.text.trim(),
+                        createdAt: existing?.createdAt ?? now,
+                        updatedAt: now,
+                      ),
+                    );
+                Sfx.success();
+                bump(ref);
+                if (ctx.mounted) Navigator.pop(ctx);
+              } catch (e) {
+                if (ctx.mounted) showSnack(ctx, '$e', error: true);
+              }
+            },
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    ),
+  );
+  nameCtrl.dispose();
+  openBalCtrl.dispose();
+  notesCtrl.dispose();
+}
+
+Future<void> _openManualMoveDialog(
+  BuildContext context,
+  WidgetRef ref,
+  Cashbox cb, {
+  required String direction,
+}) async {
+  final amtCtrl = TextEditingController();
+  final descCtrl = TextEditingController();
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(
+        direction == 'in'
+            ? 'تغذية / إيداع في ${cb.name}'
+            : 'سحب نقدي من ${cb.name}',
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: amtCtrl,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'المبلغ (${cb.currency}) *',
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: descCtrl,
+            decoration: const InputDecoration(labelText: 'البيان / السبب'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          onPressed: () async {
+            try {
+              final amt = Fmt.parseAmount(amtCtrl.text) ?? 0;
+              await ref.read(repoProvider).addManualCashboxMove(
+                    cashboxId: cb.id!,
+                    direction: direction,
+                    amount: amt,
+                    description: descCtrl.text.trim(),
+                  );
+              Sfx.success();
+              bump(ref);
+              if (ctx.mounted) Navigator.pop(ctx);
+            } catch (e) {
+              if (ctx.mounted) showSnack(ctx, '$e', error: true);
+            }
+          },
+          child: const Text('تنفيذ'),
+        ),
+      ],
+    ),
+  );
+  amtCtrl.dispose();
+  descCtrl.dispose();
+}
+
+Future<void> _openTransferDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  required List<Cashbox> cashboxes,
+}) async {
+  if (cashboxes.length < 2) return;
+  int fromId = cashboxes.first.id!;
+  int toId = cashboxes[1].id!;
+  final amtCtrl = TextEditingController();
+  final rateCtrl = TextEditingController(text: '1');
+  final notesCtrl = TextEditingController();
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setS) {
+        final fromCb = cashboxes.firstWhere((c) => c.id == fromId);
+        final toCb = cashboxes.firstWhere((c) => c.id == toId);
+        final diffCur = fromCb.currency != toCb.currency;
+        return AlertDialog(
+          title: const Text('تحويل مالي بين الصناديق'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<int>(
+                  initialValue: fromId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'من صندوق'),
+                  items: [
+                    for (final c in cashboxes)
+                      DropdownMenuItem(
+                        value: c.id,
+                        child: Text('${c.name} (${c.currency})'),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setS(() => fromId = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int>(
+                  initialValue: toId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'إلى صندوق'),
+                  items: [
+                    for (final c in cashboxes)
+                      DropdownMenuItem(
+                        value: c.id,
+                        child: Text('${c.name} (${c.currency})'),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setS(() => toId = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: amtCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: 'المبلغ (${fromCb.currency}) *',
+                  ),
+                ),
+                if (diffCur) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: rateCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'سعر الصرف (اترك 1 للاعتماد التلقائي)',
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                TextField(
+                  controller: notesCtrl,
+                  decoration: const InputDecoration(labelText: 'ملاحظات'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  final amt = Fmt.parseAmount(amtCtrl.text) ?? 0;
+                  final rate = Fmt.parseAmount(rateCtrl.text) ?? 1.0;
+                  await ref.read(repoProvider).transferBetweenCashboxes(
+                        fromCashboxId: fromId,
+                        toCashboxId: toId,
+                        amount: amt,
+                        rate: rate,
+                        notes: notesCtrl.text.trim(),
+                      );
+                  Sfx.success();
+                  bump(ref);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                } catch (e) {
+                  if (ctx.mounted) showSnack(ctx, '$e', error: true);
+                }
+              },
+              child: const Text('ترحيل التحويل'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  amtCtrl.dispose();
+  rateCtrl.dispose();
+  notesCtrl.dispose();
+}
+
+Future<void> _openMovesSheet(
+  BuildContext context,
+  WidgetRef ref,
+  Cashbox cb,
+) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) => Consumer(
+      builder: (ctx, ref, _) {
+        final asyncMoves = ref.watch(cashboxMovesProvider(cb.id!));
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.72,
+          minChildSize: 0.4,
+          maxChildSize: 0.94,
+          builder: (_, sc) => Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'كشف حركات: ${cb.name}',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: asyncMoves.when(
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (e, _) => Center(child: Text('$e')),
+                  data: (moves) {
+                    if (moves.isEmpty) {
+                      return const EmptyState(
+                        icon: Icons.receipt_long_outlined,
+                        title: 'لا توجد حركات على هذا الصندوق',
+                      );
+                    }
+                    return ListView.separated(
+                      controller: sc,
+                      padding: const EdgeInsets.all(12),
+                      itemCount: moves.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (_, i) {
+                        final m = moves[i];
+                        final isIn = m.isIn;
+                        return ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: (isIn
+                                    ? AppColors.greenOf(context)
+                                    : AppColors.dangerOf(context))
+                                .withValues(alpha: 0.12),
+                            child: Icon(
+                              isIn
+                                  ? Icons.arrow_downward_rounded
+                                  : Icons.arrow_upward_rounded,
+                              color: isIn
+                                  ? AppColors.greenOf(context)
+                                  : AppColors.dangerOf(context),
+                            ),
+                          ),
+                          title: Text(
+                            m.description.isEmpty ? m.refKind : m.description,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Text(Fmt.dateTime(m.date)),
+                          trailing: Text(
+                            '${isIn ? '+' : '-'}${Fmt.money(m.amount, 2)} ${m.currency}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: isIn
+                                  ? AppColors.greenOf(context)
+                                  : AppColors.dangerOf(context),
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
+Future<void> _openExpenseCategoryDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  ExpenseCategory? existing,
+}) async {
+  final nameCtrl = TextEditingController(text: existing?.name ?? '');
+  final budgetCtrl = TextEditingController(
+    text: existing != null && existing.monthlyBudget > 0
+        ? '${existing.monthlyBudget}'
+        : '',
+  );
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(existing == null ? 'بند مصروف جديد' : 'تعديل بند المصروف'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: nameCtrl,
+            decoration: const InputDecoration(labelText: 'اسم البند *'),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: budgetCtrl,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'الميزانية الشهرية المتوقعة (اختياري)',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          onPressed: () async {
+            try {
+              final budget = Fmt.parseAmount(budgetCtrl.text) ?? 0.0;
+              final now = DateTime.now();
+              await ref.read(repoProvider).saveExpenseCategory(
+                    ExpenseCategory(
+                      id: existing?.id,
+                      name: nameCtrl.text.trim(),
+                      monthlyBudget: budget,
+                      createdAt: existing?.createdAt ?? now,
+                      updatedAt: now,
+                    ),
+                  );
+              Sfx.success();
+              bump(ref);
+              if (ctx.mounted) Navigator.pop(ctx);
+            } catch (e) {
+              if (ctx.mounted) showSnack(ctx, '$e', error: true);
+            }
+          },
+          child: const Text('حفظ'),
+        ),
+      ],
+    ),
+  );
+  nameCtrl.dispose();
+  budgetCtrl.dispose();
+}
+
+Future<void> _openQuickExpenseDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  required List<CurrencyDef> currencies,
+}) async {
+  final repo = ref.read(repoProvider);
+  final cats = await repo.expenseCategories();
+  final cbs = await repo.cashboxes();
+  if (!context.mounted) return;
+
+  final amtCtrl = TextEditingController();
+  final descCtrl = TextEditingController();
+  int? selectedCatId = cats.isNotEmpty ? cats.first.id : null;
+  int? selectedCbId = cbs.isNotEmpty ? cbs.first.id : null;
+  var cur = currencies.isNotEmpty ? currencies.first.code : 'YER';
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setS) => AlertDialog(
+        title: const Text('تسجيل مصروف تشغيلي'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (cats.isNotEmpty)
+                DropdownButtonFormField<int?>(
+                  initialValue: selectedCatId,
+                  decoration: const InputDecoration(labelText: 'بند المصروف'),
+                  items: [
+                    for (final cat in cats)
+                      DropdownMenuItem(value: cat.id, child: Text(cat.name)),
+                  ],
+                  onChanged: (v) => setS(() => selectedCatId = v),
+                ),
+              const SizedBox(height: 10),
+              if (cbs.isNotEmpty)
+                DropdownButtonFormField<int?>(
+                  initialValue: selectedCbId,
+                  decoration: const InputDecoration(labelText: 'الصندوق'),
+                  items: [
+                    for (final cb in cbs)
+                      DropdownMenuItem(
+                        value: cb.id,
+                        child: Text('${cb.name} (${cb.currency})'),
+                      ),
+                  ],
+                  onChanged: (v) => setS(() => selectedCbId = v),
+                ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: amtCtrl,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'المبلغ *'),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: currencies.any((c) => c.code == cur)
+                    ? cur
+                    : currencies.first.code,
+                decoration: const InputDecoration(labelText: 'العملة'),
+                items: [
+                  for (final c in currencies)
+                    DropdownMenuItem(value: c.code, child: Text(c.name)),
+                ],
+                onChanged: (v) {
+                  if (v != null) setS(() => cur = v);
+                },
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: descCtrl,
+                decoration: const InputDecoration(labelText: 'البيان *'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              try {
+                final amt = Fmt.parseAmount(amtCtrl.text) ?? 0;
+                final catObj = cats
+                    .where((c) => c.id == selectedCatId)
+                    .firstOrNull;
+                final now = DateTime.now();
+                await repo.saveTx(
+                  Tx(
+                    type: OpType.expense,
+                    amount: amt,
+                    currency: cur,
+                    description: descCtrl.text.trim().isEmpty
+                        ? (catObj?.name ?? 'مصروف تشغيلي')
+                        : descCtrl.text.trim(),
+                    category: catObj?.name ?? 'مصروفات',
+                    cashboxId: selectedCbId,
+                    expenseCategoryId: selectedCatId,
+                    date: now,
+                    createdAt: now,
+                    updatedAt: now,
+                  ),
+                );
+                Sfx.opCreated();
+                bump(ref);
+                if (ctx.mounted) Navigator.pop(ctx);
+              } catch (e) {
+                if (ctx.mounted) showSnack(ctx, '$e', error: true);
+              }
+            },
+            child: const Text('حفظ المصروف'),
+          ),
+        ],
+      ),
+    ),
+  );
+  amtCtrl.dispose();
+  descCtrl.dispose();
+}
