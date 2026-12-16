@@ -361,7 +361,6 @@ extension RepoErpExtension on Repo {
     final nowIso = nowDt.toIso8601String();
     late final int id;
     await db.transaction((txn) async {
-      final actorId = await _effectiveActorUserId(executor: txn);
       final rec = await newRecorder(txn);
       final map = cb.toMap()
         ..['workspace_id'] = requireWorkspaceId
@@ -1066,7 +1065,6 @@ extension RepoErpExtension on Repo {
     final nowIso = DateTime.now().toIso8601String();
     late final int id;
     await db.transaction((txn) async {
-      final actorId = await _effectiveActorUserId(executor: txn);
       final rec = await newRecorder(txn);
       final map = w.toMap()
         ..['workspace_id'] = requireWorkspaceId
@@ -1450,7 +1448,6 @@ extension RepoErpExtension on Repo {
     final nowIso = DateTime.now().toIso8601String();
     late final int id;
     await db.transaction((txn) async {
-      final actorId = await _effectiveActorUserId(executor: txn);
       final rec = await newRecorder(txn);
       final map = e.toMap()
         ..['workspace_id'] = requireWorkspaceId

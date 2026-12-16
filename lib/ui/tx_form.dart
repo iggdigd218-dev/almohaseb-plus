@@ -15,7 +15,8 @@ import '../core/sfx.dart';
 import '../core/receipt_image.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
-import '../data/repository.dart' show AccountCreditSuspendedException, Repo;
+import '../data/repository.dart'
+    show AccountCreditSuspendedException, Repo, RepoErpExtension;
 import 'calculator.dart';
 import 'pos_screen.dart';
 import 'tx_share.dart';

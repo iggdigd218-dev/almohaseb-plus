@@ -14,7 +14,6 @@ import '../core/media_paths.dart';
 import '../core/models.dart';
 import '../core/rbac.dart';
 import 'repository.dart';
-export 'repository.dart' show Repo, RepoErpExtension;
 import 'daily_harvest_service.dart';
 import 'shift_service.dart';
 import 'device_license.dart';

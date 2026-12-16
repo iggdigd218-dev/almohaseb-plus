@@ -24,7 +24,7 @@ import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/pos_cart.dart';
 import '../data/providers.dart';
-import '../data/repository.dart' show AccountCreditSuspendedException;
+import '../data/repository.dart' show AccountCreditSuspendedException, Repo;
 import '../data/sync/subscription_guard.dart' show Feature;
 import 'barcode_scanner.dart';
 import 'pos_gate.dart';

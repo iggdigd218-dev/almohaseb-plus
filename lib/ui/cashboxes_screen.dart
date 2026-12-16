@@ -7,6 +7,7 @@ import '../core/models.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
+import '../data/repository.dart' show RepoErpExtension;
 import 'widgets.dart';
 
 /// شاشة الصناديق والخزائن والمصروفات التشغيلية (Phase 1 ERP).
