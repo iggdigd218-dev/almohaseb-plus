@@ -13286,9 +13286,41 @@ class Repo {
       if (effectiveWhId != null) {
         final isExplicitWarehouseAdjust =
             m.kind == StockKind.adjust && m.warehouseId != null;
-        final whDelta = m.kind == StockKind.adjust
-            ? (isExplicitWarehouseAdjust ? 0.0 : (m.quantity - it.quantity))
-            : (m.kind.qtySign * m.quantity);
+        final double whDelta;
+        final bool setExactWh;
+        final double? exactWhQty;
+        if (m.kind == StockKind.adjust) {
+          if (isExplicitWarehouseAdjust) {
+            setExactWh = true;
+            exactWhQty = m.quantity;
+            whDelta = 0.0;
+          } else {
+            final sumRows = await txn.rawQuery('''
+              SELECT COALESCE(SUM(ws.quantity), 0) AS total_qty, COUNT(ws.id) AS cnt
+              FROM warehouse_stocks ws
+              INNER JOIN warehouses w ON w.id = ws.warehouse_id
+              WHERE ws.item_id = ?
+                AND COALESCE(w.deleted_at,'') = ''
+                AND COALESCE(w.active, 1) = 1
+            ''', [m.itemId]);
+            final whCount = (sumRows.firstOrNull?['cnt'] as num?)?.toInt() ?? 0;
+            final currentTotal =
+                ((sumRows.firstOrNull?['total_qty'] as num?) ?? 0).toDouble();
+            if (whCount <= 1) {
+              setExactWh = true;
+              exactWhQty = m.quantity;
+              whDelta = 0.0;
+            } else {
+              setExactWh = false;
+              exactWhQty = null;
+              whDelta = m.quantity - currentTotal;
+            }
+          }
+        } else {
+          setExactWh = false;
+          exactWhQty = null;
+          whDelta = m.kind.qtySign * m.quantity;
+        }
         resultingQty = await _adjustWarehouseStockInTxn(
           txn,
           rec,
@@ -13296,8 +13328,8 @@ class Repo {
           itemId: m.itemId,
           itemName: it.name,
           unit: it.unit,
-          setExact: isExplicitWarehouseAdjust,
-          exactQuantity: isExplicitWarehouseAdjust ? m.quantity : null,
+          setExact: setExactWh,
+          exactQuantity: exactWhQty,
           delta: whDelta,
           allowNegative: allowNegative,
         );

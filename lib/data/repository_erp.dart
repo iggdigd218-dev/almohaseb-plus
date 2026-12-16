@@ -812,9 +812,8 @@ extension RepoErpExtension on Repo {
 
     final rates = await _loadCurrencyRatesInEx(db);
     final st = await settings();
-    final defCur = (st['defaultCurrency'] ?? 'YER').trim().isEmpty
-        ? 'YER'
-        : st['defaultCurrency']!.trim().toUpperCase();
+    final rawDefCur = (st['defaultCurrency'] ?? '').trim();
+    final defCur = rawDefCur.isEmpty ? 'YER' : rawDefCur.toUpperCase();
 
     final totals = <String, ({ExpenseCategory? cat, double total, int count})>{};
     for (final row in txs) {
