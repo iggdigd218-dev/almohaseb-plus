@@ -938,16 +938,24 @@ class CloudFirebaseTransport implements SyncTransport {
               whereArgs: [ourId],
               limit: 1);
           final myUid = own.isNotEmpty ? own.first['user_id'] : null;
-          final targetDevId = '${op.payload['expelled_device_id'] ?? op.payload['revoked_device_id'] ?? ''}'.trim();
-          final isOurUser =
+          final targetDevId =
+              '${op.payload['expelled_device_id'] ?? op.payload['revoked_device_id'] ?? ''}'
+                  .trim();
+          final payloadDevId = '${op.payload['device_id'] ?? ''}'.trim();
+          final isOurUserForRevoke =
               (myUid != null && op.entityId == '$myUid') || targetDevId == ourId;
-          if (!isOurUser) continue;
+          final isOurUserForRole =
+              (myUid != null && op.entityId == '$myUid') ||
+                  (myUid == null &&
+                      payloadDevId.isNotEmpty &&
+                      payloadDevId == ourId);
+          if (!isOurUserForRevoke && !isOurUserForRole) continue;
 
           final isRevokedOrDeleted = op.opType == OpKind.delete_ ||
               op.payload['active'] == 0 ||
               '${op.payload['deleted_at'] ?? ''}'.trim().isNotEmpty ||
               targetDevId == ourId;
-          if (isRevokedOrDeleted) {
+          if (isOurUserForRevoke && isRevokedOrDeleted) {
             final opMs = opTimeMs(op);
             final isBeforeJoin = joinedAtMs > 0
                 ? (opMs == 0 || opMs <= joinedAtMs + 10000)
@@ -1027,13 +1035,22 @@ class CloudFirebaseTransport implements SyncTransport {
             final assignedUid = devRows.isNotEmpty
                 ? (devRows.first['user_id'] as num?)?.toInt()
                 : null;
-            if (assignedUid == null || assignedUid == opUid) {
+            if ((assignedUid == null && isOurUserForRole) ||
+                assignedUid == opUid) {
               await db.update('users', {'is_me': 0});
               await db.update('users', {
                 'is_me': 1,
                 'role': roleCode,
                 'active': 1,
               }, where: 'id = ?', whereArgs: [opUid]);
+              if (assignedUid == null) {
+                await db.update(
+                  'devices',
+                  {'user_id': opUid},
+                  where: 'id = ? AND user_id IS NULL',
+                  whereArgs: [ourId],
+                );
+              }
             }
           }
           // الإخطار يتم حصراً عبر SyncEngine._checkMemberPermissions لتوحيد الإشعار ومنع التكرار.

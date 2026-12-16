@@ -1371,7 +1371,7 @@ class Repo {
         }
       } catch (_) {}
       try {
-        await AppDatabase.migrateToV35(txn);
+        await AppDatabase.migrateToV35(txn, workspaceId: freshWs);
       } catch (_) {}
     });
     _workspaceId = freshWs;
@@ -1554,7 +1554,7 @@ class Repo {
         } catch (_) {}
       }
       try {
-        await AppDatabase.migrateToV35(txn);
+        await AppDatabase.migrateToV35(txn, workspaceId: freshWs);
       } catch (_) {}
     });
 
@@ -1617,6 +1617,15 @@ class Repo {
         'sections',
         'items',
         'stock_moves',
+        'cashbox_moves',
+        'cashboxes',
+        'expense_categories',
+        'warehouse_transfer_items',
+        'warehouse_transfers',
+        'warehouse_stocks',
+        'warehouses',
+        'employee_ledger',
+        'employees',
         'reminders',
         'work_shifts',
         'conversations',
@@ -1703,6 +1712,42 @@ class Repo {
           _currentUserId = uid;
           return uid;
         }
+      }
+      final devId = (_deviceId ?? '').trim();
+      if (devId.isNotEmpty) {
+        final devRows = await db.query(
+          'devices',
+          columns: ['user_id'],
+          where: 'id = ? AND user_id IS NOT NULL',
+          whereArgs: [devId],
+          limit: 1,
+        );
+        final devUid = devRows.isNotEmpty
+            ? (devRows.first['user_id'] as num?)?.toInt()
+            : null;
+        if (devUid != null && devUid > 0) {
+          final activeU = await db.query(
+            'users',
+            columns: ['id'],
+            where: "id = ? AND COALESCE(deleted_at,'') = ''",
+            whereArgs: [devUid],
+            limit: 1,
+          );
+          if (activeU.isNotEmpty) {
+            _currentUserId = devUid;
+            return devUid;
+          }
+        }
+      }
+      final singleActive = await db.query(
+        'users',
+        columns: ['id'],
+        where: "COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
+        limit: 2,
+      );
+      if (singleActive.length == 1) {
+        final uid = (singleActive.first['id'] as num?)?.toInt();
+        if (uid != null && uid > 0) return uid;
       }
     } catch (_) {}
     return null;
@@ -3356,29 +3401,58 @@ class Repo {
     final linesByTx = <int, List<Map<String, Object?>>>{};
     final opMetaByTx = <int, ({String deviceId, int? userId})>{};
     if (txIds.isNotEmpty) {
-      final allLines = await db.query('transaction_items');
-      for (final l in allLines) {
-        final tid = l['tx_id'] as int?;
-        if (tid != null) {
-          (linesByTx[tid] ??= <Map<String, Object?>>[]).add(l);
-        }
-      }
-      try {
-        final txOpRows = await db.query(
-          'operations',
-          columns: ['entity_id', 'device_id', 'user_id'],
-          where: "entity_type = 'tx' AND op_type = 'create'",
+      const chunkSize = 450;
+      for (var i = 0; i < txIds.length; i += chunkSize) {
+        final end =
+            (i + chunkSize < txIds.length) ? i + chunkSize : txIds.length;
+        final chunk = txIds.sublist(i, end);
+        final ph = List.filled(chunk.length, '?').join(',');
+        final chunkLines = await db.query(
+          'transaction_items',
+          where: 'tx_id IN ($ph)',
+          whereArgs: chunk,
         );
-        for (final opRow in txOpRows) {
-          final tid = int.tryParse('${opRow['entity_id'] ?? ''}');
-          if (tid != null && !opMetaByTx.containsKey(tid)) {
-            opMetaByTx[tid] = (
-              deviceId: '${opRow['device_id'] ?? ''}',
-              userId: opRow['user_id'] as int?,
-            );
+        for (final l in chunkLines) {
+          final tid = l['tx_id'] as int?;
+          if (tid != null) {
+            (linesByTx[tid] ??= <Map<String, Object?>>[]).add(l);
           }
         }
-      } catch (_) {}
+      }
+      final needOpIds = <String>[
+        for (final r in rows)
+          if (r['id'] is int &&
+              ('${r['device_id'] ?? ''}'.trim().isEmpty ||
+                  r['created_by_user_id'] == null))
+            '${r['id']}',
+      ];
+      if (needOpIds.isNotEmpty) {
+        try {
+          for (var i = 0; i < needOpIds.length; i += chunkSize) {
+            final end = (i + chunkSize < needOpIds.length)
+                ? i + chunkSize
+                : needOpIds.length;
+            final chunk = needOpIds.sublist(i, end);
+            final ph = List.filled(chunk.length, '?').join(',');
+            final txOpRows = await db.query(
+              'operations',
+              columns: ['entity_id', 'device_id', 'user_id'],
+              where:
+                  "entity_type = 'tx' AND op_type = 'create' AND entity_id IN ($ph)",
+              whereArgs: chunk,
+            );
+            for (final opRow in txOpRows) {
+              final tid = int.tryParse('${opRow['entity_id'] ?? ''}');
+              if (tid != null && !opMetaByTx.containsKey(tid)) {
+                opMetaByTx[tid] = (
+                  deviceId: '${opRow['device_id'] ?? ''}',
+                  userId: opRow['user_id'] as int?,
+                );
+              }
+            }
+          }
+        } catch (_) {}
+      }
     }
 
     var invoiceCount = 0;
@@ -9926,6 +10000,7 @@ class Repo {
                 final compId =
                     compIdRaw is int ? compIdRaw : int.tryParse('$compIdRaw');
                 if (compId != null) {
+                  await _restoreCashboxMovesForTxInTxn(txn, rec, compId);
                   await rec.record(
                     entityType: EntityKind.tx,
                     entityId: '$compId',
@@ -10000,6 +10075,7 @@ class Repo {
                 final compId =
                     compIdRaw is int ? compIdRaw : int.tryParse('$compIdRaw');
                 if (compId != null) {
+                  await _restoreCashboxMovesForTxInTxn(txn, rec, compId);
                   await rec.record(
                     entityType: EntityKind.tx,
                     entityId: '$compId',
@@ -10013,6 +10089,7 @@ class Repo {
             }
           }
 
+          await _restoreCashboxMovesForTxInTxn(txn, rec, txId);
           await rec.record(
             entityType: EntityKind.tx,
             entityId: '$txId',
@@ -10075,6 +10152,50 @@ class Repo {
             limit: 1,
           ))
               .first;
+          final idInt = id is int ? id : int.tryParse('$id');
+          if (store == 'transactions' && idInt != null) {
+            await _restoreCashboxMovesForTxInTxn(txn, rec, idInt);
+          } else if (store == 'vouchers' &&
+              restored['status'] == 'approved' &&
+              restored['tx_id'] != null) {
+            final linkedRaw = restored['tx_id'];
+            final linkedTxId =
+                linkedRaw is int ? linkedRaw : int.tryParse('$linkedRaw');
+            if (linkedTxId != null) {
+              final linkedRows = await txn.query(
+                'transactions',
+                where: 'id = ?',
+                whereArgs: [linkedTxId],
+                limit: 1,
+              );
+              if (linkedRows.isNotEmpty) {
+                final txPatch = <String, Object?>{
+                  'deleted_at': '',
+                  'deleted_by': null,
+                  'restore_op_id': '',
+                  'status': 'done',
+                  'updated_at': now,
+                };
+                await txn.update(
+                  'transactions',
+                  txPatch,
+                  where: 'id = ?',
+                  whereArgs: [linkedTxId],
+                );
+                await _restoreCashboxMovesForTxInTxn(txn, rec, linkedTxId);
+                await rec.record(
+                  entityType: EntityKind.tx,
+                  entityId: '$linkedTxId',
+                  opType: OpKind.restore,
+                  payload: {
+                    ...linkedRows.first,
+                    ...txPatch,
+                    'items': await _lineMaps(txn, linkedTxId),
+                  },
+                );
+              }
+            }
+          }
           await rec.record(
             entityType: _entityKindFor(store),
             entityId: '$id',
@@ -10094,20 +10215,49 @@ class Repo {
             payload,
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
-          if (store == 'vouchers' &&
+          final idInt = id is int ? id : int.tryParse('$id');
+          if (store == 'transactions' && idInt != null) {
+            await _restoreCashboxMovesForTxInTxn(txn, rec, idInt);
+          } else if (store == 'vouchers' &&
               payload['status'] == 'approved' &&
               payload['tx_id'] != null) {
-            final linkedTxId = payload['tx_id'];
-            await txn.update(
-              'transactions',
-              {
-                'deleted_at': '',
-                'status': 'done',
-                'updated_at': now,
-              },
-              where: 'id = ?',
-              whereArgs: [linkedTxId],
-            );
+            final linkedRaw = payload['tx_id'];
+            final linkedTxId =
+                linkedRaw is int ? linkedRaw : int.tryParse('$linkedRaw');
+            if (linkedTxId != null) {
+              final linkedRows = await txn.query(
+                'transactions',
+                where: 'id = ?',
+                whereArgs: [linkedTxId],
+                limit: 1,
+              );
+              if (linkedRows.isNotEmpty) {
+                final txPatch = <String, Object?>{
+                  'deleted_at': '',
+                  'deleted_by': null,
+                  'restore_op_id': '',
+                  'status': 'done',
+                  'updated_at': now,
+                };
+                await txn.update(
+                  'transactions',
+                  txPatch,
+                  where: 'id = ?',
+                  whereArgs: [linkedTxId],
+                );
+                await _restoreCashboxMovesForTxInTxn(txn, rec, linkedTxId);
+                await rec.record(
+                  entityType: EntityKind.tx,
+                  entityId: '$linkedTxId',
+                  opType: OpKind.restore,
+                  payload: {
+                    ...linkedRows.first,
+                    ...txPatch,
+                    'items': await _lineMaps(txn, linkedTxId),
+                  },
+                );
+              }
+            }
           }
           await rec.record(
             entityType: _entityKindFor(store),
@@ -10772,7 +10922,10 @@ class Repo {
 
         await _validateOptionalReferences(txn);
         try {
-          await AppDatabase.migrateToV35(txn);
+          await AppDatabase.migrateToV35(
+            txn,
+            workspaceId: requireWorkspaceId,
+          );
         } catch (_) {}
         if (_deviceId != null && _deviceId!.isNotEmpty) {
           await txn.insert(
@@ -14486,16 +14639,34 @@ class Repo {
     final opDevMap = <int, String>{};
     try {
       final db = await _db;
-      final opRows = await db.query(
-        'operations',
-        columns: ['entity_id', 'device_id'],
-        where: "entity_type = 'tx' AND op_type = 'create'",
+      final missingDevRows = await db.rawQuery(
+        "SELECT id FROM transactions WHERE COALESCE(TRIM(device_id), '') = '' AND COALESCE(deleted_at, '') = ''",
       );
-      for (final r in opRows) {
-        final tid = int.tryParse('${r['entity_id'] ?? ''}');
-        final dev = '${r['device_id'] ?? ''}'.trim();
-        if (tid != null && dev.isNotEmpty && !opDevMap.containsKey(tid)) {
-          opDevMap[tid] = dev;
+      if (missingDevRows.isNotEmpty) {
+        final ids = [
+          for (final r in missingDevRows)
+            if (r['id'] != null) '${r['id']}',
+        ];
+        const chunkSize = 450;
+        for (var i = 0; i < ids.length; i += chunkSize) {
+          final end =
+              (i + chunkSize < ids.length) ? i + chunkSize : ids.length;
+          final chunk = ids.sublist(i, end);
+          final ph = List.filled(chunk.length, '?').join(',');
+          final opRows = await db.query(
+            'operations',
+            columns: ['entity_id', 'device_id'],
+            where:
+                "entity_type = 'tx' AND op_type = 'create' AND entity_id IN ($ph)",
+            whereArgs: chunk,
+          );
+          for (final r in opRows) {
+            final tid = int.tryParse('${r['entity_id'] ?? ''}');
+            final dev = '${r['device_id'] ?? ''}'.trim();
+            if (tid != null && dev.isNotEmpty && !opDevMap.containsKey(tid)) {
+              opDevMap[tid] = dev;
+            }
+          }
         }
       }
     } catch (_) {}

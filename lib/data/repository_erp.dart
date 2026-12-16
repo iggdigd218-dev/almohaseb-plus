@@ -111,6 +111,49 @@ extension RepoErpExtension on Repo {
     return (rows.first['id'] as num?)?.toInt();
   }
 
+  Future<bool> _allowNegativeCashbox(DatabaseExecutor ex) async {
+    try {
+      final rows = await ex.query(
+        'settings',
+        columns: const <String>['value'],
+        where: "key = 'cashbox.allowNegative'",
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        return '${rows.first['value'] ?? ''}'.trim() == '1';
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  Future<double> _cashboxCurrentBalanceInTxn(
+    DatabaseExecutor txn,
+    int cashboxId,
+  ) async {
+    final cbRows = await txn.query(
+      'cashboxes',
+      columns: const <String>['opening_balance'],
+      where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [cashboxId, requireWorkspaceId],
+      limit: 1,
+    );
+    if (cbRows.isEmpty) return 0.0;
+    final openBal = ((cbRows.first['opening_balance'] ?? 0) as num).toDouble();
+    final agg = await txn.rawQuery(
+      '''
+      SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END), 0) AS net_delta
+      FROM cashbox_moves
+      WHERE workspace_id = ?
+        AND cashbox_id = ?
+        AND COALESCE(deleted_at,'') = ''
+      ''',
+      [requireWorkspaceId, cashboxId],
+    );
+    final netDelta =
+        ((agg.firstOrNull?['net_delta'] as num?) ?? 0.0).toDouble();
+    return openBal + netDelta;
+  }
+
   /// مزامنة حركة الصندوق المرتبطة بعملية مالية داخل نفس المعاملة الذرية.
   Future<int?> _syncCashboxMoveForTxInTxn(
     DatabaseExecutor txn,
@@ -141,8 +184,8 @@ extension RepoErpExtension on Repo {
     if (targetCbId != null && targetCbId > 0) {
       final cbCheck = await txn.query(
         'cashboxes',
-        where: "id = ? AND COALESCE(deleted_at,'') = ''",
-        whereArgs: [targetCbId],
+        where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+        whereArgs: [targetCbId, requireWorkspaceId],
         limit: 1,
       );
       if (cbCheck.isEmpty) targetCbId = null;
@@ -154,8 +197,8 @@ extension RepoErpExtension on Repo {
 
     final cbRows = await txn.query(
       'cashboxes',
-      where: 'id = ?',
-      whereArgs: [targetCbId],
+      where: 'id = ? AND workspace_id = ?',
+      whereArgs: [targetCbId, requireWorkspaceId],
       limit: 1,
     );
     if (cbRows.isEmpty) return null;
@@ -173,8 +216,8 @@ extension RepoErpExtension on Repo {
     final direction = g == 'inflow' ? 'in' : 'out';
     final existingMoves = await txn.query(
       'cashbox_moves',
-      where: "tx_id = ? AND COALESCE(deleted_at,'') = ''",
-      whereArgs: [txId],
+      where: "workspace_id = ? AND tx_id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [requireWorkspaceId, txId],
       orderBy: 'id ASC',
     );
     if (existingMoves.isNotEmpty) {
@@ -201,8 +244,8 @@ extension RepoErpExtension on Repo {
         'amount': moveAmount,
         'currency': cbCur,
         'tx_id': txId,
-        if (voucherId != null) 'voucher_id': voucherId,
-        if (shiftId != null) 'shift_id': shiftId,
+        'voucher_id': voucherId,
+        'shift_id': shiftId,
         'ref_kind': refKind,
         'description': description,
         'date': date.toIso8601String(),
@@ -268,8 +311,8 @@ extension RepoErpExtension on Repo {
     final now = DateTime.now().toIso8601String();
     final rows = await txn.query(
       'cashbox_moves',
-      where: "tx_id = ? AND COALESCE(deleted_at,'') = ''",
-      whereArgs: [txId],
+      where: "workspace_id = ? AND tx_id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [requireWorkspaceId, txId],
     );
     for (final r in rows) {
       final mid = r['id'];
@@ -284,6 +327,46 @@ extension RepoErpExtension on Repo {
         entityId: '$mid',
         opType: OpKind.delete_,
         payload: {...r, 'deleted_at': now, 'updated_at': now},
+      );
+    }
+  }
+
+  /// استعادة حركات الصندوق المحذوفة ناعماً والمرتبطة بعملية مسترجعة من سلة المهملات.
+  Future<void> _restoreCashboxMovesForTxInTxn(
+    DatabaseExecutor txn,
+    SyncRecorder rec,
+    int txId,
+  ) async {
+    final now = DateTime.now().toIso8601String();
+    final rows = await txn.query(
+      'cashbox_moves',
+      where: "workspace_id = ? AND tx_id = ? AND COALESCE(deleted_at,'') != ''",
+      whereArgs: [requireWorkspaceId, txId],
+    );
+    for (final r in rows) {
+      final mid = r['id'];
+      await txn.update(
+        'cashbox_moves',
+        {
+          'deleted_at': '',
+          'deleted_by': null,
+          'restore_op_id': '',
+          'updated_at': now,
+        },
+        where: 'id = ?',
+        whereArgs: [mid],
+      );
+      await rec.record(
+        entityType: EntityKind.cashboxMove,
+        entityId: '$mid',
+        opType: OpKind.restore,
+        payload: {
+          ...r,
+          'deleted_at': '',
+          'deleted_by': null,
+          'restore_op_id': '',
+          'updated_at': now,
+        },
       );
     }
   }
@@ -384,7 +467,12 @@ extension RepoErpExtension on Repo {
       } else {
         id = cb.id!;
         map.remove('id');
-        await txn.update('cashboxes', map, where: 'id = ?', whereArgs: [id]);
+        await txn.update(
+          'cashboxes',
+          map,
+          where: 'id = ? AND workspace_id = ?',
+          whereArgs: [id, requireWorkspaceId],
+        );
         await rec.record(
           entityType: EntityKind.cashbox,
           entityId: '$id',
@@ -408,8 +496,8 @@ extension RepoErpExtension on Repo {
     final db = await _db;
     final rows = await db.query(
       'cashboxes',
-      where: 'id = ?',
-      whereArgs: [id],
+      where: 'id = ? AND workspace_id = ?',
+      whereArgs: [id, requireWorkspaceId],
       limit: 1,
     );
     if (rows.isEmpty) return;
@@ -429,8 +517,8 @@ extension RepoErpExtension on Repo {
           'active': 0,
           'updated_at': now,
         },
-        where: 'id = ?',
-        whereArgs: [id],
+        where: 'id = ? AND workspace_id = ?',
+        whereArgs: [id, requireWorkspaceId],
       );
       await rec.record(
         entityType: EntityKind.cashbox,
@@ -455,8 +543,8 @@ extension RepoErpExtension on Repo {
     final db = await _db;
     final cbRows = await db.query(
       'cashboxes',
-      where: 'id = ?',
-      whereArgs: [cashboxId],
+      where: 'id = ? AND workspace_id = ?',
+      whereArgs: [cashboxId, requireWorkspaceId],
       limit: 1,
     );
     if (cbRows.isNotEmpty) {
@@ -466,10 +554,11 @@ extension RepoErpExtension on Repo {
       }
     }
     final whereParts = <String>[
+      'workspace_id = ?',
       'cashbox_id = ?',
       "COALESCE(deleted_at,'') = ''",
     ];
-    final args = <Object?>[cashboxId];
+    final args = <Object?>[requireWorkspaceId, cashboxId];
     if (from != null) {
       whereParts.add('date >= ?');
       args.add(from.toIso8601String());
@@ -495,6 +584,7 @@ extension RepoErpExtension on Repo {
     String description = '',
     String refKind = 'manual',
     DateTime? date,
+    bool allowNegative = false,
   }) async {
     _ensureNotVisitMode();
     if (!amount.isFinite || amount <= 0) {
@@ -507,8 +597,8 @@ extension RepoErpExtension on Repo {
     final db = await _db;
     final cbRows = await db.query(
       'cashboxes',
-      where: "id = ? AND COALESCE(deleted_at,'') = ''",
-      whereArgs: [cashboxId],
+      where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [cashboxId, requireWorkspaceId],
       limit: 1,
     );
     if (cbRows.isEmpty) {
@@ -519,6 +609,16 @@ extension RepoErpExtension on Repo {
     final nowIso = DateTime.now().toIso8601String();
     late final int id;
     await db.transaction((txn) async {
+      if (direction == 'out' &&
+          !allowNegative &&
+          !await _allowNegativeCashbox(txn)) {
+        final curBal = await _cashboxCurrentBalanceInTxn(txn, cashboxId);
+        if (Fmt.moneyGt(amount, curBal)) {
+          throw StateError(
+            'رصيد الصندوق «${cb.name}» غير كافٍ للسحب (المتاح: ${Fmt.money(curBal)} ${cb.currency}).',
+          );
+        }
+      }
       final actorId = await _effectiveActorUserId(executor: txn);
       final rec = await newRecorder(txn);
       id = newGlobalId();
@@ -564,6 +664,7 @@ extension RepoErpExtension on Repo {
     double rate = 1.0,
     String notes = '',
     DateTime? date,
+    bool allowNegative = false,
   }) async {
     _ensureNotVisitMode();
     if (fromCashboxId == toCashboxId) {
@@ -576,14 +677,14 @@ extension RepoErpExtension on Repo {
     final db = await _db;
     final fromRows = await db.query(
       'cashboxes',
-      where: "id = ? AND COALESCE(deleted_at,'') = ''",
-      whereArgs: [fromCashboxId],
+      where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [fromCashboxId, requireWorkspaceId],
       limit: 1,
     );
     final toRows = await db.query(
       'cashboxes',
-      where: "id = ? AND COALESCE(deleted_at,'') = ''",
-      whereArgs: [toCashboxId],
+      where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [toCashboxId, requireWorkspaceId],
       limit: 1,
     );
     if (fromRows.isEmpty || toRows.isEmpty) {
@@ -608,6 +709,14 @@ extension RepoErpExtension on Repo {
     final refSuffix = notes.trim().isEmpty ? '' : ' — ${notes.trim()}';
 
     await db.transaction((txn) async {
+      if (!allowNegative && !await _allowNegativeCashbox(txn)) {
+        final curBal = await _cashboxCurrentBalanceInTxn(txn, fromCashboxId);
+        if (Fmt.moneyGt(amount, curBal)) {
+          throw StateError(
+            'رصيد الصندوق «${fromCb.name}» غير كافٍ للتحويل (المتاح: ${Fmt.money(curBal)} ${fromCb.currency}).',
+          );
+        }
+      }
       final actorId = await _effectiveActorUserId(executor: txn);
       final rec = await newRecorder(txn);
       final outId = newGlobalId();
@@ -677,8 +786,9 @@ extension RepoErpExtension on Repo {
     final rows = await db.query(
       'expense_categories',
       where: includeInactive
-          ? "COALESCE(deleted_at,'') = ''"
-          : "COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
+          ? "workspace_id = ? AND COALESCE(deleted_at,'') = ''"
+          : "workspace_id = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
+      whereArgs: [requireWorkspaceId],
       orderBy: 'id ASC',
     );
     return rows.map(ExpenseCategory.fromMap).toList();
@@ -714,8 +824,12 @@ extension RepoErpExtension on Repo {
       } else {
         id = cat.id!;
         map.remove('id');
-        await txn.update('expense_categories', map,
-            where: 'id = ?', whereArgs: [id]);
+        await txn.update(
+          'expense_categories',
+          map,
+          where: 'id = ? AND workspace_id = ?',
+          whereArgs: [id, requireWorkspaceId],
+        );
         await rec.record(
           entityType: EntityKind.expenseCategory,
           entityId: '$id',
@@ -733,8 +847,8 @@ extension RepoErpExtension on Repo {
     final db = await _db;
     final rows = await db.query(
       'expense_categories',
-      where: 'id = ?',
-      whereArgs: [id],
+      where: 'id = ? AND workspace_id = ?',
+      whereArgs: [id, requireWorkspaceId],
       limit: 1,
     );
     if (rows.isEmpty) return;
@@ -750,8 +864,8 @@ extension RepoErpExtension on Repo {
           'active': 0,
           'updated_at': nowIso,
         },
-        where: 'id = ?',
-        whereArgs: [id],
+        where: 'id = ? AND workspace_id = ?',
+        whereArgs: [id, requireWorkspaceId],
       );
       await rec.record(
         entityType: EntityKind.expenseCategory,
@@ -784,11 +898,12 @@ extension RepoErpExtension on Repo {
     };
 
     final whereParts = <String>[
+      'workspace_id = ?',
       "COALESCE(deleted_at,'') = ''",
       "type IN ('expense', 'outflow')",
       "COALESCE(doc_kind,'') NOT IN ('purchase', 'purchase_payment')",
     ];
-    final args = <Object?>[];
+    final args = <Object?>[requireWorkspaceId];
     if (from != null) {
       whereParts.add('date >= ?');
       args.add(from.toIso8601String());
@@ -958,6 +1073,14 @@ extension RepoErpExtension on Repo {
             seedRow,
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
+          if (emitStockSync && mainWhId != warehouseId) {
+            await rec.record(
+              entityType: EntityKind.warehouseStock,
+              entityId: '$seedId',
+              opType: OpKind.create,
+              payload: seedRow,
+            );
+          }
         }
       }
     }
@@ -1023,7 +1146,6 @@ extension RepoErpExtension on Repo {
       INNER JOIN warehouses w ON w.id = ws.warehouse_id
       WHERE ws.item_id = ?
         AND COALESCE(w.deleted_at,'') = ''
-        AND COALESCE(w.active, 1) = 1
       ''',
       [itemId],
     );
@@ -1084,7 +1206,12 @@ extension RepoErpExtension on Repo {
       } else {
         id = w.id!;
         map.remove('id');
-        await txn.update('warehouses', map, where: 'id = ?', whereArgs: [id]);
+        await txn.update(
+          'warehouses',
+          map,
+          where: 'id = ? AND workspace_id = ?',
+          whereArgs: [id, requireWorkspaceId],
+        );
         await rec.record(
           entityType: EntityKind.warehouse,
           entityId: '$id',
@@ -1116,8 +1243,8 @@ extension RepoErpExtension on Repo {
     final db = await _db;
     final rows = await db.query(
       'warehouses',
-      where: 'id = ?',
-      whereArgs: [id],
+      where: 'id = ? AND workspace_id = ?',
+      whereArgs: [id, requireWorkspaceId],
       limit: 1,
     );
     if (rows.isEmpty) return;
@@ -1126,13 +1253,21 @@ extension RepoErpExtension on Repo {
       throw StateError('لا يمكن حذف المخزن الرئيسي الافتراضي.');
     }
     final stockRows = await db.rawQuery(
-      'SELECT COALESCE(SUM(CASE WHEN quantity > 0 THEN quantity ELSE 0 END), 0) AS qty FROM warehouse_stocks WHERE warehouse_id = ?',
+      '''
+      SELECT COALESCE(SUM(ABS(quantity)), 0) AS abs_qty,
+             COUNT(CASE WHEN ABS(quantity) > 0.0001 THEN 1 END) AS non_zero_cnt
+      FROM warehouse_stocks
+      WHERE warehouse_id = ?
+      ''',
       [id],
     );
-    final remQty = ((stockRows.firstOrNull?['qty'] as num?) ?? 0).toDouble();
-    if (remQty > 0.0001) {
+    final absQty =
+        ((stockRows.firstOrNull?['abs_qty'] as num?) ?? 0).toDouble();
+    final nonZeroCnt =
+        ((stockRows.firstOrNull?['non_zero_cnt'] as num?) ?? 0).toInt();
+    if (absQty > 0.0001 || nonZeroCnt > 0) {
       throw StateError(
-        'لا يمكن حذف مخزن يحتوي أرصدة متوفرة (${Fmt.qty(remQty)}). قم بتحويل الأصناف إلى مخزن آخر أولاً.',
+        'لا يمكن حذف مخزن يحتوي أرصدة متوفرة أو سالبة (إجمالي الحركة المطلقة: ${Fmt.qty(absQty)}). قم بتسوية أو تحويل الأرصدة إلى مخزن آخر أولاً.',
       );
     }
     final nowIso = DateTime.now().toIso8601String();
@@ -1147,8 +1282,8 @@ extension RepoErpExtension on Repo {
           'active': 0,
           'updated_at': nowIso,
         },
-        where: 'id = ?',
-        whereArgs: [id],
+        where: 'id = ? AND workspace_id = ?',
+        whereArgs: [id, requireWorkspaceId],
       );
       await rec.record(
         entityType: EntityKind.warehouse,
@@ -1190,18 +1325,19 @@ extension RepoErpExtension on Repo {
 
   Future<List<({Warehouse warehouse, double quantity, double minQuantity})>>
       itemWarehouseBreakdown(int itemId) async {
-    final whs = await warehouses();
+    final whs = await warehouses(includeInactive: true);
     final stocks = await warehouseStocks(itemId: itemId);
     final byWh = <int, WarehouseStock>{
       for (final s in stocks) s.warehouseId: s,
     };
     return [
       for (final w in whs)
-        (
-          warehouse: w,
-          quantity: byWh[w.id]?.quantity ?? 0.0,
-          minQuantity: byWh[w.id]?.minQuantity ?? 0.0,
-        ),
+        if (w.active || ((byWh[w.id]?.quantity ?? 0.0).abs() > 0.0001))
+          (
+            warehouse: w,
+            quantity: byWh[w.id]?.quantity ?? 0.0,
+            minQuantity: byWh[w.id]?.minQuantity ?? 0.0,
+          ),
     ];
   }
 
@@ -1279,12 +1415,12 @@ extension RepoErpExtension on Repo {
       );
 
       final fromWhRows = await txn.query('warehouses',
-          where: "id = ? AND COALESCE(deleted_at,'') = ''",
-          whereArgs: [fromWarehouseId],
+          where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+          whereArgs: [fromWarehouseId, requireWorkspaceId],
           limit: 1);
       final toWhRows = await txn.query('warehouses',
-          where: "id = ? AND COALESCE(deleted_at,'') = ''",
-          whereArgs: [toWarehouseId],
+          where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+          whereArgs: [toWarehouseId, requireWorkspaceId],
           limit: 1);
       if (fromWhRows.isEmpty || toWhRows.isEmpty) {
         throw StateError('أحد المخزنين غير موجود أو محذوف.');
@@ -1376,7 +1512,7 @@ extension RepoErpExtension on Repo {
         entityType: EntityKind.warehouseTransfer,
         entityId: '$transferId',
         opType: OpKind.create,
-        payload: {...trMap, 'items': savedLines},
+        payload: {...trMap, 'items': savedLines, '__stock_synced': 1},
       );
       await logActivityTx(
         txn,
@@ -1467,7 +1603,12 @@ extension RepoErpExtension on Repo {
       } else {
         id = e.id!;
         map.remove('id');
-        await txn.update('employees', map, where: 'id = ?', whereArgs: [id]);
+        await txn.update(
+          'employees',
+          map,
+          where: 'id = ? AND workspace_id = ?',
+          whereArgs: [id, requireWorkspaceId],
+        );
         await rec.record(
           entityType: EntityKind.employee,
           entityId: '$id',
@@ -1491,8 +1632,8 @@ extension RepoErpExtension on Repo {
     final db = await _db;
     final rows = await db.query(
       'employees',
-      where: 'id = ?',
-      whereArgs: [id],
+      where: 'id = ? AND workspace_id = ?',
+      whereArgs: [id, requireWorkspaceId],
       limit: 1,
     );
     if (rows.isEmpty) return;
@@ -1508,8 +1649,8 @@ extension RepoErpExtension on Repo {
           'active': 0,
           'updated_at': nowIso,
         },
-        where: 'id = ?',
-        whereArgs: [id],
+        where: 'id = ? AND workspace_id = ?',
+        whereArgs: [id, requireWorkspaceId],
       );
       await rec.record(
         entityType: EntityKind.employee,
@@ -1529,8 +1670,8 @@ extension RepoErpExtension on Repo {
     final db = await _db;
     final rows = await db.query(
       'employee_ledger',
-      where: "employee_id = ? AND COALESCE(deleted_at,'') = ''",
-      whereArgs: [employeeId],
+      where: "workspace_id = ? AND employee_id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [requireWorkspaceId, employeeId],
       orderBy: 'date DESC, id DESC',
     );
     return rows.map(EmployeeLedgerEntry.fromMap).toList();
@@ -1541,7 +1682,9 @@ extension RepoErpExtension on Repo {
       final rows = await txn.query(
         'expense_categories',
         columns: ['id'],
-        where: "name LIKE '%رواتب%' AND COALESCE(deleted_at,'') = ''",
+        where:
+            "workspace_id = ? AND name LIKE '%رواتب%' AND COALESCE(deleted_at,'') = ''",
+        whereArgs: [requireWorkspaceId],
         limit: 1,
       );
       if (rows.isNotEmpty) return (rows.first['id'] as num?)?.toInt();
@@ -1568,8 +1711,8 @@ extension RepoErpExtension on Repo {
     final db = await _db;
     final empRows = await db.query(
       'employees',
-      where: "id = ? AND COALESCE(deleted_at,'') = ''",
-      whereArgs: [employeeId],
+      where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [employeeId, requireWorkspaceId],
       limit: 1,
     );
     if (empRows.isEmpty) {
@@ -1714,8 +1857,8 @@ extension RepoErpExtension on Repo {
     final db = await _db;
     final empRows = await db.query(
       'employees',
-      where: "id = ? AND COALESCE(deleted_at,'') = ''",
-      whereArgs: [employeeId],
+      where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [employeeId, requireWorkspaceId],
       limit: 1,
     );
     if (empRows.isEmpty) {
@@ -1725,6 +1868,15 @@ extension RepoErpExtension on Repo {
     final base = baseSalaryOverride ?? emp.baseSalary;
     if (!base.isFinite || base <= 0) {
       throw StateError('أدخل مبلغ الراتب الأساسي أكبر من صفر.');
+    }
+    if (!bonus.isFinite ||
+        bonus < 0 ||
+        !deduction.isFinite ||
+        deduction < 0 ||
+        !advanceDeduction.isFinite ||
+        advanceDeduction < 0) {
+      throw StateError(
+          'أدخل قيماً صحيحة غير سالبة للمكافأة والخصم واستقطاع السلفة.');
     }
     final netPaid = (base + bonus - deduction - advanceDeduction);
     if (netPaid < 0) {
@@ -1749,7 +1901,7 @@ extension RepoErpExtension on Repo {
       final actorId = await _effectiveActorUserId(executor: txn);
       final rec = await newRecorder(txn);
       int? linkedTxId;
-      int? usedCbId = cashboxId;
+      int? usedCbId = netPaid > 0 ? cashboxId : null;
 
       if (netPaid > 0) {
         final payrollCatId = await _findPayrollExpenseCategoryId(txn);
@@ -1808,6 +1960,14 @@ extension RepoErpExtension on Repo {
       }
 
       salaryEntryId = newGlobalId();
+      final trimmedNotes = notes.trim();
+      final salaryNote = netPaid <= 0
+          ? (trimmedNotes.isEmpty
+              ? 'تسوية راتب بدون صرف نقدي (الصافي: 0 ${emp.currency})'
+              : '$trimmedNotes (تسوية بدون صرف نقدي — الصافي: 0)')
+          : (trimmedNotes.isEmpty
+              ? 'صافي المصروف: ${Fmt.money(netPaid)} ${emp.currency}'
+              : trimmedNotes);
       final salaryRow = <String, Object?>{
         'id': salaryEntryId,
         'workspace_id': requireWorkspaceId,
@@ -1818,9 +1978,7 @@ extension RepoErpExtension on Repo {
         'period_month': periodMonth.trim(),
         'cashbox_id': usedCbId,
         'tx_id': linkedTxId,
-        'notes': notes.trim().isEmpty
-            ? 'صافي المصروف: ${Fmt.money(netPaid)} ${emp.currency}'
-            : notes.trim(),
+        'notes': salaryNote,
         'created_by_user_id': actorId,
         'device_id': _deviceId ?? '',
         'date': dt.toIso8601String(),

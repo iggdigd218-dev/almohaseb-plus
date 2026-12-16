@@ -612,22 +612,23 @@ Future<void> _openCashboxDialog(
                 },
               ),
               const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: currencies.any((c) => c.code == cur)
-                    ? cur
-                    : currencies.first.code,
-                decoration: const InputDecoration(labelText: 'العملة'),
-                items: [
-                  for (final c in currencies)
-                    DropdownMenuItem(
-                      value: c.code,
-                      child: Text('${c.name} (${c.symbol})'),
-                    ),
-                ],
-                onChanged: (v) {
-                  if (v != null) setS(() => cur = v);
-                },
-              ),
+              if (currencies.isNotEmpty)
+                DropdownButtonFormField<String>(
+                  initialValue: currencies.any((c) => c.code == cur)
+                      ? cur
+                      : currencies.first.code,
+                  decoration: const InputDecoration(labelText: 'العملة'),
+                  items: [
+                    for (final c in currencies)
+                      DropdownMenuItem(
+                        value: c.code,
+                        child: Text('${c.name} (${c.symbol})'),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setS(() => cur = v);
+                  },
+                ),
               const SizedBox(height: 10),
               TextField(
                 controller: openBalCtrl,
@@ -1061,70 +1062,136 @@ Future<void> _openQuickExpenseDialog(
   final descCtrl = TextEditingController();
   int? selectedCatId = cats.isNotEmpty ? cats.first.id : null;
   int? selectedCbId = cbs.isNotEmpty ? cbs.first.id : null;
-  var cur = currencies.isNotEmpty ? currencies.first.code : 'YER';
+  final fallbackCur = currencies.isNotEmpty ? currencies.first.code : 'YER';
+  final initCbCur = cbs.isNotEmpty ? cbs.first.currency.trim().toUpperCase() : '';
+  var cur = (initCbCur.isNotEmpty &&
+          (currencies.isEmpty ||
+              currencies.any((c) => c.code.toUpperCase() == initCbCur)))
+      ? initCbCur
+      : fallbackCur;
+  var curEditedManually = false;
 
   await showDialog<void>(
     context: context,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setS) => AlertDialog(
-        title: const Text('تسجيل مصروف تشغيلي'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (cats.isNotEmpty)
-                DropdownButtonFormField<int?>(
-                  initialValue: selectedCatId,
-                  decoration: const InputDecoration(labelText: 'بند المصروف'),
-                  items: [
-                    for (final cat in cats)
-                      DropdownMenuItem(value: cat.id, child: Text(cat.name)),
-                  ],
-                  onChanged: (v) => setS(() => selectedCatId = v),
+      builder: (ctx, setS) {
+        final selectedCb =
+            cbs.where((c) => c.id == selectedCbId).firstOrNull;
+        final cbCur = selectedCb?.currency.trim().toUpperCase() ?? '';
+        final hasCurMismatch =
+            cbCur.isNotEmpty && cbCur != cur.trim().toUpperCase();
+        return AlertDialog(
+          title: const Text('تسجيل مصروف تشغيلي'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (cats.isNotEmpty)
+                  DropdownButtonFormField<int?>(
+                    initialValue: selectedCatId,
+                    decoration: const InputDecoration(labelText: 'بند المصروف'),
+                    items: [
+                      for (final cat in cats)
+                        DropdownMenuItem(value: cat.id, child: Text(cat.name)),
+                    ],
+                    onChanged: (v) => setS(() => selectedCatId = v),
+                  ),
+                const SizedBox(height: 10),
+                if (cbs.isNotEmpty)
+                  DropdownButtonFormField<int?>(
+                    initialValue: selectedCbId,
+                    decoration: const InputDecoration(labelText: 'الصندوق'),
+                    items: [
+                      for (final cb in cbs)
+                        DropdownMenuItem(
+                          value: cb.id,
+                          child: Text('${cb.name} (${cb.currency})'),
+                        ),
+                    ],
+                    onChanged: (v) => setS(() {
+                      selectedCbId = v;
+                      if (!curEditedManually && v != null) {
+                        final cbObj = cbs.where((c) => c.id == v).firstOrNull;
+                        final nextCur = cbObj?.currency.trim().toUpperCase() ?? '';
+                        if (nextCur.isNotEmpty &&
+                            (currencies.isEmpty ||
+                                currencies.any((c) =>
+                                    c.code.toUpperCase() == nextCur))) {
+                          cur = nextCur;
+                        }
+                      }
+                    }),
+                  ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: amtCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'المبلغ *'),
                 ),
-              const SizedBox(height: 10),
-              if (cbs.isNotEmpty)
-                DropdownButtonFormField<int?>(
-                  initialValue: selectedCbId,
-                  decoration: const InputDecoration(labelText: 'الصندوق'),
-                  items: [
-                    for (final cb in cbs)
-                      DropdownMenuItem(
-                        value: cb.id,
-                        child: Text('${cb.name} (${cb.currency})'),
+                const SizedBox(height: 10),
+                if (currencies.isNotEmpty)
+                  DropdownButtonFormField<String>(
+                    key: ValueKey('quick_exp_cur_$cur'),
+                    initialValue: currencies.any(
+                            (c) => c.code.toUpperCase() == cur.toUpperCase())
+                        ? currencies
+                            .firstWhere(
+                                (c) => c.code.toUpperCase() == cur.toUpperCase())
+                            .code
+                        : currencies.first.code,
+                    decoration: const InputDecoration(labelText: 'العملة'),
+                    items: [
+                      for (final c in currencies)
+                        DropdownMenuItem(value: c.code, child: Text(c.name)),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) {
+                        setS(() {
+                          cur = v;
+                          curEditedManually = true;
+                        });
+                      }
+                    },
+                  ),
+                if (hasCurMismatch)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppColors.accentSoftOf(ctx),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: AppColors.accentOf(ctx).withValues(alpha: 0.4),
                       ),
-                  ],
-                  onChanged: (v) => setS(() => selectedCbId = v),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.currency_exchange_rounded,
+                            size: 16, color: AppColors.accentOf(ctx)),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'تنبيه: عملة المصروف (${cur.toUpperCase()}) تختلف عن عملة الصندوق ($cbCur)؛ سيتم خصم المعادل بسعر الصرف.',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.text2Of(ctx),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: descCtrl,
+                  decoration: const InputDecoration(labelText: 'البيان *'),
                 ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: amtCtrl,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'المبلغ *'),
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: currencies.any((c) => c.code == cur)
-                    ? cur
-                    : currencies.first.code,
-                decoration: const InputDecoration(labelText: 'العملة'),
-                items: [
-                  for (final c in currencies)
-                    DropdownMenuItem(value: c.code, child: Text(c.name)),
-                ],
-                onChanged: (v) {
-                  if (v != null) setS(() => cur = v);
-                },
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: descCtrl,
-                decoration: const InputDecoration(labelText: 'البيان *'),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
@@ -1164,7 +1231,8 @@ Future<void> _openQuickExpenseDialog(
             child: const Text('حفظ المصروف'),
           ),
         ],
-      ),
+      );
+      },
     ),
   );
   amtCtrl.dispose();

@@ -678,7 +678,7 @@ class SnapshotApply {
       await insertAll('templates');
       // ضمان البذر التلقائي لأرصدة المخازن والمصروفات إذا كانت اللقطة من إصدار سابق.
       try {
-        await AppDatabase.migrateToV35(txn);
+        await AppDatabase.migrateToV35(txn, workspaceId: wsId);
       } catch (_) {}
 
       // 2ب) إعدادات المؤسسة: تُمسح إعدادات العمل القديمة على الجهاز المنضم
