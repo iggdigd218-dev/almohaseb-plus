@@ -14408,7 +14408,7 @@ class Repo {
     } catch (_) {}
     AppUser? me;
     try {
-      me = await effectiveCurrentUser();
+      me = await currentUser();
     } catch (_) {}
     final isManagerRole = me == null ||
         me.role == UserRole.admin ||
@@ -14420,7 +14420,16 @@ class Repo {
     var myDev = (_deviceId ?? '').trim();
     if (myDev.isEmpty) {
       try {
-        myDev = (await getDeviceId()).trim();
+        final db = await _db;
+        final meta = await db.query(
+          'sync_meta',
+          columns: ['value'],
+          where: "key = 'deviceId'",
+          limit: 1,
+        );
+        if (meta.isNotEmpty) {
+          myDev = '${meta.first['value'] ?? ''}'.trim();
+        }
       } catch (_) {}
     }
     if (isManager) {

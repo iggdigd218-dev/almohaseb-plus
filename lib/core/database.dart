@@ -2894,7 +2894,7 @@ class AppDatabase {
   ///  - warehouses, warehouse_stocks, warehouse_transfers, warehouse_transfer_items
   ///  - employees, employee_ledger
   /// idempotent بالكامل.
-  static Future<void> migrateToV35(Database db) async {
+  static Future<void> migrateToV35(DatabaseExecutor db) async {
     await _addColumn(db, 'transactions', 'device_id', "TEXT DEFAULT ''");
     await _addColumn(db, 'transactions', 'cashbox_id', 'INTEGER');
     await _addColumn(db, 'transactions', 'warehouse_id', 'INTEGER');
@@ -3355,7 +3355,7 @@ class AppDatabase {
   }
 
   static Future<void> _tryCreateIndex(
-    Database db,
+    DatabaseExecutor db,
     String name,
     String sql,
   ) async {
@@ -3368,7 +3368,7 @@ class AppDatabase {
 
   /// إضافة عمود إن لم يكن موجودًا — آمنة للتكرار.
   static Future<void> _addColumn(
-    Database db,
+    DatabaseExecutor db,
     String table,
     String column,
     String type,

@@ -14,6 +14,7 @@ import '../core/media_paths.dart';
 import '../core/models.dart';
 import '../core/rbac.dart';
 import 'repository.dart';
+export 'repository.dart' show Repo, RepoErpExtension;
 import 'daily_harvest_service.dart';
 import 'shift_service.dart';
 import 'device_license.dart';
@@ -658,7 +659,7 @@ final totalsScopeContextProvider = FutureProvider<
       Map<int, String> opDeviceByTxId,
     })>((ref) async {
   ref.watch(refreshProvider);
-  ref.watch(activeOperatorProvider);
+  ref.watch(currentUserProvider);
   return ref.read(repoProvider).totalsScopeContext();
 });
 
@@ -687,7 +688,7 @@ class TxPage {
 
 final txPageProvider = FutureProvider<TxPage>((ref) async {
   ref.watch(refreshProvider);
-  ref.watch(activeOperatorProvider);
+  ref.watch(currentUserProvider);
   final f = ref.watch(txFilterProvider);
   final period = ref.watch(txTotalsPeriodProvider);
   final repo = ref.watch(repoProvider);

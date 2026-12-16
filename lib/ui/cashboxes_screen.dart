@@ -1020,11 +1020,14 @@ Future<void> _openExpenseCategoryDialog(
           onPressed: () async {
             try {
               final budget = Fmt.parseAmount(budgetCtrl.text) ?? 0.0;
+              final now = DateTime.now();
               await ref.read(repoProvider).saveExpenseCategory(
                     ExpenseCategory(
                       id: existing?.id,
                       name: nameCtrl.text.trim(),
                       monthlyBudget: budget,
+                      createdAt: existing?.createdAt ?? now,
+                      updatedAt: now,
                     ),
                   );
               Sfx.success();

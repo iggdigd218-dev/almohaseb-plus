@@ -184,7 +184,7 @@ class _WarehousesTab extends ConsumerWidget {
                                     Text(
                                       [
                                         if (w.code.isNotEmpty) w.code,
-                                        if (w.address.isNotEmpty) w.address,
+                                        if (w.location.isNotEmpty) w.location,
                                       ].join(' • '),
                                       style: TextStyle(
                                         fontSize: 12,
@@ -429,8 +429,8 @@ Future<void> _openWarehouseDialog(
 }) async {
   final nameCtrl = TextEditingController(text: existing?.name ?? '');
   final codeCtrl = TextEditingController(text: existing?.code ?? '');
-  final addrCtrl = TextEditingController(text: existing?.address ?? '');
-  final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
+  final locCtrl = TextEditingController(text: existing?.location ?? '');
+  final mgrCtrl = TextEditingController(text: existing?.managerName ?? '');
   var isDefault = existing?.isDefault ?? false;
 
   await showDialog<void>(
@@ -453,14 +453,13 @@ Future<void> _openWarehouseDialog(
               ),
               const SizedBox(height: 10),
               TextField(
-                controller: addrCtrl,
+                controller: locCtrl,
                 decoration: const InputDecoration(labelText: 'الموقع / العنوان'),
               ),
               const SizedBox(height: 10),
               TextField(
-                controller: phoneCtrl,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'هاتف المسؤول'),
+                controller: mgrCtrl,
+                decoration: const InputDecoration(labelText: 'اسم المسؤول'),
               ),
               CheckboxListTile(
                 value: isDefault,
@@ -485,8 +484,8 @@ Future<void> _openWarehouseDialog(
                         id: existing?.id,
                         name: nameCtrl.text.trim(),
                         code: codeCtrl.text.trim(),
-                        address: addrCtrl.text.trim(),
-                        phone: phoneCtrl.text.trim(),
+                        location: locCtrl.text.trim(),
+                        managerName: mgrCtrl.text.trim(),
                         isDefault: isDefault,
                         createdAt: existing?.createdAt ?? now,
                         updatedAt: now,
@@ -507,8 +506,8 @@ Future<void> _openWarehouseDialog(
   );
   nameCtrl.dispose();
   codeCtrl.dispose();
-  addrCtrl.dispose();
-  phoneCtrl.dispose();
+  locCtrl.dispose();
+  mgrCtrl.dispose();
 }
 
 Future<void> _openWarehouseStockSheet(
@@ -579,8 +578,8 @@ Future<void> _openWarehouseStockSheet(
                             it?.name ?? 'صنف #${st.itemId}',
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
-                          subtitle: it != null && it.barcode.isNotEmpty
-                              ? Text(it.barcode)
+                          subtitle: it != null && it.sku.isNotEmpty
+                              ? Text(it.sku)
                               : null,
                           trailing: Text(
                             '${Fmt.qty(st.quantity)} ${it?.unit ?? ''}',

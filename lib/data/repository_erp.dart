@@ -398,7 +398,6 @@ extension RepoErpExtension on Repo {
         cb.id == null ? 'إنشاء صندوق: ${cb.name}' : 'تحديث صندوق: ${cb.name}',
         'cashbox',
         '$id',
-        userId: actorId,
       );
     });
     return id;
@@ -554,7 +553,6 @@ extension RepoErpExtension on Repo {
         '${direction == 'in' ? 'إيداع' : 'سحب'} في ${cb.name}: $amount ${cb.currency}',
         'cashbox_move',
         '$id',
-        userId: actorId,
       );
     });
     return id;
@@ -669,7 +667,6 @@ extension RepoErpExtension on Repo {
         'تحويل مالي من ${fromCb.name} إلى ${toCb.name}: $amount ${fromCb.currency}',
         'cashbox',
         '$fromCashboxId',
-        userId: actorId,
       );
     });
   }
@@ -1111,7 +1108,6 @@ extension RepoErpExtension on Repo {
         w.id == null ? 'إنشاء مخزن: ${w.name}' : 'تحديث مخزن: ${w.name}',
         'warehouse',
         '$id',
-        userId: actorId,
       );
     });
     return id;
@@ -1390,7 +1386,6 @@ extension RepoErpExtension on Repo {
         'تحويل مخزني من $fromName إلى $toName (${items.length} صنف)',
         'warehouse_transfer',
         '$transferId',
-        userId: actorId,
       );
     });
     return transferId;
@@ -1489,7 +1484,6 @@ extension RepoErpExtension on Repo {
         e.id == null ? 'إضافة موظف: ${e.name}' : 'تحديث بيانات موظف: ${e.name}',
         'employee',
         '$id',
-        userId: actorId,
       );
     });
     return id;
@@ -1702,7 +1696,6 @@ extension RepoErpExtension on Repo {
         '${kind.label} للموظف ${emp.name}: $amount $effCur',
         'employee_ledger',
         '$entryId',
-        userId: actorId,
       );
     });
     return entryId;

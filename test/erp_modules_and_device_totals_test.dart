@@ -47,19 +47,31 @@ void main() {
     bool grantSalesSummary = false,
   }) async {
     final now = DateTime.now().toIso8601String();
-    final perms = defaultPerms(role);
+    final perms = Map<String, bool>.from(defaultPerms(role));
+    if (grantSalesSummary) {
+      perms['view_reports'] = true;
+      perms['can_view_sales_summary'] = true;
+    }
     final memberUserId = await repo.saveUser(
       AppUser(
         name: 'مشغل ${role.code}',
         email: '${role.code}@erp.test',
         role: role,
-        permissions: perms.copyWith(canViewSalesSummary: grantSalesSummary),
+        permissions: perms,
         isMe: true,
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       ),
     );
     await repo.setCurrentUser(memberUserId);
+    if (grantSalesSummary) {
+      await db.update(
+        'user_permissions',
+        {'can_view_reports': 1},
+        where: 'user_id = ?',
+        whereArgs: [memberUserId],
+      );
+    }
     await db.insert(
       'devices',
       {

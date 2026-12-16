@@ -447,7 +447,8 @@ Future<void> _openEmployeeDialog(
                         baseSalary: salary,
                         currency: cur,
                         accountId: existing?.accountId,
-                        hireDate: existing?.hireDate ?? now,
+                        hireDate: existing?.hireDate ??
+                            now.toIso8601String().substring(0, 10),
                         active: active,
                         notes: notesCtrl.text.trim(),
                         createdAt: existing?.createdAt ?? now,
