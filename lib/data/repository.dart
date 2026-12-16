@@ -5724,7 +5724,9 @@ class Repo {
         limit: 1);
     var counter =
         rows.isEmpty ? 0 : int.tryParse('${rows.first['value']}') ?? 0;
-    if (table != null && !const {'transactions', 'vouchers'}.contains(table)) {
+    if (table != null &&
+        !const {'transactions', 'vouchers', 'warehouse_transfers'}
+            .contains(table)) {
       throw ArgumentError.value(table, 'table');
     }
     // ملاحظة: المعرّفات (id) صارت عالمية غير متسلسلة، لذلك لم يعد العدّاد

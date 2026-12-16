@@ -658,7 +658,7 @@ final totalsScopeContextProvider = FutureProvider<
       Map<int, String> opDeviceByTxId,
     })>((ref) async {
   ref.watch(refreshProvider);
-  ref.watch(currentUserProvider);
+  await ref.watch(currentUserProvider.future);
   return ref.read(repoProvider).totalsScopeContext();
 });
 
@@ -687,7 +687,7 @@ class TxPage {
 
 final txPageProvider = FutureProvider<TxPage>((ref) async {
   ref.watch(refreshProvider);
-  ref.watch(currentUserProvider);
+  await ref.watch(currentUserProvider.future);
   final f = ref.watch(txFilterProvider);
   final period = ref.watch(txTotalsPeriodProvider);
   final repo = ref.watch(repoProvider);

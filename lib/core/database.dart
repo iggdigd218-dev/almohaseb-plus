@@ -32,6 +32,7 @@ class AppDatabase {
   static const String kPrefActiveWorkspaceId = 'nexora_active_workspace_id';
 
   static int get schemaVersion => _version;
+  static bool get hasOpenDatabase => _db != null && _db!.isOpen;
 
   /// ضمان وجود سجل المنشأة الأب في جدول `workspaces` محلياً قبل إدراج أي سجلات
   /// فرعية مرتبطة به (مثل `devices` أو الأعضاء أو الأصناف) لمنع خطأ

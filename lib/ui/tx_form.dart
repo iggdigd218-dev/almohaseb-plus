@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/accounting.dart';
+import '../core/database.dart';
 import '../core/format.dart';
 import '../core/keep_alive_service.dart';
 import '../core/media_paths.dart';
@@ -173,12 +174,6 @@ class _TxFormState extends ConsumerState<TxForm> {
       final accs = await repo.accounts(includeArchived: true);
       final curs = await repo.currencies();
       final s = await repo.settings();
-      List<Cashbox> cbs = const [];
-      List<ExpenseCategory> expCats = const [];
-      try {
-        cbs = await repo.cashboxes();
-        expCats = await repo.expenseCategories();
-      } catch (_) {}
       final t = widget.existing;
       final invoiceLines = t?.id == null
           ? const <InvoiceLine>[]
@@ -186,8 +181,6 @@ class _TxFormState extends ConsumerState<TxForm> {
 
       _accounts = accs;
       _currencies = curs;
-      _cashboxes = cbs;
-      _expenseCategories = expCats;
       _settings = s;
 
       if (t != null) {
@@ -272,8 +265,30 @@ class _TxFormState extends ConsumerState<TxForm> {
     } finally {
       if (mounted) {
         setState(() => _loading = false);
+        unawaited(_loadCashboxMeta(ref.read(repoProvider)));
       }
     }
+  }
+
+  Future<void> _loadCashboxMeta(Repo repo) async {
+    if (!repo.hasCustomDatabaseProvider && !AppDatabase.hasOpenDatabase) {
+      return;
+    }
+    try {
+      final results = await Future.wait<Object>([
+        repo.cashboxes(),
+        repo.expenseCategories(),
+      ]);
+      if (!mounted) return;
+      final cbs = results[0] as List<Cashbox>;
+      final expCats = results[1] as List<ExpenseCategory>;
+      if (cbs.isNotEmpty || expCats.isNotEmpty) {
+        setState(() {
+          _cashboxes = cbs;
+          _expenseCategories = expCats;
+        });
+      }
+    } catch (_) {}
   }
 
   @override
