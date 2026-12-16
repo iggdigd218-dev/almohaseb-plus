@@ -203,11 +203,7 @@ void main() {
       // على آلات CI البطيئة قد يتأخر انعكاس البطاقة في القائمة عن المهلة
       // الثابتة فيسقط الاختبار أحمر بلا عطل حقيقي. نضخ إطارات حتى تظهر
       // البطاقة أو حتى سقف 15 ثانية زمنية افتراضية.
-      for (var i = 0;
-          i < 75 && find.textContaining('QA UI SAVE').evaluate().isEmpty;
-          i++) {
-        await tester.pump(const Duration(milliseconds: 200));
-      }
+      await _waitFor(tester, find.textContaining('QA UI SAVE'), maxTries: 80);
       // (دفعة 58 — متطلب 10) البطاقة تعرض «الوصف · HH:MM» — نطابق جزئياً.
       expect(find.textContaining('QA UI SAVE'), findsOneWidget);
       await tester.runAsync(() async {
