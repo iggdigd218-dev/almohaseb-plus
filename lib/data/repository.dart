@@ -1697,7 +1697,6 @@ class Repo {
         }
       }
     } catch (_) {}
-    if (_currentUserId != null && _currentUserId! > 0) return _currentUserId;
     try {
       final db = executor ?? await _db;
       final rows = await db.query(
@@ -1739,6 +1738,7 @@ class Repo {
           }
         }
       }
+      if (_currentUserId != null && _currentUserId! > 0) return _currentUserId;
       final singleActive = await db.query(
         'users',
         columns: ['id'],
@@ -1749,7 +1749,9 @@ class Repo {
         final uid = (singleActive.first['id'] as num?)?.toInt();
         if (uid != null && uid > 0) return uid;
       }
-    } catch (_) {}
+    } catch (_) {
+      if (_currentUserId != null && _currentUserId! > 0) return _currentUserId;
+    }
     return null;
   }
 

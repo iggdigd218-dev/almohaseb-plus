@@ -268,9 +268,12 @@ class SyncQueueOps {
   }) async {
     final now = DateTime.now().toIso8601String();
     final targetSql = target != null ? ' AND q.target = ?' : '';
+    final subTargetSql = target != null ? ' AND q2.target = ?' : '';
     final sqlArgs = <Object?>[
       SyncStatus.pending.name,
       now,
+      if (target != null) target,
+      SyncStatus.pending.name,
       if (target != null) target,
     ];
     try {
@@ -280,7 +283,15 @@ class SyncQueueOps {
         "WHERE q.status = ? AND (q.next_try_at = '' OR q.next_try_at <= ?)"
         '$targetSql '
         'AND COALESCE(o.is_synced, o.synced, 0) = 0 '
-        'ORDER BY CASE WHEN COALESCE(q.attempts, 0) >= 3 THEN 1 ELSE 0 END ASC, '
+        'ORDER BY CASE WHEN COALESCE(q.attempts, 0) >= 4 '
+        'OR EXISTS (SELECT 1 FROM sync_queue q2 '
+        'JOIN operations o2 ON o2.id = q2.operation_id '
+        'WHERE q2.status = ?$subTargetSql '
+        'AND COALESCE(o2.is_synced, o2.synced, 0) = 0 '
+        'AND o2.entity_type = o.entity_type AND o2.entity_id = o.entity_id '
+        'AND COALESCE(q2.attempts, 0) >= 4 '
+        'AND COALESCE(o2.timestamp, q2.created_at) <= COALESCE(o.timestamp, q.created_at)) '
+        'THEN 1 ELSE 0 END ASC, '
         'COALESCE(o.timestamp, q.created_at) ASC, q.created_at ASC, q.id ASC '
         'LIMIT $limit',
         sqlArgs,
@@ -302,7 +313,7 @@ class SyncQueueOps {
         where: where.toString(),
         whereArgs: args,
         orderBy:
-            'CASE WHEN COALESCE(attempts, 0) >= 3 THEN 1 ELSE 0 END ASC, created_at ASC, id ASC',
+            'CASE WHEN COALESCE(attempts, 0) >= 4 THEN 1 ELSE 0 END ASC, created_at ASC, id ASC',
         limit: limit,
       );
     }

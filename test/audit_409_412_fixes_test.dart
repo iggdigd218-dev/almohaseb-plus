@@ -1155,20 +1155,11 @@ void main() {
       final itemSingleId = await repo.saveItem(
         Item(
           name: 'صنف بمخزن معطل',
-          quantity: 12,
+          quantity: 8,
           createdAt: now,
           updatedAt: now,
         ),
       );
-      await db.insert('warehouse_stocks', {
-        'id': 771010,
-        'workspace_id': repo.requireWorkspaceId,
-        'warehouse_id': mainWhId,
-        'item_id': itemSingleId,
-        'quantity': 8.0,
-        'min_quantity': 0.0,
-        'updated_at': now.toIso8601String(),
-      });
       await db.insert('warehouse_stocks', {
         'id': 771011,
         'workspace_id': repo.requireWorkspaceId,
