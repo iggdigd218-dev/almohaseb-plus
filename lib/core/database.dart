@@ -2895,7 +2895,10 @@ class AppDatabase {
   ///  - warehouses, warehouse_stocks, warehouse_transfers, warehouse_transfer_items
   ///  - employees, employee_ledger
   /// idempotent بالكامل.
-  static Future<void> migrateToV35(DatabaseExecutor db) async {
+  static Future<void> migrateToV35(
+    DatabaseExecutor db, {
+    String? workspaceId,
+  }) async {
     await _addColumn(db, 'transactions', 'device_id', "TEXT DEFAULT ''");
     await _addColumn(db, 'transactions', 'cashbox_id', 'INTEGER');
     await _addColumn(db, 'transactions', 'warehouse_id', 'INTEGER');
@@ -2951,18 +2954,27 @@ class AppDatabase {
       'idx_emp_ledger_emp',
       'CREATE INDEX IF NOT EXISTS idx_emp_ledger_emp ON employee_ledger(employee_id, date)',
     );
+    await _tryCreateIndex(
+      db,
+      'idx_ops_type_op_entity',
+      'CREATE INDEX IF NOT EXISTS idx_ops_type_op_entity ON operations(entity_type, op_type, entity_id)',
+    );
 
     // Seed idempotent defaults (Main Cashbox, Expense Categories, Main Warehouse + Stock Backfill)
     final now = DateTime.now().toIso8601String();
-    final ws = _activeWorkspaceId.trim().isEmpty
-        ? defaultWorkspaceIdConst
-        : _activeWorkspaceId.trim();
+    final explicitWs = (workspaceId ?? '').trim();
+    final ws = explicitWs.isNotEmpty
+        ? explicitWs
+        : (_activeWorkspaceId.trim().isEmpty
+            ? defaultWorkspaceIdConst
+            : _activeWorkspaceId.trim());
 
     try {
       final cbRows = await db.query(
         'cashboxes',
         columns: ['id'],
-        where: "COALESCE(deleted_at, '') = ''",
+        where: "workspace_id = ? AND COALESCE(deleted_at, '') = ''",
+        whereArgs: [ws],
         limit: 1,
       );
       if (cbRows.isEmpty) {
@@ -2997,7 +3009,8 @@ class AppDatabase {
       final expRows = await db.query(
         'expense_categories',
         columns: ['id'],
-        where: "COALESCE(deleted_at, '') = ''",
+        where: "workspace_id = ? AND COALESCE(deleted_at, '') = ''",
+        whereArgs: [ws],
         limit: 1,
       );
       if (expRows.isEmpty) {
@@ -3029,7 +3042,8 @@ class AppDatabase {
       final whRows = await db.query(
         'warehouses',
         columns: ['id', 'is_default'],
-        where: "COALESCE(deleted_at, '') = ''",
+        where: "workspace_id = ? AND COALESCE(deleted_at, '') = ''",
+        whereArgs: [ws],
         orderBy: 'is_default DESC, id ASC',
         limit: 1,
       );
@@ -3047,16 +3061,20 @@ class AppDatabase {
         defWhId = (whRows.first['id'] as num?)?.toInt();
       }
       if (defWhId != null) {
-        // ترحيل أرصدة الأصناف الحالية إلى المخزن الرئيسي إن لم تكن مُسجّلة بعد في warehouse_stocks.
+        // ترحيل أرصدة الأصناف الحالية في هذه المنشأة إلى المخزن الرئيسي إن لم تكن مُسجّلة بعد في warehouse_stocks.
         await db.rawInsert(
           '''
           INSERT OR IGNORE INTO warehouse_stocks (workspace_id, warehouse_id, item_id, quantity, min_quantity, updated_at)
-          SELECT COALESCE(workspace_id, ?), ?, id, quantity, min_quantity, ?
+          SELECT COALESCE(NULLIF(TRIM(workspace_id), ''), ?), ?, id, quantity, min_quantity, ?
           FROM items
           WHERE COALESCE(deleted_at, '') = ''
-            AND id NOT IN (SELECT DISTINCT item_id FROM warehouse_stocks)
+            AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?
+            AND id NOT IN (
+              SELECT DISTINCT item_id FROM warehouse_stocks
+              WHERE COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?
+            )
           ''',
-          [ws, defWhId, now],
+          [ws, defWhId, now, ws, ws, ws, ws],
         );
       }
     } catch (_) {}

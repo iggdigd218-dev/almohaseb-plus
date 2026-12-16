@@ -477,6 +477,92 @@ Future<void> _openEmployeeDialog(
   notesCtrl.dispose();
 }
 
+int? pickMatchingCashboxId(List<Cashbox> cashboxes, String targetCurrency) {
+  if (cashboxes.isEmpty) return null;
+  final want = targetCurrency.trim().toUpperCase();
+  if (want.isNotEmpty) {
+    for (final cb in cashboxes) {
+      if (cb.currency.trim().toUpperCase() == want && cb.id != null) {
+        return cb.id;
+      }
+    }
+  }
+  return cashboxes.first.id;
+}
+
+Widget _buildCashboxCurrencyNotice(
+  BuildContext ctx, {
+  required List<Cashbox> cashboxes,
+  required int? cashboxId,
+  required String entryCurrency,
+}) {
+  if (cashboxes.isEmpty) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: AppColors.accentSoftOf(ctx),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: AppColors.accentOf(ctx).withValues(alpha: 0.35),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, size: 16, color: AppColors.accentOf(ctx)),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              'لا يوجد صندوق متاح في نطاق هذا الجهاز حالياً؛ سيتم الترحيل بدون صندوق محدد أو للصندوق الافتراضي للمنشأة.',
+              style: TextStyle(
+                fontSize: 11.5,
+                color: AppColors.text2Of(ctx),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  final selectedCb = cashboxes.where((c) => c.id == cashboxId).firstOrNull;
+  if (selectedCb == null) return const SizedBox.shrink();
+  final cbCur = selectedCb.currency.trim().toUpperCase();
+  final empCur = entryCurrency.trim().toUpperCase();
+  if (cbCur.isEmpty || empCur.isEmpty || cbCur == empCur) {
+    return const SizedBox.shrink();
+  }
+  return Container(
+    width: double.infinity,
+    margin: const EdgeInsets.only(top: 8),
+    padding: const EdgeInsets.all(8),
+    decoration: BoxDecoration(
+      color: AppColors.accentSoftOf(ctx),
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(
+        color: AppColors.accentOf(ctx).withValues(alpha: 0.4),
+      ),
+    ),
+    child: Row(
+      children: [
+        Icon(Icons.currency_exchange_rounded,
+            size: 16, color: AppColors.accentOf(ctx)),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            'عملة الصندوق المختار ($cbCur) تختلف عن عملة الموظف ($empCur)؛ سيتم تحويل المبلغ تلقائياً حسب سعر الصرف المعتمد.',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.text2Of(ctx),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 Future<void> _openPaySalaryDialog(
   BuildContext context,
   WidgetRef ref,
@@ -498,7 +584,7 @@ Future<void> _openPaySalaryDialog(
     text: emp.outstandingAdvances > 0 ? '${emp.outstandingAdvances}' : '0',
   );
   final notesCtrl = TextEditingController();
-  int? cashboxId = cbs.isNotEmpty ? cbs.first.id : null;
+  int? cashboxId = pickMatchingCashboxId(cbs, emp.currency);
   final cDef = curByCode[emp.currency.trim().toUpperCase()];
 
   await showDialog<void>(
@@ -580,6 +666,13 @@ Future<void> _openPaySalaryDialog(
                     onChanged: (v) => setS(() => cashboxId = v),
                   ),
                 ],
+                if (net > 0)
+                  _buildCashboxCurrencyNotice(
+                    ctx,
+                    cashboxes: cbs,
+                    cashboxId: cashboxId,
+                    entryCurrency: emp.currency,
+                  ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: notesCtrl,
@@ -668,7 +761,7 @@ Future<void> _openLedgerEntryDialog(
   var kind = EmployeeLedgerKind.advance;
   final amtCtrl = TextEditingController();
   final notesCtrl = TextEditingController();
-  int? cashboxId = cbs.isNotEmpty ? cbs.first.id : null;
+  int? cashboxId = pickMatchingCashboxId(cbs, emp.currency);
   var recordCash = true;
 
   await showDialog<void>(
@@ -732,6 +825,13 @@ Future<void> _openLedgerEntryDialog(
                         ),
                     ],
                     onChanged: (v) => setS(() => cashboxId = v),
+                  ),
+                if (recordCash)
+                  _buildCashboxCurrencyNotice(
+                    ctx,
+                    cashboxes: cbs,
+                    cashboxId: cashboxId,
+                    entryCurrency: emp.currency,
                   ),
               ],
               const SizedBox(height: 10),

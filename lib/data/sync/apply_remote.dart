@@ -9,6 +9,7 @@ import '../../core/accounting.dart';
 import '../../core/auth_config.dart';
 import '../../core/device_names.dart';
 import '../../core/format.dart';
+import '../../core/ids.dart';
 import '../../core/item_conflict.dart';
 import '../../core/media_paths.dart';
 import '../../core/models.dart';
@@ -178,7 +179,9 @@ Future<({String table, String id})?> findMissingForeignParent(
     } catch (_) {}
   }
 
-  if (table == 'transactions' && txLines != null && txLines.isNotEmpty) {
+  if ((table == 'transactions' || table == 'warehouse_transfers') &&
+      txLines != null &&
+      txLines.isNotEmpty) {
     for (final line in txLines) {
       final rawItemId = line['item_id'];
       if (rawItemId == null) continue;
@@ -954,8 +957,25 @@ extension ApplyRemoteOp on Repo {
       } catch (_) {}
     }
 
-    final existing = await txn.query(table,
-        where: '$primaryKey = ?', whereArgs: [op.entityId], limit: 1);
+    final List<Map<String, Object?>> existing;
+    if (table == 'warehouse_stocks') {
+      final whId = op.payload['warehouse_id'];
+      final itId = op.payload['item_id'];
+      if (whId != null && itId != null) {
+        existing = await txn.query(
+          table,
+          where: 'warehouse_id = ? AND item_id = ?',
+          whereArgs: [whId, itId],
+          limit: 1,
+        );
+      } else {
+        existing = await txn.query(table,
+            where: '$primaryKey = ?', whereArgs: [op.entityId], limit: 1);
+      }
+    } else {
+      existing = await txn.query(table,
+          where: '$primaryKey = ?', whereArgs: [op.entityId], limit: 1);
+    }
     List<Map<String, Object?>> latest;
     try {
       latest = await txn.query('operations',
@@ -1226,7 +1246,9 @@ extension ApplyRemoteOp on Repo {
           table,
           row,
           op,
-          txLines: table == 'transactions' ? lines : null,
+          txLines: (table == 'transactions' || table == 'warehouse_transfers')
+              ? lines
+              : null,
         );
         if (missingParent != null) {
           await SyncQuarantineStore.quarantineOp(
@@ -1397,9 +1419,12 @@ extension ApplyRemoteOp on Repo {
               }
             }
             try {
+              final targetPk = (table == 'warehouse_stocks' && existing.isNotEmpty)
+                  ? existing.first[primaryKey]
+                  : op.entityId;
               await txn.update(table, row,
                   where: '$primaryKey = ?',
-                  whereArgs: [op.entityId],
+                  whereArgs: [targetPk],
                   conflictAlgorithm: ConflictAlgorithm.replace);
             } catch (e) {
               final sql =
@@ -1625,6 +1650,18 @@ extension ApplyRemoteOp on Repo {
                   : '',
             };
           }
+          if (table == 'warehouse_stocks' && insertRow[primaryKey] != null) {
+            final pkConflict = await txn.query(
+              table,
+              columns: [primaryKey],
+              where: '$primaryKey = ?',
+              whereArgs: [insertRow[primaryKey]],
+              limit: 1,
+            );
+            if (pkConflict.isNotEmpty) {
+              insertRow[primaryKey] = newGlobalId();
+            }
+          }
           try {
             await txn.insert(
               table,
@@ -1792,6 +1829,20 @@ extension ApplyRemoteOp on Repo {
         }
         if (op.entityType == EntityKind.warehouseTransfer && lines != null) {
           await _replaceWarehouseTransferLines(txn, op, lines);
+          if (op.opType == OpKind.create &&
+              existing.isEmpty &&
+              lines.isNotEmpty &&
+              op.payload['__stock_synced'] != 1 &&
+              op.payload['__stock_synced'] != true &&
+              op.payload['__from_resync'] != 1 &&
+              op.payload['__from_backup_restore'] != 1) {
+            await _applyStandaloneTransferStockFallback(
+              txn,
+              op,
+              lines,
+              now: now,
+            );
+          }
         }
         if (op.entityType == EntityKind.warehouseStock) {
           final itemId = row['item_id'] ?? existing.firstOrNull?['item_id'];
@@ -1884,7 +1935,14 @@ extension ApplyRemoteOp on Repo {
             }
           } catch (_) {}
         }
-        if (columns.contains('deleted_at')) {
+        final canMutateByPk = table != 'warehouse_stocks' ||
+            existing.isNotEmpty ||
+            (op.payload['warehouse_id'] == null &&
+                op.payload['item_id'] == null);
+        final targetDelPk = (table == 'warehouse_stocks' && existing.isNotEmpty)
+            ? existing.first[primaryKey]
+            : op.entityId;
+        if (canMutateByPk && columns.contains('deleted_at')) {
           final delMap = <String, Object?>{
             'deleted_at': delTime,
             if (columns.contains('is_deleted')) 'is_deleted': 1,
@@ -1900,7 +1958,7 @@ extension ApplyRemoteOp on Repo {
               table,
               delMap,
               where: '$primaryKey = ?',
-              whereArgs: [op.entityId]);
+              whereArgs: [targetDelPk]);
           // (دفعة 57) حذف محادثة وارد يسوّم رسائلها أيضاً — تناظر كامل
           // مع سلوك deleteConversation المحلي.
           if (op.entityType == EntityKind.conversation) {
@@ -1918,9 +1976,28 @@ extension ApplyRemoteOp on Repo {
                   whereArgs: [op.entityId]);
             } catch (_) {}
           }
-        } else {
+        } else if (canMutateByPk) {
           await txn.delete(table,
-              where: '$primaryKey = ?', whereArgs: [op.entityId]);
+              where: '$primaryKey = ?', whereArgs: [targetDelPk]);
+        }
+        if (op.entityType == EntityKind.tx) {
+          try {
+            await txn.update(
+              'cashbox_moves',
+              {'deleted_at': delTime, 'updated_at': now},
+              where: "tx_id = ? AND COALESCE(deleted_at,'') = ''",
+              whereArgs: [int.tryParse(op.entityId) ?? op.entityId],
+            );
+          } catch (_) {}
+        } else if (op.entityType == EntityKind.voucher) {
+          try {
+            await txn.update(
+              'cashbox_moves',
+              {'deleted_at': delTime, 'updated_at': now},
+              where: "voucher_id = ? AND COALESCE(deleted_at,'') = ''",
+              whereArgs: [int.tryParse(op.entityId) ?? op.entityId],
+            );
+          } catch (_) {}
         }
         // مزامنة سلة المهملات: الحذف الوارد من جهاز آخر يظهر في سلتنا
         // أيضاً حتى يمكن استرجاعه من أي جهاز في المجموعة.
@@ -1939,7 +2016,9 @@ extension ApplyRemoteOp on Repo {
             table,
             row,
             op,
-            txLines: table == 'transactions' ? lines : null,
+            txLines: (table == 'transactions' || table == 'warehouse_transfers')
+                ? lines
+                : null,
           );
           if (missingParent != null) {
             await SyncQuarantineStore.quarantineOp(
@@ -1957,6 +2036,7 @@ extension ApplyRemoteOp on Repo {
             ...row,
             primaryKey: op.entityId,
             if (columns.contains('deleted_at')) 'deleted_at': '',
+            if (columns.contains('deleted_by')) 'deleted_by': null,
             if (columns.contains('restore_op_id')) 'restore_op_id': op.id,
             if (columns.contains('is_deleted')) 'is_deleted': 0,
             if (columns.contains('is_active')) 'is_active': 1,
@@ -1964,6 +2044,18 @@ extension ApplyRemoteOp on Repo {
             if (columns.contains('updated_at')) 'updated_at': now,
             if (columns.contains('sync_state')) 'sync_state': 'synced',
           };
+          if (table == 'warehouse_stocks' && insertRow[primaryKey] != null) {
+            final pkConflict = await txn.query(
+              table,
+              columns: [primaryKey],
+              where: '$primaryKey = ?',
+              whereArgs: [insertRow[primaryKey]],
+              limit: 1,
+            );
+            if (pkConflict.isNotEmpty) {
+              insertRow[primaryKey] = newGlobalId();
+            }
+          }
           for (final col in tableInfo) {
             final name = col['name'] as String;
             if (insertRow.containsKey(name)) continue;
@@ -1997,10 +2089,15 @@ extension ApplyRemoteOp on Repo {
           // العمودين (مثل items) تظل تعتبر السجل محذوفاً/معطلاً — يجب
           // رفع is_deleted وإعادة is_active معاً ليظهر الصنف المسترجع
           // فعلاً في الشاشات والاستعلامات.
+          final targetRestorePk =
+              (table == 'warehouse_stocks' && existing.isNotEmpty)
+                  ? existing.first[primaryKey]
+                  : op.entityId;
           await txn.update(
               table,
               {
                 'deleted_at': '',
+                if (columns.contains('deleted_by')) 'deleted_by': null,
                 if (columns.contains('restore_op_id')) 'restore_op_id': op.id,
                 if (columns.contains('is_deleted')) 'is_deleted': 0,
                 if (columns.contains('is_active')) 'is_active': 1,
@@ -2009,7 +2106,7 @@ extension ApplyRemoteOp on Repo {
                 if (columns.contains('sync_state')) 'sync_state': 'synced',
               },
               where: '$primaryKey = ?',
-              whereArgs: [op.entityId]);
+              whereArgs: [targetRestorePk]);
           if (op.entityType == EntityKind.stockMove && wasSoftDeleted) {
             restoredStockMoveApplied = true;
             restoredStockMoveRow = existing.first;
@@ -2054,8 +2151,11 @@ extension ApplyRemoteOp on Repo {
             rethrow;
           }
         }
-        if (op.entityType == EntityKind.tx && lines != null) {
-          await _replaceInvoiceLines(txn, op, lines);
+        if (op.entityType == EntityKind.tx) {
+          if (lines != null) {
+            await _replaceInvoiceLines(txn, op, lines);
+          }
+          await _restoreCashboxMovesForRemoteTx(txn, op, now: now);
         }
         if (op.entityType == EntityKind.warehouseTransfer && lines != null) {
           await _replaceWarehouseTransferLines(txn, op, lines);
@@ -2387,6 +2487,14 @@ extension ApplyRemoteOp on Repo {
       'deleted_at',
       'original_tx_id',
       'shift_id',
+      'device_id',
+      'cashbox_id',
+      'warehouse_id',
+      'expense_category_id',
+      'created_by_user_id',
+      'cashier_name',
+      'is_deleted',
+      'restore_op_id',
     ];
     for (final col in protectedCols) {
       if (!row.containsKey(col)) continue;
@@ -2425,8 +2533,13 @@ extension ApplyRemoteOp on Repo {
     final prev = existing.first;
     const protectedCols = <String>[
       'name',
+      'sku',
+      'plu',
       'barcode',
       'unit',
+      'currency',
+      'category',
+      'notes',
       'buy_price',
       'sell_price',
       'wholesale_price',
@@ -2434,6 +2547,9 @@ extension ApplyRemoteOp on Repo {
       'min_quantity',
       'category_id',
       'section_id',
+      'expiry_date',
+      'units_json',
+      'exclude_from_shortages',
       'archived',
       'is_active',
       'is_deleted',
@@ -3320,12 +3436,214 @@ extension ApplyRemoteOp on Repo {
           (row['item_name'] == null || '${row['item_name']}'.trim().isEmpty)) {
         row['item_name'] = 'صنف';
       }
-      if (cols.contains('qty') && row['qty'] == null) {
-        row['qty'] = 1.0;
+      if (cols.contains('qty')) {
+        final rawQty = row['qty'];
+        final parsedQty = rawQty is num
+            ? rawQty.toDouble()
+            : double.tryParse('${rawQty ?? ''}') ?? 0.0;
+        row['qty'] = (!parsedQty.isFinite || parsedQty <= 0) ? 1.0 : parsedQty;
+      }
+      if (cols.contains('unit_factor')) {
+        final rawFactor = row['unit_factor'];
+        final parsedFactor = rawFactor is num
+            ? rawFactor.toDouble()
+            : double.tryParse('${rawFactor ?? ''}') ?? 1.0;
+        row['unit_factor'] =
+            (!parsedFactor.isFinite || parsedFactor <= 0) ? 1.0 : parsedFactor;
       }
       await txn.insert('warehouse_transfer_items', row,
           conflictAlgorithm: ConflictAlgorithm.replace);
     }
+  }
+
+  Future<void> _applyStandaloneTransferStockFallback(
+    DatabaseExecutor txn,
+    SyncOperation op,
+    List<Map<String, Object?>> lines, {
+    required String now,
+  }) async {
+    final fromWhId = op.payload['from_warehouse_id'] is num
+        ? (op.payload['from_warehouse_id'] as num).toInt()
+        : int.tryParse('${op.payload['from_warehouse_id'] ?? ''}') ?? 0;
+    final toWhId = op.payload['to_warehouse_id'] is num
+        ? (op.payload['to_warehouse_id'] as num).toInt()
+        : int.tryParse('${op.payload['to_warehouse_id'] ?? ''}') ?? 0;
+    if (fromWhId <= 0 || toWhId <= 0 || fromWhId == toWhId) return;
+
+    final syncedItemIds = <int>{};
+    final opMs = safeParseNullableDateTime(op.timestamp)?.millisecondsSinceEpoch ??
+        safeParseNullableDateTime(op.deviceTime)?.millisecondsSinceEpoch ??
+        0;
+    if (op.deviceId.trim().isNotEmpty) {
+      try {
+        final stockOps = await txn.query(
+          'operations',
+          columns: ['timestamp', 'payload'],
+          where:
+              "entity_type = 'warehouseStock' AND device_id = ? AND workspace_id = ?",
+          whereArgs: [op.deviceId, op.workspaceId],
+          orderBy: 'timestamp DESC',
+          limit: 50,
+        );
+        for (final so in stockOps) {
+          final soMs =
+              safeParseNullableDateTime(so['timestamp'])?.millisecondsSinceEpoch ??
+                  0;
+          if (opMs > 0 && soMs > 0 && (soMs - opMs).abs() > 15000) continue;
+          final rawPayload = '${so['payload'] ?? ''}'.trim();
+          if (rawPayload.isEmpty) continue;
+          try {
+            final decoded = jsonDecode(rawPayload);
+            if (decoded is Map) {
+              final pWh = decoded['warehouse_id'] is num
+                  ? (decoded['warehouse_id'] as num).toInt()
+                  : int.tryParse('${decoded['warehouse_id'] ?? ''}') ?? 0;
+              final pItem = decoded['item_id'] is num
+                  ? (decoded['item_id'] as num).toInt()
+                  : int.tryParse('${decoded['item_id'] ?? ''}') ?? 0;
+              if ((pWh == fromWhId || pWh == toWhId) && pItem > 0) {
+                syncedItemIds.add(pItem);
+              }
+            }
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+
+    for (final line in lines) {
+      final itemId = line['item_id'] is num
+          ? (line['item_id'] as num).toInt()
+          : int.tryParse('${line['item_id'] ?? ''}') ?? 0;
+      if (itemId <= 0 || syncedItemIds.contains(itemId)) continue;
+      final rawQty = line['qty'] is num
+          ? (line['qty'] as num).toDouble()
+          : double.tryParse('${line['qty'] ?? ''}') ?? 0.0;
+      final qty = (!rawQty.isFinite || rawQty <= 0) ? 1.0 : rawQty;
+      final rawFactor = line['unit_factor'] is num
+          ? (line['unit_factor'] as num).toDouble()
+          : double.tryParse('${line['unit_factor'] ?? ''}') ?? 1.0;
+      final factor = (!rawFactor.isFinite || rawFactor <= 0) ? 1.0 : rawFactor;
+      final baseQty = qty * factor;
+
+      final itemExists = await txn.query(
+        'items',
+        columns: ['id'],
+        where: 'id = ?',
+        whereArgs: [itemId],
+        limit: 1,
+      );
+      if (itemExists.isEmpty) continue;
+
+      Future<void> adjustWh(int whId, double delta) async {
+        final curRows = await txn.query(
+          'warehouse_stocks',
+          where: 'warehouse_id = ? AND item_id = ?',
+          whereArgs: [whId, itemId],
+          limit: 1,
+        );
+        if (curRows.isEmpty) {
+          await txn.insert(
+            'warehouse_stocks',
+            {
+              'id': newGlobalId(),
+              'workspace_id': op.workspaceId,
+              'warehouse_id': whId,
+              'item_id': itemId,
+              'quantity': delta,
+              'min_quantity': 0.0,
+              'updated_at': now,
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        } else {
+          final curQty =
+              (curRows.first['quantity'] as num?)?.toDouble() ?? 0.0;
+          await txn.update(
+            'warehouse_stocks',
+            {'quantity': curQty + delta, 'updated_at': now},
+            where: 'id = ?',
+            whereArgs: [curRows.first['id']],
+          );
+        }
+      }
+
+      await adjustWh(fromWhId, -baseQty);
+      await adjustWh(toWhId, baseQty);
+      await _recalculateItemQtyFromWarehouses(txn, itemId, now: now);
+    }
+  }
+
+  Future<void> _restoreCashboxMovesForRemoteTx(
+    DatabaseExecutor txn,
+    SyncOperation op, {
+    required String now,
+  }) async {
+    try {
+      final txId = int.tryParse(op.entityId) ?? op.entityId;
+      final activeExisting = await txn.query(
+        'cashbox_moves',
+        columns: const <String>['id'],
+        where: "tx_id = ? AND COALESCE(deleted_at,'') = ''",
+        whereArgs: [txId],
+        limit: 1,
+      );
+      if (activeExisting.isNotEmpty) return;
+
+      final deletedMoves = await txn.query(
+        'cashbox_moves',
+        where: "tx_id = ? AND COALESCE(deleted_at,'') != ''",
+        whereArgs: [txId],
+      );
+      if (deletedMoves.isEmpty) return;
+
+      final restoreMs = op.serverTimeMs > 0
+          ? op.serverTimeMs
+          : (safeParseNullableDateTime(op.timestamp)?.millisecondsSinceEpoch ??
+              safeParseNullableDateTime(op.deviceTime)
+                  ?.millisecondsSinceEpoch ??
+              0);
+
+      for (final m in deletedMoves) {
+        final mid = m['id'];
+        if (mid == null) continue;
+        // تجنب إحياء حركة صدرت بحقها عملية حذف مستقلة أحدث من استعادة الفاتورة
+        if (restoreMs > 0) {
+          final latestMoveOps = await txn.query(
+            'operations',
+            columns: const <String>['op_type', 'server_time', 'timestamp'],
+            where: "entity_type = 'cashboxMove' AND entity_id = ?",
+            whereArgs: ['$mid'],
+            orderBy: 'timestamp DESC',
+            limit: 1,
+          );
+          if (latestMoveOps.isNotEmpty) {
+            final latestOpType =
+                '${latestMoveOps.first['op_type'] ?? ''}'.trim();
+            if (latestOpType == 'delete_' || latestOpType == 'delete') {
+              final srvRaw =
+                  '${latestMoveOps.first['server_time'] ?? ''}'.trim();
+              final delMs = int.tryParse(srvRaw) ??
+                  safeParseNullableDateTime(srvRaw)?.millisecondsSinceEpoch ??
+                  safeParseNullableDateTime(latestMoveOps.first['timestamp'])
+                      ?.millisecondsSinceEpoch ??
+                  0;
+              if (delMs > restoreMs + 5000) continue;
+            }
+          }
+        }
+        await txn.update(
+          'cashbox_moves',
+          {
+            'deleted_at': '',
+            'deleted_by': null,
+            'restore_op_id': op.id,
+            'updated_at': now,
+          },
+          where: 'id = ?',
+          whereArgs: [mid],
+        );
+      }
+    } catch (_) {}
   }
 
   Future<void> _recalculateItemQtyFromWarehouses(
@@ -3345,7 +3663,6 @@ extension ApplyRemoteOp on Repo {
         LEFT JOIN warehouses w ON w.id = ws.warehouse_id
         WHERE ws.item_id = ?
           AND COALESCE(TRIM(w.deleted_at), '') = ''
-          AND COALESCE(w.active, 1) = 1
         ''',
         [itemId],
       );
