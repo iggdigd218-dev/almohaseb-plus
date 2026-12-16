@@ -1595,6 +1595,14 @@ class SyncEngine {
                 EntityKind.userPermission => 'user_permissions',
                 EntityKind.reminder => 'reminders',
                 EntityKind.workShift => 'work_shifts',
+                EntityKind.cashbox => 'cashboxes',
+                EntityKind.cashboxMove => 'cashbox_moves',
+                EntityKind.expenseCategory => 'expense_categories',
+                EntityKind.warehouse => 'warehouses',
+                EntityKind.warehouseStock => 'warehouse_stocks',
+                EntityKind.warehouseTransfer => 'warehouse_transfers',
+                EntityKind.employee => 'employees',
+                EntityKind.employeeLedger => 'employee_ledger',
               };
               final entityId = op.entityId;
               if (entityTable == 'transactions') {

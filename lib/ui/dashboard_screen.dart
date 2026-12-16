@@ -129,6 +129,33 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       target: AppScreen.currencies,
     ),
     _Tile(
+      id: 'cashboxes',
+      label: 'الصناديق والمصروفات',
+      subtitle: 'الخزائن والمصروفات التشغيلية',
+      icon: Icons.account_balance_wallet_rounded,
+      g1: Color(0xFF10B981),
+      g2: Color(0xFF059669),
+      target: AppScreen.cashboxes,
+    ),
+    _Tile(
+      id: 'warehouses',
+      label: 'المخازن والتحويلات',
+      subtitle: 'المستودعات وأرصدة الأصناف',
+      icon: Icons.warehouse_rounded,
+      g1: Color(0xFF0EA5E9),
+      g2: Color(0xFF0284C7),
+      target: AppScreen.warehouses,
+    ),
+    _Tile(
+      id: 'employees',
+      label: 'الموظفون والرواتب',
+      subtitle: 'الرواتب والسلف والحوافز',
+      icon: Icons.badge_rounded,
+      g1: Color(0xFFA78BFA),
+      g2: Color(0xFF7C3AED),
+      target: AppScreen.employees,
+    ),
+    _Tile(
       id: 'backup',
       label: 'النسخ الاحتياطي',
       subtitle: 'النسخ المحلي وGoogle Drive',
@@ -211,6 +238,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       AppScreen.accounts => isAdmin || isAccountant || can('edit_tx'),
       AppScreen.reports => can('view_reports'),
       AppScreen.currencies => can('manage_currencies'),
+      AppScreen.cashboxes => isAdmin || isAccountant,
+      AppScreen.warehouses => isAdmin || isAccountant || can('edit_tx'),
+      AppScreen.employees => isAdmin || isAccountant,
       AppScreen.backup => () {
           if (wsMode == 'member') return false;
           if (user != null &&

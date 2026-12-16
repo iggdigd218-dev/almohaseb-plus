@@ -618,7 +618,7 @@ class _Totals extends ConsumerWidget {
                   Expanded(
                     child: StatCard(
                       title:
-                          '${context.tr('وارد')} ($code) • ${context.tr(period.label)}',
+                          '${context.tr(page.isDeviceScopedTotals ? 'وارد هذا الجهاز' : 'وارد')} ($code) • ${context.tr(period.label)}',
                       value: hidden
                           ? '••••'
                           : Fmt.money(page.inflowByCurrency[code] ?? 0),
@@ -631,7 +631,7 @@ class _Totals extends ConsumerWidget {
                   Expanded(
                     child: StatCard(
                       title:
-                          '${context.tr('صادر')} ($code) • ${context.tr(period.label)}',
+                          '${context.tr(page.isDeviceScopedTotals ? 'صادر هذا الجهاز' : 'صادر')} ($code) • ${context.tr(period.label)}',
                       value: hidden
                           ? '••••'
                           : Fmt.money(page.outflowByCurrency[code] ?? 0),

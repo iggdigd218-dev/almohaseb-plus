@@ -1,0 +1,782 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/format.dart';
+import '../core/models.dart';
+import '../core/sfx.dart';
+import '../core/theme.dart';
+import '../data/providers.dart';
+import 'widgets.dart';
+
+/// شاشة تعدد المخازن والتحويلات المخزنية (Phase 2 ERP).
+class WarehousesScreen extends ConsumerStatefulWidget {
+  const WarehousesScreen({super.key});
+
+  @override
+  ConsumerState<WarehousesScreen> createState() => _WarehousesScreenState();
+}
+
+class _WarehousesScreenState extends ConsumerState<WarehousesScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 2, vsync: this);
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Container(
+          color: AppColors.surfaceOf(context),
+          child: TabBar(
+            controller: _tabs,
+            labelColor: AppColors.primaryOf(context),
+            indicatorColor: AppColors.primaryOf(context),
+            tabs: const [
+              Tab(
+                icon: Icon(Icons.warehouse_outlined, size: 19),
+                text: 'المخازن وأرصدتها',
+              ),
+              Tab(
+                icon: Icon(Icons.compare_arrows_rounded, size: 19),
+                text: 'التحويلات المخزنية',
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            children: const [
+              _WarehousesTab(),
+              _TransfersTab(),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _WarehousesTab extends ConsumerWidget {
+  const _WarehousesTab();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final whAsync = ref.watch(warehousesProvider);
+    final defId = ref.watch(defaultWarehouseIdProvider).valueOrNull;
+    final stocksAsync = ref.watch(warehouseStocksProvider(null));
+    final items = ref.watch(itemsProvider).valueOrNull ?? const <Item>[];
+
+    return whAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => EmptyState(
+        icon: Icons.error_outline,
+        title: 'تعذّر تحميل المخازن',
+        message: '$e',
+      ),
+      data: (whs) {
+        final stocks = stocksAsync.valueOrNull ?? const <WarehouseStock>[];
+        final qtyByWh = <int, double>{};
+        final countByWh = <int, int>{};
+        for (final s in stocks) {
+          if (s.quantity.abs() > 0.0001) {
+            qtyByWh[s.warehouseId] = (qtyByWh[s.warehouseId] ?? 0) + s.quantity;
+            countByWh[s.warehouseId] = (countByWh[s.warehouseId] ?? 0) + 1;
+          }
+        }
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+          children: [
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: () => _openWarehouseDialog(context, ref),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('إضافة مخزن'),
+                ),
+                if (whs.length >= 2)
+                  OutlinedButton.icon(
+                    onPressed: () => _openCreateTransferDialog(
+                      context,
+                      ref,
+                      warehouses: whs,
+                      items: items,
+                    ),
+                    icon: const Icon(Icons.compare_arrows_rounded, size: 18),
+                    label: const Text('سند تحويل مخزني'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (whs.isEmpty)
+              const EmptyState(
+                icon: Icons.warehouse_outlined,
+                title: 'لا توجد مخازن مسجلة',
+              )
+            else
+              for (final w in whs)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: InkWell(
+                    borderRadius: AppRadius.cardAll,
+                    onTap: () => _openWarehouseStockSheet(context, ref, w),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: AppColors.primaryOf(context)
+                                      .withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(11),
+                                ),
+                                child: Icon(
+                                  Icons.warehouse_rounded,
+                                  color: AppColors.primaryOf(context),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            w.name,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                        if (w.isDefault) ...[
+                                          const SizedBox(width: 6),
+                                          Pill(
+                                            'رئيسي',
+                                            color: AppColors.primaryOf(context),
+                                          ),
+                                        ],
+                                        if (w.id == defId) ...[
+                                          const SizedBox(width: 6),
+                                          Pill(
+                                            'افتراضي للجهاز',
+                                            color: AppColors.greenOf(context),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      [
+                                        if (w.code.isNotEmpty) w.code,
+                                        if (w.address.isNotEmpty) w.address,
+                                      ].join(' • '),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.text3Of(context),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    '${countByWh[w.id] ?? 0} صنف',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w900,
+                                      color: AppColors.primaryOf(context),
+                                    ),
+                                  ),
+                                  Text(
+                                    'إجمالي ${Fmt.qty(qtyByWh[w.id] ?? 0)} وحدة',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppColors.text3Of(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              ActionChip(
+                                avatar: const Icon(Icons.inventory_2_outlined,
+                                    size: 16),
+                                label: const Text('جرد المخزن'),
+                                onPressed: () =>
+                                    _openWarehouseStockSheet(context, ref, w),
+                              ),
+                              if (w.id != null && w.id != defId)
+                                ActionChip(
+                                  avatar: const Icon(
+                                      Icons.check_circle_outline,
+                                      size: 16),
+                                  label: const Text('تعيين افتراضي للجهاز'),
+                                  onPressed: () async {
+                                    await ref
+                                        .read(repoProvider)
+                                        .setDefaultWarehouseId(w.id!);
+                                    bump(ref);
+                                    if (context.mounted) {
+                                      showSnack(
+                                          context, 'تم تعيين ${w.name} افتراضياً');
+                                    }
+                                  },
+                                ),
+                              ActionChip(
+                                avatar: const Icon(Icons.edit_outlined, size: 16),
+                                label: const Text('تعديل'),
+                                onPressed: () => _openWarehouseDialog(
+                                  context,
+                                  ref,
+                                  existing: w,
+                                ),
+                              ),
+                              if (!w.isDefault)
+                                ActionChip(
+                                  avatar: Icon(
+                                    Icons.delete_outline,
+                                    size: 16,
+                                    color: AppColors.dangerOf(context),
+                                  ),
+                                  label: const Text('حذف'),
+                                  onPressed: () async {
+                                    final ok = await confirmDialog(
+                                      context,
+                                      title: 'حذف المخزن',
+                                      message: 'هل تريد حذف «${w.name}»؟',
+                                      confirmText: 'حذف',
+                                      danger: true,
+                                    );
+                                    if (!ok) return;
+                                    try {
+                                      await ref
+                                          .read(repoProvider)
+                                          .deleteWarehouse(w.id!);
+                                      bump(ref);
+                                    } catch (e) {
+                                      if (context.mounted) {
+                                        showSnack(context, '$e', error: true);
+                                      }
+                                    }
+                                  },
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _TransfersTab extends ConsumerWidget {
+  const _TransfersTab();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final trAsync = ref.watch(warehouseTransfersProvider);
+    final whs = ref.watch(warehousesProvider).valueOrNull ?? const <Warehouse>[];
+    final items = ref.watch(itemsProvider).valueOrNull ?? const <Item>[];
+    final whNames = {for (final w in whs) if (w.id != null) w.id!: w.name};
+
+    return trAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => EmptyState(
+        icon: Icons.error_outline,
+        title: 'تعذّر تحميل التحويلات',
+        message: '$e',
+      ),
+      data: (list) {
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
+          children: [
+            FilledButton.icon(
+              onPressed: whs.length < 2
+                  ? null
+                  : () => _openCreateTransferDialog(
+                        context,
+                        ref,
+                        warehouses: whs,
+                        items: items,
+                      ),
+              icon: const Icon(Icons.compare_arrows_rounded, size: 18),
+              label: Text(
+                whs.length < 2
+                    ? 'أضف مخزناً ثانياً أولاً للتحويل'
+                    : 'تحويل أصناف بين المخازن',
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (list.isEmpty)
+              const EmptyState(
+                icon: Icons.swap_horiz_rounded,
+                title: 'لا توجد تحويلات مخزنية بعد',
+                message: 'حافظ على توازن مخزونك بتسجيل سندات النقل بين الفروع والمخازن.',
+              )
+            else
+              for (final tr in list)
+                Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              tr.number.isEmpty ? '#${tr.id}' : tr.number,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                color: AppColors.primaryOf(context),
+                              ),
+                            ),
+                            Text(
+                              Fmt.dateTime(tr.date),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.text3Of(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${whNames[tr.fromWarehouseId] ?? '#${tr.fromWarehouseId}'}  ←  ${whNames[tr.toWarehouseId] ?? '#${tr.toWarehouseId}'}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                            Pill('${tr.items.length} صنف',
+                                color: AppColors.greenOf(context)),
+                          ],
+                        ),
+                        if (tr.items.isNotEmpty) ...[
+                          const Divider(height: 14),
+                          for (final l in tr.items)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(child: Text(l.itemName)),
+                                  Text(
+                                    '${Fmt.qty(l.qty)} ${l.unit}',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                        if (tr.notes.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            tr.notes,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.text2Of(context),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+Future<void> _openWarehouseDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  Warehouse? existing,
+}) async {
+  final nameCtrl = TextEditingController(text: existing?.name ?? '');
+  final codeCtrl = TextEditingController(text: existing?.code ?? '');
+  final addrCtrl = TextEditingController(text: existing?.address ?? '');
+  final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
+  var isDefault = existing?.isDefault ?? false;
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setS) => AlertDialog(
+        title: Text(existing == null ? 'مخزن جديد' : 'تعديل المخزن'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'اسم المخزن *'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: codeCtrl,
+                decoration: const InputDecoration(labelText: 'الرمز (اختياري)'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: addrCtrl,
+                decoration: const InputDecoration(labelText: 'الموقع / العنوان'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(labelText: 'هاتف المسؤول'),
+              ),
+              CheckboxListTile(
+                value: isDefault,
+                contentPadding: EdgeInsets.zero,
+                title: const Text('تعيين كمخزن رئيسي افتراضي للمنشأة'),
+                onChanged: (v) => setS(() => isDefault = v ?? false),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              try {
+                final now = DateTime.now();
+                await ref.read(repoProvider).saveWarehouse(
+                      Warehouse(
+                        id: existing?.id,
+                        name: nameCtrl.text.trim(),
+                        code: codeCtrl.text.trim(),
+                        address: addrCtrl.text.trim(),
+                        phone: phoneCtrl.text.trim(),
+                        isDefault: isDefault,
+                        createdAt: existing?.createdAt ?? now,
+                        updatedAt: now,
+                      ),
+                    );
+                Sfx.success();
+                bump(ref);
+                if (ctx.mounted) Navigator.pop(ctx);
+              } catch (e) {
+                if (ctx.mounted) showSnack(ctx, '$e', error: true);
+              }
+            },
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    ),
+  );
+  nameCtrl.dispose();
+  codeCtrl.dispose();
+  addrCtrl.dispose();
+  phoneCtrl.dispose();
+}
+
+Future<void> _openWarehouseStockSheet(
+  BuildContext context,
+  WidgetRef ref,
+  Warehouse wh,
+) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) => Consumer(
+      builder: (ctx, ref, _) {
+        final stocksAsync = ref.watch(warehouseStocksProvider(wh.id));
+        final items = ref.watch(itemsProvider).valueOrNull ?? const <Item>[];
+        final itemById = {for (final i in items) if (i.id != null) i.id!: i};
+
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.75,
+          minChildSize: 0.4,
+          maxChildSize: 0.94,
+          builder: (_, sc) => Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'مخزون: ${wh.name}',
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: stocksAsync.when(
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (e, _) => Center(child: Text('$e')),
+                  data: (stocks) {
+                    final nonEmpty =
+                        stocks.where((s) => s.quantity.abs() > 0.0001).toList();
+                    if (nonEmpty.isEmpty) {
+                      return const EmptyState(
+                        icon: Icons.inventory_2_outlined,
+                        title: 'المخزن فارغ حالياً',
+                      );
+                    }
+                    return ListView.separated(
+                      controller: sc,
+                      padding: const EdgeInsets.all(12),
+                      itemCount: nonEmpty.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (_, i) {
+                        final st = nonEmpty[i];
+                        final it = itemById[st.itemId];
+                        return ListTile(
+                          title: Text(
+                            it?.name ?? 'صنف #${st.itemId}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: it != null && it.barcode.isNotEmpty
+                              ? Text(it.barcode)
+                              : null,
+                          trailing: Text(
+                            '${Fmt.qty(st.quantity)} ${it?.unit ?? ''}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              color: st.quantity <= st.minQuantity &&
+                                      st.minQuantity > 0
+                                  ? AppColors.dangerOf(context)
+                                  : AppColors.primaryOf(context),
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+}
+
+Future<void> _openCreateTransferDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  required List<Warehouse> warehouses,
+  required List<Item> items,
+}) async {
+  if (warehouses.length < 2 || items.isEmpty) {
+    showSnack(context, 'تأكد من وجود مخزنين وصنف واحد على الأقل.', error: true);
+    return;
+  }
+  int fromWh = warehouses.first.id!;
+  int toWh = warehouses[1].id!;
+  int selectedItemId = items.first.id!;
+  final qtyCtrl = TextEditingController(text: '1');
+  final notesCtrl = TextEditingController();
+  final lines = <WarehouseTransferItem>[];
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setS) => AlertDialog(
+        title: const Text('سند تحويل مخزني'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<int>(
+                initialValue: fromWh,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'من مخزن (المصدر)'),
+                items: [
+                  for (final w in warehouses)
+                    DropdownMenuItem(value: w.id, child: Text(w.name)),
+                ],
+                onChanged: (v) {
+                  if (v != null) setS(() => fromWh = v);
+                },
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<int>(
+                initialValue: toWh,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'إلى مخزن (الوجهة)'),
+                items: [
+                  for (final w in warehouses)
+                    DropdownMenuItem(value: w.id, child: Text(w.name)),
+                ],
+                onChanged: (v) {
+                  if (v != null) setS(() => toWh = v);
+                },
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 5,
+                    child: DropdownButtonFormField<int>(
+                      initialValue: selectedItemId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'الصنف'),
+                      items: [
+                        for (final it in items)
+                          DropdownMenuItem(
+                            value: it.id,
+                            child: Text(
+                              '${it.name} (${Fmt.qty(it.quantity)})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (v) {
+                        if (v != null) setS(() => selectedItemId = v);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 3,
+                    child: TextField(
+                      controller: qtyCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(labelText: 'الكمية'),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_rounded),
+                    color: AppColors.primaryOf(context),
+                    onPressed: () {
+                      final q = Fmt.parseAmount(qtyCtrl.text) ?? 0;
+                      if (q <= 0) return;
+                      final it = items.firstWhere((e) => e.id == selectedItemId);
+                      setS(() {
+                        lines.add(WarehouseTransferItem(
+                          itemId: it.id!,
+                          itemName: it.name,
+                          qty: q,
+                          unit: it.unit,
+                        ));
+                      });
+                    },
+                  ),
+                ],
+              ),
+              if (lines.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                for (var i = 0; i < lines.length; i++)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(lines[i].itemName),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('${Fmt.qty(lines[i].qty)} ${lines[i].unit}'),
+                        IconButton(
+                          icon: const Icon(Icons.close, size: 16),
+                          onPressed: () => setS(() => lines.removeAt(i)),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+              const SizedBox(height: 8),
+              TextField(
+                controller: notesCtrl,
+                decoration: const InputDecoration(labelText: 'ملاحظات'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              try {
+                final submitLines = [...lines];
+                if (submitLines.isEmpty) {
+                  final q = Fmt.parseAmount(qtyCtrl.text) ?? 0;
+                  final it = items.firstWhere((e) => e.id == selectedItemId);
+                  if (q > 0) {
+                    submitLines.add(WarehouseTransferItem(
+                      itemId: it.id!,
+                      itemName: it.name,
+                      qty: q,
+                      unit: it.unit,
+                    ));
+                  }
+                }
+                await ref.read(repoProvider).createWarehouseTransfer(
+                      fromWarehouseId: fromWh,
+                      toWarehouseId: toWh,
+                      items: submitLines,
+                      notes: notesCtrl.text.trim(),
+                    );
+                Sfx.success();
+                bump(ref);
+                if (ctx.mounted) Navigator.pop(ctx);
+              } catch (e) {
+                if (ctx.mounted) showSnack(ctx, '$e', error: true);
+              }
+            },
+            child: const Text('ترحيل التحويل'),
+          ),
+        ],
+      ),
+    ),
+  );
+  qtyCtrl.dispose();
+  notesCtrl.dispose();
+}

@@ -662,6 +662,8 @@ class ShiftService {
     Repo repo, {
     String notes = '',
     bool notifyEvenIfEmpty = false,
+    int? cashboxId,
+    double? actualCash,
   }) async {
     if (repo.isVisitMode) {
       throw StateError(
@@ -713,6 +715,16 @@ class ShiftService {
     final shouldNotify = hasActivity || notifyEvenIfEmpty;
 
     final mergedNotes = notes.trim().isNotEmpty ? notes.trim() : open.notes;
+    double expectedCash = metrics.netSales;
+    if (cashboxId != null) {
+      try {
+        final cbList = await repo.cashboxes(respectScope: false);
+        final matched = cbList.where((c) => c.id == cashboxId).firstOrNull;
+        if (matched != null) expectedCash = matched.currentBalance;
+      } catch (_) {}
+    }
+    final effActualCash = actualCash ?? expectedCash;
+    final variance = effActualCash - expectedCash;
     final patch = <String, Object?>{
       'status': 'closed',
       'closed_at': nowIso,
@@ -720,6 +732,10 @@ class ShiftService {
       'returns_total': metrics.returnsTotal,
       'net_sales': metrics.netSales,
       'invoice_count': metrics.invoiceCount,
+      if (cashboxId != null) 'cashbox_id': cashboxId,
+      'closing_cash_expected': expectedCash,
+      'closing_cash_actual': effActualCash,
+      'cash_variance': variance,
       'notes': mergedNotes,
       if (shouldNotify) 'notified_at': nowIso,
       'updated_at': nowIso,
@@ -814,6 +830,8 @@ class ShiftService {
     String notes = '',
     bool notify = true,
     bool notifyEvenIfEmpty = false,
+    int? cashboxId,
+    double? actualCash,
   }) async {
     if (repo.isVisitMode) {
       throw StateError('لا يمكن إغلاق وردية أثناء وضع الزيارة.');
@@ -870,6 +888,16 @@ class ShiftService {
         metrics.returnsTotal > 0;
     final shouldNotify = notify && (hasActivity || notifyEvenIfEmpty);
     final mergedNotes = notes.trim().isNotEmpty ? notes.trim() : shift.notes;
+    double expectedCash = metrics.netSales;
+    if (cashboxId != null) {
+      try {
+        final cbList = await repo.cashboxes(respectScope: false);
+        final matched = cbList.where((c) => c.id == cashboxId).firstOrNull;
+        if (matched != null) expectedCash = matched.currentBalance;
+      } catch (_) {}
+    }
+    final effActualCash = actualCash ?? expectedCash;
+    final variance = effActualCash - expectedCash;
     final patch = <String, Object?>{
       'status': 'closed',
       'closed_at': nowIso,
@@ -877,6 +905,10 @@ class ShiftService {
       'returns_total': metrics.returnsTotal,
       'net_sales': metrics.netSales,
       'invoice_count': metrics.invoiceCount,
+      if (cashboxId != null) 'cashbox_id': cashboxId,
+      'closing_cash_expected': expectedCash,
+      'closing_cash_actual': effActualCash,
+      'cash_variance': variance,
       'notes': mergedNotes,
       if (shouldNotify) 'notified_at': nowIso,
       'updated_at': nowIso,

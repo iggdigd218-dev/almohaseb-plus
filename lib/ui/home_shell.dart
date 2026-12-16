@@ -28,12 +28,15 @@ import 'account_detail.dart';
 import 'account_form.dart';
 import 'accounts_screen.dart';
 import 'backup_screen.dart';
+import 'cashboxes_screen.dart';
 import 'chat_screen.dart';
 import 'currencies_screen.dart';
 import 'dashboard_screen.dart';
+import 'employees_screen.dart';
 import 'inventory_screen.dart';
 import 'purchases_screen.dart';
 import 'reminders_screen.dart';
+import 'warehouses_screen.dart';
 
 import 'dart:async';
 
@@ -86,6 +89,9 @@ enum AppScreen {
   accounts('الحسابات', Icons.people_alt_outlined, Icons.people_alt),
   transactions('العمليات', Icons.receipt_long_outlined, Icons.receipt_long),
   vouchers('السندات', Icons.receipt_outlined, Icons.receipt),
+  cashboxes('الصناديق والمصروفات', Icons.account_balance_wallet_outlined, Icons.account_balance_wallet),
+  warehouses('المخازن والتحويلات', Icons.warehouse_outlined, Icons.warehouse),
+  employees('الموظفون والرواتب', Icons.badge_outlined, Icons.badge),
   reminders('التنبيهات والتذكيرات', Icons.notifications_active_outlined, Icons.notifications_active),
   reports('التقارير', Icons.bar_chart_outlined, Icons.bar_chart),
   inventory('إدارة المنتجات', Icons.inventory_2_outlined, Icons.inventory_2),
@@ -1675,6 +1681,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
         AppScreen.accounts => const AccountsScreen(),
         AppScreen.transactions => const TransactionsScreen(),
         AppScreen.vouchers => const VouchersScreen(),
+        AppScreen.cashboxes => const CashboxesScreen(),
+        AppScreen.warehouses => const WarehousesScreen(),
+        AppScreen.employees => const EmployeesScreen(),
         AppScreen.reminders => const RemindersScreen(),
         AppScreen.reports => const ReportsScreen(),
         AppScreen.inventory => const InventoryScreen(),
@@ -3797,6 +3806,9 @@ class _Drawer extends ConsumerWidget {
         AppScreen.inventory => isRestaurant ? kRestaurantPrimary : const Color(0xFF8B5CF6),
         AppScreen.currencies => AppColors.primary2,
         AppScreen.vouchers => const Color(0xFFF59E0B),
+        AppScreen.cashboxes => const Color(0xFF059669),
+        AppScreen.warehouses => const Color(0xFF0284C7),
+        AppScreen.employees => const Color(0xFF7C3AED),
         AppScreen.pos => isRestaurant ? kRestaurantPrimary : const Color(0xFF16A34A),
         AppScreen.chat => const Color(0xFF22C55E),
         AppScreen.group => const Color(0xFF8B5CF6),
@@ -4931,6 +4943,9 @@ class DrawerItems {
                 s == AppScreen.suppliers ||
                 s == AppScreen.accounts ||
                 s == AppScreen.vouchers ||
+                s == AppScreen.cashboxes ||
+                s == AppScreen.warehouses ||
+                s == AppScreen.employees ||
                 s == AppScreen.currencies)) {
           return false;
         }
@@ -4999,6 +5014,14 @@ class DrawerItems {
         // السندات: للمدير أو المحاسب أو من ينشئ عمليات ويملك اعتماد السندات.
         if (s == AppScreen.vouchers) {
           return isAdmin || isAccountant || can('approve_vouchers');
+        }
+        // الصناديق والمصروفات + الموظفون والرواتب: للمدير والوكيل والمحاسب فقط.
+        if (s == AppScreen.cashboxes || s == AppScreen.employees) {
+          return isAdmin || isAccountant;
+        }
+        // المخازن والتحويلات: للمدير والمحاسب ومن يملك تعديل العمليات والجرد.
+        if (s == AppScreen.warehouses) {
+          return isAdmin || isAccountant || can('edit_tx');
         }
         // العملات: صلاحية إدارة العملات.
         if (s == AppScreen.currencies) return can('manage_currencies');

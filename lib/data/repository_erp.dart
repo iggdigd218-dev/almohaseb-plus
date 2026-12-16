@@ -1,0 +1,1890 @@
+part of 'repository.dart';
+
+/// ══════════════════════════════════════════════════════════════════════════════
+/// توسعة الـ Repo لوحدات النظام المتكاملة (v35):
+///   1) الصناديق والخزائن والمصروفات التشغيلية (Cashboxes & Expense Categories)
+///   2) تعدد المخازن والتحويلات المخزنية (Multi-Warehouse & Stock Transfers)
+///   3) الموظفون والرواتب والسلف (Employees & Payroll Ledger)
+/// ══════════════════════════════════════════════════════════════════════════════
+extension RepoErpExtension on Repo {
+  Future<bool> _canViewMainTreasury() async {
+    try {
+      final scope = await totalsScopeContext();
+      return scope.isManagerScope;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<Map<String, double>> _loadCurrencyRatesInEx(DatabaseExecutor ex) async {
+    final rates = <String, double>{
+      for (final c in kDefaultCurrencies)
+        c.code.trim().toUpperCase():
+            (c.rate.isFinite && c.rate > 0) ? c.rate : 1.0,
+    };
+    try {
+      final rows = await ex.query(
+        'currencies',
+        columns: const <String>['code', 'rate'],
+        where: 'workspace_id = ?',
+        whereArgs: [requireWorkspaceId],
+      );
+      for (final r in rows) {
+        final code = '${r['code'] ?? ''}'.trim().toUpperCase();
+        final rate = (r['rate'] as num?)?.toDouble() ?? 1.0;
+        if (code.isNotEmpty && rate.isFinite && rate > 0) {
+          rates[code] = rate;
+        }
+      }
+    } catch (_) {}
+    return rates;
+  }
+
+  double _convertMoneyWithRates(
+    double amount, {
+    required String fromCurrency,
+    required String toCurrency,
+    double explicitRate = 1.0,
+    required Map<String, double> rates,
+  }) {
+    final fromCode = fromCurrency.trim().toUpperCase();
+    final toCode = toCurrency.trim().toUpperCase();
+    if (fromCode.isEmpty || toCode.isEmpty || fromCode == toCode) {
+      return amount;
+    }
+    final rFrom = (explicitRate.isFinite && explicitRate > 0 && explicitRate != 1.0)
+        ? explicitRate
+        : (rates[fromCode] ?? 1.0);
+    final rTo = rates[toCode] ?? 1.0;
+    if (rFrom <= 0 || rTo <= 0) return amount;
+    return (amount * rFrom) / rTo;
+  }
+
+  // ==================== 1) الصناديق والخزائن والمصروفات ====================
+
+  /// يختار الصندوق الافتراضي الأنسب لحركة مالية بعملة معيّنة داخل معاملة نشطة.
+  Future<int?> _resolveDefaultCashboxIdInTxn(
+    DatabaseExecutor txn, {
+    required String currency,
+  }) async {
+    final cleanCur = currency.trim().toUpperCase();
+    final dev = (_deviceId ?? '').trim();
+    final rows = await txn.query(
+      'cashboxes',
+      where:
+          "workspace_id = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
+      whereArgs: [requireWorkspaceId],
+      orderBy: 'is_main DESC, id ASC',
+    );
+    if (rows.isEmpty) return null;
+
+    // 1. صندوق/درج مخصص لهذا الجهاز بنفس العملة
+    if (dev.isNotEmpty) {
+      for (final r in rows) {
+        if ('${r['device_id'] ?? ''}'.trim() == dev &&
+            '${r['currency'] ?? ''}'.trim().toUpperCase() == cleanCur) {
+          return (r['id'] as num?)?.toInt();
+        }
+      }
+    }
+    // 2. الصندوق الرئيسي بنفس العملة
+    for (final r in rows) {
+      if (((r['is_main'] as num?)?.toInt() ?? 0) == 1 &&
+          '${r['currency'] ?? ''}'.trim().toUpperCase() == cleanCur) {
+        return (r['id'] as num?)?.toInt();
+      }
+    }
+    // 3. أي صندوق نشط بنفس العملة
+    for (final r in rows) {
+      if ('${r['currency'] ?? ''}'.trim().toUpperCase() == cleanCur) {
+        return (r['id'] as num?)?.toInt();
+      }
+    }
+    // 4. صندوق الجهاز أو الصندوق الرئيسي كاحتياط أخير (سيتم التحويل تلقائياً)
+    if (dev.isNotEmpty) {
+      for (final r in rows) {
+        if ('${r['device_id'] ?? ''}'.trim() == dev) {
+          return (r['id'] as num?)?.toInt();
+        }
+      }
+    }
+    return (rows.first['id'] as num?)?.toInt();
+  }
+
+  /// مزامنة حركة الصندوق المرتبطة بعملية مالية داخل نفس المعاملة الذرية.
+  Future<int?> _syncCashboxMoveForTxInTxn(
+    DatabaseExecutor txn,
+    SyncRecorder rec, {
+    required int txId,
+    required OpType type,
+    required double amount,
+    required String currency,
+    required double rate,
+    int? explicitCashboxId,
+    int? voucherId,
+    int? shiftId,
+    required DateTime date,
+    String description = '',
+    String refKind = 'tx',
+    int? actorUserId,
+  }) async {
+    final g = opGroup(type);
+    final isCashFlow = (g == 'inflow' || g == 'outflow') && amount > 0;
+    final now = DateTime.now().toIso8601String();
+
+    if (!isCashFlow) {
+      await _deleteCashboxMovesForTxInTxn(txn, rec, txId);
+      return null;
+    }
+
+    int? targetCbId = explicitCashboxId;
+    if (targetCbId != null && targetCbId > 0) {
+      final cbCheck = await txn.query(
+        'cashboxes',
+        where: "id = ? AND COALESCE(deleted_at,'') = ''",
+        whereArgs: [targetCbId],
+        limit: 1,
+      );
+      if (cbCheck.isEmpty) targetCbId = null;
+    } else {
+      targetCbId = null;
+    }
+    targetCbId ??= await _resolveDefaultCashboxIdInTxn(txn, currency: currency);
+    if (targetCbId == null || targetCbId <= 0) return null;
+
+    final cbRows = await txn.query(
+      'cashboxes',
+      where: 'id = ?',
+      whereArgs: [targetCbId],
+      limit: 1,
+    );
+    if (cbRows.isEmpty) return null;
+    final cbCur = '${cbRows.first['currency'] ?? currency}'.trim();
+    final rates = await _loadCurrencyRatesInEx(txn);
+    final moveAmount = _convertMoneyWithRates(
+      amount,
+      fromCurrency: currency,
+      toCurrency: cbCur,
+      explicitRate: rate,
+      rates: rates,
+    );
+    if (!moveAmount.isFinite || moveAmount <= 0) return targetCbId;
+
+    final direction = g == 'inflow' ? 'in' : 'out';
+    final existingMoves = await txn.query(
+      'cashbox_moves',
+      where: "tx_id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [txId],
+      orderBy: 'id ASC',
+    );
+    if (existingMoves.isNotEmpty) {
+      final firstId = (existingMoves.first['id'] as num).toInt();
+      // تنظيف أي تكرار زائد إن وجد
+      for (var i = 1; i < existingMoves.length; i++) {
+        final dupId = existingMoves[i]['id'];
+        await txn.update(
+          'cashbox_moves',
+          {'deleted_at': now, 'deleted_by': actorUserId, 'updated_at': now},
+          where: 'id = ?',
+          whereArgs: [dupId],
+        );
+        await rec.record(
+          entityType: EntityKind.cashboxMove,
+          entityId: '$dupId',
+          opType: OpKind.delete_,
+          payload: {...existingMoves[i], 'deleted_at': now, 'updated_at': now},
+        );
+      }
+      final patch = <String, Object?>{
+        'cashbox_id': targetCbId,
+        'direction': direction,
+        'amount': moveAmount,
+        'currency': cbCur,
+        'tx_id': txId,
+        if (voucherId != null) 'voucher_id': voucherId,
+        if (shiftId != null) 'shift_id': shiftId,
+        'ref_kind': refKind,
+        'description': description,
+        'date': date.toIso8601String(),
+        'updated_at': now,
+      };
+      await txn.update(
+        'cashbox_moves',
+        patch,
+        where: 'id = ?',
+        whereArgs: [firstId],
+      );
+      await rec.record(
+        entityType: EntityKind.cashboxMove,
+        entityId: '$firstId',
+        opType: OpKind.update,
+        payload: {...existingMoves.first, ...patch, 'id': firstId},
+      );
+    } else {
+      final moveId = newGlobalId();
+      final row = <String, Object?>{
+        'id': moveId,
+        'workspace_id': requireWorkspaceId,
+        'cashbox_id': targetCbId,
+        'direction': direction,
+        'amount': moveAmount,
+        'currency': cbCur,
+        'tx_id': txId,
+        'voucher_id': voucherId,
+        'shift_id': shiftId,
+        'ref_kind': refKind,
+        'description': description,
+        'device_id': _deviceId ?? '',
+        'created_by_user_id': actorUserId,
+        'date': date.toIso8601String(),
+        'deleted_at': '',
+        'created_at': now,
+        'updated_at': now,
+      };
+      await txn.insert('cashbox_moves', row);
+      await rec.record(
+        entityType: EntityKind.cashboxMove,
+        entityId: '$moveId',
+        opType: OpKind.create,
+        payload: row,
+      );
+    }
+    await txn.update(
+      'transactions',
+      {'cashbox_id': targetCbId},
+      where: 'id = ?',
+      whereArgs: [txId],
+    );
+    return targetCbId;
+  }
+
+  /// حذف ناعم لحركات الصندوق المرتبطة بعملية محذوفة/ملغاة.
+  Future<void> _deleteCashboxMovesForTxInTxn(
+    DatabaseExecutor txn,
+    SyncRecorder rec,
+    int txId, {
+    int? actorUserId,
+  }) async {
+    final now = DateTime.now().toIso8601String();
+    final rows = await txn.query(
+      'cashbox_moves',
+      where: "tx_id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [txId],
+    );
+    for (final r in rows) {
+      final mid = r['id'];
+      await txn.update(
+        'cashbox_moves',
+        {'deleted_at': now, 'deleted_by': actorUserId, 'updated_at': now},
+        where: 'id = ?',
+        whereArgs: [mid],
+      );
+      await rec.record(
+        entityType: EntityKind.cashboxMove,
+        entityId: '$mid',
+        opType: OpKind.delete_,
+        payload: {...r, 'deleted_at': now, 'updated_at': now},
+      );
+    }
+  }
+
+  Future<List<Cashbox>> cashboxes({
+    bool includeInactive = false,
+    bool respectScope = true,
+  }) async {
+    final db = await _db;
+    final canSeeMain = !respectScope || await _canViewMainTreasury();
+    final whereParts = <String>[
+      "workspace_id = ?",
+      "COALESCE(deleted_at,'') = ''",
+      if (!includeInactive) "COALESCE(active, 1) = 1",
+    ];
+    final rows = await db.query(
+      'cashboxes',
+      where: whereParts.join(' AND '),
+      whereArgs: [requireWorkspaceId],
+      orderBy: 'is_main DESC, id ASC',
+    );
+    if (rows.isEmpty) return const <Cashbox>[];
+
+    // حساب الأرصدة من حركات الصناديق الفعّالة دفعة واحدة
+    final netByCb = <int, double>{};
+    try {
+      final moveAgg = await db.rawQuery('''
+        SELECT cashbox_id,
+               SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END) AS net_delta
+        FROM cashbox_moves
+        WHERE workspace_id = ? AND COALESCE(deleted_at,'') = ''
+        GROUP BY cashbox_id
+      ''', [requireWorkspaceId]);
+      for (final m in moveAgg) {
+        final cid = (m['cashbox_id'] as num?)?.toInt();
+        if (cid != null) {
+          netByCb[cid] = ((m['net_delta'] as num?) ?? 0.0).toDouble();
+        }
+      }
+    } catch (_) {}
+
+    final scope = respectScope && !canSeeMain
+        ? await totalsScopeContext()
+        : null;
+    final out = <Cashbox>[];
+    for (final r in rows) {
+      final id = (r['id'] as num?)?.toInt();
+      final openBal = ((r['opening_balance'] ?? 0) as num).toDouble();
+      final computed = openBal + (id != null ? (netByCb[id] ?? 0.0) : 0.0);
+      final cb = Cashbox.fromMap(r, computedBalance: computed);
+      if (!canSeeMain) {
+        if (cb.isMain) continue;
+        final myDev = scope?.deviceId ?? '';
+        final myUid = scope?.userId;
+        final assignedToOtherDev =
+            cb.deviceId.isNotEmpty && myDev.isNotEmpty && cb.deviceId != myDev;
+        final assignedToOtherUser = cb.ownerUserId != null &&
+            myUid != null &&
+            cb.ownerUserId != myUid;
+        if (assignedToOtherDev || assignedToOtherUser) continue;
+      }
+      out.add(cb);
+    }
+    return out;
+  }
+
+  Future<int> saveCashbox(Cashbox cb) async {
+    _ensureNotVisitMode();
+    if (cb.name.trim().isEmpty) {
+      throw StateError('أدخل اسم الصندوق.');
+    }
+    await _ensureCan('edit_tx');
+    final db = await _db;
+    final nowDt = DateTime.now();
+    final nowIso = nowDt.toIso8601String();
+    late final int id;
+    await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
+      final rec = await newRecorder(txn);
+      final map = cb.toMap()
+        ..['workspace_id'] = requireWorkspaceId
+        ..['name'] = cb.name.trim()
+        ..['currency'] = cb.currency.trim().isEmpty
+            ? 'YER'
+            : cb.currency.trim().toUpperCase()
+        ..['updated_at'] = nowIso
+        ..['deleted_at'] = '';
+      if (cb.id == null) {
+        id = newGlobalId();
+        map['id'] = id;
+        map['created_at'] = nowIso;
+        await txn.insert('cashboxes', map);
+        await rec.record(
+          entityType: EntityKind.cashbox,
+          entityId: '$id',
+          opType: OpKind.create,
+          payload: map,
+        );
+      } else {
+        id = cb.id!;
+        map.remove('id');
+        await txn.update('cashboxes', map, where: 'id = ?', whereArgs: [id]);
+        await rec.record(
+          entityType: EntityKind.cashbox,
+          entityId: '$id',
+          opType: OpKind.update,
+          payload: {...map, 'id': id},
+        );
+      }
+      await logActivityTx(
+        txn,
+        cb.id == null ? 'إنشاء صندوق: ${cb.name}' : 'تحديث صندوق: ${cb.name}',
+        'cashbox',
+        '$id',
+        userId: actorId,
+      );
+    });
+    return id;
+  }
+
+  Future<void> deleteCashbox(int id) async {
+    _ensureNotVisitMode();
+    await _ensureCan('delete_tx');
+    final db = await _db;
+    final rows = await db.query(
+      'cashboxes',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return;
+    final cb = Cashbox.fromMap(rows.first);
+    if (cb.isMain) {
+      throw StateError('لا يمكن حذف الصندوق الرئيسي للمنشأة.');
+    }
+    final now = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
+      final rec = await newRecorder(txn);
+      await txn.update(
+        'cashboxes',
+        {
+          'deleted_at': now,
+          'deleted_by': actorId,
+          'active': 0,
+          'updated_at': now,
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await rec.record(
+        entityType: EntityKind.cashbox,
+        entityId: '$id',
+        opType: OpKind.delete_,
+        payload: {
+          ...rows.first,
+          'deleted_at': now,
+          'active': 0,
+          'updated_at': now,
+        },
+      );
+    });
+  }
+
+  Future<List<CashboxMove>> cashboxMoves(
+    int cashboxId, {
+    DateTime? from,
+    DateTime? to,
+    int limit = 200,
+  }) async {
+    final db = await _db;
+    final cbRows = await db.query(
+      'cashboxes',
+      where: 'id = ?',
+      whereArgs: [cashboxId],
+      limit: 1,
+    );
+    if (cbRows.isNotEmpty) {
+      final cb = Cashbox.fromMap(cbRows.first);
+      if (cb.isMain && !await _canViewMainTreasury()) {
+        throw StateError('الوصول إلى كشف الصندوق الرئيسي مقتصر على المدير فقط.');
+      }
+    }
+    final whereParts = <String>[
+      'cashbox_id = ?',
+      "COALESCE(deleted_at,'') = ''",
+    ];
+    final args = <Object?>[cashboxId];
+    if (from != null) {
+      whereParts.add('date >= ?');
+      args.add(from.toIso8601String());
+    }
+    if (to != null) {
+      whereParts.add('date <= ?');
+      args.add(to.toIso8601String());
+    }
+    final rows = await db.query(
+      'cashbox_moves',
+      where: whereParts.join(' AND '),
+      whereArgs: args,
+      orderBy: 'date DESC, id DESC',
+      limit: limit,
+    );
+    return rows.map(CashboxMove.fromMap).toList();
+  }
+
+  Future<int> addManualCashboxMove({
+    required int cashboxId,
+    required String direction,
+    required double amount,
+    String description = '',
+    String refKind = 'manual',
+    DateTime? date,
+  }) async {
+    _ensureNotVisitMode();
+    if (!amount.isFinite || amount <= 0) {
+      throw StateError('أدخل مبلغاً صحيحاً أكبر من صفر.');
+    }
+    if (direction != 'in' && direction != 'out') {
+      throw StateError('نوع الحركة يجب أن يكون إيداع أو سحب.');
+    }
+    await _ensureCan('add_tx');
+    final db = await _db;
+    final cbRows = await db.query(
+      'cashboxes',
+      where: "id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [cashboxId],
+      limit: 1,
+    );
+    if (cbRows.isEmpty) {
+      throw StateError('الصندوق غير موجود.');
+    }
+    final cb = Cashbox.fromMap(cbRows.first);
+    final dt = date ?? DateTime.now();
+    final nowIso = DateTime.now().toIso8601String();
+    late final int id;
+    await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
+      final rec = await newRecorder(txn);
+      id = newGlobalId();
+      final row = <String, Object?>{
+        'id': id,
+        'workspace_id': requireWorkspaceId,
+        'cashbox_id': cashboxId,
+        'direction': direction,
+        'amount': amount,
+        'currency': cb.currency,
+        'ref_kind': refKind,
+        'description': description.trim().isEmpty
+            ? (direction == 'in' ? 'تغذية / إيداع يدوي' : 'سحب / صرف يدوي')
+            : description.trim(),
+        'device_id': _deviceId ?? '',
+        'created_by_user_id': actorId,
+        'date': dt.toIso8601String(),
+        'deleted_at': '',
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      };
+      await txn.insert('cashbox_moves', row);
+      await rec.record(
+        entityType: EntityKind.cashboxMove,
+        entityId: '$id',
+        opType: OpKind.create,
+        payload: row,
+      );
+      await logActivityTx(
+        txn,
+        '${direction == 'in' ? 'إيداع' : 'سحب'} في ${cb.name}: $amount ${cb.currency}',
+        'cashbox_move',
+        '$id',
+        userId: actorId,
+      );
+    });
+    return id;
+  }
+
+  Future<void> transferBetweenCashboxes({
+    required int fromCashboxId,
+    required int toCashboxId,
+    required double amount,
+    double rate = 1.0,
+    String notes = '',
+    DateTime? date,
+  }) async {
+    _ensureNotVisitMode();
+    if (fromCashboxId == toCashboxId) {
+      throw StateError('اختر صندوقين مختلفين للتحويل بينهما.');
+    }
+    if (!amount.isFinite || amount <= 0) {
+      throw StateError('أدخل مبلغاً صحيحاً أكبر من صفر.');
+    }
+    await _ensureCan('edit_tx');
+    final db = await _db;
+    final fromRows = await db.query(
+      'cashboxes',
+      where: "id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [fromCashboxId],
+      limit: 1,
+    );
+    final toRows = await db.query(
+      'cashboxes',
+      where: "id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [toCashboxId],
+      limit: 1,
+    );
+    if (fromRows.isEmpty || toRows.isEmpty) {
+      throw StateError('أحد الصناديق المحددة غير موجود.');
+    }
+    final fromCb = Cashbox.fromMap(fromRows.first);
+    final toCb = Cashbox.fromMap(toRows.first);
+    final rates = await _loadCurrencyRatesInEx(db);
+    final destAmount = _convertMoneyWithRates(
+      amount,
+      fromCurrency: fromCb.currency,
+      toCurrency: toCb.currency,
+      explicitRate: rate,
+      rates: rates,
+    );
+    if (!destAmount.isFinite || destAmount <= 0) {
+      throw StateError('سعر الصرف غير صالح للتحويل بين الصندوقين.');
+    }
+    final dt = date ?? DateTime.now();
+    final dt2 = dt.add(const Duration(milliseconds: 1));
+    final nowIso = DateTime.now().toIso8601String();
+    final refSuffix = notes.trim().isEmpty ? '' : ' — ${notes.trim()}';
+
+    await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
+      final rec = await newRecorder(txn);
+      final outId = newGlobalId();
+      final outRow = <String, Object?>{
+        'id': outId,
+        'workspace_id': requireWorkspaceId,
+        'cashbox_id': fromCashboxId,
+        'direction': 'out',
+        'amount': amount,
+        'currency': fromCb.currency,
+        'ref_kind': 'cashbox_transfer',
+        'description': 'تحويل إلى ${toCb.name}$refSuffix',
+        'device_id': _deviceId ?? '',
+        'created_by_user_id': actorId,
+        'date': dt.toIso8601String(),
+        'deleted_at': '',
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      };
+      await txn.insert('cashbox_moves', outRow);
+      await rec.record(
+        entityType: EntityKind.cashboxMove,
+        entityId: '$outId',
+        opType: OpKind.create,
+        payload: outRow,
+        explicitTime: dt,
+      );
+
+      final inId = newGlobalId();
+      final inRow = <String, Object?>{
+        'id': inId,
+        'workspace_id': requireWorkspaceId,
+        'cashbox_id': toCashboxId,
+        'direction': 'in',
+        'amount': destAmount,
+        'currency': toCb.currency,
+        'ref_kind': 'cashbox_transfer',
+        'description': 'تحويل وارد من ${fromCb.name}$refSuffix',
+        'device_id': _deviceId ?? '',
+        'created_by_user_id': actorId,
+        'date': dt2.toIso8601String(),
+        'deleted_at': '',
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      };
+      await txn.insert('cashbox_moves', inRow);
+      await rec.record(
+        entityType: EntityKind.cashboxMove,
+        entityId: '$inId',
+        opType: OpKind.create,
+        payload: inRow,
+        explicitTime: dt2,
+      );
+      await logActivityTx(
+        txn,
+        'تحويل مالي من ${fromCb.name} إلى ${toCb.name}: $amount ${fromCb.currency}',
+        'cashbox',
+        '$fromCashboxId',
+        userId: actorId,
+      );
+    });
+  }
+
+  Future<List<ExpenseCategory>> expenseCategories({
+    bool includeInactive = false,
+  }) async {
+    final db = await _db;
+    final rows = await db.query(
+      'expense_categories',
+      where: includeInactive
+          ? "COALESCE(deleted_at,'') = ''"
+          : "COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
+      orderBy: 'id ASC',
+    );
+    return rows.map(ExpenseCategory.fromMap).toList();
+  }
+
+  Future<int> saveExpenseCategory(ExpenseCategory cat) async {
+    _ensureNotVisitMode();
+    if (cat.name.trim().isEmpty) {
+      throw StateError('أدخل اسم بند المصروف.');
+    }
+    await _ensureCan('edit_tx');
+    final db = await _db;
+    final nowIso = DateTime.now().toIso8601String();
+    late final int id;
+    await db.transaction((txn) async {
+      final rec = await newRecorder(txn);
+      final map = cat.toMap()
+        ..['workspace_id'] = requireWorkspaceId
+        ..['name'] = cat.name.trim()
+        ..['updated_at'] = nowIso
+        ..['deleted_at'] = '';
+      if (cat.id == null) {
+        id = newGlobalId();
+        map['id'] = id;
+        map['created_at'] = nowIso;
+        await txn.insert('expense_categories', map);
+        await rec.record(
+          entityType: EntityKind.expenseCategory,
+          entityId: '$id',
+          opType: OpKind.create,
+          payload: map,
+        );
+      } else {
+        id = cat.id!;
+        map.remove('id');
+        await txn.update('expense_categories', map,
+            where: 'id = ?', whereArgs: [id]);
+        await rec.record(
+          entityType: EntityKind.expenseCategory,
+          entityId: '$id',
+          opType: OpKind.update,
+          payload: {...map, 'id': id},
+        );
+      }
+    });
+    return id;
+  }
+
+  Future<void> deleteExpenseCategory(int id) async {
+    _ensureNotVisitMode();
+    await _ensureCan('delete_tx');
+    final db = await _db;
+    final rows = await db.query(
+      'expense_categories',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return;
+    final nowIso = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
+      final rec = await newRecorder(txn);
+      await txn.update(
+        'expense_categories',
+        {
+          'deleted_at': nowIso,
+          'deleted_by': actorId,
+          'active': 0,
+          'updated_at': nowIso,
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await rec.record(
+        entityType: EntityKind.expenseCategory,
+        entityId: '$id',
+        opType: OpKind.delete_,
+        payload: {
+          ...rows.first,
+          'deleted_at': nowIso,
+          'active': 0,
+          'updated_at': nowIso,
+        },
+      );
+    });
+  }
+
+  /// ملخص المصروفات التشغيلية مجمّعة حسب بند المصروف للفترة المحددة.
+  Future<List<({ExpenseCategory? category, String label, double total, int count})>>
+      expenseBreakdown({
+    DateTime? from,
+    DateTime? to,
+  }) async {
+    final db = await _db;
+    final cats = await expenseCategories(includeInactive: true);
+    final catMap = <int, ExpenseCategory>{
+      for (final c in cats)
+        if (c.id != null) c.id!: c,
+    };
+    final catByName = <String, ExpenseCategory>{
+      for (final c in cats) c.name.trim(): c,
+    };
+
+    final whereParts = <String>[
+      "COALESCE(deleted_at,'') = ''",
+      "type IN ('expense', 'outflow')",
+      "COALESCE(doc_kind,'') NOT IN ('purchase', 'purchase_payment')",
+    ];
+    final args = <Object?>[];
+    if (from != null) {
+      whereParts.add('date >= ?');
+      args.add(from.toIso8601String());
+    }
+    if (to != null) {
+      whereParts.add('date <= ?');
+      args.add(to.toIso8601String());
+    }
+    final txs = await db.query(
+      'transactions',
+      columns: const <String>[
+        'amount',
+        'currency',
+        'rate',
+        'category',
+        'expense_category_id',
+      ],
+      where: whereParts.join(' AND '),
+      whereArgs: args,
+    );
+
+    final rates = await _loadCurrencyRatesInEx(db);
+    final st = await settings();
+    final defCur = (st['defaultCurrency'] ?? 'YER').trim().isEmpty
+        ? 'YER'
+        : st['defaultCurrency']!.trim().toUpperCase();
+
+    final totals = <String, ({ExpenseCategory? cat, double total, int count})>{};
+    for (final row in txs) {
+      final rawAmt = ((row['amount'] as num?) ?? 0.0).toDouble();
+      final cur = '${row['currency'] ?? defCur}'.trim();
+      final rate = ((row['rate'] as num?) ?? 1.0).toDouble();
+      final amt = ShiftService.convertToDefaultCurrency(
+        amount: rawAmt,
+        txCurrency: cur,
+        txRate: rate,
+        defaultCurrencyCode: defCur,
+        currencyRates: rates,
+      );
+      final expCatId = (row['expense_category_id'] as num?)?.toInt();
+      final catName = '${row['category'] ?? ''}'.trim();
+      final matched = (expCatId != null ? catMap[expCatId] : null) ??
+          (catName.isNotEmpty ? catByName[catName] : null);
+      final label = matched?.name ?? (catName.isNotEmpty ? catName : 'مصروفات عامة');
+      final prev = totals[label];
+      totals[label] = (
+        cat: matched ?? prev?.cat,
+        total: (prev?.total ?? 0.0) + amt,
+        count: (prev?.count ?? 0) + 1,
+      );
+    }
+
+    final list = [
+      for (final e in totals.entries)
+        (
+          category: e.value.cat,
+          label: e.key,
+          total: e.value.total,
+          count: e.value.count,
+        ),
+    ]..sort((a, b) => b.total.compareTo(a.total));
+    return list;
+  }
+
+  // ==================== 2) تعدد المخازن والتحويلات المخزنية ====================
+
+  Future<int?> _resolveDefaultWarehouseIdInTxn(DatabaseExecutor txn) async {
+    // 1. المفضّل للجهاز من الإعدادات
+    try {
+      final st = await txn.query(
+        'settings',
+        columns: ['value'],
+        where: "key = 'warehouse.defaultId'",
+        limit: 1,
+      );
+      if (st.isNotEmpty) {
+        final prefId = int.tryParse('${st.first['value'] ?? ''}'.trim());
+        if (prefId != null && prefId > 0) {
+          final hit = await txn.query(
+            'warehouses',
+            columns: ['id'],
+            where:
+                "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
+            whereArgs: [prefId, requireWorkspaceId],
+            limit: 1,
+          );
+          if (hit.isNotEmpty) return prefId;
+        }
+      }
+    } catch (_) {}
+
+    // 2. المخزن الرئيسي (is_default = 1) أو أول مخزن نشط
+    final rows = await txn.query(
+      'warehouses',
+      columns: ['id'],
+      where:
+          "workspace_id = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
+      whereArgs: [requireWorkspaceId],
+      orderBy: 'is_default DESC, id ASC',
+      limit: 1,
+    );
+    if (rows.isNotEmpty) return (rows.first['id'] as num?)?.toInt();
+
+    // 3. إنشاء المخزن الرئيسي تلقائياً إذا غاب لأي سبب (Auto-Heal)
+    final nowIso = DateTime.now().toIso8601String();
+    final whId = newGlobalId();
+    await txn.insert('warehouses', {
+      'id': whId,
+      'workspace_id': requireWorkspaceId,
+      'name': 'المخزن الرئيسي',
+      'code': 'WH-01',
+      'is_default': 1,
+      'active': 1,
+      'deleted_at': '',
+      'created_at': nowIso,
+      'updated_at': nowIso,
+    });
+    return whId;
+  }
+
+  /// يُحدّث رصيد الصنف في مخزن محدد ويعيد احتساب الرصيد الإجمالي في `items.quantity`.
+  Future<double> _adjustWarehouseStockInTxn(
+    Transaction txn,
+    SyncRecorder rec, {
+    required int warehouseId,
+    required int itemId,
+    required String itemName,
+    required String unit,
+    double delta = 0,
+    bool setExact = false,
+    double? exactQuantity,
+    bool allowNegative = false,
+    bool emitStockSync = true,
+  }) async {
+    final nowIso = DateTime.now().toIso8601String();
+    // إذا لم يكن للصنف أي صف في warehouse_stocks بعد، نرحّل رصيده الحالي للمخزن الرئيسي أولاً
+    final anyRows = await txn.query(
+      'warehouse_stocks',
+      where: 'item_id = ?',
+      whereArgs: [itemId],
+    );
+    if (anyRows.isEmpty) {
+      final itemRows = await txn.query(
+        'items',
+        columns: ['quantity', 'min_quantity'],
+        where: 'id = ?',
+        whereArgs: [itemId],
+        limit: 1,
+      );
+      if (itemRows.isNotEmpty) {
+        final curTotal = ((itemRows.first['quantity'] as num?) ?? 0).toDouble();
+        final curMin =
+            ((itemRows.first['min_quantity'] as num?) ?? 0).toDouble();
+        final mainWhId = await _resolveDefaultWarehouseIdInTxn(txn);
+        if (mainWhId != null) {
+          final seedId = newGlobalId();
+          final seedRow = <String, Object?>{
+            'id': seedId,
+            'workspace_id': requireWorkspaceId,
+            'warehouse_id': mainWhId,
+            'item_id': itemId,
+            'quantity': curTotal,
+            'min_quantity': curMin,
+            'updated_at': nowIso,
+          };
+          await txn.insert(
+            'warehouse_stocks',
+            seedRow,
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+      }
+    }
+
+    final whRows = await txn.query(
+      'warehouse_stocks',
+      where: 'warehouse_id = ? AND item_id = ?',
+      whereArgs: [warehouseId, itemId],
+      limit: 1,
+    );
+    final currentWhQty = whRows.isNotEmpty
+        ? (((whRows.first['quantity'] as num?) ?? 0).toDouble())
+        : 0.0;
+    final nextWhQty = setExact ? (exactQuantity ?? currentWhQty) : (currentWhQty + delta);
+    if (!allowNegative && Fmt.moneyGt(0, nextWhQty)) {
+      throw StateError(
+        'الكمية المطلوبة من «$itemName» غير متوفرة في هذا المخزن. '
+        'المتاح بالمخزن: ${currentWhQty.toStringAsFixed(0)} $unit.',
+      );
+    }
+
+    late final int wsRowId;
+    late final Map<String, Object?> wsRow;
+    if (whRows.isNotEmpty) {
+      wsRowId = (whRows.first['id'] as num).toInt();
+      wsRow = {
+        ...whRows.first,
+        'quantity': nextWhQty,
+        'updated_at': nowIso,
+      };
+      await txn.update(
+        'warehouse_stocks',
+        {'quantity': nextWhQty, 'updated_at': nowIso},
+        where: 'id = ?',
+        whereArgs: [wsRowId],
+      );
+    } else {
+      wsRowId = newGlobalId();
+      wsRow = {
+        'id': wsRowId,
+        'workspace_id': requireWorkspaceId,
+        'warehouse_id': warehouseId,
+        'item_id': itemId,
+        'quantity': nextWhQty,
+        'min_quantity': 0.0,
+        'updated_at': nowIso,
+      };
+      await txn.insert('warehouse_stocks', wsRow);
+    }
+    if (emitStockSync) {
+      await rec.record(
+        entityType: EntityKind.warehouseStock,
+        entityId: '$wsRowId',
+        opType: OpKind.update,
+        payload: wsRow,
+      );
+    }
+
+    final sumRows = await txn.rawQuery(
+      '''
+      SELECT COALESCE(SUM(ws.quantity), 0) AS total_qty
+      FROM warehouse_stocks ws
+      INNER JOIN warehouses w ON w.id = ws.warehouse_id
+      WHERE ws.item_id = ?
+        AND COALESCE(w.deleted_at,'') = ''
+        AND COALESCE(w.active, 1) = 1
+      ''',
+      [itemId],
+    );
+    final totalQty =
+        ((sumRows.firstOrNull?['total_qty'] as num?) ?? nextWhQty).toDouble();
+    return totalQty;
+  }
+
+  Future<List<Warehouse>> warehouses({bool includeInactive = false}) async {
+    final db = await _db;
+    final rows = await db.query(
+      'warehouses',
+      where: includeInactive
+          ? "workspace_id = ? AND COALESCE(deleted_at,'') = ''"
+          : "workspace_id = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
+      whereArgs: [requireWorkspaceId],
+      orderBy: 'is_default DESC, id ASC',
+    );
+    return rows.map(Warehouse.fromMap).toList();
+  }
+
+  Future<int?> defaultWarehouseId() async {
+    final db = await _db;
+    return _resolveDefaultWarehouseIdInTxn(db);
+  }
+
+  Future<void> setDefaultWarehouseId(int warehouseId) async {
+    await setSetting('warehouse.defaultId', '$warehouseId');
+  }
+
+  Future<int> saveWarehouse(Warehouse w) async {
+    _ensureNotVisitMode();
+    if (w.name.trim().isEmpty) {
+      throw StateError('أدخل اسم المخزن.');
+    }
+    await _ensureCan('edit_tx');
+    final db = await _db;
+    final nowIso = DateTime.now().toIso8601String();
+    late final int id;
+    await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
+      final rec = await newRecorder(txn);
+      final map = w.toMap()
+        ..['workspace_id'] = requireWorkspaceId
+        ..['name'] = w.name.trim()
+        ..['updated_at'] = nowIso
+        ..['deleted_at'] = '';
+      if (w.id == null) {
+        id = newGlobalId();
+        map['id'] = id;
+        map['created_at'] = nowIso;
+        await txn.insert('warehouses', map);
+        await rec.record(
+          entityType: EntityKind.warehouse,
+          entityId: '$id',
+          opType: OpKind.create,
+          payload: map,
+        );
+      } else {
+        id = w.id!;
+        map.remove('id');
+        await txn.update('warehouses', map, where: 'id = ?', whereArgs: [id]);
+        await rec.record(
+          entityType: EntityKind.warehouse,
+          entityId: '$id',
+          opType: OpKind.update,
+          payload: {...map, 'id': id},
+        );
+      }
+      if (w.isDefault) {
+        await txn.update(
+          'warehouses',
+          {'is_default': 0, 'updated_at': nowIso},
+          where: 'workspace_id = ? AND id != ?',
+          whereArgs: [requireWorkspaceId, id],
+        );
+      }
+      await logActivityTx(
+        txn,
+        w.id == null ? 'إنشاء مخزن: ${w.name}' : 'تحديث مخزن: ${w.name}',
+        'warehouse',
+        '$id',
+        userId: actorId,
+      );
+    });
+    return id;
+  }
+
+  Future<void> deleteWarehouse(int id) async {
+    _ensureNotVisitMode();
+    await _ensureCan('delete_tx');
+    final db = await _db;
+    final rows = await db.query(
+      'warehouses',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return;
+    final w = Warehouse.fromMap(rows.first);
+    if (w.isDefault) {
+      throw StateError('لا يمكن حذف المخزن الرئيسي الافتراضي.');
+    }
+    final stockRows = await db.rawQuery(
+      'SELECT COALESCE(SUM(CASE WHEN quantity > 0 THEN quantity ELSE 0 END), 0) AS qty FROM warehouse_stocks WHERE warehouse_id = ?',
+      [id],
+    );
+    final remQty = ((stockRows.firstOrNull?['qty'] as num?) ?? 0).toDouble();
+    if (remQty > 0.0001) {
+      throw StateError(
+        'لا يمكن حذف مخزن يحتوي أرصدة متوفرة (${Fmt.qty(remQty)}). قم بتحويل الأصناف إلى مخزن آخر أولاً.',
+      );
+    }
+    final nowIso = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
+      final rec = await newRecorder(txn);
+      await txn.update(
+        'warehouses',
+        {
+          'deleted_at': nowIso,
+          'deleted_by': actorId,
+          'active': 0,
+          'updated_at': nowIso,
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await rec.record(
+        entityType: EntityKind.warehouse,
+        entityId: '$id',
+        opType: OpKind.delete_,
+        payload: {
+          ...rows.first,
+          'deleted_at': nowIso,
+          'active': 0,
+          'updated_at': nowIso,
+        },
+      );
+    });
+  }
+
+  Future<List<WarehouseStock>> warehouseStocks({
+    int? warehouseId,
+    int? itemId,
+  }) async {
+    final db = await _db;
+    final whereParts = <String>['workspace_id = ?'];
+    final args = <Object?>[requireWorkspaceId];
+    if (warehouseId != null) {
+      whereParts.add('warehouse_id = ?');
+      args.add(warehouseId);
+    }
+    if (itemId != null) {
+      whereParts.add('item_id = ?');
+      args.add(itemId);
+    }
+    final rows = await db.query(
+      'warehouse_stocks',
+      where: whereParts.join(' AND '),
+      whereArgs: args,
+      orderBy: 'warehouse_id ASC, item_id ASC',
+    );
+    return rows.map(WarehouseStock.fromMap).toList();
+  }
+
+  Future<List<({Warehouse warehouse, double quantity, double minQuantity})>>
+      itemWarehouseBreakdown(int itemId) async {
+    final whs = await warehouses();
+    final stocks = await warehouseStocks(itemId: itemId);
+    final byWh = <int, WarehouseStock>{
+      for (final s in stocks) s.warehouseId: s,
+    };
+    return [
+      for (final w in whs)
+        (
+          warehouse: w,
+          quantity: byWh[w.id]?.quantity ?? 0.0,
+          minQuantity: byWh[w.id]?.minQuantity ?? 0.0,
+        ),
+    ];
+  }
+
+  Future<List<WarehouseTransfer>> warehouseTransfers({int limit = 100}) async {
+    final db = await _db;
+    final rows = await db.query(
+      'warehouse_transfers',
+      where: "workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [requireWorkspaceId],
+      orderBy: 'date DESC, id DESC',
+      limit: limit,
+    );
+    if (rows.isEmpty) return const <WarehouseTransfer>[];
+    final ids = rows.map((r) => r['id']).whereType<int>().toList();
+    final itemsByTr = <int, List<WarehouseTransferItem>>{};
+    if (ids.isNotEmpty) {
+      final ph = List.filled(ids.length, '?').join(',');
+      final lineRows = await db.query(
+        'warehouse_transfer_items',
+        where: 'transfer_id IN ($ph)',
+        whereArgs: ids,
+        orderBy: 'id ASC',
+      );
+      for (final l in lineRows) {
+        final trId = (l['transfer_id'] as num?)?.toInt();
+        if (trId != null) {
+          (itemsByTr[trId] ??= <WarehouseTransferItem>[])
+              .add(WarehouseTransferItem.fromMap(l));
+        }
+      }
+    }
+    return [
+      for (final r in rows)
+        WarehouseTransfer.fromMap(
+          r,
+          items: itemsByTr[(r['id'] as num?)?.toInt()] ?? const [],
+        ),
+    ];
+  }
+
+  /// إنشاء سند تحويل مخزني ذري بين مخزنين مع الحفاظ التام على إجمالي رصيد الصنف (`items.quantity`).
+  Future<int> createWarehouseTransfer({
+    required int fromWarehouseId,
+    required int toWarehouseId,
+    required List<WarehouseTransferItem> items,
+    String notes = '',
+    DateTime? date,
+  }) async {
+    _ensureNotVisitMode();
+    if (fromWarehouseId == toWarehouseId) {
+      throw StateError('اختر مخزنين مختلفين للتحويل بينهما.');
+    }
+    if (items.isEmpty) {
+      throw StateError('أضف صنفاً واحداً على الأقل للتحويل.');
+    }
+    for (final line in items) {
+      if (!line.qty.isFinite || line.qty <= 0) {
+        throw StateError('الكمية المحولة لكل صنف يجب أن تكون أكبر من صفر.');
+      }
+    }
+    await _ensureCan('edit_tx');
+    final db = await _db;
+    final dt = date ?? DateTime.now();
+    final nowIso = DateTime.now().toIso8601String();
+    late final int transferId;
+
+    await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
+      final rec = await newRecorder(txn);
+      final allowNeg = await _allowNegativeStock(txn);
+      final number = await _nextSequence(
+        txn,
+        'counter_wh_transfer',
+        table: 'warehouse_transfers',
+      );
+
+      final fromWhRows = await txn.query('warehouses',
+          where: "id = ? AND COALESCE(deleted_at,'') = ''",
+          whereArgs: [fromWarehouseId],
+          limit: 1);
+      final toWhRows = await txn.query('warehouses',
+          where: "id = ? AND COALESCE(deleted_at,'') = ''",
+          whereArgs: [toWarehouseId],
+          limit: 1);
+      if (fromWhRows.isEmpty || toWhRows.isEmpty) {
+        throw StateError('أحد المخزنين غير موجود أو محذوف.');
+      }
+      final fromName = '${fromWhRows.first['name'] ?? ''}'.trim();
+      final toName = '${toWhRows.first['name'] ?? ''}'.trim();
+
+      transferId = newGlobalId();
+      final trMap = <String, Object?>{
+        'id': transferId,
+        'workspace_id': requireWorkspaceId,
+        'number': number.startsWith('TX-')
+            ? number.replaceFirst('TX-', 'WT-')
+            : 'WT-$number',
+        'from_warehouse_id': fromWarehouseId,
+        'to_warehouse_id': toWarehouseId,
+        'status': 'completed',
+        'notes': notes.trim(),
+        'created_by_user_id': actorId,
+        'device_id': _deviceId ?? '',
+        'date': dt.toIso8601String(),
+        'deleted_at': '',
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      };
+      await txn.insert('warehouse_transfers', trMap);
+
+      final savedLines = <Map<String, Object?>>[];
+      for (final line in items) {
+        final itRows = await txn.query(
+          'items',
+          columns: ['id', 'name', 'unit'],
+          where: 'id = ?',
+          whereArgs: [line.itemId],
+          limit: 1,
+        );
+        if (itRows.isEmpty) {
+          throw StateError('الصنف «${line.itemName}» غير موجود.');
+        }
+        final itemName = '${itRows.first['name'] ?? line.itemName}'.trim();
+        final itemUnit = '${itRows.first['unit'] ?? line.unit}'.trim();
+        final baseQty = line.qty *
+            ((line.unitFactor.isFinite && line.unitFactor > 0)
+                ? line.unitFactor
+                : 1.0);
+
+        await _adjustWarehouseStockInTxn(
+          txn,
+          rec,
+          warehouseId: fromWarehouseId,
+          itemId: line.itemId,
+          itemName: itemName,
+          unit: itemUnit,
+          delta: -baseQty,
+          allowNegative: allowNeg,
+        );
+        final totalAfter = await _adjustWarehouseStockInTxn(
+          txn,
+          rec,
+          warehouseId: toWarehouseId,
+          itemId: line.itemId,
+          itemName: itemName,
+          unit: itemUnit,
+          delta: baseQty,
+          allowNegative: allowNeg,
+        );
+        await txn.update(
+          'items',
+          {'quantity': totalAfter, 'updated_at': nowIso},
+          where: 'id = ?',
+          whereArgs: [line.itemId],
+        );
+
+        final lineId = newGlobalId();
+        final lm = <String, Object?>{
+          'id': lineId,
+          'transfer_id': transferId,
+          'item_id': line.itemId,
+          'item_name': itemName,
+          'qty': line.qty,
+          'unit': line.unit,
+          'unit_factor': line.unitFactor,
+        };
+        await txn.insert('warehouse_transfer_items', lm);
+        savedLines.add(lm);
+      }
+
+      await rec.record(
+        entityType: EntityKind.warehouseTransfer,
+        entityId: '$transferId',
+        opType: OpKind.create,
+        payload: {...trMap, 'items': savedLines},
+      );
+      await logActivityTx(
+        txn,
+        'تحويل مخزني من $fromName إلى $toName (${items.length} صنف)',
+        'warehouse_transfer',
+        '$transferId',
+        userId: actorId,
+      );
+    });
+    return transferId;
+  }
+
+  // ==================== 3) الموظفون والرواتب والسلف ====================
+
+  Future<Map<int, double>> employeeOutstandingAdvances() async {
+    final db = await _db;
+    final out = <int, double>{};
+    try {
+      final rows = await db.rawQuery('''
+        SELECT employee_id,
+               SUM(CASE
+                 WHEN kind = 'advance' THEN amount
+                 WHEN kind = 'repayment' THEN -amount
+                 ELSE 0
+               END) AS balance
+        FROM employee_ledger
+        WHERE workspace_id = ? AND COALESCE(deleted_at,'') = ''
+        GROUP BY employee_id
+      ''', [requireWorkspaceId]);
+      for (final r in rows) {
+        final eid = (r['employee_id'] as num?)?.toInt();
+        if (eid != null) {
+          final bal = ((r['balance'] as num?) ?? 0.0).toDouble();
+          out[eid] = bal > 0 ? bal : 0.0;
+        }
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  Future<List<Employee>> employees({bool includeInactive = false}) async {
+    final db = await _db;
+    final rows = await db.query(
+      'employees',
+      where: includeInactive
+          ? "workspace_id = ? AND COALESCE(deleted_at,'') = ''"
+          : "workspace_id = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
+      whereArgs: [requireWorkspaceId],
+      orderBy: 'active DESC, name COLLATE NOCASE ASC',
+    );
+    final advances = await employeeOutstandingAdvances();
+    return [
+      for (final r in rows)
+        Employee.fromMap(
+          r,
+          outstandingAdvances:
+              advances[(r['id'] as num?)?.toInt()] ?? 0.0,
+        ),
+    ];
+  }
+
+  Future<int> saveEmployee(Employee e) async {
+    _ensureNotVisitMode();
+    if (e.name.trim().isEmpty) {
+      throw StateError('أدخل اسم الموظف.');
+    }
+    await _ensureCan('edit_tx');
+    final db = await _db;
+    final nowIso = DateTime.now().toIso8601String();
+    late final int id;
+    await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
+      final rec = await newRecorder(txn);
+      final map = e.toMap()
+        ..['workspace_id'] = requireWorkspaceId
+        ..['name'] = e.name.trim()
+        ..['updated_at'] = nowIso
+        ..['deleted_at'] = '';
+      if (e.id == null) {
+        id = newGlobalId();
+        map['id'] = id;
+        map['created_at'] = nowIso;
+        await txn.insert('employees', map);
+        await rec.record(
+          entityType: EntityKind.employee,
+          entityId: '$id',
+          opType: OpKind.create,
+          payload: map,
+        );
+      } else {
+        id = e.id!;
+        map.remove('id');
+        await txn.update('employees', map, where: 'id = ?', whereArgs: [id]);
+        await rec.record(
+          entityType: EntityKind.employee,
+          entityId: '$id',
+          opType: OpKind.update,
+          payload: {...map, 'id': id},
+        );
+      }
+      await logActivityTx(
+        txn,
+        e.id == null ? 'إضافة موظف: ${e.name}' : 'تحديث بيانات موظف: ${e.name}',
+        'employee',
+        '$id',
+        userId: actorId,
+      );
+    });
+    return id;
+  }
+
+  Future<void> deleteEmployee(int id) async {
+    _ensureNotVisitMode();
+    await _ensureCan('delete_tx');
+    final db = await _db;
+    final rows = await db.query(
+      'employees',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return;
+    final nowIso = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
+      final rec = await newRecorder(txn);
+      await txn.update(
+        'employees',
+        {
+          'deleted_at': nowIso,
+          'deleted_by': actorId,
+          'active': 0,
+          'updated_at': nowIso,
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await rec.record(
+        entityType: EntityKind.employee,
+        entityId: '$id',
+        opType: OpKind.delete_,
+        payload: {
+          ...rows.first,
+          'deleted_at': nowIso,
+          'active': 0,
+          'updated_at': nowIso,
+        },
+      );
+    });
+  }
+
+  Future<List<EmployeeLedgerEntry>> employeeLedger(int employeeId) async {
+    final db = await _db;
+    final rows = await db.query(
+      'employee_ledger',
+      where: "employee_id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [employeeId],
+      orderBy: 'date DESC, id DESC',
+    );
+    return rows.map(EmployeeLedgerEntry.fromMap).toList();
+  }
+
+  Future<int?> _findPayrollExpenseCategoryId(DatabaseExecutor txn) async {
+    try {
+      final rows = await txn.query(
+        'expense_categories',
+        columns: ['id'],
+        where: "name LIKE '%رواتب%' AND COALESCE(deleted_at,'') = ''",
+        limit: 1,
+      );
+      if (rows.isNotEmpty) return (rows.first['id'] as num?)?.toInt();
+    } catch (_) {}
+    return null;
+  }
+
+  Future<int> addEmployeeLedgerEntry({
+    required int employeeId,
+    required EmployeeLedgerKind kind,
+    required double amount,
+    String currency = 'YER',
+    String periodMonth = '',
+    int? cashboxId,
+    String notes = '',
+    DateTime? date,
+    bool recordCashAndExpense = true,
+  }) async {
+    _ensureNotVisitMode();
+    if (!amount.isFinite || amount <= 0) {
+      throw StateError('أدخل مبلغاً صحيحاً أكبر من صفر.');
+    }
+    await _ensureCan('add_tx');
+    final db = await _db;
+    final empRows = await db.query(
+      'employees',
+      where: "id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [employeeId],
+      limit: 1,
+    );
+    if (empRows.isEmpty) {
+      throw StateError('الموظف غير موجود.');
+    }
+    final emp = Employee.fromMap(empRows.first);
+    final effCur = currency.trim().isEmpty ? emp.currency : currency.trim();
+    String wsMode;
+    try {
+      wsMode = await workspaceMode().timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => 'standalone',
+      );
+    } catch (_) {
+      wsMode = 'standalone';
+    }
+    final newSync = wsMode == 'standalone' ? 'synced' : 'pending';
+    final dt = date ?? DateTime.now();
+    final nowIso = DateTime.now().toIso8601String();
+    late final int entryId;
+
+    await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
+      final rec = await newRecorder(txn);
+      int? linkedTxId;
+      int? usedCbId = cashboxId;
+
+      if (recordCashAndExpense &&
+          (kind == EmployeeLedgerKind.salary ||
+              kind == EmployeeLedgerKind.advance ||
+              kind == EmployeeLedgerKind.bonus ||
+              kind == EmployeeLedgerKind.repayment)) {
+        final isReimbursementIn = kind == EmployeeLedgerKind.repayment;
+        final opType = isReimbursementIn ? OpType.inflow : OpType.expense;
+        final payrollCatId =
+            isReimbursementIn ? null : await _findPayrollExpenseCategoryId(txn);
+        final txRef = await _nextSequence(txn, 'counter_tx', table: 'transactions');
+        final desc =
+            '${kind.label} — ${emp.name}${periodMonth.isNotEmpty ? ' ($periodMonth)' : ''}';
+        linkedTxId = newGlobalId();
+        final txMap = <String, Object?>{
+          'id': linkedTxId,
+          'workspace_id': requireWorkspaceId,
+          'account_id': emp.accountId,
+          'account_kind': AccountKind.general.code,
+          'type': opType.code,
+          'amount': amount,
+          'currency': effCur,
+          'rate': 1.0,
+          'sign': isReimbursementIn ? '+' : '-',
+          'description': desc,
+          'reference': txRef,
+          'category': isReimbursementIn ? 'سداد سلفة' : 'رواتب وأجور',
+          'expense_category_id': payrollCatId,
+          'cashbox_id': usedCbId,
+          'notes': notes.trim(),
+          'status': 'done',
+          'sync_state': newSync,
+          'device_id': _deviceId ?? '',
+          'created_by_user_id': actorId,
+          'date': dt.toIso8601String(),
+          'deleted_at': '',
+          'created_at': nowIso,
+          'updated_at': nowIso,
+        };
+        await txn.insert('transactions', txMap);
+        usedCbId = await _syncCashboxMoveForTxInTxn(
+          txn,
+          rec,
+          txId: linkedTxId,
+          type: opType,
+          amount: amount,
+          currency: effCur,
+          rate: 1.0,
+          explicitCashboxId: usedCbId,
+          date: dt,
+          description: desc,
+          refKind: 'employee_${kind.code}',
+          actorUserId: actorId,
+        );
+        if (usedCbId != null) {
+          txMap['cashbox_id'] = usedCbId;
+        }
+        await rec.record(
+          entityType: EntityKind.tx,
+          entityId: '$linkedTxId',
+          opType: OpKind.create,
+          payload: {...txMap, 'items': const <Map<String, Object?>>[]},
+        );
+      }
+
+      entryId = newGlobalId();
+      final row = <String, Object?>{
+        'id': entryId,
+        'workspace_id': requireWorkspaceId,
+        'employee_id': employeeId,
+        'kind': kind.code,
+        'amount': amount,
+        'currency': effCur,
+        'period_month': periodMonth.trim(),
+        'cashbox_id': usedCbId,
+        'tx_id': linkedTxId,
+        'notes': notes.trim(),
+        'created_by_user_id': actorId,
+        'device_id': _deviceId ?? '',
+        'date': dt.toIso8601String(),
+        'deleted_at': '',
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      };
+      await txn.insert('employee_ledger', row);
+      await rec.record(
+        entityType: EntityKind.employeeLedger,
+        entityId: '$entryId',
+        opType: OpKind.create,
+        payload: row,
+      );
+      await logActivityTx(
+        txn,
+        '${kind.label} للموظف ${emp.name}: $amount $effCur',
+        'employee_ledger',
+        '$entryId',
+        userId: actorId,
+      );
+    });
+    return entryId;
+  }
+
+  /// صرف راتب شهري متكامل (الراتب الأساسي + المكافأة - الخصم - استقطاع السلف).
+  Future<({int salaryEntryId, double netPaid})> payEmployeeSalary({
+    required int employeeId,
+    required String periodMonth,
+    double? baseSalaryOverride,
+    double bonus = 0,
+    double deduction = 0,
+    double advanceDeduction = 0,
+    int? cashboxId,
+    String notes = '',
+    DateTime? date,
+  }) async {
+    _ensureNotVisitMode();
+    await _ensureCan('add_tx');
+    final db = await _db;
+    final empRows = await db.query(
+      'employees',
+      where: "id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [employeeId],
+      limit: 1,
+    );
+    if (empRows.isEmpty) {
+      throw StateError('الموظف غير موجود.');
+    }
+    final emp = Employee.fromMap(empRows.first);
+    final base = baseSalaryOverride ?? emp.baseSalary;
+    if (!base.isFinite || base <= 0) {
+      throw StateError('أدخل مبلغ الراتب الأساسي أكبر من صفر.');
+    }
+    final netPaid = (base + bonus - deduction - advanceDeduction);
+    if (netPaid < 0) {
+      throw StateError('إجمالي الخصومات واستقطاع السلف يتجاوز الراتب المستحق.');
+    }
+
+    String wsMode;
+    try {
+      wsMode = await workspaceMode().timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => 'standalone',
+      );
+    } catch (_) {
+      wsMode = 'standalone';
+    }
+    final newSync = wsMode == 'standalone' ? 'synced' : 'pending';
+    final dt = date ?? DateTime.now();
+    final nowIso = DateTime.now().toIso8601String();
+    late final int salaryEntryId;
+
+    await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
+      final rec = await newRecorder(txn);
+      int? linkedTxId;
+      int? usedCbId = cashboxId;
+
+      if (netPaid > 0) {
+        final payrollCatId = await _findPayrollExpenseCategoryId(txn);
+        final txRef = await _nextSequence(txn, 'counter_tx', table: 'transactions');
+        final desc = 'صرف راتب شهر $periodMonth — ${emp.name}';
+        linkedTxId = newGlobalId();
+        final txMap = <String, Object?>{
+          'id': linkedTxId,
+          'workspace_id': requireWorkspaceId,
+          'account_id': emp.accountId,
+          'account_kind': AccountKind.general.code,
+          'type': OpType.expense.code,
+          'amount': netPaid,
+          'currency': emp.currency,
+          'rate': 1.0,
+          'sign': '-',
+          'description': desc,
+          'reference': txRef,
+          'category': 'رواتب وأجور',
+          'expense_category_id': payrollCatId,
+          'cashbox_id': usedCbId,
+          'notes': notes.trim(),
+          'status': 'done',
+          'sync_state': newSync,
+          'device_id': _deviceId ?? '',
+          'created_by_user_id': actorId,
+          'date': dt.toIso8601String(),
+          'deleted_at': '',
+          'created_at': nowIso,
+          'updated_at': nowIso,
+        };
+        await txn.insert('transactions', txMap);
+        usedCbId = await _syncCashboxMoveForTxInTxn(
+          txn,
+          rec,
+          txId: linkedTxId,
+          type: OpType.expense,
+          amount: netPaid,
+          currency: emp.currency,
+          rate: 1.0,
+          explicitCashboxId: usedCbId,
+          date: dt,
+          description: desc,
+          refKind: 'payroll',
+          actorUserId: actorId,
+        );
+        if (usedCbId != null) {
+          txMap['cashbox_id'] = usedCbId;
+        }
+        await rec.record(
+          entityType: EntityKind.tx,
+          entityId: '$linkedTxId',
+          opType: OpKind.create,
+          payload: {...txMap, 'items': const <Map<String, Object?>>[]},
+        );
+      }
+
+      salaryEntryId = newGlobalId();
+      final salaryRow = <String, Object?>{
+        'id': salaryEntryId,
+        'workspace_id': requireWorkspaceId,
+        'employee_id': employeeId,
+        'kind': EmployeeLedgerKind.salary.code,
+        'amount': base,
+        'currency': emp.currency,
+        'period_month': periodMonth.trim(),
+        'cashbox_id': usedCbId,
+        'tx_id': linkedTxId,
+        'notes': notes.trim().isEmpty
+            ? 'صافي المصروف: ${Fmt.money(netPaid)} ${emp.currency}'
+            : notes.trim(),
+        'created_by_user_id': actorId,
+        'device_id': _deviceId ?? '',
+        'date': dt.toIso8601String(),
+        'deleted_at': '',
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      };
+      await txn.insert('employee_ledger', salaryRow);
+      await rec.record(
+        entityType: EntityKind.employeeLedger,
+        entityId: '$salaryEntryId',
+        opType: OpKind.create,
+        payload: salaryRow,
+      );
+
+      Future<void> insertExtra(EmployeeLedgerKind k, double val, String label) async {
+        if (val <= 0) return;
+        final eid = newGlobalId();
+        final r = <String, Object?>{
+          'id': eid,
+          'workspace_id': requireWorkspaceId,
+          'employee_id': employeeId,
+          'kind': k.code,
+          'amount': val,
+          'currency': emp.currency,
+          'period_month': periodMonth.trim(),
+          'cashbox_id': usedCbId,
+          'tx_id': linkedTxId,
+          'notes': '$label ($periodMonth)',
+          'created_by_user_id': actorId,
+          'device_id': _deviceId ?? '',
+          'date': dt.toIso8601String(),
+          'deleted_at': '',
+          'created_at': nowIso,
+          'updated_at': nowIso,
+        };
+        await txn.insert('employee_ledger', r);
+        await rec.record(
+          entityType: EntityKind.employeeLedger,
+          entityId: '$eid',
+          opType: OpKind.create,
+          payload: r,
+        );
+      }
+
+      await insertExtra(EmployeeLedgerKind.bonus, bonus, 'مكافأة راتب');
+      await insertExtra(EmployeeLedgerKind.deduction, deduction, 'خصم مع الراتب');
+      await insertExtra(
+        EmployeeLedgerKind.repayment,
+        advanceDeduction,
+        'استقطاع سلفة من راتب',
+      );
+    });
+    return (salaryEntryId: salaryEntryId, netPaid: netPaid);
+  }
+}

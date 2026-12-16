@@ -1,5 +1,5 @@
 {
-  "version": "3.98.96+411",
+  "version": "3.98.97+412",
   "minSupported": "3.13.0",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.96-411/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.97-412/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.96-411/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.96-411/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.97-412/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.97-412/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.96-411/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.97-412/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-15T00:00:00Z",
-  "notes": "• تبسيط قوائم الخيارات في الحسابات والعمليات والأصناف لإظهار اسم الخيار فقط بشكل أوضح وأسرع.\n• تثبيت أدوار وصلاحيات الأعضاء ومنع تراجع الدور أو تكرار الإشعارات وعزل الأجهزة حسب التطبيق.\n• ترتيب مزامنة العمليات والحذف حسب التسلسل الزمني ومنع عودة العمليات المحذوفة وتحسين مزامنة صور الأصناف ومعاينة المرفقات."
+  "publishedAt": "2026-12-16T00:00:00Z",
+  "notes": "• عزل إجمالي الوارد والمبيعات حسب الجهاز للأعضاء مع بقاء قائمة العمليات كاملة، وعرض إجمالي المنشأة للمدير فقط.\n• إضافة وحدة الصناديق والخزائن والمصروفات التشغيلية مع ربطها تلقائياً بالفواتير والسندات وعزل الصندوق الرئيسي عن الأعضاء.\n• إضافة وحدة تعدد المخازن والتحويلات المخزنية وتتبع أرصدة الأصناف في كل مخزن.\n• إضافة وحدة الموظفين والرواتب والسلف والمكافآت والخصومات المتكاملة مع الصندوق والمصروفات."
 }

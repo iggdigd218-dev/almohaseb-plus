@@ -46,6 +46,8 @@ import 'shift_service.dart';
 import 'sync/workspace_service.dart';
 import '../core/cloud_config.dart';
 
+part 'repository_erp.dart';
+
 /// خطأ استعادة واضح؛ لا تُعاد رسالة نجاح عند حدوثه.
 class BackupImportException implements Exception {
   final String message;
@@ -1265,6 +1267,15 @@ class Repo {
         'sections',
         'items',
         'stock_moves',
+        'cashbox_moves',
+        'cashboxes',
+        'expense_categories',
+        'warehouse_transfer_items',
+        'warehouse_transfers',
+        'warehouse_stocks',
+        'warehouses',
+        'employee_ledger',
+        'employees',
         'conversations',
         'messages',
         'work_shifts',
@@ -1359,6 +1370,9 @@ class Repo {
               conflictAlgorithm: ConflictAlgorithm.replace);
         }
       } catch (_) {}
+      try {
+        await AppDatabase.migrateToV35(txn);
+      } catch (_) {}
     });
     _workspaceId = freshWs;
     try {
@@ -1431,6 +1445,15 @@ class Repo {
         'sections',
         'items',
         'stock_moves',
+        'cashbox_moves',
+        'cashboxes',
+        'expense_categories',
+        'warehouse_transfer_items',
+        'warehouse_transfers',
+        'warehouse_stocks',
+        'warehouses',
+        'employee_ledger',
+        'employees',
         'reminders',
         'work_shifts',
         'conversations',
@@ -1530,6 +1553,9 @@ class Repo {
           );
         } catch (_) {}
       }
+      try {
+        await AppDatabase.migrateToV35(txn);
+      } catch (_) {}
     });
 
     _workspaceId = freshWs;
@@ -2676,6 +2702,10 @@ class Repo {
         final resolvedCashier = t.cashierName.trim().isNotEmpty
             ? t.cashierName.trim()
             : (activeOp?.name ?? '');
+        final resolvedDeviceId =
+            t.deviceId.trim().isNotEmpty ? t.deviceId.trim() : (_deviceId ?? '');
+        final resolvedWhId =
+            t.warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn);
         final toSave = t.copyWith(
           reference: savedRef,
           syncState: newSync,
@@ -2685,13 +2715,31 @@ class Repo {
           createdByUserId: resolvedCreatorId,
           cashierName: resolvedCashier,
           shiftId: resolvedShiftId,
+          deviceId: resolvedDeviceId,
+          warehouseId: resolvedWhId,
         );
         final map = toSave.toMap();
         map['workspace_id'] = requireWorkspaceId;
         map['id'] = newGlobalId();
         map['updated_at'] = now;
         id = await txn.insert('transactions', map);
+        final resolvedCbId = await _syncCashboxMoveForTxInTxn(
+          txn,
+          rec,
+          txId: id,
+          type: toSave.type,
+          amount: toSave.amount,
+          currency: toSave.currency,
+          rate: toSave.rate,
+          explicitCashboxId: toSave.cashboxId,
+          shiftId: resolvedShiftId,
+          date: toSave.date,
+          description: toSave.description,
+          refKind: toSave.docKind.isNotEmpty ? toSave.docKind : 'tx',
+          actorUserId: actorId,
+        );
         final saved = Map<String, Object?>.from(map)..['id'] = id;
+        if (resolvedCbId != null) saved['cashbox_id'] = resolvedCbId;
         if (items != null) {
           final enriched = await enrichLinesCost(items);
           await txn.delete(
@@ -2785,6 +2833,18 @@ class Repo {
         final effectiveCreatorId = t.createdByUserId ?? prevCreatorId;
         final effectiveCashier =
             t.cashierName.trim().isNotEmpty ? t.cashierName.trim() : prevCashier;
+        final prevDeviceId = '${prev?['device_id'] ?? ''}'.trim();
+        final effectiveDeviceId = t.deviceId.trim().isNotEmpty
+            ? t.deviceId.trim()
+            : (prevDeviceId.isNotEmpty ? prevDeviceId : (_deviceId ?? ''));
+        final prevCashboxId = (prev?['cashbox_id'] as num?)?.toInt();
+        final prevWarehouseId = (prev?['warehouse_id'] as num?)?.toInt();
+        final prevExpCatId = (prev?['expense_category_id'] as num?)?.toInt();
+        final effectiveCashboxId = t.cashboxId ?? prevCashboxId;
+        final effectiveWarehouseId = t.warehouseId ??
+            prevWarehouseId ??
+            await _resolveDefaultWarehouseIdInTxn(txn);
+        final effectiveExpCatId = t.expenseCategoryId ?? prevExpCatId;
 
         effectiveIsSaleType = effectiveDocKind != 'purchase' &&
             effectiveDocKind != 'purchase_payment' &&
@@ -2851,6 +2911,7 @@ class Repo {
                   unitPrice: oldLine.normalizedUnitFactor > 1
                       ? oldLine.unitPrice / oldLine.normalizedUnitFactor
                       : oldLine.unitPrice,
+                  warehouseId: effectiveWarehouseId,
                   date: nowDt,
                   createdAt: nowDt,
                   notes: 'تعديل سطور فاتورة #$id',
@@ -2871,12 +2932,31 @@ class Repo {
           originalTxId: effectiveOrigTxId,
           shiftId: effectiveShiftId,
           docKind: effectiveDocKind,
+          deviceId: effectiveDeviceId,
+          cashboxId: effectiveCashboxId,
+          warehouseId: effectiveWarehouseId,
+          expenseCategoryId: effectiveExpCatId,
         );
         final map = toSave.toMap();
         map['workspace_id'] = requireWorkspaceId;
         map.remove('id');
         map['updated_at'] = now;
         await txn.update('transactions', map, where: 'id = ?', whereArgs: [id]);
+        final resolvedCbId = await _syncCashboxMoveForTxInTxn(
+          txn,
+          rec,
+          txId: id,
+          type: toSave.type,
+          amount: toSave.amount,
+          currency: toSave.currency,
+          rate: toSave.rate,
+          explicitCashboxId: effectiveCashboxId,
+          shiftId: effectiveShiftId,
+          date: toSave.date,
+          description: toSave.description,
+          refKind: effectiveDocKind.isNotEmpty ? effectiveDocKind : 'tx',
+          actorUserId: actorId,
+        );
         if (allowItemsMutation) {
           final enriched = await enrichLinesCost(items);
           await txn.delete(
@@ -2892,6 +2972,7 @@ class Repo {
           }
         }
         final saved = Map<String, Object?>.from(map)..['id'] = id;
+        if (resolvedCbId != null) saved['cashbox_id'] = resolvedCbId;
         await rec.record(
           entityType: EntityKind.tx,
           entityId: '$id',
@@ -2939,6 +3020,10 @@ class Repo {
               ? companionTx.cashierName.trim()
               : (activeOp?.name ?? ''),
           shiftId: compShiftId,
+          deviceId: companionTx.deviceId.trim().isNotEmpty
+              ? companionTx.deviceId.trim()
+              : (_deviceId ?? ''),
+          cashboxId: companionTx.cashboxId ?? t.cashboxId,
         );
         final compMap = compToSave.toMap();
         compMap['workspace_id'] = requireWorkspaceId;
@@ -2946,7 +3031,23 @@ class Repo {
         compMap['created_at'] = compNow;
         compMap['updated_at'] = compNow;
         final compId = await txn.insert('transactions', compMap);
+        final compCbId = await _syncCashboxMoveForTxInTxn(
+          txn,
+          rec,
+          txId: compId,
+          type: compToSave.type,
+          amount: compToSave.amount,
+          currency: compToSave.currency,
+          rate: compToSave.rate,
+          explicitCashboxId: compToSave.cashboxId,
+          shiftId: compShiftId,
+          date: compToSave.date,
+          description: compToSave.description,
+          refKind: compDocKind.isNotEmpty ? compDocKind : 'tx',
+          actorUserId: actorId,
+        );
         final compSaved = Map<String, Object?>.from(compMap)..['id'] = compId;
+        if (compCbId != null) compSaved['cashbox_id'] = compCbId;
         await rec.record(
           entityType: EntityKind.tx,
           entityId: '$compId',
@@ -2963,6 +3064,8 @@ class Repo {
       }
 
       // خصم المخزون ذرياً بالوحدة الأساسية الصغرى داخل نفس المعاملة
+      final txWhForMoves =
+          t.warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn);
       final effectiveMoves = stockMoves ??
           ((deductStock && items != null && items.isNotEmpty && effectiveIsSaleType)
               ? [
@@ -2975,6 +3078,7 @@ class Repo {
                         unitPrice: line.normalizedUnitFactor > 1
                             ? line.unitPrice / line.normalizedUnitFactor
                             : line.unitPrice,
+                        warehouseId: txWhForMoves,
                         date: t.date,
                         createdAt: nowDt,
                         notes: line.normalizedUnitFactor > 1
@@ -3129,7 +3233,9 @@ class Repo {
         'invoices': <Map<String, Object?>>[],
       };
     }
+    final scope = await totalsScopeContext();
     final isOwner = await isWorkspaceOwner();
+    final isManagerTotals = scope.isManagerScope;
     final db = await _db;
     final whereParts = <String>[
       "(t.deleted_at IS NULL OR t.deleted_at = '')",
@@ -3337,10 +3443,23 @@ class Repo {
 
       final tid = t.id ?? 0;
       final opInfo = opMetaByTx[tid];
-      final txDevId = (opInfo?.deviceId.isNotEmpty == true)
-          ? opInfo!.deviceId
-          : requireDeviceId;
-      final txUserId = opInfo?.userId ?? _currentUserId;
+      if (!isManagerTotals &&
+          !txBelongsToTotalsScope(
+            t,
+            isManagerScope: false,
+            deviceId: scope.deviceId,
+            userId: scope.userId,
+            opDeviceByTxId: {
+              for (final e in opMetaByTx.entries)
+                if (e.value.deviceId.trim().isNotEmpty) e.key: e.value.deviceId,
+            },
+          )) {
+        continue;
+      }
+      final txDevId = t.deviceId.trim().isNotEmpty
+          ? t.deviceId.trim()
+          : (opInfo?.deviceId.trim() ?? '');
+      final txUserId = t.createdByUserId ?? opInfo?.userId;
       if (filterDev.isNotEmpty && filterDev != 'all' && txDevId != filterDev) {
         continue;
       }
@@ -4349,6 +4468,8 @@ class Repo {
       // 2. عكس حركة المخزون تلقائياً بالوحدة الصغرى لإعادة الكميات المباعة
       if (isSaleType && itemRows.isNotEmpty) {
         final refLabel = '${rows.first['reference'] ?? ''}'.trim();
+        final txWarehouseId = (rows.first['warehouse_id'] as num?)?.toInt() ??
+            await _resolveDefaultWarehouseIdInTxn(txn);
         for (final row in itemRows) {
           final line = InvoiceLine.fromMap(row);
           if (line.itemId != null && line.quantity > 0) {
@@ -4362,6 +4483,7 @@ class Repo {
                 unitPrice: line.normalizedUnitFactor > 1
                     ? line.unitPrice / line.normalizedUnitFactor
                     : line.unitPrice,
+                warehouseId: txWarehouseId,
                 date: nowDt,
                 createdAt: nowDt,
                 notes:
@@ -4420,6 +4542,12 @@ class Repo {
               entityId: '$compId',
               opType: OpKind.delete_,
               payload: {...comp, 'deleted_at': now, 'updated_at': now},
+            );
+            await _deleteCashboxMovesForTxInTxn(
+              txn,
+              rec,
+              compId,
+              actorUserId: actorId,
             );
           }
         } else if (origIdField.isNotEmpty) {
@@ -4527,6 +4655,12 @@ class Repo {
             opType: OpKind.delete_,
             payload: {...comp, 'deleted_at': now, 'updated_at': now},
           );
+          await _deleteCashboxMovesForTxInTxn(
+            txn,
+            rec,
+            compId,
+            actorUserId: actorId,
+          );
         }
       }
 
@@ -4542,6 +4676,12 @@ class Repo {
         {'deleted_at': now, 'deleted_by': actorId, 'updated_at': now},
         where: 'id = ?',
         whereArgs: [id],
+      );
+      await _deleteCashboxMovesForTxInTxn(
+        txn,
+        rec,
+        id,
+        actorUserId: actorId,
       );
       final updated = (await txn.query(
         'transactions',
@@ -5838,12 +5978,15 @@ class Repo {
     late final int id;
     ({int accountId, String accountName})? reactivated;
     await db.transaction((txn) async {
+      final voucherActorId =
+          activeOp?.id ?? await _effectiveActorUserId(executor: txn);
       final rec = SyncRecorder(
         db: txn,
         deviceId: requireDeviceId,
         workspaceId: requireWorkspaceId,
-        userId: activeOp?.id ?? await _effectiveActorUserId(executor: txn),
+        userId: voucherActorId,
       );
+      id = v.id ?? newGlobalId();
       int? linkedTxId =
           v.txId ?? (prev.isNotEmpty ? prev.first['tx_id'] as int? : null);
 
@@ -6072,6 +6215,7 @@ class Repo {
                 'status': 'done',
                 'sync_state': newSync,
                 'deleted_at': '',
+                if (v.cashboxId != null) 'cashbox_id': v.cashboxId,
                 'date': v.date.toIso8601String(),
                 'updated_at': nowIso,
               };
@@ -6081,11 +6225,30 @@ class Repo {
                 where: 'id = ?',
                 whereArgs: [linkedTxId],
               );
+              final cbId = await _syncCashboxMoveForTxInTxn(
+                txn,
+                rec,
+                txId: linkedTxId,
+                type: txType,
+                amount: v.amount,
+                currency: v.currency,
+                rate: ((existingTx.first['rate'] as num?) ?? 1.0).toDouble(),
+                explicitCashboxId:
+                    v.cashboxId ?? (existingTx.first['cashbox_id'] as num?)?.toInt(),
+                voucherId: id,
+                shiftId: (existingTx.first['shift_id'] as num?)?.toInt(),
+                date: v.date,
+                description: desc,
+                refKind: 'voucher',
+                actorUserId: voucherActorId,
+              );
+              final payloadMap = {...existingTx.first, ...patch, 'id': linkedTxId};
+              if (cbId != null) payloadMap['cashbox_id'] = cbId;
               await rec.record(
                 entityType: EntityKind.tx,
                 entityId: '$linkedTxId',
                 opType: OpKind.update,
-                payload: {...existingTx.first, ...patch, 'id': linkedTxId},
+                payload: payloadMap,
               );
               updatedExisting = true;
             }
@@ -6111,13 +6274,13 @@ class Repo {
               notes: txNotes,
               status: 'done',
               syncState: newSync,
-              createdByUserId: v.createdByUserId ??
-                  activeOp?.id ??
-                  await _effectiveActorUserId(executor: txn),
+              createdByUserId: v.createdByUserId ?? voucherActorId,
               cashierName: v.cashierName.trim().isNotEmpty
                   ? v.cashierName.trim()
                   : (activeOp?.name ?? ''),
               shiftId: resolvedShiftId,
+              deviceId: _deviceId ?? '',
+              cashboxId: v.cashboxId,
               date: v.date,
               createdAt: v.createdAt,
               updatedAt: nowDt,
@@ -6127,12 +6290,29 @@ class Repo {
               ..['workspace_id'] = requireWorkspaceId
               ..['updated_at'] = nowIso;
             await txn.insert('transactions', txMap);
+            final cbId = await _syncCashboxMoveForTxInTxn(
+              txn,
+              rec,
+              txId: linkedTxId,
+              type: txType,
+              amount: v.amount,
+              currency: v.currency,
+              rate: 1.0,
+              explicitCashboxId: v.cashboxId,
+              voucherId: id,
+              shiftId: resolvedShiftId,
+              date: v.date,
+              description: desc,
+              refKind: 'voucher',
+              actorUserId: voucherActorId,
+            );
+            final payloadMap = Map<String, Object?>.from(txMap);
+            if (cbId != null) payloadMap['cashbox_id'] = cbId;
             await rec.record(
               entityType: EntityKind.tx,
               entityId: '$linkedTxId',
               opType: OpKind.create,
-              payload: Map<String, Object?>.from(txMap)
-                ..['items'] = const <Map<String, Object?>>[],
+              payload: payloadMap..['items'] = const <Map<String, Object?>>[],
             );
           }
         }
@@ -6145,8 +6325,7 @@ class Repo {
           limit: 1,
         );
         if (existingTx.isNotEmpty) {
-          final actorId =
-              activeOp?.id ?? await _effectiveActorUserId(executor: txn);
+          final actorId = voucherActorId;
           final patch = <String, Object?>{
             'deleted_at': nowIso,
             'deleted_by': actorId,
@@ -6159,6 +6338,12 @@ class Repo {
             where: 'id = ?',
             whereArgs: [linkedTxId],
           );
+          await _deleteCashboxMovesForTxInTxn(
+            txn,
+            rec,
+            linkedTxId,
+            actorUserId: actorId,
+          );
           await rec.record(
             entityType: EntityKind.tx,
             entityId: '$linkedTxId',
@@ -6170,7 +6355,6 @@ class Repo {
 
       final voucherToSave = v.copyWith(txId: linkedTxId, updatedAt: nowDt);
       if (v.id == null) {
-        id = newGlobalId();
         final vMap = voucherToSave.toMap()
           ..['id'] = id
           ..['workspace_id'] = requireWorkspaceId;
@@ -6184,7 +6368,6 @@ class Repo {
         await logActivityTx(
             txn, '${v.kind.label} ${v.number}', 'voucher', '$id');
       } else {
-        id = v.id!;
         final vMap = voucherToSave.toMap()
           ..['id'] = id
           ..['workspace_id'] = requireWorkspaceId;
@@ -6255,6 +6438,12 @@ class Repo {
               patch,
               where: 'id = ?',
               whereArgs: [linkedTxId],
+            );
+            await _deleteCashboxMovesForTxInTxn(
+              txn,
+              rec,
+              linkedTxId,
+              actorUserId: actorId,
             );
             await rec.record(
               entityType: EntityKind.tx,
@@ -9945,6 +10134,14 @@ class Repo {
         'messages' => EntityKind.message,
         'item_categories' => EntityKind.itemCategory,
         'stock_moves' => EntityKind.stockMove,
+        'cashboxes' => EntityKind.cashbox,
+        'cashbox_moves' => EntityKind.cashboxMove,
+        'expense_categories' => EntityKind.expenseCategory,
+        'warehouses' => EntityKind.warehouse,
+        'warehouse_stocks' => EntityKind.warehouseStock,
+        'warehouse_transfers' => EntityKind.warehouseTransfer,
+        'employees' => EntityKind.employee,
+        'employee_ledger' => EntityKind.employeeLedger,
         _ => EntityKind.tx,
       };
 
@@ -10104,6 +10301,15 @@ class Repo {
     'settings',
     'items',
     'stock_moves',
+    'cashboxes',
+    'expense_categories',
+    'cashbox_moves',
+    'warehouses',
+    'warehouse_stocks',
+    'warehouse_transfers',
+    'warehouse_transfer_items',
+    'employees',
+    'employee_ledger',
     'reminders',
     'templates',
   ];
@@ -10114,6 +10320,10 @@ class Repo {
     'categories',
     'users',
     'user_permissions',
+    'cashboxes',
+    'expense_categories',
+    'warehouses',
+    'employees',
     'work_shifts',
     'accounts',
     'transactions',
@@ -10122,8 +10332,13 @@ class Repo {
     'sections',
     'item_categories',
     'items',
+    'warehouse_stocks',
+    'warehouse_transfers',
+    'warehouse_transfer_items',
     'transaction_items',
     'vouchers',
+    'cashbox_moves',
+    'employee_ledger',
     'reminders',
     'conversations',
     'messages',
@@ -10139,6 +10354,15 @@ class Repo {
     'transactions',
     'transaction_items',
     'vouchers',
+    'cashboxes',
+    'cashbox_moves',
+    'expense_categories',
+    'warehouses',
+    'warehouse_stocks',
+    'warehouse_transfers',
+    'warehouse_transfer_items',
+    'employees',
+    'employee_ledger',
     'reminders',
     'categories',
     'sections',
@@ -10410,6 +10634,15 @@ class Repo {
           'conversations',
           'activity',
           'stock_moves',
+          'warehouse_transfer_items',
+          'warehouse_transfers',
+          'warehouse_stocks',
+          'warehouses',
+          'cashbox_moves',
+          'cashboxes',
+          'expense_categories',
+          'employee_ledger',
+          'employees',
           'transaction_items',
           'items',
           'vouchers',
@@ -10536,6 +10769,9 @@ class Repo {
         }
 
         await _validateOptionalReferences(txn);
+        try {
+          await AppDatabase.migrateToV35(txn);
+        } catch (_) {}
         if (_deviceId != null && _deviceId!.isNotEmpty) {
           await txn.insert(
             'settings',
@@ -10597,6 +10833,14 @@ class Repo {
       ('transactions', EntityKind.tx),
       ('stock_moves', EntityKind.stockMove),
       ('vouchers', EntityKind.voucher),
+      ('cashboxes', EntityKind.cashbox),
+      ('expense_categories', EntityKind.expenseCategory),
+      ('cashbox_moves', EntityKind.cashboxMove),
+      ('warehouses', EntityKind.warehouse),
+      ('warehouse_stocks', EntityKind.warehouseStock),
+      ('warehouse_transfers', EntityKind.warehouseTransfer),
+      ('employees', EntityKind.employee),
+      ('employee_ledger', EntityKind.employeeLedger),
       ('reminders', EntityKind.reminder),
       ('users', EntityKind.user),
       ('user_permissions', EntityKind.userPermission),
@@ -10609,11 +10853,20 @@ class Repo {
         String? whereClause;
         if (table == 'items') {
           whereClause = "(is_deleted IS NULL OR is_deleted = 0) AND (deleted_at IS NULL OR deleted_at = '')";
-        } else if (table == 'accounts' || table == 'sections' || table == 'item_categories') {
+        } else if (table == 'accounts' ||
+            table == 'sections' ||
+            table == 'item_categories' ||
+            table == 'cashboxes' ||
+            table == 'expense_categories' ||
+            table == 'warehouses' ||
+            table == 'employees') {
           whereClause = "deleted_at IS NULL OR deleted_at = ''";
         } else if (table == 'transactions') {
           whereClause = "(deleted_at IS NULL OR deleted_at = '') AND status != 'cancelled'";
-        } else if (table == 'vouchers') {
+        } else if (table == 'vouchers' ||
+            table == 'cashbox_moves' ||
+            table == 'warehouse_transfers' ||
+            table == 'employee_ledger') {
           whereClause = "deleted_at IS NULL OR deleted_at = ''";
         }
         final rows = await txn.query(table, where: whereClause);
@@ -10623,6 +10876,13 @@ class Repo {
           // سطور الفاتورة تُرحّل داخل حمولة العملية المالية نفسها.
           if (kind == EntityKind.tx) {
             payload['items'] = await _lineMaps(txn, row['id'] as int);
+          } else if (kind == EntityKind.warehouseTransfer) {
+            payload['items'] = await txn.query(
+              'warehouse_transfer_items',
+              where: 'transfer_id = ?',
+              whereArgs: [row['id']],
+              orderBy: 'id ASC',
+            );
           }
           final entityId = switch (kind) {
             EntityKind.currency => '${row['code']}',
@@ -12036,6 +12296,30 @@ class Repo {
             );
           } catch (_) {}
         }
+        final defWhId = await _resolveDefaultWarehouseIdInTxn(txn);
+        if (defWhId != null) {
+          final wsRowId = newGlobalId();
+          final wsRow = <String, Object?>{
+            'id': wsRowId,
+            'workspace_id': requireWorkspaceId,
+            'warehouse_id': defWhId,
+            'item_id': id,
+            'quantity': itemToSave.quantity,
+            'min_quantity': itemToSave.minQuantity,
+            'updated_at': DateTime.now().toIso8601String(),
+          };
+          await txn.insert(
+            'warehouse_stocks',
+            wsRow,
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          await rec.record(
+            entityType: EntityKind.warehouseStock,
+            entityId: '$wsRowId',
+            opType: OpKind.create,
+            payload: wsRow,
+          );
+        }
         final payload = itemToSave.toMap()..['id'] = id;
         if (thumbB64.isNotEmpty) payload['thumb_b64'] = thumbB64;
         if (creatorName.isNotEmpty) payload['created_by_name'] = creatorName;
@@ -12980,7 +13264,12 @@ class Repo {
     SyncRecorder rec,
     StockMove m,
   ) async {
-    final id = await txn.insert('stock_moves', m.toMap()..['id'] = newGlobalId());
+    final effectiveWhId =
+        m.warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn);
+    final moveMap = m.toMap()
+      ..['id'] = newGlobalId()
+      ..['warehouse_id'] = effectiveWhId;
+    final id = await txn.insert('stock_moves', moveMap);
     final r = await txn.query(
       'items',
       where: 'id = ?',
@@ -12990,21 +13279,43 @@ class Repo {
     ({int itemId, String name, double qty, double minQty})? lowStock;
     if (r.isNotEmpty) {
       final it = Item.fromMap(r.first);
-      final delta = m.kind == StockKind.adjust
-          ? m.quantity - it.quantity
-          : m.kind.qtySign * m.quantity;
       final allowNegative = await _allowNegativeStock(txn);
-      final resultingQty = it.quantity + delta;
-      if (!allowNegative && Fmt.moneyGt(0, resultingQty)) {
-        throw StateError(
-          m.kind == StockKind.sale
-              ? 'الكمية المطلوبة من «${it.name}» غير متوفرة. '
-                  'المتاح: ${it.quantity.toStringAsFixed(0)} ${it.unit}.'
-              : 'لا يمكن أن يصير رصيد «${it.name}» سالباً '
-                  '(الناتج ${resultingQty.toStringAsFixed(0)} ${it.unit}). '
-                  'فعّل «السماح بالبيع عند نفاد الرصيد» من الإعدادات.',
+      final double resultingQty;
+      if (effectiveWhId != null) {
+        final isExplicitWarehouseAdjust =
+            m.kind == StockKind.adjust && m.warehouseId != null;
+        final whDelta = m.kind == StockKind.adjust
+            ? (isExplicitWarehouseAdjust ? 0.0 : (m.quantity - it.quantity))
+            : (m.kind.qtySign * m.quantity);
+        resultingQty = await _adjustWarehouseStockInTxn(
+          txn,
+          rec,
+          warehouseId: effectiveWhId,
+          itemId: m.itemId,
+          itemName: it.name,
+          unit: it.unit,
+          setExact: isExplicitWarehouseAdjust,
+          exactQuantity: isExplicitWarehouseAdjust ? m.quantity : null,
+          delta: whDelta,
+          allowNegative: allowNegative,
         );
+      } else {
+        final rawDelta = m.kind == StockKind.adjust
+            ? m.quantity - it.quantity
+            : m.kind.qtySign * m.quantity;
+        resultingQty = it.quantity + rawDelta;
+        if (!allowNegative && Fmt.moneyGt(0, resultingQty)) {
+          throw StateError(
+            m.kind == StockKind.sale
+                ? 'الكمية المطلوبة من «${it.name}» غير متوفرة. '
+                    'المتاح: ${it.quantity.toStringAsFixed(0)} ${it.unit}.'
+                : 'لا يمكن أن يصير رصيد «${it.name}» سالباً '
+                    '(الناتج ${resultingQty.toStringAsFixed(0)} ${it.unit}). '
+                    'فعّل «السماح بالبيع عند نفاد الرصيد» من الإعدادات.',
+          );
+        }
       }
+      final delta = resultingQty - it.quantity;
       final now = DateTime.now().toIso8601String();
       await txn.update(
         'items',
@@ -13032,7 +13343,7 @@ class Repo {
         entityType: EntityKind.stockMove,
         entityId: '$id',
         opType: OpKind.create,
-        payload: m.toMap()
+        payload: Map<String, Object?>.from(moveMap)
           ..['id'] = id
           ..['device_name'] = moveDevName,
       );
@@ -13132,7 +13443,20 @@ class Repo {
     if (itRow.isNotEmpty && m.kind != StockKind.adjust) {
       final it = Item.fromMap(itRow.first);
       final now = DateTime.now().toIso8601String();
-      final newQty = it.quantity - m.kind.qtySign * m.quantity;
+      final effectiveWhId =
+          m.warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn);
+      final newQty = effectiveWhId != null
+          ? await _adjustWarehouseStockInTxn(
+              txn,
+              rec,
+              warehouseId: effectiveWhId,
+              itemId: m.itemId,
+              itemName: it.name,
+              unit: it.unit,
+              delta: -(m.kind.qtySign * m.quantity),
+              allowNegative: true,
+            )
+          : (it.quantity - m.kind.qtySign * m.quantity);
       await txn.update(
         'items',
         {'quantity': newQty, 'updated_at': now},
@@ -14046,7 +14370,16 @@ class Repo {
       for (final t in txs) {
         final id = t.id;
         if (id == null) continue;
-        if ((result[id] ?? '').trim().isEmpty && myDevName.isNotEmpty) {
+        if ((result[id] ?? '').trim().isNotEmpty) continue;
+        final explicitDev = t.deviceId.trim();
+        if (explicitDev.isNotEmpty) {
+          result[id] = devNameById[explicitDev] ??
+              (explicitDev == _deviceId && myDevName.isNotEmpty
+                  ? myDevName
+                  : (explicitDev.length > 10
+                      ? explicitDev.substring(0, 10)
+                      : explicitDev));
+        } else if (myDevName.isNotEmpty) {
           result[id] = myDevName;
         }
       }
@@ -14054,6 +14387,94 @@ class Repo {
       debugPrint('Repo.batchTxExecutors error: $e');
     }
     return result;
+  }
+
+  /// السياق الحقيقي لعرض الإجماليات: المدير يرى إجمالي المنشأة، بينما العضو أو
+  /// المشغّل المقيّد يرى إجمالي العمليات التي نفّذها هذا الجهاز نفسه.
+  Future<
+      ({
+        bool isManagerScope,
+        String deviceId,
+        int? userId,
+        Map<int, String> opDeviceByTxId,
+      })> totalsScopeContext() async {
+    var mode = 'standalone';
+    try {
+      mode = await workspaceMode();
+    } catch (_) {}
+    var isOwner = mode != 'member';
+    try {
+      isOwner = await isWorkspaceOwner();
+    } catch (_) {}
+    AppUser? me;
+    try {
+      me = await effectiveCurrentUser();
+    } catch (_) {}
+    final isManagerRole = me == null ||
+        me.role == UserRole.admin ||
+        me.role == UserRole.agent ||
+        me.role == UserRole.accountant;
+    final isManager =
+        mode == 'standalone' ? isManagerRole : (isOwner && isManagerRole);
+
+    var myDev = (_deviceId ?? '').trim();
+    if (myDev.isEmpty) {
+      try {
+        myDev = (await getDeviceId()).trim();
+      } catch (_) {}
+    }
+    if (isManager) {
+      return (
+        isManagerScope: true,
+        deviceId: myDev,
+        userId: me?.id,
+        opDeviceByTxId: const <int, String>{},
+      );
+    }
+
+    final opDevMap = <int, String>{};
+    try {
+      final db = await _db;
+      final opRows = await db.query(
+        'operations',
+        columns: ['entity_id', 'device_id'],
+        where: "entity_type = 'tx' AND op_type = 'create'",
+      );
+      for (final r in opRows) {
+        final tid = int.tryParse('${r['entity_id'] ?? ''}');
+        final dev = '${r['device_id'] ?? ''}'.trim();
+        if (tid != null && dev.isNotEmpty && !opDevMap.containsKey(tid)) {
+          opDevMap[tid] = dev;
+        }
+      }
+    } catch (_) {}
+
+    return (
+      isManagerScope: false,
+      deviceId: myDev,
+      userId: me?.id,
+      opDeviceByTxId: opDevMap,
+    );
+  }
+
+  static bool txBelongsToTotalsScope(
+    Tx t, {
+    required bool isManagerScope,
+    required String deviceId,
+    int? userId,
+    Map<int, String> opDeviceByTxId = const {},
+  }) {
+    if (isManagerScope) return true;
+    final txDev = t.deviceId.trim().isNotEmpty
+        ? t.deviceId.trim()
+        : (t.id != null ? (opDeviceByTxId[t.id!] ?? '').trim() : '');
+    if (txDev.isNotEmpty) {
+      return deviceId.isNotEmpty && txDev == deviceId;
+    }
+    if (userId != null && t.createdByUserId != null) {
+      return t.createdByUserId == userId;
+    }
+    return false;
   }
 
   /// تقييم ملخص الحصاد اليومي الذكي للمبيعات حسب صلاحية الجهاز (مدير / عضو).
@@ -14096,6 +14517,8 @@ class Repo {
     bool updateItemCost = true,
     bool updateItemSellPrice = false,
     List<Item> pendingNewItems = const <Item>[],
+    int? cashboxId,
+    int? warehouseId,
   }) async {
     await _ensureCan('add_tx');
     if (lines.isEmpty) {
@@ -14300,6 +14723,8 @@ class Repo {
       ].join('\n');
 
       txId = newGlobalId();
+      final purchaseWhId =
+          warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn);
       final purchaseShiftId = await ShiftService.ensureOpenShiftIdInTxn(
         txn,
         workspaceId: requireWorkspaceId,
@@ -14322,6 +14747,9 @@ class Repo {
         cashierName: me?.name ?? '',
         shiftId: purchaseShiftId,
         docKind: 'purchase',
+        deviceId: _deviceId ?? '',
+        cashboxId: cashboxId,
+        warehouseId: purchaseWhId,
         date: date,
         createdAt: nowDt,
         updatedAt: nowDt,
@@ -14332,6 +14760,22 @@ class Repo {
       map['created_at'] = now;
       map['updated_at'] = now;
       await txn.insert('transactions', map);
+      final resolvedCbId = await _syncCashboxMoveForTxInTxn(
+        txn,
+        rec,
+        txId: txId,
+        type: opType,
+        amount: total,
+        currency: currency,
+        rate: 1.0,
+        explicitCashboxId: cashboxId,
+        shiftId: purchaseShiftId,
+        date: date,
+        description: desc,
+        refKind: 'purchase',
+        actorUserId: me?.id,
+      );
+      if (resolvedCbId != null) map['cashbox_id'] = resolvedCbId;
 
       for (final l in resolvedLines) {
         final factor = l.normalizedUnitFactor;
@@ -14389,6 +14833,8 @@ class Repo {
           cashierName: me?.name ?? '',
           shiftId: purchaseShiftId,
           docKind: 'purchase_payment',
+          deviceId: _deviceId ?? '',
+          cashboxId: cashboxId,
           date: date,
           createdAt: compNowDt,
           updatedAt: compNowDt,
@@ -14399,6 +14845,22 @@ class Repo {
         compMap['created_at'] = compNow;
         compMap['updated_at'] = compNow;
         await txn.insert('transactions', compMap);
+        final compCbId = await _syncCashboxMoveForTxInTxn(
+          txn,
+          rec,
+          txId: compId,
+          type: OpType.outflow,
+          amount: paid,
+          currency: currency,
+          rate: 1.0,
+          explicitCashboxId: cashboxId,
+          shiftId: purchaseShiftId,
+          date: date,
+          description: 'دفعة مقدمة — فاتورة مشتريات #$ref',
+          refKind: 'purchase_payment',
+          actorUserId: me?.id,
+        );
+        if (compCbId != null) compMap['cashbox_id'] = compCbId;
         await rec.record(
           entityType: EntityKind.tx,
           entityId: '$compId',
@@ -14484,6 +14946,7 @@ class Repo {
             kind: StockKind.purchase,
             unitPrice: baseUnitBuyPrice,
             accountId: supplierId,
+            warehouseId: purchaseWhId,
             date: date,
             createdAt: nowDt,
             notes: factor > 1.0001

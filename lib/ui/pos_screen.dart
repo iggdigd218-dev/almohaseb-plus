@@ -6213,14 +6213,34 @@ class _PosHistoryTabState extends ConsumerState<_PosHistoryTab> {
                 );
               }
 
+              final totalsScope =
+                  ref.watch(totalsScopeContextProvider).valueOrNull;
+              final scopedTxs = (totalsScope == null || totalsScope.isManagerScope)
+                  ? posTxs
+                  : posTxs
+                      .where(
+                        (t) => Repo.txBelongsToTotalsScope(
+                          t,
+                          isManagerScope: false,
+                          deviceId: totalsScope.deviceId,
+                          userId: totalsScope.userId,
+                          opDeviceByTxId: totalsScope.opDeviceByTxId,
+                        ),
+                      )
+                      .toList();
+              final isDeviceScoped =
+                  totalsScope != null && !totalsScope.isManagerScope;
+
               // (دفعة الواجهات) الفواتير المعروضة قد تحمل عملات مختلفة، وكان
               // الجمع يخلطها ثم يسمّي الناتج بعملة أحدث فاتورة — رقم لا معنى له.
               // الآن: العمود الرئيسي بعملة أحدث فاتورة، وبقية العملات مفصّلة.
-              final primaryCur = posTxs.first.currency;
+              final primaryCur = (scopedTxs.isNotEmpty
+                      ? scopedTxs.first.currency
+                      : posTxs.first.currency);
               final salesByCur = <String, double>{};
               final cashByCur = <String, double>{};
               final creditByCur = <String, double>{};
-              for (final t in posTxs) {
+              for (final t in scopedTxs) {
                 salesByCur[t.currency] =
                     (salesByCur[t.currency] ?? 0) + t.amount;
                 if (t.type == OpType.revenue) {
@@ -6275,7 +6295,9 @@ class _PosHistoryTabState extends ConsumerState<_PosHistoryTab> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'إجمالي المبيعات (${posTxs.length} فاتورة)',
+                                  isDeviceScoped
+                                      ? 'مبيعات هذا الجهاز (${scopedTxs.length} فاتورة)'
+                                      : 'إجمالي المبيعات (${scopedTxs.length} فاتورة)',
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,
