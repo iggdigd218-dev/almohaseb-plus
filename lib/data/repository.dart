@@ -14432,6 +14432,14 @@ class Repo {
         int? userId,
         Map<int, String> opDeviceByTxId,
       })> totalsScopeContext() async {
+    if (!hasCustomDatabaseProvider && !AppDatabase.hasOpenDatabase) {
+      return (
+        isManagerScope: true,
+        deviceId: (_deviceId ?? '').trim(),
+        userId: null,
+        opDeviceByTxId: const <int, String>{},
+      );
+    }
     var mode = 'standalone';
     try {
       mode = await workspaceMode();
