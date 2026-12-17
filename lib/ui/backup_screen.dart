@@ -2001,13 +2001,6 @@ class ActivityScreen extends ConsumerWidget {
         message: '$e',
       ),
       data: (items) {
-        if (items.isEmpty) {
-          return const EmptyState(
-            icon: Icons.history,
-            title: 'لا نشاط بعد',
-            message: 'كل إضافة أو تعديل أو حذف سيظهر هنا.',
-          );
-        }
         if (isDesktopLayout(context)) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2018,29 +2011,30 @@ class ActivityScreen extends ConsumerWidget {
                 subtitle: 'سجل التغييرات والإضافات والتعديلات المنفّذة في النظام',
                 countLabel: '${items.length} عملية',
                 actions: [
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final ok = await confirmDialog(
-                        context,
-                        title: 'مسح سجل النشاط',
-                        message: 'سيُمسح السجل بالكامل.',
-                        danger: true,
-                      );
-                      if (ok) {
-                        await ref.read(repoProvider).clearActivity();
-                        bump(ref);
-                      }
-                    },
-                    icon: Icon(
-                      Icons.delete_sweep_outlined,
-                      size: 18,
-                      color: AppColors.dangerOf(context),
+                  if (items.isNotEmpty)
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final ok = await confirmDialog(
+                          context,
+                          title: 'مسح سجل النشاط',
+                          message: 'سيُمسح السجل بالكامل.',
+                          danger: true,
+                        );
+                        if (ok) {
+                          await ref.read(repoProvider).clearActivity();
+                          bump(ref);
+                        }
+                      },
+                      icon: Icon(
+                        Icons.delete_sweep_outlined,
+                        size: 18,
+                        color: AppColors.dangerOf(context),
+                      ),
+                      label: Text(
+                        'مسح السجل',
+                        style: TextStyle(color: AppColors.dangerOf(context)),
+                      ),
                     ),
-                    label: Text(
-                      'مسح السجل',
-                      style: TextStyle(color: AppColors.dangerOf(context)),
-                    ),
-                  ),
                 ],
               ),
               Expanded(
@@ -2048,6 +2042,14 @@ class ActivityScreen extends ConsumerWidget {
                   padding: const EdgeInsets.only(bottom: 24),
                   children: [
                     DesktopDataTable(
+                      emptyState: const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 48),
+                        child: EmptyState(
+                          icon: Icons.history,
+                          title: 'لا نشاط بعد',
+                          message: 'كل إضافة أو تعديل أو حذف سيظهر هنا.',
+                        ),
+                      ),
                       columns: const [
                         DesktopTableColumn(
                           label: 'النشاط / الإجراء',
@@ -2136,6 +2138,14 @@ class ActivityScreen extends ConsumerWidget {
                 ),
               ),
             ],
+          );
+        }
+
+        if (items.isEmpty) {
+          return const EmptyState(
+            icon: Icons.history,
+            title: 'لا نشاط بعد',
+            message: 'كل إضافة أو تعديل أو حذف سيظهر هنا.',
           );
         }
 

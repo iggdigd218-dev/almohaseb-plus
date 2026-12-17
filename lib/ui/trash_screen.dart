@@ -50,14 +50,6 @@ class TrashScreen extends ConsumerWidget {
         message: '$e',
       ),
       data: (items) {
-        if (items.isEmpty) {
-          return const EmptyState(
-            icon: Icons.delete_outline,
-            title: 'السلة فارغة',
-            message: 'كل ما تحذفه من الحسابات والعمليات والسندات والأصناف '
-                'يُحفظ هنا ويمكن استرجاعه.',
-          );
-        }
         Future<void> emptyAll() async {
           final ok = await confirmDialog(
             context,
@@ -112,18 +104,19 @@ class TrashScreen extends ConsumerWidget {
                 countLabel: '${items.length} عنصر',
                 accentColor: AppColors.dangerOf(context),
                 actions: [
-                  OutlinedButton.icon(
-                    onPressed: emptyAll,
-                    icon: Icon(
-                      Icons.delete_forever,
-                      size: 18,
-                      color: AppColors.dangerOf(context),
+                  if (items.isNotEmpty)
+                    OutlinedButton.icon(
+                      onPressed: emptyAll,
+                      icon: Icon(
+                        Icons.delete_forever,
+                        size: 18,
+                        color: AppColors.dangerOf(context),
+                      ),
+                      label: Text(
+                        'تفريغ السلة',
+                        style: TextStyle(color: AppColors.dangerOf(context)),
+                      ),
                     ),
-                    label: Text(
-                      'تفريغ السلة',
-                      style: TextStyle(color: AppColors.dangerOf(context)),
-                    ),
-                  ),
                 ],
               ),
               Expanded(
@@ -133,6 +126,15 @@ class TrashScreen extends ConsumerWidget {
                     padding: const EdgeInsets.only(bottom: 24),
                     children: [
                       DesktopDataTable(
+                        emptyState: const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 48),
+                          child: EmptyState(
+                            icon: Icons.delete_outline,
+                            title: 'السلة فارغة',
+                            message: 'كل ما تحذفه من الحسابات والعمليات والسندات والأصناف '
+                                'يُحفظ هنا ويمكن استرجاعه.',
+                          ),
+                        ),
                         columns: const [
                           DesktopTableColumn(
                             label: 'العنصر',
@@ -247,6 +249,15 @@ class TrashScreen extends ConsumerWidget {
                 ),
               ),
             ],
+          );
+        }
+
+        if (items.isEmpty) {
+          return const EmptyState(
+            icon: Icons.delete_outline,
+            title: 'السلة فارغة',
+            message: 'كل ما تحذفه من الحسابات والعمليات والسندات والأصناف '
+                'يُحفظ هنا ويمكن استرجاعه.',
           );
         }
 
