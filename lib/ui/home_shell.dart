@@ -2706,23 +2706,28 @@ class _HomeShellState extends ConsumerState<HomeShell>
                   const SizedBox(width: 8),
                 ],
                 if (canAddTx && _screen != AppScreen.pos) ...[
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
+                  Tooltip(
+                    message: 'إجراء سريع',
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                      onPressed: _quickActionSheet,
+                      icon: const Icon(Icons.add_rounded, size: 17),
+                      label: const Text(
+                        'عملية',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
-                    ),
-                    onPressed: _quickActionSheet,
-                    icon: const Icon(Icons.add_rounded, size: 17),
-                    label: const Text(
-                      'عملية',
-                      style:
-                          TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
                     ),
                   ),
                   const SizedBox(width: 6),

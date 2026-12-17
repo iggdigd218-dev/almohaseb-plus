@@ -442,11 +442,26 @@ void main() {
         expect(find.byType(NavigationRail), findsNothing);
         final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
         expect(scaffold.drawer, isNull);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byKey(const ValueKey('desktop_nav_dashboard')));
+        await _drainUi(tester);
         expect(
           find.byKey(const ValueKey('toggle_hide_balances_btn')),
           findsOneWidget,
         );
         expect(tester.takeException(), isNull);
+
+        for (final navKey in const [
+          'desktop_nav_transactions',
+          'desktop_nav_inventory',
+          'desktop_nav_reports',
+        ]) {
+          await tester.tap(find.byKey(ValueKey(navKey)));
+          await _drainUi(tester);
+          expect(tester.takeException(), isNull,
+              reason: '$navKey overflowed inside HomeShell');
+        }
 
         // Resize to compact desktop boundary (1000x900) and verify zero overflow.
         tester.view.physicalSize = const Size(1000, 900);

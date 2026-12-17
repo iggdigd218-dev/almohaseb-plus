@@ -1014,7 +1014,7 @@ class _DesktopTransactionsTable extends ConsumerWidget {
         ),
         DesktopTableColumn(
           label: 'إجراءات',
-          minWidth: 112,
+          minWidth: 132,
           flex: 2,
           alignment: Alignment.center,
         ),
@@ -1130,14 +1130,18 @@ class _DesktopTransactionsTable extends ConsumerWidget {
                     color: AppColors.text3Of(context),
                   ),
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+                Wrap(
+                  spacing: 2,
+                  runSpacing: 2,
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     IconButton(
-                      visualDensity: VisualDensity.compact,
-                      padding: EdgeInsets.zero,
-                      constraints:
-                          const BoxConstraints(minWidth: 28, minHeight: 28),
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        minimumSize: const Size(26, 26),
+                        padding: EdgeInsets.zero,
+                      ),
                       tooltip: context.tr('عرض'),
                       onPressed: () => showTxDetails(
                         context,
@@ -1154,10 +1158,11 @@ class _DesktopTransactionsTable extends ConsumerWidget {
                     ),
                     if (canEditTx)
                       IconButton(
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 28, minHeight: 28),
+                        style: IconButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          minimumSize: const Size(26, 26),
+                          padding: EdgeInsets.zero,
+                        ),
                         tooltip: context.tr('تعديل'),
                         onPressed: () => openTxForm(context, ref, existing: t),
                         icon: Icon(
@@ -1167,10 +1172,11 @@ class _DesktopTransactionsTable extends ConsumerWidget {
                         ),
                       ),
                     IconButton(
-                      visualDensity: VisualDensity.compact,
-                      padding: EdgeInsets.zero,
-                      constraints:
-                          const BoxConstraints(minWidth: 28, minHeight: 28),
+                      style: IconButton.styleFrom(
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        minimumSize: const Size(26, 26),
+                        padding: EdgeInsets.zero,
+                      ),
                       tooltip: context.tr('واتساب / سند'),
                       onPressed: () => TxShare.sendNow(context, ref, tx: t),
                       icon: Icon(
@@ -1181,10 +1187,11 @@ class _DesktopTransactionsTable extends ConsumerWidget {
                     ),
                     if (canDeleteTx && t.id != null)
                       IconButton(
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 28, minHeight: 28),
+                        style: IconButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          minimumSize: const Size(26, 26),
+                          padding: EdgeInsets.zero,
+                        ),
                         tooltip: context.tr('حذف'),
                         onPressed: () async {
                           final ok = await confirmDialog(

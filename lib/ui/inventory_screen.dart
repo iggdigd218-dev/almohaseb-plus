@@ -2583,8 +2583,8 @@ class _DesktopInventoryTable extends ConsumerWidget {
       ],
       const DesktopTableColumn(
         label: 'إجراءات',
-        minWidth: 120,
-        flex: 1,
+        minWidth: 136,
+        flex: 2,
         alignment: AlignmentDirectional.centerEnd,
       ),
     ];
@@ -2773,17 +2773,20 @@ class _DesktopInventoryTable extends ConsumerWidget {
             color: warnColor,
           ),
         ],
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.end,
+        Wrap(
+          spacing: 2,
+          runSpacing: 2,
+          alignment: WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             if (!isRestaurant)
               IconButton(
                 tooltip: 'تتبع الحركات',
-                visualDensity: VisualDensity.compact,
-                constraints:
-                    const BoxConstraints(minWidth: 28, minHeight: 28),
-                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size(26, 26),
+                  padding: EdgeInsets.zero,
+                ),
                 onPressed: () {
                   Navigator.push(
                     context,
@@ -2803,10 +2806,11 @@ class _DesktopInventoryTable extends ConsumerWidget {
             if (canEditItems) ...[
               IconButton(
                 tooltip: 'نقل',
-                visualDensity: VisualDensity.compact,
-                constraints:
-                    const BoxConstraints(minWidth: 28, minHeight: 28),
-                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size(26, 26),
+                  padding: EdgeInsets.zero,
+                ),
                 onPressed: () => openMoveItemsSheet(
                   context,
                   ref,
@@ -2817,20 +2821,22 @@ class _DesktopInventoryTable extends ConsumerWidget {
               ),
               IconButton(
                 tooltip: 'تعديل',
-                visualDensity: VisualDensity.compact,
-                constraints:
-                    const BoxConstraints(minWidth: 28, minHeight: 28),
-                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size(26, 26),
+                  padding: EdgeInsets.zero,
+                ),
                 onPressed: () => openItemForm(context, ref, item: item),
                 icon: Icon(Icons.edit_outlined,
                     size: 17, color: AppColors.primaryOf(context)),
               ),
               IconButton(
                 tooltip: 'حذف',
-                visualDensity: VisualDensity.compact,
-                constraints:
-                    const BoxConstraints(minWidth: 28, minHeight: 28),
-                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size(26, 26),
+                  padding: EdgeInsets.zero,
+                ),
                 onPressed: () async {
                   final ok = await confirmDialog(
                     context,
@@ -2853,10 +2859,11 @@ class _DesktopInventoryTable extends ConsumerWidget {
             ] else
               IconButton(
                 tooltip: 'خيارات',
-                visualDensity: VisualDensity.compact,
-                constraints:
-                    const BoxConstraints(minWidth: 28, minHeight: 28),
-                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size(26, 26),
+                  padding: EdgeInsets.zero,
+                ),
                 onPressed: () => _itemQuickMenu(context, ref, item),
                 icon: Icon(Icons.more_horiz_rounded,
                     size: 18, color: AppColors.text2Of(context)),
