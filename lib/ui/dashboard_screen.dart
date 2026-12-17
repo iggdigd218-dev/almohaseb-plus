@@ -1071,9 +1071,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               OpType.revenue => primary,
               OpType.inflow => green,
               OpType.expense => const Color(0xFFEA580C),
+              OpType.outflow => const Color(0xFFEA580C),
               OpType.credit => const Color(0xFF7C3AED),
               OpType.debit => const Color(0xFF0284C7),
               OpType.transfer => const Color(0xFF0D9488),
+              OpType.settle => AppColors.text2Of(context),
             };
             final amountColor = grp == 'inflow'
                 ? green
