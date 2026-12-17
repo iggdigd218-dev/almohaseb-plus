@@ -6,15 +6,16 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:flutter/services.dart';
 
 import '../core/accounting.dart';
+import '../core/desktop.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/models.dart';
 import '../core/pdf_fonts.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
-import 'trial_ui.dart' show FeatureGate;
+import 'desktop_widgets.dart';
+import 'trial_ui.dart' show FeatureGate, featureNeedsStamp;
 import 'widgets.dart';
-import 'trial_ui.dart' show featureNeedsStamp;
 import '../data/sync/subscription_guard.dart' show Feature, kWatermarkText;
 
 /// أنواع التقارير — نقل حرفي لـ `REPORT_TABS` في نسخة الويب.
@@ -554,6 +555,184 @@ class _ScopeBar extends ConsumerWidget {
     final currencies = ref.watch(currenciesProvider).valueOrNull ?? [];
     void set(ReportScope v) => ref.read(reportScopeProvider.notifier).state = v;
     final activeCount = _activeFilterCount(s, tab);
+    final isDesktop = isDesktopLayout(context);
+
+    final dateBadge = InkWell(
+      key: const ValueKey('reports_date_range_badge'),
+      borderRadius: BorderRadius.circular(12),
+      onTap: () async {
+        final r = await showDateRangePicker(
+          context: context,
+          firstDate: DateTime(2015),
+          lastDate: DateTime(2100),
+          initialDateRange: DateTimeRange(start: s.from, end: s.to),
+        );
+        if (r != null) {
+          set(
+            s.copyWith(
+              from: DateTime(r.start.year, r.start.month, r.start.day),
+              to: DateTime(
+                r.end.year,
+                r.end.month,
+                r.end.day,
+                23,
+                59,
+                59,
+              ),
+            ),
+          );
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: isDesktop
+              ? AppColors.surfaceOf(context)
+              : AppColors.surface2Of(context),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppColors.borderOf(context)),
+        ),
+        child: Row(
+          mainAxisSize: isDesktop ? MainAxisSize.min : MainAxisSize.max,
+          children: [
+            Icon(
+              Icons.date_range_rounded,
+              size: 16,
+              color: AppColors.primaryOf(context),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                '${Fmt.date(s.from)} - ${Fmt.date(s.to)}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textOf(context),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final filterBadge = InkWell(
+      key: const ValueKey('reports_unified_filter_badge'),
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => _openUnifiedFilterSheet(
+        context,
+        ref,
+        s,
+        tab,
+        accounts,
+        currencies,
+      ),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: activeCount > 0
+              ? AppColors.primarySoftOf(context)
+              : (isDesktop
+                  ? AppColors.surfaceOf(context)
+                  : AppColors.surface2Of(context)),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: activeCount > 0
+                ? AppColors.primaryOf(context)
+                : AppColors.borderOf(context),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: isDesktop ? MainAxisSize.min : MainAxisSize.max,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.tune_rounded,
+              size: 16,
+              color: activeCount > 0
+                  ? AppColors.primaryOf(context)
+                  : AppColors.text2Of(context),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                activeCount > 0
+                    ? '${context.tr('تصفية وعرض')} ($activeCount)'
+                    : context.tr('تصفية وعرض'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: activeCount > 0
+                      ? AppColors.primaryOf(context)
+                      : AppColors.textOf(context),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (isDesktop) {
+      final isRestaurant = ref.watch(isRestaurantActivityProvider);
+      final accountingMode = ref.watch(restaurantAccountingModeProvider);
+      final visibleTabs = (isRestaurant && !accountingMode)
+          ? ReportsScreen._restaurantSimpleTabs
+          : ReportTab.values;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DesktopPageHeader(
+            icon: Icons.analytics_outlined,
+            title: 'التقارير والتحليلات المالية',
+            subtitle: 'ملخص الأرصدة، المبيعات، التدفقات، والتقارير التفصيلية',
+            actions: [
+              dateBadge,
+              filterBadge,
+            ],
+          ),
+          DesktopPanel(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final t in visibleTabs)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 6),
+                      child: ChoiceChip(
+                        selected: tab == t,
+                        visualDensity: VisualDensity.compact,
+                        label: Text(
+                          context.tr(t.label),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight:
+                                tab == t ? FontWeight.w800 : FontWeight.w600,
+                          ),
+                        ),
+                        onSelected: (_) {
+                          ref.read(reportTabProvider.notifier).state = t;
+                          if (t != ReportTab.summary) {
+                            ref
+                                .read(reportSelectedCardProvider.notifier)
+                                .state = null;
+                          }
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+        ],
+      );
+    }
 
     return Container(
       color: AppColors.surfaceOf(context),
@@ -563,125 +742,13 @@ class _ScopeBar extends ConsumerWidget {
           // بادج الفترة الزمنية (التاريخ)
           Expanded(
             flex: 5,
-            child: InkWell(
-              key: const ValueKey('reports_date_range_badge'),
-              borderRadius: BorderRadius.circular(12),
-              onTap: () async {
-                final r = await showDateRangePicker(
-                  context: context,
-                  firstDate: DateTime(2015),
-                  lastDate: DateTime(2100),
-                  initialDateRange: DateTimeRange(start: s.from, end: s.to),
-                );
-                if (r != null) {
-                  set(
-                    s.copyWith(
-                      from: DateTime(r.start.year, r.start.month, r.start.day),
-                      to: DateTime(
-                        r.end.year,
-                        r.end.month,
-                        r.end.day,
-                        23,
-                        59,
-                        59,
-                      ),
-                    ),
-                  );
-                }
-              },
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                decoration: BoxDecoration(
-                  color: AppColors.surface2Of(context),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.borderOf(context)),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.date_range_rounded,
-                      size: 16,
-                      color: AppColors.primaryOf(context),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        '${Fmt.date(s.from)} - ${Fmt.date(s.to)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textOf(context),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            child: dateBadge,
           ),
           const SizedBox(width: 8),
           // بادج «تصفية وعرض» الموحّد (نوع التقرير + التصنيفات + العملات + الحسابات)
           Expanded(
             flex: 4,
-            child: InkWell(
-              key: const ValueKey('reports_unified_filter_badge'),
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => _openUnifiedFilterSheet(
-                context,
-                ref,
-                s,
-                tab,
-                accounts,
-                currencies,
-              ),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                decoration: BoxDecoration(
-                  color: activeCount > 0
-                      ? AppColors.primarySoftOf(context)
-                      : AppColors.surface2Of(context),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: activeCount > 0
-                        ? AppColors.primaryOf(context)
-                        : AppColors.borderOf(context),
-                  ),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.tune_rounded,
-                      size: 16,
-                      color: activeCount > 0
-                          ? AppColors.primaryOf(context)
-                          : AppColors.text2Of(context),
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        activeCount > 0
-                            ? '${context.tr('تصفية وعرض')} ($activeCount)'
-                            : context.tr('تصفية وعرض'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: activeCount > 0
-                              ? AppColors.primaryOf(context)
-                              : AppColors.textOf(context),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            child: filterBadge,
           ),
         ],
       ),
@@ -1373,6 +1440,83 @@ class _ReportView extends ConsumerWidget {
       );
     }
 
+    if (isDesktopLayout(context)) {
+      final cardSales = _InteractiveReportCard(
+        cardKey: const ValueKey('report_card_sales'),
+        title: context.tr(ReportSummaryCard.sales.label),
+        value: salesVal,
+        subBadge: context.tr('عدد العمليات: $txCount'),
+        icon: Icons.point_of_sale_rounded,
+        color: const Color(0xFF10B981),
+        selected: selectedCard == ReportSummaryCard.sales,
+        onTap: () => toggle(ReportSummaryCard.sales),
+      );
+      final cardOwedToUs = _InteractiveReportCard(
+        cardKey: const ValueKey('report_card_owed_to_us'),
+        title: context.tr(ReportSummaryCard.owedToUs.label),
+        value: owedToUsVal,
+        icon: Icons.call_received_rounded,
+        color: const Color(0xFF0284C7),
+        selected: selectedCard == ReportSummaryCard.owedToUs,
+        onTap: () => toggle(ReportSummaryCard.owedToUs),
+      );
+      final cardOwedByUs = _InteractiveReportCard(
+        cardKey: const ValueKey('report_card_owed_by_us'),
+        title: context.tr(ReportSummaryCard.owedByUs.label),
+        value: owedByUsVal,
+        icon: Icons.call_made_rounded,
+        color: const Color(0xFFEF4444),
+        selected: selectedCard == ReportSummaryCard.owedByUs,
+        onTap: () => toggle(ReportSummaryCard.owedByUs),
+      );
+      final cardNet = _InteractiveReportCard(
+        cardKey: const ValueKey('report_card_net'),
+        title: context.tr(ReportSummaryCard.net.label),
+        value: netVal,
+        icon: Icons.account_balance_wallet_rounded,
+        color: const Color(0xFF7C3AED),
+        selected: selectedCard == ReportSummaryCard.net,
+        onTap: () => toggle(ReportSummaryCard.net),
+      );
+
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= 900) {
+            return Row(
+              children: [
+                Expanded(child: cardSales),
+                const SizedBox(width: 10),
+                Expanded(child: cardOwedToUs),
+                const SizedBox(width: 10),
+                Expanded(child: cardOwedByUs),
+                const SizedBox(width: 10),
+                Expanded(child: cardNet),
+              ],
+            );
+          }
+          return Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(child: cardSales),
+                  const SizedBox(width: 10),
+                  Expanded(child: cardOwedToUs),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(child: cardOwedByUs),
+                  const SizedBox(width: 10),
+                  Expanded(child: cardNet),
+                ],
+              ),
+            ],
+          );
+        },
+      );
+    }
+
     return Column(
       children: [
         Row(
@@ -1435,13 +1579,205 @@ class _ReportView extends ConsumerWidget {
     );
   }
 
+  Widget _buildDesktopSummaryStrip(
+    BuildContext context,
+    List<(String, String)> items,
+  ) {
+    final primary = AppColors.primaryOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cols = constraints.maxWidth >= 980
+            ? (items.length >= 4 ? 4 : items.length)
+            : (constraints.maxWidth >= 600 ? 2 : 1);
+        final cardW = (constraints.maxWidth - (10 * (cols - 1))) / cols;
+        return Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (final e in items)
+              SizedBox(
+                width: cardW,
+                child: DesktopHeroStatCard(
+                  title: context.tr(e.$1),
+                  value: e.$2,
+                  icon: Icons.analytics_outlined,
+                  color: primary,
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildDesktopReportTable(BuildContext context, ReportTable t) {
+    final cols = <DesktopTableColumn>[
+      for (final h in t.headers)
+        DesktopTableColumn(
+          label: context.tr(h),
+          minWidth: h == '#'
+              ? 44
+              : (h == 'البيان' || h == 'طبيعة الاحتساب')
+                  ? 180
+                  : (h == 'الحساب')
+                      ? 140
+                      : 105,
+          flex: (h == 'البيان' || h == 'طبيعة الاحتساب')
+              ? 3
+              : (h == 'الحساب')
+                  ? 2
+                  : 1,
+          alignment: h == '#'
+              ? AlignmentDirectional.center
+              : AlignmentDirectional.centerStart,
+        ),
+    ];
+
+    final rows = <DesktopTableRowData>[
+      for (final r in t.rows)
+        DesktopTableRowData(
+          cells: [
+            for (var i = 0; i < cols.length; i++)
+              () {
+                final raw = i < r.length ? r[i] : '';
+                final txt = raw.isEmpty ? '—' : context.tr(raw);
+                final isNumeric = RegExp(r'^-?[0-9,.]+$').hasMatch(raw.trim());
+                return Text(
+                  txt,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: isNumeric
+                      ? desktopTabularStyle(
+                          context,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                        )
+                      : TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: i == 0 ||
+                                  (t.headers.length > i &&
+                                      t.headers[i] == 'الحساب')
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: AppColors.textOf(context),
+                        ),
+                );
+              }(),
+          ],
+        ),
+    ];
+
+    return DesktopDataTable(
+      columns: cols,
+      rows: rows,
+      headerBar: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            Icon(
+              Icons.table_chart_outlined,
+              size: 18,
+              color: AppColors.primaryOf(context),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                context.tr(reportDisplayTitle(tab, selectedCard)),
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textOf(context),
+                ),
+              ),
+            ),
+            DesktopStatusBadge(
+              label: '${t.rows.length} سجل',
+              color: AppColors.primaryOf(context),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isDesktop = isDesktopLayout(context);
+    final exportPdfBtn = FilledButton.icon(
+      onPressed: (table.rows.isEmpty && table.summary.isEmpty)
+          ? null
+          : () async {
+              final stamp = await featureNeedsStamp(ref, Feature.reportsExport);
+              if (context.mounted) {
+                final scope = ref.read(reportScopeProvider);
+                final unit = ref.read(periodUnitProvider);
+                final accounts =
+                    ref.read(allAccountsProvider).valueOrNull ??
+                        const <Account>[];
+                final currencies =
+                    ref.read(currenciesProvider).valueOrNull ??
+                        kDefaultCurrencies;
+                final defCur = (ref.read(settingsProvider)
+                            .valueOrNull?['defaultCurrency'] ??
+                        'YER')
+                    .trim();
+                await _exportPdf(
+                  context,
+                  tab,
+                  table,
+                  selectedCard: selectedCard,
+                  scopeLines: buildReportScopeLines(
+                    scope: scope,
+                    tab: tab,
+                    unit: unit,
+                    accounts: accounts,
+                    currencies: currencies,
+                  ),
+                  currencies: currencies,
+                  defaultCurrency: defCur.isEmpty ? null : defCur,
+                  stamp: stamp,
+                );
+              }
+            },
+      icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+      label: Text(context.tr('تصدير PDF')),
+    );
+
+    final copyCsvBtn = OutlinedButton.icon(
+      onPressed: (table.rows.isEmpty && table.summary.isEmpty)
+          ? null
+          : () {
+              final scope = ref.read(reportScopeProvider);
+              final unit = ref.read(periodUnitProvider);
+              final accounts =
+                  ref.read(allAccountsProvider).valueOrNull ??
+                      const <Account>[];
+              final currencies =
+                  ref.read(currenciesProvider).valueOrNull ??
+                      kDefaultCurrencies;
+              _copyCsv(
+                context,
+                tab,
+                table,
+                selectedCard: selectedCard,
+                scopeLines: buildReportScopeLines(
+                  scope: scope,
+                  tab: tab,
+                  unit: unit,
+                  accounts: accounts,
+                  currencies: currencies,
+                ),
+              );
+            },
+      icon: const Icon(Icons.table_view_outlined, size: 18),
+      label: Text(context.tr('نسخ CSV')),
+    );
+
     return Column(
       children: [
         if (tab == ReportTab.period)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            padding: EdgeInsets.symmetric(horizontal: isDesktop ? 0 : 14),
             child: Row(
               children: PeriodUnit.values
                   .map(
@@ -1463,24 +1799,32 @@ class _ReportView extends ConsumerWidget {
           child: RefreshIndicator(
             onRefresh: () async => bump(ref),
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 96),
+              padding: EdgeInsets.fromLTRB(
+                isDesktop ? 0 : 14,
+                isDesktop ? 6 : 10,
+                isDesktop ? 0 : 14,
+                isDesktop ? 24 : 96,
+              ),
               children: [
                 if (tab == ReportTab.summary) ...[
                   _buildInteractiveSummaryGrid(context, ref),
                   const SizedBox(height: 14),
                 ] else if (table.summary.isNotEmpty) ...[
-                  StatCardGrid(
-                    children: table.summary
-                        .map(
-                          (e) => StatCard(
-                            title: e.$1,
-                            value: e.$2,
-                            icon: Icons.analytics_outlined,
-                            color: AppColors.primaryOf(context),
-                          ),
-                        )
-                        .toList(),
-                  ),
+                  if (isDesktop)
+                    _buildDesktopSummaryStrip(context, table.summary)
+                  else
+                    StatCardGrid(
+                      children: table.summary
+                          .map(
+                            (e) => StatCard(
+                              title: e.$1,
+                              value: e.$2,
+                              icon: Icons.analytics_outlined,
+                              color: AppColors.primaryOf(context),
+                            ),
+                          )
+                          .toList(),
+                    ),
                   const SizedBox(height: 14),
                 ],
                 if (tab == ReportTab.pl) ...[
@@ -1528,6 +1872,8 @@ class _ReportView extends ConsumerWidget {
                     title: context.tr('لا بيانات في هذه الفترة'),
                     message: context.tr('وسّع الفترة أو غيّر المرشّحات.'),
                   )
+                else if (isDesktop)
+                  _buildDesktopReportTable(context, table)
                 else
                   Card(
                     child: SingleChildScrollView(
@@ -1570,85 +1916,23 @@ class _ReportView extends ConsumerWidget {
                     ),
                   ),
                 const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: (table.rows.isEmpty && table.summary.isEmpty)
-                            ? null
-                            : () async {
-                                final stamp = await featureNeedsStamp(
-                                    ref, Feature.reportsExport);
-                                if (context.mounted) {
-                                  final scope = ref.read(reportScopeProvider);
-                                  final unit = ref.read(periodUnitProvider);
-                                  final accounts =
-                                      ref.read(allAccountsProvider).valueOrNull ??
-                                          const <Account>[];
-                                  final currencies =
-                                      ref.read(currenciesProvider).valueOrNull ??
-                                          kDefaultCurrencies;
-                                  final defCur = (ref.read(settingsProvider)
-                                              .valueOrNull?['defaultCurrency'] ??
-                                          'YER')
-                                      .trim();
-                                  await _exportPdf(
-                                    context,
-                                    tab,
-                                    table,
-                                    selectedCard: selectedCard,
-                                    scopeLines: buildReportScopeLines(
-                                      scope: scope,
-                                      tab: tab,
-                                      unit: unit,
-                                      accounts: accounts,
-                                      currencies: currencies,
-                                    ),
-                                    currencies: currencies,
-                                    defaultCurrency:
-                                        defCur.isEmpty ? null : defCur,
-                                    stamp: stamp,
-                                  );
-                                }
-                              },
-                        icon: const Icon(Icons.picture_as_pdf_outlined),
-                        label: Text(context.tr('تصدير PDF')),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: (table.rows.isEmpty && table.summary.isEmpty)
-                            ? null
-                            : () {
-                                final scope = ref.read(reportScopeProvider);
-                                final unit = ref.read(periodUnitProvider);
-                                final accounts =
-                                    ref.read(allAccountsProvider).valueOrNull ??
-                                        const <Account>[];
-                                final currencies =
-                                    ref.read(currenciesProvider).valueOrNull ??
-                                        kDefaultCurrencies;
-                                _copyCsv(
-                                  context,
-                                  tab,
-                                  table,
-                                  selectedCard: selectedCard,
-                                  scopeLines: buildReportScopeLines(
-                                    scope: scope,
-                                    tab: tab,
-                                    unit: unit,
-                                    accounts: accounts,
-                                    currencies: currencies,
-                                  ),
-                                );
-                              },
-                        icon: const Icon(Icons.table_view_outlined),
-                        label: Text(context.tr('نسخ CSV')),
-                      ),
-                    ),
-                  ],
-                ),
+                if (isDesktop)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      copyCsvBtn,
+                      const SizedBox(width: 10),
+                      exportPdfBtn,
+                    ],
+                  )
+                else
+                  Row(
+                    children: [
+                      Expanded(child: exportPdfBtn),
+                      const SizedBox(width: 10),
+                      Expanded(child: copyCsvBtn),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -1873,6 +2157,108 @@ class _InteractiveReportCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (isDesktopLayout(context)) {
+      final bg = selected
+          ? Color.alphaBlend(
+              color.withValues(alpha: isDark ? 0.18 : 0.10),
+              AppColors.surfaceOf(context),
+            )
+          : Color.alphaBlend(
+              color.withValues(alpha: isDark ? 0.09 : 0.05),
+              AppColors.surfaceOf(context),
+            );
+      return Material(
+        color: bg,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: cardKey,
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected
+                    ? color
+                    : color.withValues(alpha: isDark ? 0.28 : 0.18),
+                width: selected ? 1.8 : 1.0,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: color.withValues(alpha: 0.22),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(icon, size: 21, color: Colors.white),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.text2Of(context),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          value,
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                            color: color,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            height: 1.2,
+                          ),
+                        ),
+                      ),
+                      if (subBadge != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subBadge!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.text3Of(context),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Material(
       color: selected
           ? color.withValues(alpha: isDark ? 0.18 : 0.08)

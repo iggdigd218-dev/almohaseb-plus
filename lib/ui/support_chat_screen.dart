@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/cloud_config.dart';
+import '../core/desktop.dart';
 import '../core/license_model.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
@@ -127,8 +128,9 @@ class _SupportChatScreenState extends ConsumerState<SupportChatScreen> {
           ],
         ),
       ),
-      body: Column(
-        children: [
+      body: () {
+        final col = Column(
+          children: [
           // شريط توضيحي لطبيعة المحادثة (نصوص فقط لتوفير السعة)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -293,7 +295,20 @@ class _SupportChatScreenState extends ConsumerState<SupportChatScreen> {
             ),
           ),
         ],
-      ),
+        );
+        if (!isDesktopLayout(context)) return col;
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 880),
+            child: Container(
+              margin: const EdgeInsets.symmetric(vertical: 16),
+              decoration: desktopPanelDecoration(context, radius: 14),
+              clipBehavior: Clip.antiAlias,
+              child: col,
+            ),
+          ),
+        );
+      }(),
     );
   }
 }

@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/desktop.dart';
 import '../core/format.dart';
 import '../core/models.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
 import '../data/repository.dart' show RepoErpExtension;
+import 'desktop_widgets.dart';
 import 'widgets.dart';
 
 /// شاشة تعدد المخازن والتحويلات المخزنية (Phase 2 ERP).
@@ -20,6 +22,7 @@ class WarehousesScreen extends ConsumerStatefulWidget {
 class _WarehousesScreenState extends ConsumerState<WarehousesScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: 2, vsync: this);
+  int _desktopTab = 0;
 
   @override
   void dispose() {
@@ -29,6 +32,56 @@ class _WarehousesScreenState extends ConsumerState<WarehousesScreen>
 
   @override
   Widget build(BuildContext context) {
+    final isDesktop = isDesktopLayout(context);
+    if (isDesktop) {
+      return Column(
+        children: [
+          DesktopPageHeader(
+            icon: Icons.warehouse_rounded,
+            title: 'إدارة المخازن والتحويلات',
+            subtitle: 'توزيع المخزون بين الفروع والمستودعات ومتابعة سندات النقل',
+            actions: [
+              SegmentedButton<int>(
+                showSelectedIcon: false,
+                style: ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: WidgetStatePropertyAll(
+                    TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textOf(context),
+                    ),
+                  ),
+                ),
+                segments: const [
+                  ButtonSegment(
+                    value: 0,
+                    icon: Icon(Icons.warehouse_outlined, size: 16),
+                    label: Text('المخازن وأرصدتها'),
+                  ),
+                  ButtonSegment(
+                    value: 1,
+                    icon: Icon(Icons.compare_arrows_rounded, size: 16),
+                    label: Text('التحويلات المخزنية'),
+                  ),
+                ],
+                selected: {_desktopTab},
+                onSelectionChanged: (s) {
+                  if (s.isNotEmpty) setState(() => _desktopTab = s.first);
+                },
+              ),
+            ],
+          ),
+          Expanded(
+            child: _desktopTab == 0
+                ? const _WarehousesTab()
+                : const _TransfersTab(),
+          ),
+        ],
+      );
+    }
+
     return Column(
       children: [
         Container(
@@ -72,6 +125,7 @@ class _WarehousesTab extends ConsumerWidget {
     final defId = ref.watch(defaultWarehouseIdProvider).valueOrNull;
     final stocksAsync = ref.watch(warehouseStocksProvider(null));
     final items = ref.watch(itemsProvider).valueOrNull ?? const <Item>[];
+    final isDesktop = isDesktopLayout(context);
 
     return whAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -90,6 +144,271 @@ class _WarehousesTab extends ConsumerWidget {
             countByWh[s.warehouseId] = (countByWh[s.warehouseId] ?? 0) + 1;
           }
         }
+
+        if (isDesktop) {
+          final totalUnits = qtyByWh.values.fold<double>(0, (s, v) => s + v);
+          return Column(
+            children: [
+              DesktopToolbar(
+                filters: [
+                  DesktopStatusBadge(
+                    label: '${whs.length} مخزن مسجل',
+                    color: AppColors.primaryOf(context),
+                    icon: Icons.warehouse_outlined,
+                  ),
+                ],
+                actions: [
+                  if (whs.length >= 2)
+                    OutlinedButton.icon(
+                      onPressed: () => _openCreateTransferDialog(
+                        context,
+                        ref,
+                        warehouses: whs,
+                        items: items,
+                      ),
+                      icon: const Icon(Icons.compare_arrows_rounded, size: 18),
+                      label: const Text('سند تحويل مخزني'),
+                    ),
+                  FilledButton.icon(
+                    onPressed: () => _openWarehouseDialog(context, ref),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('إضافة مخزن'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: DesktopHeroStatCard(
+                      title: 'إجمالي المخازن والفروع',
+                      value: '${whs.length}',
+                      icon: Icons.warehouse_rounded,
+                      color: AppColors.primaryOf(context),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: DesktopHeroStatCard(
+                      title: 'إجمالي الوحدات الموزعة',
+                      value: Fmt.qty(totalUnits),
+                      caption: 'عبر جميع المستودعات',
+                      icon: Icons.inventory_2_rounded,
+                      color: AppColors.greenOf(context),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: whs.isEmpty
+                    ? const EmptyState(
+                        icon: Icons.warehouse_outlined,
+                        title: 'لا توجد مخازن مسجلة',
+                      )
+                    : DesktopDataTable(
+                        shrinkWrap: false,
+                        rowMinHeight: 54,
+                        columns: const [
+                          DesktopTableColumn(
+                            label: 'المخزن / المستودع',
+                            minWidth: 190,
+                            flex: 2,
+                          ),
+                          DesktopTableColumn(
+                            label: 'الرمز والموقع',
+                            minWidth: 140,
+                            flex: 2,
+                          ),
+                          DesktopTableColumn(
+                            label: 'الأصناف',
+                            minWidth: 85,
+                            flex: 1,
+                            alignment: AlignmentDirectional.center,
+                          ),
+                          DesktopTableColumn(
+                            label: 'إجمالي الكمية',
+                            minWidth: 110,
+                            flex: 1,
+                            alignment: AlignmentDirectional.centerEnd,
+                          ),
+                          DesktopTableColumn(
+                            label: 'إجراءات',
+                            minWidth: 210,
+                            flex: 2,
+                            alignment: AlignmentDirectional.centerEnd,
+                          ),
+                        ],
+                        rows: [
+                          for (final w in whs)
+                            DesktopTableRowData(
+                              onTap: () =>
+                                  _openWarehouseStockSheet(context, ref, w),
+                              cells: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 34,
+                                      height: 34,
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primaryOf(context)
+                                            .withValues(alpha: 0.12),
+                                        borderRadius:
+                                            BorderRadius.circular(9),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Icon(
+                                        Icons.warehouse_rounded,
+                                        size: 18,
+                                        color: AppColors.primaryOf(context),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Wrap(
+                                        spacing: 6,
+                                        runSpacing: 3,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Text(
+                                            w.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w800),
+                                          ),
+                                          if (w.isDefault)
+                                            DesktopStatusBadge(
+                                              label: 'رئيسي',
+                                              color:
+                                                  AppColors.primaryOf(context),
+                                            ),
+                                          if (w.id == defId)
+                                            DesktopStatusBadge(
+                                              label: 'افتراضي',
+                                              color:
+                                                  AppColors.greenOf(context),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Text(
+                                  [
+                                    if (w.code.isNotEmpty) w.code,
+                                    if (w.location.isNotEmpty) w.location,
+                                  ].join(' • ').isEmpty
+                                      ? '—'
+                                      : [
+                                          if (w.code.isNotEmpty) w.code,
+                                          if (w.location.isNotEmpty) w.location,
+                                        ].join(' • '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.text2Of(context)),
+                                ),
+                                Text(
+                                  '${countByWh[w.id] ?? 0} صنف',
+                                  style: desktopTabularStyle(context,
+                                      fontSize: 12.5,
+                                      color: AppColors.primaryOf(context)),
+                                ),
+                                Text(
+                                  '${Fmt.qty(qtyByWh[w.id] ?? 0)} وحدة',
+                                  style: desktopTabularStyle(context,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w900),
+                                ),
+                                Wrap(
+                                  spacing: 4,
+                                  alignment: WrapAlignment.end,
+                                  children: [
+                                    TextButton.icon(
+                                      style: TextButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                      onPressed: () => _openWarehouseStockSheet(
+                                          context, ref, w),
+                                      icon: const Icon(
+                                          Icons.inventory_2_outlined,
+                                          size: 15),
+                                      label: const Text('جرد',
+                                          style: TextStyle(fontSize: 11.5)),
+                                    ),
+                                    if (w.id != null && w.id != defId)
+                                      IconButton(
+                                        tooltip: 'تعيين افتراضي للجهاز',
+                                        visualDensity: VisualDensity.compact,
+                                        icon: Icon(
+                                          Icons.check_circle_outline,
+                                          size: 17,
+                                          color: AppColors.greenOf(context),
+                                        ),
+                                        onPressed: () async {
+                                          await ref
+                                              .read(repoProvider)
+                                              .setDefaultWarehouseId(w.id!);
+                                          bump(ref);
+                                          if (context.mounted) {
+                                            showSnack(context,
+                                                'تم تعيين ${w.name} افتراضياً');
+                                          }
+                                        },
+                                      ),
+                                    IconButton(
+                                      tooltip: 'تعديل',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(Icons.edit_outlined,
+                                          size: 17),
+                                      onPressed: () => _openWarehouseDialog(
+                                          context, ref,
+                                          existing: w),
+                                    ),
+                                    if (!w.isDefault)
+                                      IconButton(
+                                        tooltip: 'حذف',
+                                        visualDensity: VisualDensity.compact,
+                                        icon: Icon(Icons.delete_outline,
+                                            size: 17,
+                                            color: AppColors.dangerOf(context)),
+                                        onPressed: () async {
+                                          final ok = await confirmDialog(
+                                            context,
+                                            title: 'حذف المخزن',
+                                            message: 'هل تريد حذف «${w.name}»؟',
+                                            confirmText: 'حذف',
+                                            danger: true,
+                                          );
+                                          if (!ok) return;
+                                          try {
+                                            await ref
+                                                .read(repoProvider)
+                                                .deleteWarehouse(w.id!);
+                                            bump(ref);
+                                          } catch (e) {
+                                            if (context.mounted) {
+                                              showSnack(context, '$e',
+                                                  error: true);
+                                            }
+                                          }
+                                        },
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
+              ),
+            ],
+          );
+        }
+
         return ListView(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
           children: [
@@ -306,6 +625,7 @@ class _TransfersTab extends ConsumerWidget {
     final whs = ref.watch(warehousesProvider).valueOrNull ?? const <Warehouse>[];
     final items = ref.watch(itemsProvider).valueOrNull ?? const <Item>[];
     final whNames = {for (final w in whs) if (w.id != null) w.id!: w.name};
+    final isDesktop = isDesktopLayout(context);
 
     return trAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -315,6 +635,128 @@ class _TransfersTab extends ConsumerWidget {
         message: '$e',
       ),
       data: (list) {
+        if (isDesktop) {
+          return Column(
+            children: [
+              DesktopToolbar(
+                filters: [
+                  DesktopStatusBadge(
+                    label: '${list.length} سند تحويل',
+                    color: AppColors.primaryOf(context),
+                    icon: Icons.compare_arrows_rounded,
+                  ),
+                ],
+                actions: [
+                  FilledButton.icon(
+                    onPressed: whs.length < 2
+                        ? null
+                        : () => _openCreateTransferDialog(
+                              context,
+                              ref,
+                              warehouses: whs,
+                              items: items,
+                            ),
+                    icon: const Icon(Icons.compare_arrows_rounded, size: 18),
+                    label: Text(
+                      whs.length < 2
+                          ? 'أضف مخزناً ثانياً أولاً للتحويل'
+                          : 'تحويل أصناف بين المخازن',
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: list.isEmpty
+                    ? const EmptyState(
+                        icon: Icons.swap_horiz_rounded,
+                        title: 'لا توجد تحويلات مخزنية بعد',
+                        message:
+                            'حافظ على توازن مخزونك بتسجيل سندات النقل بين الفروع والمخازن.',
+                      )
+                    : DesktopDataTable(
+                        shrinkWrap: false,
+                        columns: const [
+                          DesktopTableColumn(
+                            label: 'رقم السند',
+                            minWidth: 100,
+                            flex: 1,
+                          ),
+                          DesktopTableColumn(
+                            label: 'من ← إلى',
+                            minWidth: 200,
+                            flex: 2,
+                          ),
+                          DesktopTableColumn(
+                            label: 'الأصناف المنقولة',
+                            minWidth: 200,
+                            flex: 2,
+                          ),
+                          DesktopTableColumn(
+                            label: 'التاريخ والوقت',
+                            minWidth: 130,
+                            flex: 1,
+                          ),
+                          DesktopTableColumn(
+                            label: 'ملاحظات',
+                            minWidth: 140,
+                            flex: 1,
+                          ),
+                        ],
+                        rows: [
+                          for (final tr in list)
+                            DesktopTableRowData(
+                              cells: [
+                                Text(
+                                  tr.number.isEmpty ? '#${tr.id}' : tr.number,
+                                  style: desktopTabularStyle(context,
+                                      fontWeight: FontWeight.w900,
+                                      color: AppColors.primaryOf(context)),
+                                ),
+                                Text(
+                                  '${whNames[tr.fromWarehouseId] ?? '#${tr.fromWarehouseId}'}  ←  ${whNames[tr.toWarehouseId] ?? '#${tr.toWarehouseId}'}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 13, fontWeight: FontWeight.w800),
+                                ),
+                                Text(
+                                  tr.items.isEmpty
+                                      ? '0 صنف'
+                                      : tr.items
+                                          .map((l) =>
+                                              '${l.itemName} (${Fmt.qty(l.qty)} ${l.unit})')
+                                          .join('، '),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.text2Of(context)),
+                                ),
+                                Text(
+                                  Fmt.dateTime(tr.date),
+                                  style: desktopTabularStyle(context,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.text3Of(context)),
+                                ),
+                                Text(
+                                  tr.notes.isEmpty ? '—' : tr.notes,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.text2Of(context)),
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
+              ),
+            ],
+          );
+        }
+
         return ListView(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
           children: [

@@ -2,10 +2,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/desktop.dart';
 import '../core/l10n.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
+import 'desktop_widgets.dart';
 
 /// بطاقة اختيار لغة التطبيق (العربية / English) مع حفظ فوري في SharedPreferences وتطبيق الاتجاه RTL/LTR دون إعادة تشغيل.
 class LanguageSelectorCard extends ConsumerWidget {
@@ -258,14 +260,19 @@ class AppearanceScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final st = ref.watch(settingsProvider).valueOrNull ?? {};
-    return Scaffold(
-      appBar: AppBar(title: Text(context.tr('المظهر والأصوات'))),
-      body: ListView(
-        padding: const EdgeInsets.all(14),
-        children: [
-          const LanguageSelectorCard(),
-          const SizedBox(height: 12),
-          const ThemeModeSelectorCard(),
+    final isDesktop = isDesktopLayout(context);
+    final list = ListView(
+      padding: EdgeInsets.all(isDesktop ? 24 : 14),
+      children: [
+        if (isDesktop)
+          const DesktopPageHeader(
+            icon: Icons.palette_outlined,
+            title: 'المظهر والأصوات',
+            subtitle: 'تخصيص اللغة، الوضع النهاري والليلي، حجم الخط، والأصوات',
+          ),
+        const LanguageSelectorCard(),
+        const SizedBox(height: 12),
+        const ThemeModeSelectorCard(),
           const SizedBox(height: 12),
           Card(
             child: Column(
@@ -376,7 +383,17 @@ class AppearanceScreen extends ConsumerWidget {
             ),
           ),
         ],
-      ),
+    );
+    return Scaffold(
+      appBar: AppBar(title: Text(context.tr('المظهر والأصوات'))),
+      body: isDesktop
+          ? Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 920),
+                child: list,
+              ),
+            )
+          : list,
     );
   }
 }

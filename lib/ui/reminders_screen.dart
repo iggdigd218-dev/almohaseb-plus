@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/desktop.dart';
 import '../core/format.dart';
 import '../core/models.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
 import 'account_detail.dart';
+import 'desktop_widgets.dart';
 import 'widgets.dart';
 
 /// فتح نموذج إضافة أو تعديل تذكير يدوي (مرتبط بحساب أو عام).
@@ -501,6 +503,311 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
               }
               return true;
             }).toList();
+
+            if (isDesktopLayout(context)) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DesktopPageHeader(
+                    icon: Icons.notifications_active_outlined,
+                    title: 'التنبيهات والتذكيرات',
+                    subtitle: 'متابعة مواعيد التحصيل والسداد والمهام المجدولة',
+                    countLabel: '$pendingCount نشط',
+                    accentColor: overdueCount > 0
+                        ? AppColors.dangerOf(context)
+                        : AppColors.amber,
+                    actions: [
+                      if (canAdd)
+                        FilledButton.icon(
+                          onPressed: () => openReminderForm(context, ref),
+                          icon: const Icon(Icons.add_alarm_rounded, size: 18),
+                          label: const Text('تذكير جديد'),
+                        ),
+                    ],
+                  ),
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.only(bottom: 24),
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: DesktopHeroStatCard(
+                                title: 'التنبيهات النشطة',
+                                value: '$pendingCount',
+                                icon: Icons.notifications_active_rounded,
+                                color: AppColors.primaryOf(context),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: DesktopHeroStatCard(
+                                title: 'تذكيرات متأخرة / مستحقة',
+                                value: '$overdueCount',
+                                icon: Icons.alarm_on_rounded,
+                                color: overdueCount > 0
+                                    ? AppColors.dangerOf(context)
+                                    : AppColors.greenOf(context),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        DesktopToolbar(
+                          searchField: TextField(
+                            controller: _searchCtrl,
+                            onChanged: (v) => setState(() => _query = v),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              hintText: 'ابحث بالعنوان أو الملاحظة أو اسم الحساب...',
+                              prefixIcon: const Icon(Icons.search, size: 18),
+                              suffixIcon: _query.isNotEmpty
+                                  ? IconButton(
+                                      onPressed: () {
+                                        _searchCtrl.clear();
+                                        setState(() => _query = '');
+                                      },
+                                      icon: const Icon(Icons.close, size: 17),
+                                    )
+                                  : null,
+                            ),
+                          ),
+                          filters: [
+                            for (final tab in const [
+                              ('pending', 'القادمة والمستحقة'),
+                              ('all', 'الكل'),
+                              ('done', 'المكتملة'),
+                            ])
+                              ChoiceChip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(tab.$2),
+                                selected: _statusFilter == tab.$1,
+                                onSelected: (_) =>
+                                    setState(() => _statusFilter = tab.$1),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        DesktopDataTable(
+                          columns: const [
+                            DesktopTableColumn(
+                              label: 'إنجاز',
+                              minWidth: 54,
+                              flex: 1,
+                              alignment: AlignmentDirectional.center,
+                            ),
+                            DesktopTableColumn(
+                              label: 'العنوان والملاحظة',
+                              minWidth: 220,
+                              flex: 4,
+                            ),
+                            DesktopTableColumn(
+                              label: 'الحساب المرتبط',
+                              minWidth: 140,
+                              flex: 2,
+                            ),
+                            DesktopTableColumn(
+                              label: 'الموعد',
+                              minWidth: 140,
+                              flex: 2,
+                            ),
+                            DesktopTableColumn(
+                              label: 'التكرار / الحالة',
+                              minWidth: 120,
+                              flex: 2,
+                            ),
+                            DesktopTableColumn(
+                              label: 'إجراءات',
+                              minWidth: 110,
+                              flex: 1,
+                              alignment: AlignmentDirectional.centerEnd,
+                            ),
+                          ],
+                          emptyState: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 34),
+                            child: EmptyState(
+                              icon: Icons.notifications_none_rounded,
+                              title: _statusFilter == 'pending'
+                                  ? 'لا توجد تذكيرات معلّقة'
+                                  : 'لا توجد نتائج مطابقة',
+                              message:
+                                  'اضغط «تذكير جديد» لجدولة موعد سداد أو مهمة.',
+                            ),
+                          ),
+                          rows: [
+                            for (final r in filtered)
+                              () {
+                                final accName = r.accountId != null
+                                    ? accMap[r.accountId!]?.name
+                                    : null;
+                                final overdue = r.isOverdue;
+                                final done = r.isDone;
+                                final statusColor = done
+                                    ? AppColors.greenOf(context)
+                                    : (overdue
+                                        ? AppColors.dangerOf(context)
+                                        : AppColors.primaryOf(context));
+                                return DesktopTableRowData(
+                                  cells: [
+                                    Checkbox(
+                                      value: done,
+                                      onChanged: (_) async {
+                                        try {
+                                          await ref
+                                              .read(repoProvider)
+                                              .toggleReminderDone(r);
+                                          bump(ref);
+                                        } catch (e) {
+                                          if (context.mounted) {
+                                            showSnack(context, '$e', error: true);
+                                          }
+                                        }
+                                      },
+                                      activeColor: AppColors.greenOf(context),
+                                    ),
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          r.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w800,
+                                            decoration: done
+                                                ? TextDecoration.lineThrough
+                                                : null,
+                                            color: done
+                                                ? AppColors.text3Of(context)
+                                                : AppColors.textOf(context),
+                                          ),
+                                        ),
+                                        if (r.note.trim().isNotEmpty)
+                                          Text(
+                                            r.note.trim(),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: AppColors.text2Of(context),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    accName != null && accName.trim().isNotEmpty
+                                        ? InkWell(
+                                            onTap: accMap.containsKey(r.accountId)
+                                                ? () => Navigator.of(context).push(
+                                                      MaterialPageRoute(
+                                                        builder: (_) =>
+                                                            AccountDetailScreen(
+                                                          accountId: r.accountId!,
+                                                        ),
+                                                      ),
+                                                    )
+                                                : null,
+                                            child: Text(
+                                              accName,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: AppColors.primaryOf(
+                                                  context,
+                                                ),
+                                              ),
+                                            ),
+                                          )
+                                        : Text(
+                                            'عام',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: AppColors.text3Of(context),
+                                            ),
+                                          ),
+                                    Text(
+                                      Fmt.dateTime(r.dueAt),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: statusColor,
+                                      ),
+                                    ),
+                                    Wrap(
+                                      spacing: 4,
+                                      runSpacing: 4,
+                                      children: [
+                                        DesktopStatusBadge(
+                                          label: done
+                                              ? 'مكتمل'
+                                              : (overdue ? 'مستحق' : 'مجدول'),
+                                          color: statusColor,
+                                        ),
+                                        if (r.repeatRule.isNotEmpty)
+                                          DesktopStatusBadge(
+                                            label: r.repeatLabel,
+                                            color: AppColors.infoOf(context),
+                                          ),
+                                      ],
+                                    ),
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (canEdit)
+                                          IconButton(
+                                            tooltip: 'تعديل',
+                                            icon: const Icon(
+                                              Icons.edit_outlined,
+                                              size: 18,
+                                            ),
+                                            onPressed: () => openReminderForm(
+                                              context,
+                                              ref,
+                                              existing: r,
+                                            ),
+                                          ),
+                                        if (canDelete && r.id != null)
+                                          IconButton(
+                                            tooltip: 'حذف',
+                                            icon: Icon(
+                                              Icons.delete_outline,
+                                              size: 18,
+                                              color: AppColors.dangerOf(context),
+                                            ),
+                                            onPressed: () async {
+                                              final ok = await confirmDialog(
+                                                context,
+                                                title: 'حذف التذكير',
+                                                message:
+                                                    'هل تريد حذف «${r.title}»؟',
+                                                confirmText: 'حذف',
+                                                danger: true,
+                                              );
+                                              if (!ok) return;
+                                              await ref
+                                                  .read(repoProvider)
+                                                  .deleteReminder(r.id!);
+                                              bump(ref);
+                                            },
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                );
+                              }(),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            }
 
             return ListView(
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),

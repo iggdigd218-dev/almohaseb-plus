@@ -937,9 +937,9 @@ class _PosScreenState extends ConsumerState<PosScreen>
     });
 
     return Scaffold(
-      backgroundColor: dark ? null : Colors.white,
+      backgroundColor: Colors.transparent,
       body: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+        padding: const EdgeInsets.fromLTRB(4, 2, 4, 4),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -958,16 +958,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                 children: [
                   Expanded(
                     child: Container(
-                      decoration: BoxDecoration(
-                        color:
-                            dark ? AppColors.surfaceOf(context) : Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: dark
-                              ? AppColors.borderOf(context)
-                              : const Color(0xFFE2E8F0),
-                        ),
-                      ),
+                      decoration: desktopPanelDecoration(context, radius: 14),
                       clipBehavior: Clip.antiAlias,
                       child: _buildPosSaleTab(hideTopSectionsStrip: true),
                     ),
@@ -982,16 +973,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   SizedBox(
                     width: cartPaneWidth,
                     child: Container(
-                      decoration: BoxDecoration(
-                        color:
-                            dark ? AppColors.surfaceOf(context) : Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: dark
-                              ? AppColors.borderOf(context)
-                              : const Color(0xFFE2E8F0),
-                        ),
-                      ),
+                      decoration: desktopPanelDecoration(context, radius: 14),
                       clipBehavior: Clip.antiAlias,
                       child: _buildDesktopInvoicePane(
                         cur,

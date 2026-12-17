@@ -38,7 +38,9 @@ import 'support_chat_screen.dart';
 import 'gemini_assistant_sheet.dart';
 import 'widgets.dart';
 import '../core/cloud_config.dart';
+import '../core/desktop.dart';
 import '../core/platform_info.dart';
+import 'desktop_widgets.dart';
 
 /// الإعدادات — نقل مفاتيح `settings.js` كاملة، مع حفظ صريح بزر واحد.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -1568,20 +1570,37 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   /// (3.70.0) صفحة تبويب: بطاقات مستقلة دائمة الظهور — وإن حجبت
   /// البطاقات حسب نوع الحساب/الدور تظهر حالة فارغة مهذبة.
   Widget _tabPage(List<Widget> children) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 120),
-      children: children.isEmpty
-          ? [
-              const Padding(
-                padding: EdgeInsets.only(top: 48),
-                child: EmptyState(
-                  icon: Icons.tune_rounded,
-                  title: 'لا خيارات متاحة هنا',
-                  message: 'هذا القسم غير متاح لنوع حسابك أو دورك الحالي.',
-                ),
-              ),
-            ]
-          : children,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isDesktop = isDesktopLayout(context);
+        final list = ListView(
+          padding: EdgeInsets.fromLTRB(
+            isDesktop ? 24 : 14,
+            isDesktop ? 18 : 14,
+            isDesktop ? 24 : 14,
+            120,
+          ),
+          children: children.isEmpty
+              ? [
+                  const Padding(
+                    padding: EdgeInsets.only(top: 48),
+                    child: EmptyState(
+                      icon: Icons.tune_rounded,
+                      title: 'لا خيارات متاحة هنا',
+                      message: 'هذا القسم غير متاح لنوع حسابك أو دورك الحالي.',
+                    ),
+                  ),
+                ]
+              : children,
+        );
+        if (!isDesktop) return list;
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 920),
+            child: list,
+          ),
+        );
+      },
     );
   }
 
@@ -2021,6 +2040,165 @@ class _SettingsHome extends ConsumerWidget {
     final curUser = ref.watch(currentUserProvider).valueOrNull;
     final isAdmin = isOwner || curUser == null || curUser.role == UserRole.admin;
     final visibleItems = _items.where((it) => it.$5 != -2 || isAdmin).toList();
+    final isDesktop = isDesktopLayout(context);
+
+    void openItem((String, String, IconData, Color, int) it) {
+      if (it.$5 == -2) {
+        openGeminiAssistantSheet(context, ref);
+        return;
+      }
+      if (it.$5 < 0) {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => const AppearanceScreen(),
+          ),
+        );
+        return;
+      }
+      if (it.$5 >= pages.length) return;
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => Scaffold(
+            appBar: AppBar(
+              title: Text(context.tr(it.$1)),
+              actions: [
+                if (onSave != null)
+                  IconButton(
+                    tooltip: context.tr('حفظ التعديلات'),
+                    icon: const Icon(Icons.save_outlined),
+                    onPressed: saving ? null : onSave,
+                  ),
+              ],
+            ),
+            body: pages[it.$5],
+          ),
+        ),
+      );
+    }
+
+    if (isDesktop) {
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1120),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 36),
+            children: [
+              DesktopPageHeader(
+                icon: Icons.settings_outlined,
+                title: 'الإعدادات والنظام',
+                subtitle: 'تهيئة بيانات المنشأة، الفواتير، المظهر، الأمان، والمزامنة السحابية',
+                actions: [
+                  if (onSave != null)
+                    FilledButton.icon(
+                      onPressed: saving ? null : onSave,
+                      icon: saving
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(Icons.save_outlined, size: 18),
+                      label: Text(
+                        context.tr(saving ? 'جارٍ الحفظ…' : 'حفظ التعديلات'),
+                      ),
+                    ),
+                ],
+              ),
+              const LanguageSelectorCard(),
+              const SizedBox(height: 14),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final cols = constraints.maxWidth >= 680 ? 2 : 1;
+                  final cardW =
+                      (constraints.maxWidth - (12 * (cols - 1))) / cols;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      for (final it in visibleItems)
+                        SizedBox(
+                          width: cardW,
+                          child: Material(
+                            color: AppColors.surfaceOf(context),
+                            borderRadius: BorderRadius.circular(14),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () => openItem(it),
+                              child: Container(
+                                decoration: desktopPanelDecoration(
+                                  context,
+                                  radius: 14,
+                                  color: Colors.transparent,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 16,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 44,
+                                      height: 44,
+                                      decoration: BoxDecoration(
+                                        color: it.$4.withValues(alpha: .12),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Icon(it.$3, size: 22, color: it.$4),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            context.tr(it.$1),
+                                            style: const TextStyle(
+                                              fontSize: 14.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            context.tr(it.$2),
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              height: 1.4,
+                                              color: AppColors.text2Of(context),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Icon(
+                                      Directionality.of(context) ==
+                                              TextDirection.ltr
+                                          ? Icons.chevron_right
+                                          : Icons.chevron_left,
+                                      size: 20,
+                                      color: AppColors.text3Of(context),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 40),
@@ -2037,39 +2215,7 @@ class _SettingsHome extends ConsumerWidget {
               borderRadius: BorderRadius.circular(AppRadius.card),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
-                onTap: () {
-                  if (it.$5 == -2) {
-                    openGeminiAssistantSheet(context, ref);
-                    return;
-                  }
-                  if (it.$5 < 0) {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const AppearanceScreen(),
-                      ),
-                    );
-                    return;
-                  }
-                  if (it.$5 >= pages.length) return;
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => Scaffold(
-                        appBar: AppBar(
-                          title: Text(context.tr(it.$1)),
-                          actions: [
-                            if (onSave != null)
-                              IconButton(
-                                tooltip: context.tr('حفظ التعديلات'),
-                                icon: const Icon(Icons.save_outlined),
-                                onPressed: saving ? null : onSave,
-                              ),
-                          ],
-                        ),
-                        body: pages[it.$5],
-                      ),
-                    ),
-                  );
-                },
+                onTap: () => openItem(it),
                 child: Container(
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(AppRadius.card),
@@ -2152,14 +2298,17 @@ class _Collapsible extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = color ?? AppColors.primaryOf(context);
+    final isDesktop = isDesktopLayout(context);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceOf(context),
-        // (2026-09-24) هوية حديثة: ظل ناعم خفيف بدل الحدود السميكة.
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        boxShadow: AppShadows.card(Theme.of(context).colorScheme),
-      ),
+      decoration: isDesktop
+          ? desktopPanelDecoration(context, radius: 14)
+          : BoxDecoration(
+              color: AppColors.surfaceOf(context),
+              // (2026-09-24) هوية حديثة: ظل ناعم خفيف بدل الحدود السميكة.
+              borderRadius: BorderRadius.circular(AppRadius.card),
+              boxShadow: AppShadows.card(Theme.of(context).colorScheme),
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
