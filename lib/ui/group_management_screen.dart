@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/desktop.dart';
 import '../core/device_names.dart';
 import '../core/l10n.dart';
 import '../core/models.dart';
@@ -23,6 +24,7 @@ import 'cloud_sync_section.dart';
 import 'devices_screen.dart' show DeviceCard, showDevicePermissionsDialog;
 import 'onboarding_screen.dart' show OnboardingScreen;
 import 'trial_ui.dart' show SeatUsageBadge, ensureFeatureUnlocked;
+import 'desktop_widgets.dart';
 import 'widgets.dart';
 import '../core/cloud_config.dart';
 
@@ -126,16 +128,18 @@ class _State extends ConsumerState<GroupManagementScreen> {
           ),
           const SizedBox(width: 4),
         ];
-        return Scaffold(
-          appBar: widget.embedded
-              ? null
-              : AppBar(
-                  title: Text(context.tr('أجهزة وأعضاء المجموعة')),
-                  actions: actionRow,
-                ),
-          body: widget.embedded
-              ? Column(
-                  children: [
+        final isDesktop = isDesktopLayout(context);
+        final bodyContent = widget.embedded
+            ? Column(
+                children: [
+                  if (isDesktop)
+                    DesktopPageHeader(
+                      icon: Icons.hub_outlined,
+                      title: 'أجهزة وأعضاء المجموعة',
+                      subtitle: 'إدارة الأجهزة المقترنة والأدوار والصلاحيات ورموز الدعوة',
+                      actions: actionRow,
+                    )
+                  else
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 14, vertical: 6),
@@ -166,10 +170,25 @@ class _State extends ConsumerState<GroupManagementScreen> {
                         ],
                       ),
                     ),
-                    const Expanded(child: _DevicesTab()),
-                  ],
+                  const Expanded(child: _DevicesTab()),
+                ],
+              )
+            : const _DevicesTab();
+        return Scaffold(
+          appBar: widget.embedded
+              ? null
+              : AppBar(
+                  title: Text(context.tr('أجهزة وأعضاء المجموعة')),
+                  actions: actionRow,
+                ),
+          body: isDesktop
+              ? Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1080),
+                    child: bodyContent,
+                  ),
                 )
-              : const _DevicesTab(),
+              : bodyContent,
         );
       },
     );

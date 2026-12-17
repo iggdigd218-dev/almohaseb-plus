@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/accounting.dart';
+import '../core/desktop.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
+import 'desktop_widgets.dart';
 import 'widgets.dart';
 
 /// العملات وأسعار الصرف والمحوّل — نقل شاشة `currencies.js`.
@@ -26,32 +28,135 @@ class CurrenciesScreen extends ConsumerWidget {
         message: '$e',
       ),
       // (دفعة 58) سحب للأسفل = تحديث فوري للبيانات.
-      data: (list) => RefreshIndicator(
-        onRefresh: () async => bump(ref),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 96),
-          children: [
-            SectionTitle(context.tr('العملات')),
-            for (final c in list)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _CurrencyCard(
-                  currency: c,
-                  isDefault: c.code == defaultCode,
+      data: (list) {
+        if (isDesktopLayout(context)) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DesktopPageHeader(
+                icon: Icons.currency_exchange_outlined,
+                title: 'العملات وأسعار الصرف',
+                subtitle: 'إدارة العملات المعتمدة وتحديث أسعار الصرف والمحوّل الفوري',
+                countLabel: '${list.length} عملة',
+                actions: [
+                  FilledButton.icon(
+                    onPressed: () => _addCurrency(context, ref),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: Text(context.tr('إضافة عملة')),
+                  ),
+                ],
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (constraints.maxWidth >= 780) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 6,
+                            child: RefreshIndicator(
+                              onRefresh: () async => bump(ref),
+                              child: ListView(
+                                padding: const EdgeInsets.only(bottom: 24),
+                                children: [
+                                  for (final c in list)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 10),
+                                      child: _CurrencyCard(
+                                        currency: c,
+                                        isDefault: c.code == defaultCode,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          SizedBox(
+                            width: 360,
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.only(bottom: 24),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  SectionTitle(
+                                    context.tr(
+                                      '🔄 تحويل العملات',
+                                      '🔄 Currency Converter',
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  _Converter(
+                                    currencies: list,
+                                    baseCode: defaultCode,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+                    return RefreshIndicator(
+                      onRefresh: () async => bump(ref),
+                      child: ListView(
+                        padding: const EdgeInsets.only(bottom: 24),
+                        children: [
+                          for (final c in list)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: _CurrencyCard(
+                                currency: c,
+                                isDefault: c.code == defaultCode,
+                              ),
+                            ),
+                          const SizedBox(height: 12),
+                          SectionTitle(
+                            context.tr(
+                              '🔄 تحويل العملات',
+                              '🔄 Currency Converter',
+                            ),
+                          ),
+                          _Converter(currencies: list, baseCode: defaultCode),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: () => _addCurrency(context, ref),
-              icon: const Icon(Icons.add),
-              label: Text(context.tr('إضافة عملة')),
-            ),
-            const SizedBox(height: 22),
-            SectionTitle(context.tr('🔄 تحويل العملات', '🔄 Currency Converter')),
-            _Converter(currencies: list, baseCode: defaultCode),
-          ],
-        ),
-      ),
+            ],
+          );
+        }
+        return RefreshIndicator(
+          onRefresh: () async => bump(ref),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 96),
+            children: [
+              SectionTitle(context.tr('العملات')),
+              for (final c in list)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _CurrencyCard(
+                    currency: c,
+                    isDefault: c.code == defaultCode,
+                  ),
+                ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () => _addCurrency(context, ref),
+                icon: const Icon(Icons.add),
+                label: Text(context.tr('إضافة عملة')),
+              ),
+              const SizedBox(height: 22),
+              SectionTitle(
+                context.tr('🔄 تحويل العملات', '🔄 Currency Converter'),
+              ),
+              _Converter(currencies: list, baseCode: defaultCode),
+            ],
+          ),
+        );
+      },
     );
   }
 

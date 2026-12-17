@@ -7,12 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../core/chat_media.dart';
+import '../core/desktop.dart';
 import '../core/format.dart';
 import '../core/keep_alive_service.dart';
 import '../core/models.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
+import 'desktop_widgets.dart';
 import 'group_chat_screen.dart';
 import 'widgets.dart';
 
@@ -68,9 +70,15 @@ class ChatScreen extends ConsumerWidget {
 
     // أعضاء الفريق (بلا جهازنا وبلا الموقوفين) — قائمة المحادثات الفردية.
     final members = peers.where((p) => !p.isSelf && !p.suspended).toList();
+    final isDesktop = isDesktopLayout(context);
 
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
+    final list = ListView.separated(
+      padding: EdgeInsets.fromLTRB(
+        isDesktop ? 0 : 14,
+        isDesktop ? 4 : 12,
+        isDesktop ? 0 : 14,
+        isDesktop ? 24 : 96,
+      ),
       itemCount: members.length + 2,
       separatorBuilder: (_, __) => const SizedBox(height: 8),
       itemBuilder: (context, i) {
@@ -123,6 +131,24 @@ class ChatScreen extends ConsumerWidget {
           ),
         );
       },
+    );
+    if (!isDesktop) return list;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 960),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DesktopPageHeader(
+              icon: Icons.forum_outlined,
+              title: 'محادثات فريق العمل',
+              subtitle: 'تواصل فوري ومباشر مع أعضاء المجموعة والأجهزة المقترنة',
+              countLabel: '$online/${peers.length} متصل',
+            ),
+            Expanded(child: list),
+          ],
+        ),
+      ),
     );
   }
 }

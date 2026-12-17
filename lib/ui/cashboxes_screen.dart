@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/accounting.dart';
+import '../core/desktop.dart';
 import '../core/format.dart';
 import '../core/models.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
 import '../data/repository.dart' show RepoErpExtension;
+import 'desktop_widgets.dart';
 import 'widgets.dart';
 
 /// شاشة الصناديق والخزائن والمصروفات التشغيلية (Phase 1 ERP).
@@ -20,7 +22,14 @@ class CashboxesScreen extends ConsumerStatefulWidget {
 
 class _CashboxesScreenState extends ConsumerState<CashboxesScreen>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 2, vsync: this);
+  late TabController _tabs;
+  int _desktopTab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 2, vsync: this);
+  }
 
   @override
   void dispose() {
@@ -30,8 +39,60 @@ class _CashboxesScreenState extends ConsumerState<CashboxesScreen>
 
   @override
   Widget build(BuildContext context) {
-    final canManage = ref.watch(totalsScopeContextProvider).valueOrNull?.isManagerScope ??
-        false;
+    final canManage =
+        ref.watch(totalsScopeContextProvider).valueOrNull?.isManagerScope ??
+            false;
+    final isDesktop = isDesktopLayout(context);
+
+    if (isDesktop) {
+      return Column(
+        children: [
+          DesktopPageHeader(
+            icon: Icons.account_balance_wallet_rounded,
+            title: 'الصناديق والخزائن والمصروفات',
+            subtitle: 'إدارة السيولة النقدية والحسابات البنكية والمصروفات التشغيلية',
+            actions: [
+              SegmentedButton<int>(
+                showSelectedIcon: false,
+                style: ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: WidgetStatePropertyAll(
+                    TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textOf(context),
+                    ),
+                  ),
+                ),
+                segments: const [
+                  ButtonSegment(
+                    value: 0,
+                    icon: Icon(Icons.account_balance_wallet_outlined, size: 16),
+                    label: Text('الصناديق والخزائن'),
+                  ),
+                  ButtonSegment(
+                    value: 1,
+                    icon: Icon(Icons.receipt_long_outlined, size: 16),
+                    label: Text('المصروفات التشغيلية'),
+                  ),
+                ],
+                selected: {_desktopTab},
+                onSelectionChanged: (s) {
+                  if (s.isNotEmpty) setState(() => _desktopTab = s.first);
+                },
+              ),
+            ],
+          ),
+          Expanded(
+            child: _desktopTab == 0
+                ? _CashboxesTab(canManageMain: canManage)
+                : const _OperatingExpensesTab(),
+          ),
+        ],
+      );
+    }
+
     return Column(
       children: [
         Container(
@@ -78,6 +139,7 @@ class _CashboxesTab extends ConsumerWidget {
     final curByCode = {
       for (final c in currencies) c.code.trim().toUpperCase(): c,
     };
+    final isDesktop = isDesktopLayout(context);
 
     return asyncList.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -87,6 +149,307 @@ class _CashboxesTab extends ConsumerWidget {
         message: '$e',
       ),
       data: (list) {
+        if (isDesktop) {
+          final defCur =
+              currencies.isNotEmpty ? currencies.first : kDefaultCurrencies.first;
+          final totalBal = list
+              .where((c) =>
+                  c.currency.trim().toUpperCase() ==
+                  defCur.code.trim().toUpperCase())
+              .fold<double>(0, (s, c) => s + c.currentBalance);
+          final bankCount =
+              list.where((c) => c.kind == CashboxKind.bank).length;
+
+          return Column(
+            children: [
+              DesktopToolbar(
+                actions: [
+                  if (list.length >= 2)
+                    OutlinedButton.icon(
+                      onPressed: () => _openTransferDialog(
+                        context,
+                        ref,
+                        cashboxes: list,
+                      ),
+                      icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                      label: const Text('تحويل بين الصناديق'),
+                    ),
+                  FilledButton.icon(
+                    onPressed: () => _openCashboxDialog(
+                      context,
+                      ref,
+                      currencies: currencies,
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('صندوق جديد'),
+                  ),
+                ],
+                filters: [
+                  DesktopStatusBadge(
+                    label: '${list.length} صندوق وخزينة',
+                    color: AppColors.primaryOf(context),
+                    icon: Icons.account_balance_wallet_outlined,
+                  ),
+                  if (bankCount > 0)
+                    DesktopStatusBadge(
+                      label: '$bankCount حساب بنكي',
+                      color: AppColors.violetOf(context),
+                      icon: Icons.credit_card_rounded,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              if (list.isNotEmpty) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: DesktopHeroStatCard(
+                        title: 'إجمالي رصيد العملة الأساسية (${defCur.name})',
+                        value:
+                            '${Fmt.money(totalBal, defCur.decimal)} ${defCur.symbol}',
+                        icon: Icons.account_balance_rounded,
+                        color: totalBal >= 0
+                            ? AppColors.greenOf(context)
+                            : AppColors.dangerOf(context),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: DesktopHeroStatCard(
+                        title: 'عدد الصناديق النشطة',
+                        value: '${list.length}',
+                        caption: 'درج / خزينة / حساب بنكي',
+                        icon: Icons.point_of_sale_rounded,
+                        color: AppColors.primaryOf(context),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ],
+              Expanded(
+                child: list.isEmpty
+                    ? const EmptyState(
+                        icon: Icons.account_balance_wallet_outlined,
+                        title: 'لا توجد صناديق متاحة',
+                        message:
+                            'أضف درج كاشير أو خزينة لمتابعة السيولة النقدية.',
+                      )
+                    : DesktopDataTable(
+                        shrinkWrap: false,
+                        rowMinHeight: 54,
+                        columns: const [
+                          DesktopTableColumn(
+                            label: 'الصندوق / الخزينة',
+                            minWidth: 190,
+                            flex: 2,
+                          ),
+                          DesktopTableColumn(
+                            label: 'النوع',
+                            minWidth: 105,
+                            flex: 1,
+                          ),
+                          DesktopTableColumn(
+                            label: 'العملة',
+                            minWidth: 80,
+                            flex: 1,
+                            alignment: AlignmentDirectional.center,
+                          ),
+                          DesktopTableColumn(
+                            label: 'الرصيد الحالي',
+                            minWidth: 130,
+                            flex: 1,
+                            alignment: AlignmentDirectional.centerEnd,
+                          ),
+                          DesktopTableColumn(
+                            label: 'إجراءات سريعة',
+                            minWidth: 220,
+                            flex: 2,
+                            alignment: AlignmentDirectional.centerEnd,
+                          ),
+                        ],
+                        rows: [
+                          for (final cb in list)
+                            () {
+                              final cDef = curByCode[
+                                  cb.currency.trim().toUpperCase()];
+                              final dec = cDef?.decimal ?? 0;
+                              final sym = cDef?.symbol ?? cb.currency;
+                              final pos = cb.currentBalance >= 0;
+                              final canEdit = canManageMain || !cb.isMain;
+                              final tone = cb.isMain
+                                  ? AppColors.primaryOf(context)
+                                  : (cb.kind == CashboxKind.bank
+                                      ? AppColors.violetOf(context)
+                                      : AppColors.greenOf(context));
+                              return DesktopTableRowData(
+                                onTap: () => _openMovesSheet(context, ref, cb),
+                                cells: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        width: 34,
+                                        height: 34,
+                                        decoration: BoxDecoration(
+                                          color: tone.withValues(alpha: 0.12),
+                                          borderRadius:
+                                              BorderRadius.circular(9),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Icon(
+                                          cb.isMain
+                                              ? Icons.account_balance_rounded
+                                              : (cb.kind == CashboxKind.bank
+                                                  ? Icons.credit_card_rounded
+                                                  : Icons
+                                                      .point_of_sale_rounded),
+                                          size: 18,
+                                          color: tone,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                cb.name,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                    fontSize: 13.5,
+                                                    fontWeight: FontWeight.w800),
+                                              ),
+                                            ),
+                                            if (cb.isMain) ...[
+                                              const SizedBox(width: 6),
+                                              DesktopStatusBadge(
+                                                label: 'رئيسي',
+                                                color:
+                                                    AppColors.primaryOf(context),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Text(
+                                    cb.kind.label,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: AppColors.text2Of(context),
+                                    ),
+                                  ),
+                                  DesktopStatusBadge(
+                                    label: cb.currency,
+                                    color: tone,
+                                  ),
+                                  Text(
+                                    '${Fmt.money(cb.currentBalance, dec)} $sym',
+                                    style: desktopTabularStyle(
+                                      context,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w900,
+                                      color: pos
+                                          ? AppColors.greenOf(context)
+                                          : AppColors.dangerOf(context),
+                                    ),
+                                  ),
+                                  Wrap(
+                                    spacing: 4,
+                                    alignment: WrapAlignment.end,
+                                    children: [
+                                      TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          foregroundColor:
+                                              AppColors.greenOf(context),
+                                        ),
+                                        onPressed: () => _openManualMoveDialog(
+                                            context, ref, cb,
+                                            direction: 'in'),
+                                        icon: const Icon(
+                                            Icons.arrow_downward_rounded,
+                                            size: 15),
+                                        label: const Text('إيداع',
+                                            style: TextStyle(fontSize: 11.5)),
+                                      ),
+                                      TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          foregroundColor:
+                                              AppColors.dangerOf(context),
+                                        ),
+                                        onPressed: () => _openManualMoveDialog(
+                                            context, ref, cb,
+                                            direction: 'out'),
+                                        icon: const Icon(
+                                            Icons.arrow_upward_rounded,
+                                            size: 15),
+                                        label: const Text('سحب',
+                                            style: TextStyle(fontSize: 11.5)),
+                                      ),
+                                      if (canEdit)
+                                        IconButton(
+                                          tooltip: 'تعديل',
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: () => _openCashboxDialog(
+                                            context,
+                                            ref,
+                                            existing: cb,
+                                            currencies: currencies,
+                                          ),
+                                          icon: const Icon(Icons.edit_outlined,
+                                              size: 17),
+                                        ),
+                                      if (!cb.isMain && canEdit)
+                                        IconButton(
+                                          tooltip: 'حذف',
+                                          visualDensity: VisualDensity.compact,
+                                          onPressed: () async {
+                                            final ok = await confirmDialog(
+                                              context,
+                                              title: 'حذف الصندوق',
+                                              message:
+                                                  'هل تريد حذف «${cb.name}»؟ لن تُحذف القيود المالية السابقة.',
+                                              confirmText: 'حذف',
+                                              danger: true,
+                                            );
+                                            if (!ok) return;
+                                            try {
+                                              await ref
+                                                  .read(repoProvider)
+                                                  .deleteCashbox(cb.id!);
+                                              bump(ref);
+                                              if (context.mounted) {
+                                                showSnack(
+                                                    context, 'تم حذف الصندوق');
+                                              }
+                                            } catch (e) {
+                                              if (context.mounted) {
+                                                showSnack(context, '$e',
+                                                    error: true);
+                                              }
+                                            }
+                                          },
+                                          icon: Icon(Icons.delete_outline,
+                                              size: 17,
+                                              color:
+                                                  AppColors.dangerOf(context)),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              );
+                            }(),
+                        ],
+                      ),
+              ),
+            ],
+          );
+        }
+
         return ListView(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
           children: [
@@ -361,6 +724,293 @@ class _OperatingExpensesTab extends ConsumerWidget {
     final currencies =
         ref.watch(currenciesProvider).valueOrNull ?? kDefaultCurrencies;
     final defCur = currencies.isNotEmpty ? currencies.first : kDefaultCurrencies.first;
+    final isDesktop = isDesktopLayout(context);
+
+    if (isDesktop) {
+      return Column(
+        children: [
+          DesktopToolbar(
+            actions: [
+              OutlinedButton.icon(
+                onPressed: () => _openExpenseCategoryDialog(context, ref),
+                icon: const Icon(Icons.category_outlined, size: 17),
+                label: const Text('بند مصروف جديد'),
+              ),
+              FilledButton.icon(
+                onPressed: () => _openQuickExpenseDialog(
+                  context,
+                  ref,
+                  currencies: currencies,
+                ),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('تسجيل مصروف تشغيلي'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  flex: 5,
+                  child: DesktopPanel(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.analytics_outlined,
+                                size: 18, color: AppColors.primaryOf(context)),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'ملخص مصروفات الشهر الحالي',
+                              style: TextStyle(
+                                  fontSize: 14, fontWeight: FontWeight.w900),
+                            ),
+                          ],
+                        ),
+                        const Divider(height: 18),
+                        Expanded(
+                          child: breakdownAsync.when(
+                            loading: () => const Center(
+                                child: CircularProgressIndicator()),
+                            error: (e, _) => Text('تعذّر التحميل: $e'),
+                            data: (rows) {
+                              if (rows.isEmpty) {
+                                return const Center(
+                                  child: EmptyState(
+                                    icon: Icons.receipt_long_outlined,
+                                    title: 'لا توجد مصروفات هذا الشهر',
+                                    message:
+                                        'اضغط «تسجيل مصروف تشغيلي» لتسجيل مصروف جديد.',
+                                  ),
+                                );
+                              }
+                              final totalAll = rows.fold<double>(
+                                  0, (s, r) => s + r.total);
+                              return ListView(
+                                children: [
+                                  DesktopHeroStatCard(
+                                    title: 'إجمالي مصروفات الشهر',
+                                    value:
+                                        '${Fmt.money(totalAll, defCur.decimal)} ${defCur.symbol}',
+                                    icon: Icons.payments_outlined,
+                                    color: AppColors.dangerOf(context),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  for (final item in rows) ...[
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 12),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  '${item.label} (${item.count})',
+                                                  style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w700),
+                                                ),
+                                              ),
+                                              Text(
+                                                '${Fmt.money(item.total, defCur.decimal)} ${defCur.symbol}',
+                                                style: desktopTabularStyle(
+                                                  context,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          if ((item.category?.monthlyBudget ??
+                                                  0) >
+                                              0) ...[
+                                            const SizedBox(height: 5),
+                                            LinearProgressIndicator(
+                                              value: (item.total /
+                                                      item.category!
+                                                          .monthlyBudget)
+                                                  .clamp(0.0, 1.0),
+                                              minHeight: 7,
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                              color: item.total >
+                                                      item.category!
+                                                          .monthlyBudget
+                                                  ? AppColors.dangerOf(context)
+                                                  : AppColors.primaryOf(context),
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              'الميزانية الشهرية: ${Fmt.money(item.category!.monthlyBudget, defCur.decimal)} ${defCur.symbol}',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color:
+                                                    AppColors.text3Of(context),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 6,
+                  child: catsAsync.when(
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (e, _) => EmptyState(
+                      icon: Icons.error_outline,
+                      title: 'تعذّر التحميل',
+                      message: '$e',
+                    ),
+                    data: (cats) {
+                      if (cats.isEmpty) {
+                        return const DesktopPanel(
+                          child: Center(
+                            child: EmptyState(
+                              icon: Icons.category_outlined,
+                              title: 'لا توجد بنود مصروفات',
+                            ),
+                          ),
+                        );
+                      }
+                      return DesktopDataTable(
+                        shrinkWrap: false,
+                        headerBar: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 10),
+                          child: Row(
+                            children: [
+                              Icon(Icons.category_outlined,
+                                  size: 17, color: AppColors.primaryOf(context)),
+                              const SizedBox(width: 8),
+                              Text(
+                                'بنود المصروفات المعتمدة (${cats.length})',
+                                style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w800),
+                              ),
+                            ],
+                          ),
+                        ),
+                        columns: const [
+                          DesktopTableColumn(
+                            label: 'البند',
+                            minWidth: 160,
+                            flex: 2,
+                          ),
+                          DesktopTableColumn(
+                            label: 'الميزانية الشهرية',
+                            minWidth: 120,
+                            flex: 1,
+                            alignment: AlignmentDirectional.centerEnd,
+                          ),
+                          DesktopTableColumn(
+                            label: 'إجراءات',
+                            minWidth: 90,
+                            flex: 1,
+                            alignment: AlignmentDirectional.centerEnd,
+                          ),
+                        ],
+                        rows: [
+                          for (final cat in cats)
+                            DesktopTableRowData(
+                              cells: [
+                                Text(
+                                  cat.name,
+                                  style: const TextStyle(
+                                      fontSize: 13, fontWeight: FontWeight.w800),
+                                ),
+                                Text(
+                                  cat.monthlyBudget > 0
+                                      ? '${Fmt.money(cat.monthlyBudget, defCur.decimal)} ${defCur.symbol}'
+                                      : 'غير محدد',
+                                  style: desktopTabularStyle(
+                                    context,
+                                    fontSize: 12.5,
+                                    color: cat.monthlyBudget > 0
+                                        ? AppColors.textOf(context)
+                                        : AppColors.text3Of(context),
+                                  ),
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'تعديل',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(Icons.edit_outlined,
+                                          size: 17),
+                                      onPressed: () =>
+                                          _openExpenseCategoryDialog(
+                                        context,
+                                        ref,
+                                        existing: cat,
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'حذف',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: Icon(
+                                        Icons.delete_outline,
+                                        size: 17,
+                                        color: AppColors.dangerOf(context),
+                                      ),
+                                      onPressed: () async {
+                                        final ok = await confirmDialog(
+                                          context,
+                                          title: 'حذف البند',
+                                          message: 'حذف بند «${cat.name}»؟',
+                                          confirmText: 'حذف',
+                                          danger: true,
+                                        );
+                                        if (!ok) return;
+                                        try {
+                                          await ref
+                                              .read(repoProvider)
+                                              .deleteExpenseCategory(cat.id!);
+                                          bump(ref);
+                                        } catch (e) {
+                                          if (context.mounted) {
+                                            showSnack(context, '$e',
+                                                error: true);
+                                          }
+                                        }
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),

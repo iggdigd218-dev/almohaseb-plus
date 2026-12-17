@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/accounting.dart';
+import '../core/desktop.dart';
 import '../core/format.dart';
 import '../core/models.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
 import '../data/repository.dart' show RepoErpExtension;
+import 'desktop_widgets.dart';
 import 'widgets.dart';
 
 /// شاشة شؤون الموظفين والرواتب والسلف (Phase 3 ERP).
@@ -32,6 +34,7 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
     };
     final defCur =
         currencies.isNotEmpty ? currencies.first : kDefaultCurrencies.first;
+    final isDesktop = isDesktopLayout(context);
 
     return asyncEmps.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -55,6 +58,295 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
               .toLowerCase()
               .contains(q);
         }).toList();
+
+        if (isDesktop) {
+          return Column(
+            children: [
+              DesktopPageHeader(
+                icon: Icons.badge_rounded,
+                title: 'الموظفون والرواتب والسلف',
+                subtitle: 'إدارة بيانات الكادر، الرواتب الشهرية، السلف، والخصومات',
+                countLabel: '${activeList.length} نشط',
+                actions: [
+                  FilledButton.icon(
+                    onPressed: () => _openEmployeeDialog(
+                      context,
+                      ref,
+                      currencies: currencies,
+                    ),
+                    icon: const Icon(Icons.person_add_outlined, size: 18),
+                    label: const Text('إضافة موظف جديد'),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: DesktopHeroStatCard(
+                      title: 'الموظفون النشطون',
+                      value: '${activeList.length}',
+                      caption: 'من إجمالي ${all.length} موظف',
+                      icon: Icons.badge_outlined,
+                      color: AppColors.primaryOf(context),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: DesktopHeroStatCard(
+                      title: 'إجمالي الرواتب الشهرية',
+                      value:
+                          '${Fmt.money(totalPayroll, defCur.decimal)} ${defCur.symbol}',
+                      icon: Icons.payments_outlined,
+                      color: AppColors.greenOf(context),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: DesktopHeroStatCard(
+                      title: 'السلف القائمة المستحقة',
+                      value:
+                          '${Fmt.money(totalAdvances, defCur.decimal)} ${defCur.symbol}',
+                      icon: Icons.request_quote_outlined,
+                      color: AppColors.accentOf(context),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              DesktopToolbar(
+                searchField: SizedBox(
+                  height: 38,
+                  child: TextField(
+                    style: TextStyle(
+                        fontSize: 13, color: AppColors.textOf(context)),
+                    decoration: const InputDecoration(
+                      hintText: 'بحث عن موظف بالاسم أو الوظيفة أو القسم…',
+                      prefixIcon: Icon(Icons.search_rounded, size: 18),
+                      isDense: true,
+                    ),
+                    onChanged: (v) => setState(() => _query = v),
+                  ),
+                ),
+                filters: [
+                  FilterChip(
+                    selected: _showInactive,
+                    label: const Text('إظهار غير النشطين',
+                        style: TextStyle(fontSize: 12)),
+                    onSelected: (v) => setState(() => _showInactive = v),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: filtered.isEmpty
+                    ? const EmptyState(
+                        icon: Icons.people_outline_rounded,
+                        title: 'لا يوجد موظفون',
+                        message:
+                            'أضف موظفي المنشأة لإدارة الرواتب والسلف والمكافآت.',
+                      )
+                    : DesktopDataTable(
+                        shrinkWrap: false,
+                        rowMinHeight: 54,
+                        columns: const [
+                          DesktopTableColumn(
+                            label: 'الموظف',
+                            minWidth: 170,
+                            flex: 2,
+                          ),
+                          DesktopTableColumn(
+                            label: 'الوظيفة والقسم',
+                            minWidth: 150,
+                            flex: 2,
+                          ),
+                          DesktopTableColumn(
+                            label: 'الراتب الأساسي',
+                            minWidth: 115,
+                            flex: 1,
+                            alignment: AlignmentDirectional.centerEnd,
+                          ),
+                          DesktopTableColumn(
+                            label: 'السلف القائمة',
+                            minWidth: 115,
+                            flex: 1,
+                            alignment: AlignmentDirectional.centerEnd,
+                          ),
+                          DesktopTableColumn(
+                            label: 'الحالة',
+                            minWidth: 85,
+                            flex: 1,
+                            alignment: AlignmentDirectional.center,
+                          ),
+                          DesktopTableColumn(
+                            label: 'إجراءات',
+                            minWidth: 230,
+                            flex: 2,
+                            alignment: AlignmentDirectional.centerEnd,
+                          ),
+                        ],
+                        rows: [
+                          for (final emp in filtered)
+                            () {
+                              final cDef = curByCode[
+                                      emp.currency.trim().toUpperCase()] ??
+                                  defCur;
+                              final dec = cDef.decimal;
+                              final sym = cDef.symbol;
+                              return DesktopTableRowData(
+                                onTap: () => _openLedgerSheet(
+                                    context, ref, emp, curByCode),
+                                cells: [
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        emp.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w800),
+                                      ),
+                                      if (emp.phone.isNotEmpty)
+                                        Text(
+                                          emp.phone,
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              color:
+                                                  AppColors.text3Of(context)),
+                                        ),
+                                    ],
+                                  ),
+                                  Text(
+                                    [
+                                      if (emp.jobTitle.isNotEmpty) emp.jobTitle,
+                                      if (emp.department.isNotEmpty)
+                                        emp.department,
+                                    ].join(' • ').isEmpty
+                                        ? '—'
+                                        : [
+                                            if (emp.jobTitle.isNotEmpty)
+                                              emp.jobTitle,
+                                            if (emp.department.isNotEmpty)
+                                              emp.department,
+                                          ].join(' • '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.text2Of(context)),
+                                  ),
+                                  Text(
+                                    '${Fmt.money(emp.baseSalary, dec)} $sym',
+                                    style: desktopTabularStyle(context,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w900,
+                                        color: AppColors.greenOf(context)),
+                                  ),
+                                  Text(
+                                    emp.outstandingAdvances > 0
+                                        ? '${Fmt.money(emp.outstandingAdvances, dec)} $sym'
+                                        : '0',
+                                    style: desktopTabularStyle(
+                                      context,
+                                      fontSize: 12.5,
+                                      color: emp.outstandingAdvances > 0
+                                          ? AppColors.accentOf(context)
+                                          : AppColors.text3Of(context),
+                                    ),
+                                  ),
+                                  DesktopStatusBadge(
+                                    label: emp.active ? 'نشط' : 'غير نشط',
+                                    color: emp.active
+                                        ? AppColors.greenOf(context)
+                                        : AppColors.text3Of(context),
+                                  ),
+                                  Wrap(
+                                    spacing: 4,
+                                    alignment: WrapAlignment.end,
+                                    children: [
+                                      TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          foregroundColor:
+                                              AppColors.greenOf(context),
+                                        ),
+                                        onPressed: () => _openPaySalaryDialog(
+                                            context, ref, emp, curByCode),
+                                        icon: const Icon(
+                                            Icons.payments_outlined,
+                                            size: 15),
+                                        label: const Text('صرف راتب',
+                                            style: TextStyle(fontSize: 11.5)),
+                                      ),
+                                      TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          foregroundColor:
+                                              AppColors.accentOf(context),
+                                        ),
+                                        onPressed: () => _openLedgerEntryDialog(
+                                            context, ref, emp, curByCode),
+                                        icon: const Icon(
+                                            Icons.request_quote_outlined,
+                                            size: 15),
+                                        label: const Text('سلفة/خصم',
+                                            style: TextStyle(fontSize: 11.5)),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'تعديل',
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(Icons.edit_outlined,
+                                            size: 17),
+                                        onPressed: () => _openEmployeeDialog(
+                                          context,
+                                          ref,
+                                          existing: emp,
+                                          currencies: currencies,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'حذف',
+                                        visualDensity: VisualDensity.compact,
+                                        icon: Icon(Icons.delete_outline,
+                                            size: 17,
+                                            color: AppColors.dangerOf(context)),
+                                        onPressed: () async {
+                                          final ok = await confirmDialog(
+                                            context,
+                                            title: 'حذف الموظف',
+                                            message:
+                                                'هل تريد حذف «${emp.name}»؟ ستبقى الحركات المالية التاريخية محفوظة.',
+                                            confirmText: 'حذف',
+                                            danger: true,
+                                          );
+                                          if (!ok) return;
+                                          try {
+                                            await ref
+                                                .read(repoProvider)
+                                                .deleteEmployee(emp.id!);
+                                            bump(ref);
+                                          } catch (e) {
+                                            if (context.mounted) {
+                                              showSnack(context, '$e',
+                                                  error: true);
+                                            }
+                                          }
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              );
+                            }(),
+                        ],
+                      ),
+              ),
+            ],
+          );
+        }
 
         return ListView(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),

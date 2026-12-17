@@ -42,6 +42,7 @@ import 'dart:async';
 
 import 'reports_screen.dart';
 import 'settings_screen.dart';
+import 'support_chat_screen.dart';
 import 'trash_screen.dart';
 import 'transactions_screen.dart';
 import 'tx_form.dart';
@@ -127,6 +128,8 @@ const AppScreen kDefaultInitialHomeScreen = AppScreen.accounts;
 class _HomeShellState extends ConsumerState<HomeShell>
     with WidgetsBindingObserver {
   AppScreen _screen = kDefaultInitialHomeScreen;
+  bool _sidebarCollapsed = false;
+  final TextEditingController _desktopSearchCtrl = TextEditingController();
 
   // (المتطلب 7-أ) قسم «العملاء» (AppScreen.accounts) هو التبويب الافتراضي عند التشغيل.
 
@@ -323,15 +326,6 @@ class _HomeShellState extends ConsumerState<HomeShell>
     if (Platform.environment.containsKey('FLUTTER_TEST')) return;
 
     final isDesktopPlatform = Platform.isWindows;
-    if (isDesktopPlatform) {
-      ref.read(navAppModeProvider.notifier).setMode(NavAppMode.pos);
-      if (mounted) setState(() => _screen = AppScreen.pos);
-      // استدعاء فوري للأقسام والأصناف
-      ref.read(itemsProvider);
-      ref.read(itemCategoriesProvider);
-      ref.read(sectionsProvider);
-      return;
-    }
 
     try {
       final repo = ref.read(repoProvider);
@@ -354,6 +348,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
           (isRestaurant && !accountingMode)) {
         ref.read(navAppModeProvider.notifier).setMode(NavAppMode.pos);
         if (mounted) setState(() => _screen = AppScreen.pos);
+        ref.read(itemsProvider);
+        ref.read(itemCategoriesProvider);
+        ref.read(sectionsProvider);
+      } else if (isDesktopPlatform) {
+        ref.read(navAppModeProvider.notifier).setMode(NavAppMode.ledger);
+        if (mounted) setState(() => _screen = AppScreen.dashboard);
         ref.read(itemsProvider);
         ref.read(itemCategoriesProvider);
         ref.read(sectionsProvider);
@@ -1330,6 +1330,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _desktopSearchCtrl.dispose();
     _syncTimer?.cancel();
     _dailyShiftScheduleTimer?.cancel();
     _adminAlertRetryTimer?.cancel();
@@ -1912,9 +1913,36 @@ class _HomeShellState extends ConsumerState<HomeShell>
     }
   }
 
-  /// الشريط العلوي الأفقي الكامل لسطح المكتب (يمتد عبر جميع الشاشات من اليمين إلى اليسار):
-  /// يظهر في جميع شاشات الكمبيوتر بما فيها نقطة البيع بدلاً من الشريط والقائمة الجانبية للجوال.
-  Widget _desktopTopBar(BuildContext context) {
+  /// تطبيق البحث السريع من الشريط العلوي لسطح المكتب على الشاشة النشطة أو الحسابات.
+  void _runDesktopGlobalSearch(String raw) {
+    final q = raw.trim();
+    if (_screen == AppScreen.inventory) {
+      ref.read(itemQueryProvider.notifier).state = q;
+      return;
+    }
+    if (_screen == AppScreen.transactions) {
+      ref.read(txFilterProvider.notifier).state =
+          ref.read(txFilterProvider).copyWith(query: q);
+      return;
+    }
+    if (_screen == AppScreen.vouchers) {
+      ref.read(voucherFilterProvider.notifier).state =
+          ref.read(voucherFilterProvider).copyWith(query: q);
+      return;
+    }
+    if (_screen == AppScreen.accounts || _screen == AppScreen.suppliers) {
+      ref.read(accountFilterProvider.notifier).state =
+          ref.read(accountFilterProvider).copyWith(query: q);
+      return;
+    }
+    if (q.isEmpty) return;
+    ref.read(accountFilterProvider.notifier).state =
+        ref.read(accountFilterProvider).copyWith(query: q);
+    _go(AppScreen.accounts);
+  }
+
+  /// الشريط الجانبي الثابت لسطح المكتب (يمين الشاشة في RTL، مستلهم من الأنظمة المحاسبية العالمية بدون NavigationRail).
+  Widget _desktopSidebar(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primary = AppColors.primaryOf(context);
     final isRestaurant = ref.watch(isRestaurantActivityProvider);
@@ -1957,28 +1985,51 @@ class _HomeShellState extends ConsumerState<HomeShell>
       isRestaurant: isRestaurant,
       accountingMode: accountingMode,
     );
-    final systemMenuScreens = DrawerItems.systemMenuScreens(
-      allowed: allowed,
-      allowGroup: allowGroupInMenu,
-    );
     final availableSet = <AppScreen>{
       if (!simpleRestaurant && me?.role != UserRole.cashier) AppScreen.dashboard,
-      ...DrawerItems.drawerBodyScreens(allowed),
+      ...allowed,
       if (!standalone) AppScreen.syncOps,
     };
 
     const primaryOrder = <AppScreen>[
-      AppScreen.pos,
       AppScreen.dashboard,
       AppScreen.accounts,
-      AppScreen.transactions,
+      AppScreen.pos,
       AppScreen.inventory,
+      AppScreen.transactions,
       AppScreen.purchases,
+      AppScreen.suppliers,
+      AppScreen.vouchers,
+      AppScreen.cashboxes,
+      AppScreen.warehouses,
+      AppScreen.employees,
       AppScreen.reports,
     ];
-    final topTabs = primaryOrder.where(availableSet.contains).toList();
-    final overflowTabs = availableSet
-        .where((s) => !topTabs.contains(s))
+    const secondaryOrder = <AppScreen>[
+      AppScreen.reminders,
+      AppScreen.currencies,
+      AppScreen.chat,
+      AppScreen.group,
+      AppScreen.syncOps,
+      AppScreen.backup,
+      AppScreen.activity,
+      AppScreen.trash,
+      AppScreen.settings,
+    ];
+
+    final primaryItems = primaryOrder
+        .where(
+          (s) =>
+              availableSet.contains(s) &&
+              !(s == AppScreen.group && !allowGroupInMenu),
+        )
+        .toList();
+    final secondaryItems = secondaryOrder
+        .where(
+          (s) =>
+              availableSet.contains(s) &&
+              !(s == AppScreen.group && !allowGroupInMenu),
+        )
         .toList();
 
     final hasOrgIcon = (st['org.icon.b64'] ?? '').trim().isNotEmpty;
@@ -1991,25 +2042,456 @@ class _HomeShellState extends ConsumerState<HomeShell>
         : (devName != null && devName.isNotEmpty ? devName : 'المحاسب بلاس');
     final isIndividual = (st['account.type'] ?? '') == 'individual';
     final canSwitchWorkspaces = googleLinked && !isIndividual;
-    final canAddTx = me == null || me.can('add_tx');
-    final canToggleAccounting =
-        wsMode == 'standalone' || isOwner || me?.role == UserRole.admin;
+    final unreadChat = ref.watch(unreadChatProvider).valueOrNull ?? 0;
+    final isMasterAdmin = !isVisitMode &&
+        (effectiveRole == UserRole.admin || effectiveRole == UserRole.agent);
 
-    final activeFg = isRestaurant
-        ? (isDark ? const Color(0xFFFBBF24) : kRestaurantPrimaryDark)
-        : primary;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final expandedWidth = screenWidth < 1140 ? 202.0 : 226.0;
+    final sidebarWidth = _sidebarCollapsed ? 70.0 : expandedWidth;
+    final activeBg = desktopSidebarActiveBg(context);
+    final activeTextColor =
+        ThemeData.estimateBrightnessForColor(activeBg) == Brightness.dark
+            ? Colors.white
+            : const Color(0xFF18181B);
 
-    String shortTitleOf(AppScreen s) => switch (s) {
+    String navLabelOf(AppScreen s) => switch (s) {
           AppScreen.dashboard => 'الرئيسية',
-          AppScreen.pos => 'نقطة البيع',
-          AppScreen.purchases => 'المشتريات',
+          AppScreen.pos => 'المبيعات / POS',
+          AppScreen.inventory => isRestaurant ? 'الأصناف' : 'المخزون',
           AppScreen.accounts => 'الحسابات',
+          AppScreen.suppliers => 'الموردون',
+          AppScreen.purchases => 'المشتريات',
           AppScreen.transactions => 'العمليات',
-          AppScreen.inventory => isRestaurant ? 'الأصناف' : 'المنتجات',
+          AppScreen.vouchers => 'السندات',
+          AppScreen.cashboxes => 'الصناديق والمصروفات',
+          AppScreen.warehouses => 'المخازن والتحويلات',
+          AppScreen.employees => 'الموظفون والرواتب',
           AppScreen.reports => 'التقارير',
           AppScreen.settings => 'الإعدادات',
           _ => context.tr(s.title),
         };
+
+    Widget buildNavItem(AppScreen s) {
+      final active = _screen == s;
+      final label = navLabelOf(s);
+      final iconData = (isRestaurant && s == AppScreen.inventory)
+          ? (active
+              ? Icons.restaurant_menu_rounded
+              : Icons.restaurant_menu_outlined)
+          : (active ? s.activeIcon : s.icon);
+      final iconColor = active
+          ? activeTextColor
+          : (isDark ? AppColors.dText2 : const Color(0xFF334155));
+      final badgeCount = s == AppScreen.chat ? unreadChat : 0;
+
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1.5),
+        child: Tooltip(
+          message: _sidebarCollapsed ? label : '',
+          waitDuration: const Duration(milliseconds: 300),
+          child: Material(
+            key: ValueKey('desktop_nav_${s.name}'),
+            color: active ? activeBg : Colors.transparent,
+            borderRadius: BorderRadius.circular(11),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () {
+                Sfx.tap();
+                _go(s);
+              },
+              hoverColor: active
+                  ? activeBg
+                  : primary.withValues(alpha: isDark ? 0.14 : 0.07),
+              child: Container(
+                height: 38,
+                padding: EdgeInsets.symmetric(
+                  horizontal: _sidebarCollapsed ? 0 : 12,
+                ),
+                alignment: _sidebarCollapsed
+                    ? Alignment.center
+                    : AlignmentDirectional.centerStart,
+                child: _sidebarCollapsed
+                    ? Badge(
+                        isLabelVisible: badgeCount > 0,
+                        label: Text('$badgeCount'),
+                        child: Icon(iconData, size: 20, color: iconColor),
+                      )
+                    : Row(
+                        children: [
+                          Badge(
+                            isLabelVisible: badgeCount > 0,
+                            label: Text('$badgeCount'),
+                            child: Icon(iconData, size: 19, color: iconColor),
+                          ),
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight:
+                                    active ? FontWeight.w800 : FontWeight.w600,
+                                color: active
+                                    ? activeTextColor
+                                    : AppColors.textOf(context),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return AnimatedContainer(
+      key: const ValueKey('desktop_sidebar'),
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      width: sidebarWidth,
+      decoration: BoxDecoration(
+        color: isDark
+            ? AppColors.dSurface
+            : (isRestaurant ? const Color(0xFFFFFDF9) : Colors.white),
+        border: Border(
+          left: BorderSide(
+            color: AppColors.borderOf(context),
+            width: 1,
+          ),
+        ),
+      ),
+      child: Column(
+        children: [
+          // ترويسة الشعار واسم المنشأة + زر طي/توسيع القائمة
+          Container(
+            height: 58,
+            padding: EdgeInsets.symmetric(
+              horizontal: _sidebarCollapsed ? 8 : 12,
+            ),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: AppColors.borderOf(context),
+                  width: 1,
+                ),
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: _sidebarCollapsed
+                  ? MainAxisAlignment.center
+                  : MainAxisAlignment.spaceBetween,
+              children: [
+                if (!_sidebarCollapsed)
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: canSwitchWorkspaces
+                          ? () => showWorkspaceManagerDialog(context, ref)
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 32,
+                              height: 32,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: primary.withValues(alpha: 0.35),
+                                  width: 1.2,
+                                ),
+                              ),
+                              child: ClipOval(
+                                child: orgPhoto.isNotEmpty
+                                    ? Image.file(
+                                        File(orgPhoto),
+                                        width: 32,
+                                        height: 32,
+                                        fit: BoxFit.cover,
+                                        cacheWidth:
+                                            crispCacheWidth(context, 32),
+                                        errorBuilder: (_, __, ___) =>
+                                            Image.asset(
+                                          'assets/images/logo.png',
+                                          width: 32,
+                                          height: 32,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) => Icon(
+                                            Icons.bar_chart_rounded,
+                                            size: 18,
+                                            color: primary,
+                                          ),
+                                        ),
+                                      )
+                                    : Image.asset(
+                                        'assets/images/logo.png',
+                                        width: 32,
+                                        height: 32,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) => Icon(
+                                          Icons.bar_chart_rounded,
+                                          size: 18,
+                                          color: primary,
+                                        ),
+                                      ),
+                              ),
+                            ),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Text(
+                                brandLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w900,
+                                  color: AppColors.textOf(context),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                IconButton(
+                  tooltip: _sidebarCollapsed
+                      ? 'توسيع القائمة الجانبية'
+                      : 'طي القائمة الجانبية',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () =>
+                      setState(() => _sidebarCollapsed = !_sidebarCollapsed),
+                  icon: Icon(
+                    _sidebarCollapsed
+                        ? Icons.keyboard_double_arrow_left_rounded
+                        : Icons.keyboard_double_arrow_right_rounded,
+                    size: 19,
+                    color: AppColors.text2Of(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // عناصر القائمة الرئيسية والثانوية
+          const SizedBox(height: 6),
+          for (final s in primaryItems) buildNavItem(s),
+          if (secondaryItems.isNotEmpty)
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(top: 4, bottom: 6),
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
+                      child: Divider(
+                        height: 1,
+                        color: AppColors.borderOf(context),
+                      ),
+                    ),
+                    for (final s in secondaryItems) buildNavItem(s),
+                  ],
+                ),
+              ),
+            )
+          else
+            const Spacer(),
+          // تذييل الشريط الجانبي: المساعد الذكي + الدعم الفني
+          Container(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(
+                  color: AppColors.borderOf(context),
+                  width: 1,
+                ),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (isMasterAdmin && !_sidebarCollapsed)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Material(
+                      color: isDark
+                          ? const Color(0xFF064E3B).withValues(alpha: 0.35)
+                          : const Color(0xFFECFDF5),
+                      borderRadius: BorderRadius.circular(10),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => openGeminiAssistantSheet(context, ref),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: isDark
+                                  ? const Color(0xFF10B981).withValues(alpha: 0.4)
+                                  : const Color(0xFFA7F3D0),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.smart_toy_rounded,
+                                size: 17,
+                                color: AppColors.greenOf(context),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  context.tr('المساعد الذكي'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.greenOf(context),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                Tooltip(
+                  message: _sidebarCollapsed ? 'الدعم الفني' : '',
+                  child: Material(
+                    color: AppColors.surface2Of(context),
+                    borderRadius: BorderRadius.circular(10),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const SupportChatScreen(),
+                        ),
+                      ),
+                      child: Container(
+                        height: 38,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: _sidebarCollapsed ? 0 : 12,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: AppColors.borderOf(context),
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: _sidebarCollapsed
+                            ? Icon(
+                                Icons.support_agent_rounded,
+                                size: 18,
+                                color: AppColors.greenOf(context),
+                              )
+                            : Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.support_agent_rounded,
+                                    size: 17,
+                                    color: AppColors.greenOf(context),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'الدعم الفني',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.textOf(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// شريط الأدوات العلوي لسطح المكتب (Photo 5 Header Bar):
+  /// ترحيب واسم المستخدم + شريط البحث العام + التاريخ + زر إجراء سريع + مزامنة + جرس + تبديل السمة + خيارات.
+  Widget _desktopTopBar(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = AppColors.primaryOf(context);
+    final isRestaurant = ref.watch(isRestaurantActivityProvider);
+    final accountingMode = ref.watch(restaurantAccountingModeProvider);
+    final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
+    final isOwnerAsync = ref.watch(isOwnerProvider).valueOrNull;
+    final isOwner = (wsMode == 'member') ? false : (isOwnerAsync ?? true);
+    final rawMe = ref.watch(currentUserProvider).valueOrNull;
+    final devRole = ref.watch(deviceRoleProvider).valueOrNull?.role;
+    final canManageGroup =
+        ref.watch(canManageGroupProvider).valueOrNull ?? false;
+    final (effectiveRole, me) = DrawerItems.resolveEffectiveIdentity(
+      user: rawMe,
+      deviceRole: devRole,
+      isOwner: isOwner,
+      canManageGroup: canManageGroup,
+    );
+    final st = ref.watch(settingsProvider).valueOrNull ?? const <String, String>{};
+    final googleLinked = ref.watch(googleLinkedProvider).valueOrNull ?? false;
+    final isLocalStandalone =
+        (wsMode == 'standalone' && !googleLinked) ||
+            (st['account.type'] ?? '') == 'individual';
+    final isVisitMode = ref.watch(isVisitModeProvider);
+    final allowGroupInMenu = !isLocalStandalone &&
+        !isVisitMode &&
+        isOwner &&
+        wsMode != 'member' &&
+        effectiveRole == UserRole.admin &&
+        (googleLinked || wsMode == 'host' || wsMode == 'lan');
+    final effectiveWsMode = isLocalStandalone
+        ? 'standalone'
+        : ((wsMode == 'standalone' && googleLinked) ? 'host' : wsMode);
+
+    final allowed = DrawerItems.of(
+      user: me,
+      isOwner: isOwner,
+      workspaceMode: effectiveWsMode,
+      isRestaurant: isRestaurant,
+      accountingMode: accountingMode,
+    );
+    final systemMenuScreens = DrawerItems.systemMenuScreens(
+      allowed: allowed,
+      allowGroup: allowGroupInMenu,
+    );
+
+    final isIndividual = (st['account.type'] ?? '') == 'individual';
+    final canAddTx = me == null || me.can('add_tx');
+    final canToggleAccounting =
+        wsMode == 'standalone' || isOwner || me?.role == UserRole.admin;
+    final ownerName = ref.watch(ownerDisplayNameProvider).valueOrNull?.trim() ?? '';
+    final devName = ref.watch(ownDeviceNameProvider).valueOrNull?.trim() ?? '';
+    final activeUserLabel = (me?.name ?? '').trim().isNotEmpty
+        ? me!.name.trim()
+        : (ownerName.isNotEmpty
+            ? ownerName
+            : (devName.isNotEmpty ? devName : 'المدير'));
+    final activeFg = isRestaurant
+        ? (isDark ? const Color(0xFFFBBF24) : kRestaurantPrimaryDark)
+        : primary;
+    final themeMode = ref.watch(themeModeProvider);
 
     return Material(
       key: const ValueKey('desktop_top_bar'),
@@ -2018,486 +2500,612 @@ class _HomeShellState extends ConsumerState<HomeShell>
           : (isRestaurant ? const Color(0xFFFFFDF9) : Colors.white),
       elevation: 0,
       child: Container(
-        height: 54,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        height: 58,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
           border: Border(
             bottom: BorderSide(
-              color: isDark
-                  ? AppColors.dBorder
-                  : (isRestaurant
-                      ? kRestaurantPrimary.withValues(alpha: 0.30)
-                      : const Color(0xFFE2E8F0)),
-              width: 1.1,
+              color: AppColors.borderOf(context),
+              width: 1,
             ),
           ),
         ),
-        child: Row(
-          children: [
-            // أقصى اليمين (RTL): شعار واسم المنشأة
-            InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: canSwitchWorkspaces
-                  ? () => showWorkspaceManagerDialog(context, ref)
-                  : null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 28,
-                      height: 28,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: primary.withValues(alpha: 0.45),
-                          width: 1.3,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final avail = constraints.maxWidth;
+            final showDate = avail >= 820;
+            return Row(
+              children: [
+                // الترحيب والمستخدم النشط (قابل للنقر لتبديل المستخدم/الوردية)
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => openUsersSwitcherSheet(context, ref),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: desktopSidebarActiveBg(context),
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: const Icon(
+                            Icons.person_rounded,
+                            size: 18,
+                            color: Colors.white,
+                          ),
                         ),
-                      ),
-                      child: ClipOval(
-                        child: orgPhoto.isNotEmpty
-                            ? Image.file(
-                                File(orgPhoto),
-                                width: 28,
-                                height: 28,
-                                fit: BoxFit.cover,
-                                cacheWidth: crispCacheWidth(context, 28),
-                                errorBuilder: (_, __, ___) => Image.asset(
-                                  'assets/images/logo.png',
-                                  width: 28,
-                                  height: 28,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) =>
-                                      const Icon(Icons.storefront, size: 16),
+                        const SizedBox(width: 9),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: avail < 840 ? 120 : 170,
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'أهلاً وسهلاً بك',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.text3Of(context),
+                                  height: 1.1,
                                 ),
-                              )
-                            : Image.asset(
-                                'assets/images/logo.png',
-                                width: 28,
-                                height: 28,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) =>
-                                    const Icon(Icons.storefront, size: 16),
                               ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 150),
-                      child: Text(
-                        brandLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w900,
-                          color: AppColors.textOf(context),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Container(
-              width: 1,
-              height: 26,
-              margin: const EdgeInsets.symmetric(horizontal: 8),
-              color: isDark ? AppColors.dBorder : const Color(0xFFE2E8F0),
-            ),
-            // التبويبات الأفقية المتجاورة من اليمين إلى اليسار
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final s in topTabs) ...[
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(end: 4),
-                        child: Tooltip(
-                          message: context.tr(s.title),
-                          child: Material(
-                            key: ValueKey('desktop_nav_${s.name}'),
-                            color: _screen == s
-                                ? primary.withValues(alpha: isDark ? 0.20 : 0.14)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(10),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(10),
-                              onTap: () => _go(s),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 11,
-                                  vertical: 7,
-                                ),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: _screen == s
-                                        ? activeFg.withValues(alpha: 0.45)
-                                        : Colors.transparent,
-                                  ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      _screen == s ? s.activeIcon : s.icon,
-                                      size: 17,
-                                      color: _screen == s
-                                          ? activeFg
-                                          : AppColors.text2Of(context),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      shortTitleOf(s),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      activeUserLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: _screen == s
-                                            ? FontWeight.w800
-                                            : FontWeight.w600,
-                                        color: _screen == s
-                                            ? activeFg
-                                            : AppColors.textOf(context),
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w900,
+                                        color: AppColors.textOf(context),
+                                        height: 1.2,
                                       ),
                                     ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (overflowTabs.isNotEmpty)
-                      PopupMenuButton<AppScreen>(
-                        key: const ValueKey('desktop_nav_more'),
-                        tooltip: 'المزيد من الأقسام',
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        onSelected: _go,
-                        itemBuilder: (_) => [
-                          for (final s in overflowTabs)
-                            PopupMenuItem<AppScreen>(
-                              value: s,
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    _screen == s ? s.activeIcon : s.icon,
-                                    size: 18,
-                                    color: _screen == s
-                                        ? activeFg
-                                        : AppColors.text2Of(context),
                                   ),
-                                  const SizedBox(width: 10),
-                                  Text(
-                                    context.tr(s.title),
-                                    style: TextStyle(
-                                      fontWeight: _screen == s
-                                          ? FontWeight.w800
-                                          : FontWeight.w600,
-                                    ),
+                                  const SizedBox(width: 2),
+                                  Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 16,
+                                    color: AppColors.text3Of(context),
                                   ),
                                 ],
-                              ),
-                            ),
-                        ],
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 7,
-                          ),
-                          decoration: BoxDecoration(
-                            color: overflowTabs.contains(_screen)
-                                ? primary.withValues(alpha: 0.14)
-                                : (isDark
-                                    ? AppColors.dSurface2
-                                    : const Color(0xFFF1F5F9)),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.apps_rounded,
-                                size: 17,
-                                color: overflowTabs.contains(_screen)
-                                    ? activeFg
-                                    : AppColors.text2Of(context),
-                              ),
-                              const SizedBox(width: 5),
-                              Text(
-                                'المزيد',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textOf(context),
-                                ),
                               ),
                             ],
                           ),
                         ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            // أقصى اليسار: زر إجراء سريع + حالة المزامنة + الإشعارات + القائمة (⋮)
-            if (canAddTx && _screen != AppScreen.pos) ...[
-              Tooltip(
-                message: 'إجراء سريع',
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 7,
+                      ],
                     ),
                   ),
-                  onPressed: _quickActionSheet,
-                  icon: const Icon(Icons.add_rounded, size: 17),
-                  label: const Text(
-                    'عملية',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-                  ),
                 ),
-              ),
-              const SizedBox(width: 6),
-            ],
-            if ((wsMode == 'standalone' && !googleLinked) || isIndividual)
-              _appBarSquircleAction(
-                tooltip: 'محفوظ محلياً على هذا الجهاز',
-                bg: isDark ? const Color(0xFF064E3B) : const Color(0xFFECFDF5),
-                fg: isDark ? const Color(0xFF34D399) : const Color(0xFF059669),
-                border: Border.all(
-                  color: isDark
-                      ? const Color(0xFF059669)
-                      : const Color(0xFFA7F3D0),
-                  width: 1.1,
-                ),
-                icon: Icon(
-                  Icons.save_outlined,
-                  size: 19,
-                  color: isDark
-                      ? const Color(0xFF34D399)
-                      : const Color(0xFF059669),
-                ),
-                onTap: () => showSnack(
-                  context,
-                  '💾 وضع العمل المحلي المستقل — جميع عملياتك محفوظة محلياً بأمان على هذا الجهاز.',
-                ),
-              )
-            else
-              const SyncArrowsIndicator(),
-            Consumer(
-              builder: (ctx, rref, _) {
-                final unreadLocal =
-                    rref.watch(unreadCountProvider).valueOrNull ?? 0;
-                return ValueListenableBuilder<int>(
-                  valueListenable:
-                      CloudControlService.instance.unreadAlertCountNotifier,
-                  builder: (ctx, unreadCloud, _) {
-                    final unread = unreadLocal + unreadCloud;
-                    return Tooltip(
-                      message: 'الإشعارات',
-                      child: InkResponse(
-                        onTap: () => openNotifications(
-                          context,
-                          ref,
-                          onOpenEntity: openNotificationEntity,
-                        ),
-                        radius: 20,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 6,
+                const SizedBox(width: 12),
+                // مربع البحث العام المركزي
+                Expanded(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: SizedBox(
+                        height: 38,
+                        child: TextField(
+                          controller: _desktopSearchCtrl,
+                          textInputAction: TextInputAction.search,
+                          onSubmitted: _runDesktopGlobalSearch,
+                          onChanged: (v) {
+                            if (v.trim().isEmpty) {
+                              _runDesktopGlobalSearch('');
+                            }
+                            setState(() {});
+                          },
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.textOf(context),
                           ),
-                          child: Badge(
-                            isLabelVisible: unread > 0,
-                            offset: const Offset(-4, -3),
-                            label: Text(
-                              '$unread',
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.white,
+                          decoration: InputDecoration(
+                            hintText:
+                                'البحث في الحسابات والعمليات والمنتجات...',
+                            hintStyle: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.text3Of(context),
+                            ),
+                            filled: true,
+                            fillColor: AppColors.surface2Of(context),
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            prefixIcon: Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                              color: AppColors.text3Of(context),
+                            ),
+                            prefixIconConstraints: const BoxConstraints(
+                              minWidth: 34,
+                              minHeight: 34,
+                            ),
+                            suffixIcon: _desktopSearchCtrl.text.isNotEmpty
+                                ? IconButton(
+                                    tooltip: 'مسح',
+                                    icon: const Icon(Icons.close, size: 15),
+                                    onPressed: () {
+                                      _desktopSearchCtrl.clear();
+                                      _runDesktopGlobalSearch('');
+                                      setState(() {});
+                                    },
+                                  )
+                                : null,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: BorderSide(
+                                color: AppColors.borderOf(context),
                               ),
                             ),
-                            backgroundColor: const Color(0xFFDC2626),
-                            child: GoldenBellIcon(
-                              size: 22,
-                              showSparkle: false,
-                              hasUnread: unread > 0,
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: BorderSide(
+                                color: AppColors.borderOf(context),
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: BorderSide(
+                                color: primary,
+                                width: 1.3,
+                              ),
                             ),
                           ),
                         ),
                       ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                if (showDate) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface2Of(context),
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(color: AppColors.borderOf(context)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.calendar_today_outlined,
+                          size: 14,
+                          color: primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          Fmt.date(DateTime.now()),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.text2Of(context),
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (canAddTx && _screen != AppScreen.pos) ...[
+                  Tooltip(
+                    message: 'إجراء سريع',
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: _quickActionSheet,
+                      icon: const Icon(Icons.add_rounded, size: 17),
+                      label: const Text(
+                        'عملية',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                if ((wsMode == 'standalone' && !googleLinked) || isIndividual)
+                  _appBarSquircleAction(
+                    tooltip: 'محفوظ محلياً على هذا الجهاز',
+                    bg: isDark
+                        ? const Color(0xFF064E3B)
+                        : const Color(0xFFECFDF5),
+                    fg: isDark
+                        ? const Color(0xFF34D399)
+                        : const Color(0xFF059669),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF059669)
+                          : const Color(0xFFA7F3D0),
+                      width: 1.1,
+                    ),
+                    icon: Icon(
+                      Icons.save_outlined,
+                      size: 18,
+                      color: isDark
+                          ? const Color(0xFF34D399)
+                          : const Color(0xFF059669),
+                    ),
+                    onTap: () => showSnack(
+                      context,
+                      '💾 وضع العمل المحلي المستقل — جميع عملياتك محفوظة محلياً بأمان على هذا الجهاز.',
+                    ),
+                  )
+                else
+                  const SyncArrowsIndicator(),
+                Consumer(
+                  builder: (ctx, rref, _) {
+                    final unreadLocal =
+                        rref.watch(unreadCountProvider).valueOrNull ?? 0;
+                    return ValueListenableBuilder<int>(
+                      valueListenable: CloudControlService
+                          .instance.unreadAlertCountNotifier,
+                      builder: (ctx, unreadCloud, _) {
+                        final unread = unreadLocal + unreadCloud;
+                        return Tooltip(
+                          message: 'الإشعارات',
+                          child: InkResponse(
+                            onTap: () => openNotifications(
+                              context,
+                              ref,
+                              onOpenEntity: openNotificationEntity,
+                            ),
+                            radius: 19,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 6,
+                              ),
+                              child: Badge(
+                                isLabelVisible: unread > 0,
+                                offset: const Offset(-4, -3),
+                                label: Text(
+                                  '$unread',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w900,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                backgroundColor: const Color(0xFFDC2626),
+                                child: GoldenBellIcon(
+                                  size: 21,
+                                  showSparkle: false,
+                                  hasUnread: unread > 0,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     );
                   },
-                );
-              },
-            ),
-            PopupMenuButton<String>(
-              tooltip: 'خيارات إضافية',
-              icon: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color:
-                      isDark ? AppColors.dSurface2 : const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(
-                  Icons.more_vert_rounded,
-                  size: 19,
-                  color: AppColors.textOf(context),
-                ),
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              onSelected: (val) async {
-                if (val == 'refresh') {
-                  bump(ref);
-                  _refreshSync();
-                  try {
-                    ref.read(syncEngineProvider).forceSyncNow();
-                  } catch (e) {
-                    debugPrint('HomeShell refresh sync error: $e');
-                  }
-                  _checkForAppUpdate();
-                } else if (val == 'profile') {
-                  showAccountProfileDialog(context, ref);
-                } else if (val == 'users_switch') {
-                  await openUsersSwitcherSheet(context, ref);
-                } else if (val == 'toggle_accounting') {
-                  await _toggleRestaurantAccountingMode();
-                } else if (val.startsWith('screen:')) {
-                  final name = val.substring('screen:'.length);
-                  for (final s in systemMenuScreens) {
-                    if (s.name == name) {
-                      _go(s);
-                      break;
-                    }
-                  }
-                }
-              },
-              itemBuilder: (c) => [
-                if (isRestaurant && canToggleAccounting)
-                  PopupMenuItem<String>(
-                    value: 'toggle_accounting',
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          accountingMode
-                              ? Icons.visibility_off_outlined
-                              : Icons.account_balance_wallet_outlined,
-                          size: 19,
-                          color: activeFg,
-                        ),
-                        const SizedBox(width: 10),
-                        Flexible(
-                          child: Text(
-                            accountingMode
-                                ? 'إخفاء وضع المحاسبة'
-                                : 'تفعيل وضع المحاسبة',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
+                Tooltip(
+                  message: themeMode == ThemeMode.dark
+                      ? 'الوضع الفاتح'
+                      : 'الوضع الداكن',
+                  child: IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      final next = themeMode == ThemeMode.dark
+                          ? ThemeMode.light
+                          : ThemeMode.dark;
+                      saveAppThemeMode(ref, next);
+                    },
+                    icon: Icon(
+                      themeMode == ThemeMode.dark
+                          ? Icons.light_mode_outlined
+                          : Icons.dark_mode_outlined,
+                      size: 19,
+                      color: AppColors.text2Of(context),
                     ),
                   ),
-                const PopupMenuItem<String>(
-                  value: 'users_switch',
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.switch_account_outlined,
-                        size: 19,
-                        color: Color(0xFF0284C7),
-                      ),
-                      SizedBox(width: 10),
-                      Flexible(
-                        child: Text(
-                          'المستخدمون والورديات',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
-                if (systemMenuScreens.isNotEmpty) const PopupMenuDivider(),
-                for (final s in systemMenuScreens)
-                  PopupMenuItem<String>(
-                    value: 'screen:${s.name}',
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          _screen == s ? s.activeIcon : s.icon,
-                          size: 19,
-                          color: _screen == s ? activeFg : AppColors.text2Of(c),
+                PopupMenuButton<String>(
+                  tooltip: 'خيارات إضافية',
+                  icon: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? AppColors.dSurface2
+                          : const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(
+                      Icons.more_vert_rounded,
+                      size: 18,
+                      color: AppColors.textOf(context),
+                    ),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  onSelected: (val) async {
+                    if (val == 'refresh') {
+                      bump(ref);
+                      _refreshSync();
+                      try {
+                        ref.read(syncEngineProvider).forceSyncNow();
+                      } catch (e) {
+                        debugPrint('HomeShell refresh sync error: $e');
+                      }
+                      _checkForAppUpdate();
+                    } else if (val == 'profile') {
+                      showAccountProfileDialog(context, ref);
+                    } else if (val == 'users_switch') {
+                      await openUsersSwitcherSheet(context, ref);
+                    } else if (val == 'gemini') {
+                      if (context.mounted) {
+                        await openGeminiAssistantSheet(context, ref);
+                      }
+                    } else if (val == 'toggle_accounting') {
+                      await _toggleRestaurantAccountingMode();
+                    } else if (val.startsWith('screen:')) {
+                      final name = val.substring('screen:'.length);
+                      for (final s in systemMenuScreens) {
+                        if (s.name == name) {
+                          _go(s);
+                          break;
+                        }
+                      }
+                    }
+                  },
+                  itemBuilder: (c) => [
+                    if (isRestaurant && canToggleAccounting)
+                      PopupMenuItem<String>(
+                        value: 'toggle_accounting',
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              accountingMode
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.account_balance_wallet_outlined,
+                              size: 19,
+                              color: activeFg,
+                            ),
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: Text(
+                                accountingMode
+                                    ? 'إخفاء وضع المحاسبة'
+                                    : 'تفعيل وضع المحاسبة',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 10),
-                        Flexible(
-                          child: Text(
-                            context.tr(s.title),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontWeight: _screen == s
-                                  ? FontWeight.w800
-                                  : FontWeight.w600,
+                      ),
+                    const PopupMenuItem<String>(
+                      value: 'users_switch',
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.switch_account_outlined,
+                            size: 19,
+                            color: Color(0xFF0284C7),
+                          ),
+                          SizedBox(width: 10),
+                          Flexible(
+                            child: Text(
+                              'المستخدمون والورديات',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                const PopupMenuDivider(),
-                const PopupMenuItem<String>(
-                  value: 'profile',
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.person_outline_rounded, size: 19),
-                      SizedBox(width: 10),
-                      Text('الملف الشخصي والمنشأة'),
-                    ],
-                  ),
-                ),
-                const PopupMenuItem<String>(
-                  value: 'refresh',
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.refresh_rounded,
-                        size: 19,
-                        color: Color(0xFF16A34A),
+                    const PopupMenuItem<String>(
+                      value: 'gemini',
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.smart_toy_rounded,
+                            size: 19,
+                            color: Color(0xFF059669),
+                          ),
+                          SizedBox(width: 10),
+                          Flexible(
+                            child: Text(
+                              'المساعد الذكي (Gemini)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
-                      SizedBox(width: 10),
-                      Flexible(
-                        child: Text(
-                          'تحديث والتحقق من الإصدار',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                    ),
+                    if (systemMenuScreens.isNotEmpty) const PopupMenuDivider(),
+                    for (final s in systemMenuScreens)
+                      PopupMenuItem<String>(
+                        value: 'screen:${s.name}',
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _screen == s ? s.activeIcon : s.icon,
+                              size: 19,
+                              color: _screen == s
+                                  ? activeFg
+                                  : AppColors.text2Of(c),
+                            ),
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: Text(
+                                context.tr(s.title),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: _screen == s
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
+                    const PopupMenuDivider(),
+                    const PopupMenuItem<String>(
+                      value: 'profile',
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.person_outline_rounded, size: 19),
+                          SizedBox(width: 10),
+                          Text('الملف الشخصي والمنشأة'),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem<String>(
+                      value: 'refresh',
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.refresh_rounded,
+                            size: 19,
+                            color: Color(0xFF16A34A),
+                          ),
+                          SizedBox(width: 10),
+                          Flexible(
+                            child: Text(
+                              'تحديث والتحقق من الإصدار',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ],
-            ),
-          ],
+            );
+          },
         ),
+      ),
+    );
+  }
+
+  /// شريط الحالة السفلي الهادئ لسطح المكتب (مستلهم من أسفل الصورة 5).
+  Widget _desktopStatusBar(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
+    final googleLinked = ref.watch(googleLinkedProvider).valueOrNull ?? false;
+    final st = ref.watch(settingsProvider).valueOrNull ?? const <String, String>{};
+    final isLocalStandalone =
+        (wsMode == 'standalone' && !googleLinked) ||
+            (st['account.type'] ?? '') == 'individual';
+    final devs = ref.watch(deviceSyncStatusProvider).valueOrNull ?? const [];
+    final waitingCount = devs.where((d) => !d.fullySynced).length;
+
+    final (statusColor, statusText) = isLocalStandalone
+        ? (AppColors.greenOf(context), 'القاعدة المحلية نشطة وجاهزة للعمل')
+        : (waitingCount > 0
+            ? (AppColors.accentOf(context),
+                'جارٍ مزامنة التغييرات ($waitingCount جهاز بانتظار المزامنة)')
+            : (AppColors.greenOf(context), 'متصل وجاهز للعمل'));
+
+    return Container(
+      key: const ValueKey('desktop_status_bar'),
+      height: 30,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.dSurface : Colors.white,
+        border: Border(
+          top: BorderSide(
+            color: AppColors.borderOf(context),
+            width: 1,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 9,
+            height: 9,
+            decoration: BoxDecoration(
+              color: statusColor,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 7),
+          Flexible(
+            child: Text(
+              statusText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.text2Of(context),
+              ),
+            ),
+          ),
+          const Spacer(),
+          Text(
+            appVersionLabel,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: AppColors.text3Of(context),
+            ),
+          ),
+          Container(
+            width: 1,
+            height: 12,
+            margin: const EdgeInsets.symmetric(horizontal: 10),
+            color: AppColors.borderOf(context),
+          ),
+          Text(
+            Fmt.date(DateTime.now()),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: AppColors.text3Of(context),
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -2507,9 +3115,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1460),
+        constraints: const BoxConstraints(maxWidth: 1520),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: child,
         ),
       ),
@@ -3001,34 +3609,72 @@ class _HomeShellState extends ConsumerState<HomeShell>
           ],
         ),
         drawer: desktop ? null : _Drawer(current: _screen, onSelect: _go),
-        // سطح المكتب (>900dp): شريط أفقي متكامل أعلى كل الشاشات بدون قائمة الجوال.
-        body: Column(
-          children: [
-            if (desktop) _desktopTopBar(context),
-            Consumer(
-              builder: (ctx, rref, _) {
-                final wsMode =
-                    rref.watch(workspaceModeProvider).valueOrNull ??
-                        'standalone';
-                final st =
-                    rref.watch(settingsProvider).valueOrNull ?? const {};
-                final hasGoogleAuth =
-                    rref.watch(googleLinkedProvider).valueOrNull ?? false;
-                final isLocalStandalone = wsMode == 'standalone' &&
-                    (st['cloudWorkspaceProvisioned'] ?? '') != '1' &&
-                    (st['account.email'] ?? '').trim().isEmpty &&
-                    !hasGoogleAuth;
-                if (isLocalStandalone) return const SizedBox.shrink();
-                return const TrialCountdownBanner();
-              },
-            ),
-            const _VisitModeBanner(),
-            if (_screen != AppScreen.inventory) const ItemConflictBanner(),
-            Expanded(
-              child: desktop ? _desktopBodyFrame(_body()) : _body(),
-            ),
-          ],
-        ),
+        // سطح المكتب (>900dp): قائمة جانبية مؤسسية ثابتة + شريط علوي + جسم الصفحة + شريط حالة سفلي.
+        body: desktop
+            ? Row(
+                children: [
+                  _desktopSidebar(context),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        _desktopTopBar(context),
+                        Consumer(
+                          builder: (ctx, rref, _) {
+                            final wsMode =
+                                rref.watch(workspaceModeProvider).valueOrNull ??
+                                    'standalone';
+                            final st = rref.watch(settingsProvider).valueOrNull ??
+                                const {};
+                            final hasGoogleAuth =
+                                rref.watch(googleLinkedProvider).valueOrNull ??
+                                    false;
+                            final isLocalStandalone = wsMode == 'standalone' &&
+                                (st['cloudWorkspaceProvisioned'] ?? '') != '1' &&
+                                (st['account.email'] ?? '').trim().isEmpty &&
+                                !hasGoogleAuth;
+                            if (isLocalStandalone) {
+                              return const SizedBox.shrink();
+                            }
+                            return const TrialCountdownBanner();
+                          },
+                        ),
+                        const _VisitModeBanner(),
+                        if (_screen != AppScreen.inventory)
+                          const ItemConflictBanner(),
+                        Expanded(
+                          child: _desktopBodyFrame(_body()),
+                        ),
+                        _desktopStatusBar(context),
+                      ],
+                    ),
+                  ),
+                ],
+              )
+            : Column(
+                children: [
+                  Consumer(
+                    builder: (ctx, rref, _) {
+                      final wsMode =
+                          rref.watch(workspaceModeProvider).valueOrNull ??
+                              'standalone';
+                      final st = rref.watch(settingsProvider).valueOrNull ??
+                          const {};
+                      final hasGoogleAuth =
+                          rref.watch(googleLinkedProvider).valueOrNull ?? false;
+                      final isLocalStandalone = wsMode == 'standalone' &&
+                          (st['cloudWorkspaceProvisioned'] ?? '') != '1' &&
+                          (st['account.email'] ?? '').trim().isEmpty &&
+                          !hasGoogleAuth;
+                      if (isLocalStandalone) return const SizedBox.shrink();
+                      return const TrialCountdownBanner();
+                    },
+                  ),
+                  const _VisitModeBanner(),
+                  if (_screen != AppScreen.inventory)
+                    const ItemConflictBanner(),
+                  Expanded(child: _body()),
+                ],
+              ),
         bottomNavigationBar: (desktop || _screen == AppScreen.pos)
             ? null
             : _MarkedBottomBar(

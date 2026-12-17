@@ -14,6 +14,7 @@ import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/business_activity.dart';
+import '../core/desktop.dart';
 import '../core/format.dart';
 import '../core/category_tree.dart';
 import '../core/icon_catalog.dart';
@@ -32,6 +33,7 @@ import '../data/sync/subscription_guard.dart';
 import '../data/sync/sync_activity.dart';
 import '../data/sync/sync_engine.dart';
 import 'barcode_scanner.dart';
+import 'desktop_widgets.dart';
 import 'hierarchy_filter.dart';
 import 'calculator.dart';
 import 'item_conflict_dialog.dart';
@@ -819,33 +821,65 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
         ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
     final canManageCatalog = workspaceMode == 'standalone' || isOwner;
     final currentRoots = categoriesAsync.valueOrNull ?? const <ItemCategory>[];
+    final isDesktop = isDesktopLayout(context);
 
     return Stack(
       children: [
         Column(
           children: [
-            _InventoryToolbar(
-              mode: _mode,
-              sort: isRestaurant && _sort.isStock ? _SortKey.nameAsc : _sort,
-              shortagesCount: shortagesCount,
-              canManageCatalog: canManageCatalog,
-              isRestaurant: isRestaurant,
-              onModeChanged: _setMode,
-              onSortChanged: (k) => setState(() => _sort = k),
-              onOpenShortages: () => openShortagesListSheet(context, ref),
-              onShareCatalog: _shareCatalog,
-              onSaveCatalog: () => _saveCatalog(),
-              onExportCatalog: _exportCatalog,
-              onImportCatalog: canManageCatalog ? _importCatalog : null,
-              onRestoreCatalog:
-                  canManageCatalog ? _restoreCatalogFromBackup : null,
-              onManageHierarchy: () => openCategoryManager(
-                context,
-                ref,
-                currentRoots,
-                sections,
+            if (isDesktop)
+              _DesktopInventoryToolbar(
+                mode: _mode,
+                sort: isRestaurant && _sort.isStock ? _SortKey.nameAsc : _sort,
+                totalCount: allItems.length,
+                shortagesCount: shortagesCount,
+                canManageCatalog: canManageCatalog,
+                isRestaurant: isRestaurant,
+                onAddItem: () => openItemForm(
+                  context,
+                  ref,
+                  categoryId: isRestaurant ? null : (_subId ?? _rootId),
+                  sectionId: _sectionId,
+                ),
+                onModeChanged: _setMode,
+                onSortChanged: (k) => setState(() => _sort = k),
+                onOpenShortages: () => openShortagesListSheet(context, ref),
+                onShareCatalog: _shareCatalog,
+                onSaveCatalog: () => _saveCatalog(),
+                onExportCatalog: _exportCatalog,
+                onImportCatalog: canManageCatalog ? _importCatalog : null,
+                onRestoreCatalog:
+                    canManageCatalog ? _restoreCatalogFromBackup : null,
+                onManageHierarchy: () => openCategoryManager(
+                  context,
+                  ref,
+                  currentRoots,
+                  sections,
+                ),
+              )
+            else
+              _InventoryToolbar(
+                mode: _mode,
+                sort: isRestaurant && _sort.isStock ? _SortKey.nameAsc : _sort,
+                shortagesCount: shortagesCount,
+                canManageCatalog: canManageCatalog,
+                isRestaurant: isRestaurant,
+                onModeChanged: _setMode,
+                onSortChanged: (k) => setState(() => _sort = k),
+                onOpenShortages: () => openShortagesListSheet(context, ref),
+                onShareCatalog: _shareCatalog,
+                onSaveCatalog: () => _saveCatalog(),
+                onExportCatalog: _exportCatalog,
+                onImportCatalog: canManageCatalog ? _importCatalog : null,
+                onRestoreCatalog:
+                    canManageCatalog ? _restoreCatalogFromBackup : null,
+                onManageHierarchy: () => openCategoryManager(
+                  context,
+                  ref,
+                  currentRoots,
+                  sections,
+                ),
               ),
-            ),
             categoriesAsync.when(
               skipLoadingOnReload: true,
               skipLoadingOnRefresh: true,
@@ -907,21 +941,22 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             ),
           ],
         ),
-        Positioned(
-          left: 16,
-          bottom: 16,
-          child: FloatingActionButton(
-            heroTag: 'inventory_add_item_fab',
-            tooltip: 'إضافة صنف جديد',
-            onPressed: () => openItemForm(
-              context,
-              ref,
-              categoryId: isRestaurant ? null : (_subId ?? _rootId),
-              sectionId: _sectionId,
+        if (!isDesktop)
+          Positioned(
+            left: 16,
+            bottom: 16,
+            child: FloatingActionButton(
+              heroTag: 'inventory_add_item_fab',
+              tooltip: 'إضافة صنف جديد',
+              onPressed: () => openItemForm(
+                context,
+                ref,
+                categoryId: isRestaurant ? null : (_subId ?? _rootId),
+                sectionId: _sectionId,
+              ),
+              child: const Icon(Icons.add_rounded, size: 28),
             ),
-            child: const Icon(Icons.add_rounded, size: 28),
           ),
-        ),
       ],
     );
   }
@@ -1005,18 +1040,43 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     // عدد الأعمدة حسب العرض: هاتف 3 (طلب 3.98.34) · لوحي 4 · حاسوب 5.
     final w = MediaQuery.sizeOf(context).width;
     final cols = w >= 900 ? 5 : (w >= 600 ? 4 : 3);
+    final isDesktop = isDesktopLayout(context);
+    final isOwnerVal = ref.watch(isOwnerProvider).valueOrNull ?? true;
+    final workspaceModeVal =
+        ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
+    final currentUserVal = ref.watch(currentUserProvider).valueOrNull;
+    final deviceRoleVal = ref.watch(deviceRoleProvider).valueOrNull?.role;
+    final canEditItems = !isRestrictedWorkspaceMember(
+      workspaceMode: workspaceModeVal,
+      isOwner: isOwnerVal,
+      user: currentUserVal,
+      deviceRole: deviceRoleVal,
+    );
+    final canSeeCostCol = !isRestaurant &&
+        (workspaceModeVal == 'standalone' || isOwnerVal) &&
+        (currentUserVal == null ||
+            currentUserVal.role == UserRole.admin ||
+            currentUserVal.role == UserRole.agent);
+
     final child = _mode == 'grid'
         ? GridView.builder(
-            padding: pad,
+            padding: isDesktop ? const EdgeInsets.fromLTRB(4, 6, 4, 24) : pad,
             itemCount: visible.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: cols,
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: isRestaurant
-                  ? (cols >= 4 ? 1.05 : .95)
-                  : (cols >= 4 ? .82 : .70),
-            ),
+            gridDelegate: isDesktop
+                ? SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: cols,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    mainAxisExtent: isRestaurant ? 148 : 226,
+                  )
+                : SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: cols,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: isRestaurant
+                        ? (cols >= 4 ? 1.05 : .95)
+                        : (cols >= 4 ? .82 : .70),
+                  ),
             itemBuilder: (_, i) {
               final it = visible[i];
               return _ItemGridCard(
@@ -1040,25 +1100,44 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
               );
             },
           )
-        : ListView.builder(
-            padding: pad,
-            itemCount: visible.length,
-            itemBuilder: (_, i) {
-              final it = visible[i];
-              return _ItemTile(
-                item: it,
-                badge: _badgeOf(
+        : (isDesktop
+            ? _DesktopInventoryTable(
+                items: visible,
+                roots: roots,
+                sections: sections,
+                isRestaurant: isRestaurant,
+                canEditItems: canEditItems,
+                canSeeCost: canSeeCostCol,
+                selectionMode: _selectionMode,
+                selectedItemIds: _selectedItemIds,
+                badgeOf: (it) => _badgeOf(
                   it,
                   roots,
                   sections,
                   isRestaurant: isRestaurant,
                 ),
-                selectionMode: _selectionMode,
-                selected: it.id != null && _selectedItemIds.contains(it.id),
-                onToggleSelect: () => _toggleItemSelection(it.id),
-              );
-            },
-          );
+                onToggleSelect: _toggleItemSelection,
+                onRefresh: () => bump(ref),
+              )
+            : ListView.builder(
+                padding: pad,
+                itemCount: visible.length,
+                itemBuilder: (_, i) {
+                  final it = visible[i];
+                  return _ItemTile(
+                    item: it,
+                    badge: _badgeOf(
+                      it,
+                      roots,
+                      sections,
+                      isRestaurant: isRestaurant,
+                    ),
+                    selectionMode: _selectionMode,
+                    selected: it.id != null && _selectedItemIds.contains(it.id),
+                    onToggleSelect: () => _toggleItemSelection(it.id),
+                  );
+                },
+              ));
     final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? true;
     final workspaceMode =
         ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
@@ -2032,6 +2111,766 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// شريط رأس وأدوات المنتجات الاحترافي لسطح المكتب (DesktopPageHeader + DesktopToolbar).
+class _DesktopInventoryToolbar extends ConsumerStatefulWidget {
+  final String mode;
+  final _SortKey sort;
+  final int totalCount;
+  final int shortagesCount;
+  final bool canManageCatalog;
+  final bool isRestaurant;
+  final VoidCallback onAddItem;
+  final ValueChanged<String> onModeChanged;
+  final ValueChanged<_SortKey> onSortChanged;
+  final VoidCallback onOpenShortages;
+  final VoidCallback onShareCatalog;
+  final VoidCallback onSaveCatalog;
+  final VoidCallback onExportCatalog;
+  final VoidCallback? onImportCatalog;
+  final VoidCallback? onRestoreCatalog;
+  final VoidCallback onManageHierarchy;
+
+  const _DesktopInventoryToolbar({
+    required this.mode,
+    required this.sort,
+    required this.totalCount,
+    required this.shortagesCount,
+    required this.canManageCatalog,
+    this.isRestaurant = false,
+    required this.onAddItem,
+    required this.onModeChanged,
+    required this.onSortChanged,
+    required this.onOpenShortages,
+    required this.onShareCatalog,
+    required this.onSaveCatalog,
+    required this.onExportCatalog,
+    required this.onImportCatalog,
+    required this.onRestoreCatalog,
+    required this.onManageHierarchy,
+  });
+
+  @override
+  ConsumerState<_DesktopInventoryToolbar> createState() =>
+      _DesktopInventoryToolbarState();
+}
+
+class _DesktopInventoryToolbarState
+    extends ConsumerState<_DesktopInventoryToolbar> {
+  late final TextEditingController _searchCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchCtrl = TextEditingController(text: ref.read(itemQueryProvider));
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _scan(BuildContext context) async {
+    try {
+      final code = await scanBarcode(context);
+      if (code == null || code.isEmpty || !context.mounted) return;
+      ref.read(itemQueryProvider.notifier).state = code;
+      showSnack(context, '🔎 تم مسح الرمز: $code');
+    } catch (_) {}
+  }
+
+  void _handleMenuAction(_InventoryMenuAction action) {
+    switch (action) {
+      case _InventoryMenuAction.viewList:
+        widget.onModeChanged('list');
+      case _InventoryMenuAction.viewGrid:
+        widget.onModeChanged('grid');
+      case _InventoryMenuAction.sort:
+        break;
+      case _InventoryMenuAction.shareCatalog:
+        widget.onShareCatalog();
+      case _InventoryMenuAction.saveCatalog:
+        widget.onSaveCatalog();
+      case _InventoryMenuAction.exportCatalog:
+        widget.onExportCatalog();
+      case _InventoryMenuAction.importCatalog:
+        widget.onImportCatalog?.call();
+      case _InventoryMenuAction.restoreCatalog:
+        widget.onRestoreCatalog?.call();
+      case _InventoryMenuAction.manageHierarchy:
+        widget.onManageHierarchy();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = ref.watch(itemQueryProvider);
+    if (_searchCtrl.text != q) {
+      _searchCtrl.value = TextEditingValue(
+        text: q,
+        selection: TextSelection.collapsed(offset: q.length),
+      );
+    }
+    final primary = AppColors.primaryOf(context);
+    final sortKeys = widget.isRestaurant
+        ? _SortKey.values.where((k) => !k.isStock).toList()
+        : _SortKey.values;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DesktopPageHeader(
+          icon: widget.isRestaurant
+              ? Icons.restaurant_menu_rounded
+              : Icons.inventory_2_rounded,
+          title: widget.isRestaurant
+              ? 'قائمة الأصناف والأقسام'
+              : 'إدارة المنتجات والمخزون',
+          subtitle: widget.isRestaurant
+              ? 'تنظيم قائمة الطعام والأصناف حسب الأقسام والأسعار'
+              : 'إدارة الكتالوج، الأرصدة، حد التنبيه، والأسعار',
+          countLabel: '${widget.totalCount} صنف',
+          actions: [
+            if (!widget.isRestaurant)
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: widget.shortagesCount > 0
+                      ? AppColors.dangerOf(context)
+                      : AppColors.text2Of(context),
+                  side: BorderSide(
+                    color: widget.shortagesCount > 0
+                        ? AppColors.dangerOf(context).withValues(alpha: 0.45)
+                        : AppColors.borderOf(context),
+                  ),
+                ),
+                onPressed: widget.onOpenShortages,
+                icon: const Icon(Icons.assignment_late_outlined, size: 17),
+                label: Text(
+                  widget.shortagesCount > 0
+                      ? 'النواقص (${widget.shortagesCount})'
+                      : 'النواقص',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            OutlinedButton.icon(
+              onPressed: widget.onManageHierarchy,
+              icon: const Icon(Icons.account_tree_outlined, size: 17),
+              label: Text(
+                widget.isRestaurant ? 'الأقسام' : 'الأقسام والفئات',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            PopupMenuButton<_InventoryMenuAction>(
+              tooltip: 'تصدير واستيراد الكتالوج',
+              onSelected: _handleMenuAction,
+              itemBuilder: (ctx) => [
+                PopupMenuItem(
+                  value: _InventoryMenuAction.shareCatalog,
+                  child: Row(
+                    children: [
+                      Icon(Icons.share_outlined,
+                          size: 18, color: AppColors.infoOf(ctx)),
+                      const SizedBox(width: 8),
+                      const Text('مشاركة الكتالوج'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: _InventoryMenuAction.saveCatalog,
+                  child: Row(
+                    children: [
+                      Icon(Icons.save_alt_rounded,
+                          size: 18, color: AppColors.greenOf(ctx)),
+                      const SizedBox(width: 8),
+                      const Text('حفظ الكتالوج'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: _InventoryMenuAction.exportCatalog,
+                  child: Row(
+                    children: [
+                      Icon(Icons.file_download_outlined,
+                          size: 18, color: AppColors.primaryOf(ctx)),
+                      const SizedBox(width: 8),
+                      const Text('تصدير الكتالوج'),
+                    ],
+                  ),
+                ),
+                if (widget.canManageCatalog && widget.onImportCatalog != null)
+                  PopupMenuItem(
+                    value: _InventoryMenuAction.importCatalog,
+                    child: Row(
+                      children: [
+                        Icon(Icons.file_upload_outlined,
+                            size: 18, color: AppColors.accentOf(ctx)),
+                        const SizedBox(width: 8),
+                        const Text('استيراد كتالوج'),
+                      ],
+                    ),
+                  ),
+                if (widget.canManageCatalog && widget.onRestoreCatalog != null)
+                  PopupMenuItem(
+                    value: _InventoryMenuAction.restoreCatalog,
+                    child: Row(
+                      children: [
+                        Icon(Icons.restore_page_outlined,
+                            size: 18, color: AppColors.primaryOf(ctx)),
+                        const SizedBox(width: 8),
+                        const Text('استرجاع كتالوج الأصناف'),
+                      ],
+                    ),
+                  ),
+              ],
+              child: Container(
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceOf(context),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.borderOf(context)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.import_export_rounded,
+                        size: 17, color: AppColors.text2Of(context)),
+                    const SizedBox(width: 5),
+                    Text(
+                      'الكتالوج',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textOf(context),
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(Icons.arrow_drop_down_rounded,
+                        size: 18, color: AppColors.text3Of(context)),
+                  ],
+                ),
+              ),
+            ),
+            FilledButton.icon(
+              onPressed: widget.onAddItem,
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: const Text(
+                'إضافة صنف',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+        DesktopToolbar(
+          searchField: SizedBox(
+            height: 38,
+            child: TextField(
+              controller: _searchCtrl,
+              style: TextStyle(fontSize: 13, color: AppColors.textOf(context)),
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: AppColors.surface2Of(context),
+                hintText: widget.isRestaurant
+                    ? 'ابحث باسم الصنف أو الرقم…'
+                    : 'ابحث بالاسم أو الباركود أو الفئة…',
+                hintStyle:
+                    TextStyle(fontSize: 12.5, color: AppColors.text3Of(context)),
+                prefixIcon: Icon(Icons.search_rounded,
+                    size: 18, color: AppColors.text3Of(context)),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: AppColors.borderOf(context)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: AppColors.borderOf(context)),
+                ),
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (q.isNotEmpty)
+                      IconButton(
+                        tooltip: 'مسح البحث',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(Icons.clear,
+                            size: 16, color: AppColors.text3Of(context)),
+                        onPressed: () =>
+                            ref.read(itemQueryProvider.notifier).state = '',
+                      ),
+                    if (!widget.isRestaurant)
+                      IconButton(
+                        tooltip: 'مسح الباركود',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(Icons.qr_code_scanner_rounded,
+                            size: 18, color: primary),
+                        onPressed: () => _scan(context),
+                      ),
+                  ],
+                ),
+              ),
+              onChanged: (v) =>
+                  ref.read(itemQueryProvider.notifier).state = v,
+            ),
+          ),
+          filters: [
+            Container(
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: AppColors.surface2Of(context),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.borderOf(context)),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<_SortKey>(
+                  value: sortKeys.contains(widget.sort)
+                      ? widget.sort
+                      : _SortKey.nameAsc,
+                  isDense: true,
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textOf(context),
+                  ),
+                  items: [
+                    for (final k in sortKeys)
+                      DropdownMenuItem(
+                        value: k,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(k.icon, size: 15, color: primary),
+                            const SizedBox(width: 6),
+                            Text(k.label),
+                          ],
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) widget.onSortChanged(v);
+                  },
+                ),
+              ),
+            ),
+          ],
+          actions: [
+            SegmentedButton<String>(
+              showSelectedIcon: false,
+              style: ButtonStyle(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                textStyle: WidgetStatePropertyAll(
+                  TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textOf(context),
+                  ),
+                ),
+              ),
+              segments: const [
+                ButtonSegment(
+                  value: 'list',
+                  icon: Icon(Icons.table_rows_outlined, size: 16),
+                  label: Text('جدول'),
+                ),
+                ButtonSegment(
+                  value: 'grid',
+                  icon: Icon(Icons.grid_view_rounded, size: 16),
+                  label: Text('شبكة'),
+                ),
+              ],
+              selected: {widget.mode == 'grid' ? 'grid' : 'list'},
+              onSelectionChanged: (s) {
+                if (s.isNotEmpty) widget.onModeChanged(s.first);
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+      ],
+    );
+  }
+}
+
+/// جدول بيانات الأصناف المؤسسي لسطح المكتب.
+class _DesktopInventoryTable extends ConsumerWidget {
+  final List<Item> items;
+  final List<ItemCategory> roots;
+  final List<Section> sections;
+  final bool isRestaurant;
+  final bool canEditItems;
+  final bool canSeeCost;
+  final bool selectionMode;
+  final Set<int> selectedItemIds;
+  final String Function(Item) badgeOf;
+  final ValueChanged<int?> onToggleSelect;
+  final VoidCallback onRefresh;
+
+  const _DesktopInventoryTable({
+    required this.items,
+    required this.roots,
+    required this.sections,
+    required this.isRestaurant,
+    required this.canEditItems,
+    required this.canSeeCost,
+    required this.selectionMode,
+    required this.selectedItemIds,
+    required this.badgeOf,
+    required this.onToggleSelect,
+    required this.onRefresh,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final columns = <DesktopTableColumn>[
+      const DesktopTableColumn(
+        label: '#',
+        minWidth: 52,
+        flex: 0,
+        alignment: AlignmentDirectional.center,
+      ),
+      const DesktopTableColumn(
+        label: 'الصنف والباركود',
+        minWidth: 210,
+        flex: 3,
+      ),
+      DesktopTableColumn(
+        label: isRestaurant ? 'القسم' : 'القسم / الفئة',
+        minWidth: 130,
+        flex: 2,
+      ),
+      if (canSeeCost)
+        const DesktopTableColumn(
+          label: 'سعر الشراء',
+          minWidth: 92,
+          flex: 1,
+          alignment: AlignmentDirectional.centerEnd,
+        ),
+      const DesktopTableColumn(
+        label: 'سعر البيع',
+        minWidth: 92,
+        flex: 1,
+        alignment: AlignmentDirectional.centerEnd,
+      ),
+      if (!isRestaurant) ...[
+        const DesktopTableColumn(
+          label: 'الرصيد',
+          minWidth: 90,
+          flex: 1,
+          alignment: AlignmentDirectional.center,
+        ),
+        const DesktopTableColumn(
+          label: 'الحالة',
+          minWidth: 92,
+          flex: 1,
+          alignment: AlignmentDirectional.center,
+        ),
+      ],
+      const DesktopTableColumn(
+        label: 'إجراءات',
+        minWidth: 136,
+        flex: 2,
+        alignment: AlignmentDirectional.centerEnd,
+      ),
+    ];
+
+    final rows = <DesktopTableRowData>[
+      for (var i = 0; i < items.length; i++)
+        _buildRow(context, ref, i, items[i]),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 12),
+      child: DesktopDataTable(
+        columns: columns,
+        rows: rows,
+        shrinkWrap: false,
+        rowMinHeight: 54,
+      ),
+    );
+  }
+
+  DesktopTableRowData _buildRow(
+    BuildContext context,
+    WidgetRef ref,
+    int index,
+    Item item,
+  ) {
+    final selected = item.id != null && selectedItemIds.contains(item.id);
+    final isNeg = item.quantity < 0;
+    final warnColor = isNeg || item.out
+        ? AppColors.dangerOf(context)
+        : (item.low ? AppColors.accentOf(context) : AppColors.greenOf(context));
+    final warnText = isNeg
+        ? 'سالب (${Fmt.qty(item.quantity)})'
+        : (item.out ? 'نفد' : (item.low ? 'قارب النفاد' : 'متوفر'));
+    final badge = badgeOf(item);
+
+    return DesktopTableRowData(
+      rowTint: selected
+          ? AppColors.primaryOf(context).withValues(alpha: 0.08)
+          : null,
+      onTap: selectionMode
+          ? () => onToggleSelect(item.id)
+          : canEditItems
+              ? () => openItemForm(context, ref, item: item)
+              : () => _itemQuickMenu(context, ref, item),
+      cells: [
+        if (selectionMode)
+          Checkbox(
+            value: selected,
+            onChanged: (_) => onToggleSelect(item.id),
+          )
+        else
+          Text(
+            '${index + 1}',
+            style: desktopTabularStyle(
+              context,
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: AppColors.text3Of(context),
+            ),
+          ),
+        Row(
+          children: [
+            if (isRestaurant)
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: AppColors.primarySoftOf(context),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  Icons.restaurant_menu_rounded,
+                  size: 17,
+                  color: AppColors.primaryOf(context),
+                ),
+              )
+            else
+              SizedBox(
+                width: 36,
+                height: 36,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: _ItemThumb(image: item.image),
+                ),
+              ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    item.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textOf(context),
+                    ),
+                  ),
+                  if ((!isRestaurant &&
+                          (item.sku.isNotEmpty || item.unit.isNotEmpty)) ||
+                      (item.hasExpiry &&
+                          (item.isExpired || item.isExpiringSoon())))
+                    Text(
+                      [
+                        if (!isRestaurant && item.sku.isNotEmpty) item.sku,
+                        if (!isRestaurant && item.unit.isNotEmpty) item.unit,
+                        if (!isRestaurant &&
+                            item.hasExpiry &&
+                            (item.isExpired || item.isExpiringSoon()))
+                          (item.isExpired
+                              ? 'منتهي ${item.expiryDate}'
+                              : 'ينتهي ${item.expiryDate}'),
+                      ].join(' • '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: (item.isExpired || item.isExpiringSoon())
+                            ? AppColors.dangerOf(context)
+                            : AppColors.text3Of(context),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        Text(
+          badge.isEmpty ? 'بدون تصنيف' : badge,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.text2Of(context),
+          ),
+        ),
+        if (canSeeCost)
+          Text(
+            Fmt.money(item.buyPrice, 0),
+            style: desktopTabularStyle(
+              context,
+              fontSize: 12.5,
+              color: AppColors.infoOf(context),
+            ),
+          ),
+        Text(
+          Fmt.money(item.sellPrice, 0),
+          style: desktopTabularStyle(
+            context,
+            fontSize: 13,
+            fontWeight: FontWeight.w900,
+            color: AppColors.greenOf(context),
+          ),
+        ),
+        if (!isRestaurant) ...[
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${Fmt.qty(item.quantity)} ${item.unit}',
+                style: desktopTabularStyle(
+                  context,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w900,
+                  color: warnColor,
+                ),
+              ),
+              if (item.minQuantity > 0)
+                Text(
+                  'حد ${Fmt.money(item.minQuantity, 0)}',
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: AppColors.text3Of(context),
+                  ),
+                ),
+            ],
+          ),
+          DesktopStatusBadge(
+            label: warnText,
+            color: warnColor,
+          ),
+        ],
+        Wrap(
+          spacing: 2,
+          runSpacing: 2,
+          alignment: WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (!isRestaurant)
+              IconButton(
+                tooltip: 'تتبع الحركات',
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size(26, 26),
+                  padding: EdgeInsets.zero,
+                ),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ItemStockHistoryScreen(
+                        itemId: item.id ?? 0,
+                        itemName: item.name,
+                        currentQty: item.quantity,
+                        unit: item.unit,
+                      ),
+                    ),
+                  );
+                },
+                icon: Icon(Icons.history_rounded,
+                    size: 17, color: AppColors.text2Of(context)),
+              ),
+            if (canEditItems) ...[
+              IconButton(
+                tooltip: 'نقل',
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size(26, 26),
+                  padding: EdgeInsets.zero,
+                ),
+                onPressed: () => openMoveItemsSheet(
+                  context,
+                  ref,
+                  itemsToMove: <Item>[item],
+                ),
+                icon: Icon(Icons.drive_file_move_outlined,
+                    size: 17, color: AppColors.primaryOf(context)),
+              ),
+              IconButton(
+                tooltip: 'تعديل',
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size(26, 26),
+                  padding: EdgeInsets.zero,
+                ),
+                onPressed: () => openItemForm(context, ref, item: item),
+                icon: Icon(Icons.edit_outlined,
+                    size: 17, color: AppColors.primaryOf(context)),
+              ),
+              IconButton(
+                tooltip: 'حذف',
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size(26, 26),
+                  padding: EdgeInsets.zero,
+                ),
+                onPressed: () async {
+                  final ok = await confirmDialog(
+                    context,
+                    title: 'حذف الصنف',
+                    message:
+                        'سيُنقل «${item.name}» إلى سلة المهملات ويمكن استرجاعه.',
+                    confirmText: 'حذف الصنف',
+                    danger: true,
+                  );
+                  if (!ok || item.id == null) return;
+                  await ref.read(repoProvider).deleteItem(item.id!);
+                  onRefresh();
+                  if (context.mounted) {
+                    showSnack(context, 'نُقل الصنف إلى سلة المهملات');
+                  }
+                },
+                icon: Icon(Icons.delete_outline,
+                    size: 17, color: AppColors.dangerOf(context)),
+              ),
+            ] else
+              IconButton(
+                tooltip: 'خيارات',
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size(26, 26),
+                  padding: EdgeInsets.zero,
+                ),
+                onPressed: () => _itemQuickMenu(context, ref, item),
+                icon: Icon(Icons.more_horiz_rounded,
+                    size: 18, color: AppColors.text2Of(context)),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

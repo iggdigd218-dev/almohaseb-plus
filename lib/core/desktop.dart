@@ -1,15 +1,18 @@
 // أدوات سطح المكتب: كشف بيئة ويندوز/الشاشات الكبيرة، حدود الألواح
-// المرئية، وتكبير الخط الأساسي ~15% لراحة العين على الشاشات الكبيرة.
+// المرئية، ولوحة الألوان/التخطيط المؤسسي لسطح المكتب.
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import 'business_activity.dart';
 import 'platform_info.dart';
+import 'theme.dart';
 
 /// عتبة «الشاشة الكبيرة» بالـ dp — فوقها نعتمد هندسة سطح المكتب.
 const double kDesktopBreakpoint = 900;
 
-/// هل نعمل على منصة سطح مكتب أصلية (ويندوز/لينكس/ماك)?
+/// هل نعمل على منصة سطح مكتب أصلية (ويندوز/لينكس/ماك)؟
 bool get isDesktopPlatform {
   if (kIsWeb) return false;
   try {
@@ -40,20 +43,34 @@ bool isDesktopLayout(BuildContext context) =>
 double desktopFontScale(BuildContext context) =>
     isDesktopLayout(context) ? 1.15 : 1.0;
 
-/// حدود الألواح المرئية على سطح المكتب: إطار واضح + زوايا 12 + ظل خفيف.
-BoxDecoration desktopPanelDecoration(BuildContext context) {
-  final theme = Theme.of(context);
+/// لون التمييز النشط في الشريط الجانبي لسطح المكتب (كحلي عميق في الوضع الفاتح مستلهم من الأنظمة المحاسبية).
+Color desktopSidebarActiveBg(BuildContext context) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  if (AppColors.isRestaurantTheme(context)) {
+    return isDark ? AppColors.dRestaurantPrimarySoft : kRestaurantPrimaryDark;
+  }
+  return isDark ? AppColors.dPrimarySoft : const Color(0xFF0F294A);
+}
+
+/// حدود الألواح المرئية على سطح المكتب: إطار واضح 1px + زوايا 14 + ظل خفيف جداً.
+BoxDecoration desktopPanelDecoration(
+  BuildContext context, {
+  Color? color,
+  Color? borderColor,
+  double radius = 14,
+}) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
   return BoxDecoration(
-    color: theme.colorScheme.surface,
-    borderRadius: BorderRadius.circular(12),
+    color: color ?? AppColors.surfaceOf(context),
+    borderRadius: BorderRadius.circular(radius),
     border: Border.all(
-      color: theme.dividerColor.withValues(alpha: 0.18),
-      width: 1.2,
+      color: borderColor ?? AppColors.borderOf(context),
+      width: 1,
     ),
     boxShadow: [
       BoxShadow(
-        color: Colors.black.withValues(alpha: 0.05),
-        blurRadius: 8,
+        color: Colors.black.withValues(alpha: isDark ? 0.22 : 0.035),
+        blurRadius: 10,
         offset: const Offset(0, 2),
       ),
     ],
@@ -65,18 +82,30 @@ class DesktopPanel extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   final EdgeInsetsGeometry margin;
+  final Color? color;
+  final Color? borderColor;
+  final double radius;
+
   const DesktopPanel({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(12),
+    this.padding = const EdgeInsets.all(14),
     this.margin = EdgeInsets.zero,
+    this.color,
+    this.borderColor,
+    this.radius = 14,
   });
 
   @override
   Widget build(BuildContext context) => Container(
         margin: margin,
         padding: padding,
-        decoration: desktopPanelDecoration(context),
+        decoration: desktopPanelDecoration(
+          context,
+          color: color,
+          borderColor: borderColor,
+          radius: radius,
+        ),
         child: child,
       );
 }
@@ -115,17 +144,8 @@ class _HoverLiftState extends State<HoverLift> {
         decoration: BoxDecoration(
           borderRadius: radius,
           color: _hover
-              ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.05)
+              ? AppColors.primaryOf(context).withValues(alpha: 0.04)
               : Colors.transparent,
-          boxShadow: _hover
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.07),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
-                  ),
-                ]
-              : const [],
         ),
         child: InkWell(
           onTap: widget.onTap,

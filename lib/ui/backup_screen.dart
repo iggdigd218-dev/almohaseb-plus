@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/desktop.dart';
 import '../core/format.dart';
 import '../core/models.dart';
 import '../core/theme.dart';
@@ -18,6 +19,7 @@ import '../data/repository.dart'
 import '../data/pos_cart.dart';
 import '../data/sync/subscription_guard.dart';
 import '../data/sync/sync_engine.dart';
+import 'desktop_widgets.dart';
 import 'trial_ui.dart' show ensureFeatureUnlocked;
 import 'widgets.dart';
 
@@ -651,9 +653,28 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final isSyncActive = (syncEngine?.isCloudSyncActive ?? false) || _liveSyncActive;
     final restoreDisabledBySync = isSyncActive;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 96),
+    final isDesktop = isDesktopLayout(context);
+    final list = ListView(
+      padding: EdgeInsets.fromLTRB(
+        isDesktop ? 4 : 14,
+        isDesktop ? 4 : 14,
+        isDesktop ? 4 : 14,
+        isDesktop ? 36 : 96,
+      ),
       children: [
+        if (isDesktop)
+          DesktopPageHeader(
+            icon: Icons.backup_outlined,
+            title: 'النسخ الاحتياطي وإدارة البيانات',
+            subtitle: 'إنشاء واستعادة حزم .nexora المحمية والنسخ السحابي عبر Google Drive',
+            actions: [
+              FilledButton.icon(
+                onPressed: _busy ? null : _backup,
+                icon: const Icon(Icons.backup_outlined, size: 18),
+                label: const Text('إنشاء نسخة'),
+              ),
+            ],
+          ),
         const SectionTitle('حالة البيانات'),
         StatCardGrid(
           children: [
@@ -1080,6 +1101,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           },
         ),
       ],
+    );
+    if (!isDesktop) return list;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1040),
+        child: list,
+      ),
     );
   }
 }
@@ -1973,6 +2001,146 @@ class ActivityScreen extends ConsumerWidget {
         message: '$e',
       ),
       data: (items) {
+        if (isDesktopLayout(context)) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DesktopPageHeader(
+                icon: Icons.history_rounded,
+                title: 'سجل النشاط والتدقيق',
+                subtitle: 'سجل التغييرات والإضافات والتعديلات المنفّذة في النظام',
+                countLabel: '${items.length} عملية',
+                actions: [
+                  if (items.isNotEmpty)
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final ok = await confirmDialog(
+                          context,
+                          title: 'مسح سجل النشاط',
+                          message: 'سيُمسح السجل بالكامل.',
+                          danger: true,
+                        );
+                        if (ok) {
+                          await ref.read(repoProvider).clearActivity();
+                          bump(ref);
+                        }
+                      },
+                      icon: Icon(
+                        Icons.delete_sweep_outlined,
+                        size: 18,
+                        color: AppColors.dangerOf(context),
+                      ),
+                      label: Text(
+                        'مسح السجل',
+                        style: TextStyle(color: AppColors.dangerOf(context)),
+                      ),
+                    ),
+                ],
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  children: [
+                    DesktopDataTable(
+                      emptyState: const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 48),
+                        child: EmptyState(
+                          icon: Icons.history,
+                          title: 'لا نشاط بعد',
+                          message: 'كل إضافة أو تعديل أو حذف سيظهر هنا.',
+                        ),
+                      ),
+                      columns: const [
+                        DesktopTableColumn(
+                          label: 'النشاط / الإجراء',
+                          minWidth: 260,
+                          flex: 4,
+                        ),
+                        DesktopTableColumn(
+                          label: 'المستخدم',
+                          minWidth: 140,
+                          flex: 2,
+                        ),
+                        DesktopTableColumn(
+                          label: 'الوقت',
+                          minWidth: 130,
+                          flex: 2,
+                        ),
+                        DesktopTableColumn(
+                          label: 'التفاصيل',
+                          minWidth: 70,
+                          flex: 1,
+                          alignment: AlignmentDirectional.centerEnd,
+                        ),
+                      ],
+                      rows: [
+                        for (final a in items)
+                          DesktopTableRowData(
+                            onTap: () => showActivityDetails(context, ref, a),
+                            cells: [
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primaryOf(context),
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      '${a['text']}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Text(
+                                '${a['user_name'] ?? ''}'.isEmpty
+                                    ? '—'
+                                    : '${a['user_name']}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.text2Of(context),
+                                ),
+                              ),
+                              Text(
+                                Fmt.relative(
+                                  DateTime.tryParse(
+                                        (a['created_at'] ?? '') as String,
+                                      ) ??
+                                      DateTime.now(),
+                                ),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.text3Of(context),
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_left,
+                                size: 18,
+                                color: AppColors.text3Of(context),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        }
+
         if (items.isEmpty) {
           return const EmptyState(
             icon: Icons.history,
@@ -1980,6 +2148,7 @@ class ActivityScreen extends ConsumerWidget {
             message: 'كل إضافة أو تعديل أو حذف سيظهر هنا.',
           );
         }
+
         return ListView(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
           children: [

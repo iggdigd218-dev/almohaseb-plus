@@ -8,9 +8,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/desktop.dart';
 import '../core/format.dart';
 import '../data/providers.dart';
 import '../data/sync/sync_activity.dart';
+import 'desktop_widgets.dart';
 import 'widgets.dart';
 
 class SyncOpsScreen extends ConsumerStatefulWidget {
@@ -84,24 +86,24 @@ class _SyncOpsScreenState extends ConsumerState<SyncOpsScreen> {
     final synced = devs.where((d) => d.fullySynced).toList();
     final waiting = devs.where((d) => !d.fullySynced).toList();
     final allSynced = devs.isNotEmpty && waiting.isEmpty;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('حالة المزامنة والأجهزة'),
-        actions: [
-          IconButton(
-            tooltip: 'تحديث',
-            onPressed: _refresh,
-            icon: const Icon(Icons.refresh),
+    final isDesktop = isDesktopLayout(context);
+    final list = ListView(
+      padding: EdgeInsets.all(isDesktop ? 18 : 12),
+      children: [
+        if (isDesktop)
+          DesktopPageHeader(
+            icon: Icons.cloud_sync_outlined,
+            title: 'حالة المزامنة والأجهزة',
+            subtitle: 'متابعة تزامن السجلات بين الأجهزة المتصلة',
+            actions: [
+              IconButton(
+                tooltip: 'تحديث',
+                onPressed: _refresh,
+                icon: const Icon(Icons.refresh),
+              ),
+            ],
           ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _syncNow,
-        child: ListView(
-          padding: const EdgeInsets.all(12),
-          children: [
-            // بطاقة الحالة العامة — بلا أي عدادات عمليات خام.
+        // بطاقة الحالة العامة — بلا أي عدادات عمليات خام.
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(14),
@@ -277,7 +279,28 @@ class _SyncOpsScreenState extends ConsumerState<SyncOpsScreen> {
               ),
             ],
           ],
-        ),
+    );
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('حالة المزامنة والأجهزة'),
+        actions: [
+          IconButton(
+            tooltip: 'تحديث',
+            onPressed: _refresh,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _syncNow,
+        child: isDesktop
+            ? Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1000),
+                  child: list,
+                ),
+              )
+            : list,
       ),
     );
   }

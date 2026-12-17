@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/accounting.dart';
+import '../core/desktop.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/models.dart';
@@ -94,18 +95,39 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabs,
-        children: [
-          _UsersTab(
-            isVisitMode: isVisit,
-            onAddSecondUser:
-                canAddMoreOnDevice ? () => _openUserEditor(context, ref) : null,
-            onEditSelf: (u) => _openUserEditor(context, ref, existing: u),
-          ),
-          const _ShiftsHistoryTab(),
-        ],
-      ),
+      body: isDesktopLayout(context)
+          ? Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1040),
+                child: TabBarView(
+                  controller: _tabs,
+                  children: [
+                    _UsersTab(
+                      isVisitMode: isVisit,
+                      onAddSecondUser: canAddMoreOnDevice
+                          ? () => _openUserEditor(context, ref)
+                          : null,
+                      onEditSelf: (u) =>
+                          _openUserEditor(context, ref, existing: u),
+                    ),
+                    const _ShiftsHistoryTab(),
+                  ],
+                ),
+              ),
+            )
+          : TabBarView(
+              controller: _tabs,
+              children: [
+                _UsersTab(
+                  isVisitMode: isVisit,
+                  onAddSecondUser: canAddMoreOnDevice
+                      ? () => _openUserEditor(context, ref)
+                      : null,
+                  onEditSelf: (u) => _openUserEditor(context, ref, existing: u),
+                ),
+                const _ShiftsHistoryTab(),
+              ],
+            ),
     );
   }
 }
