@@ -1058,7 +1058,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             );
             final acc = accounts.where((a) => a.id == tx.accountId).toList();
             final rawAccName = acc.isEmpty ? '' : acc.first.name.trim();
-            final customCustName = tx.customCustomerName.trim();
+            final customCustName = (tx.customCustomerName ?? '').trim();
             final partyName = rawAccName.isEmpty
                 ? (tx.type == OpType.transfer
                     ? context.tr('تحويل', 'Transfer')
@@ -1069,6 +1069,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             final grp = opGroup(tx.type);
             final typeColor = switch (tx.type) {
               OpType.revenue => primary,
+              OpType.inflow => green,
               OpType.expense => const Color(0xFFEA580C),
               OpType.credit => const Color(0xFF7C3AED),
               OpType.debit => const Color(0xFF0284C7),
@@ -1138,8 +1139,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             );
           }(),
       ],
-      emptyState: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 28),
+      emptyState: const Padding(
+        padding: EdgeInsets.symmetric(vertical: 28),
         child: EmptyState(
           icon: Icons.receipt_long_outlined,
           title: 'لا توجد عمليات بعد',

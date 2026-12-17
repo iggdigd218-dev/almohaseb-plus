@@ -355,7 +355,7 @@ void main() {
                         value: '125,000',
                         currencyLabel: 'ر.ي',
                         icon: Icons.arrow_downward_rounded,
-                        color: AppColors.credit,
+                        color: AppColors.green,
                       ),
                       const SizedBox(height: 12),
                       DesktopDataTable(
@@ -377,7 +377,7 @@ void main() {
                               Text('2026/12/16'),
                               DesktopStatusBadge(
                                 label: 'ناجحة',
-                                color: AppColors.credit,
+                                color: AppColors.green,
                               ),
                             ],
                           ),
