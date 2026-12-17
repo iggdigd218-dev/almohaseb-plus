@@ -150,6 +150,18 @@ Future<(Repo, Database, Directory, SyncEngine, int)> _openDesktopFixture(
       updatedAt: now,
     ),
   );
+  await repo.saveVoucher(
+    Voucher(
+      number: 'VCH-001',
+      kind: VoucherKind.receipt,
+      accountId: accId,
+      amount: 1500,
+      statement: 'سند قبض تجريبي',
+      date: now,
+      createdAt: now,
+      updatedAt: now,
+    ),
+  );
 
   final engine = SyncEngine(repo: repo, dbProvider: () async => db);
   return (repo, db, dir, engine, accId);
@@ -225,6 +237,19 @@ Future<ProviderContainer> _warmDesktopContainer(
 
 Future<void> _drainUi(WidgetTester tester, {int cycles = 3}) async {
   for (var i = 0; i < cycles; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump(const Duration(milliseconds: 80));
+  }
+}
+
+Future<void> _waitForWidget(
+  WidgetTester tester,
+  Finder finder, {
+  int maxTries = 80,
+}) async {
+  for (var i = 0; i < maxTries && finder.evaluate().isEmpty; i++) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
@@ -445,7 +470,10 @@ void main() {
         expect(tester.takeException(), isNull);
 
         await tester.tap(find.byKey(const ValueKey('desktop_nav_dashboard')));
-        await _drainUi(tester);
+        await _waitForWidget(
+          tester,
+          find.byKey(const ValueKey('toggle_hide_balances_btn')),
+        );
         expect(
           find.byKey(const ValueKey('toggle_hide_balances_btn')),
           findsOneWidget,

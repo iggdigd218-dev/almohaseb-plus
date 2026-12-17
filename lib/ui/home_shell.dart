@@ -2086,7 +2086,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       final badgeCount = s == AppScreen.chat ? unreadChat : 0;
 
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1.5),
         child: Tooltip(
           message: _sidebarCollapsed ? label : '',
           waitDuration: const Duration(milliseconds: 300),
@@ -2104,7 +2104,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                   ? activeBg
                   : primary.withValues(alpha: isDark ? 0.14 : 0.07),
               child: Container(
-                height: 41,
+                height: 38,
                 padding: EdgeInsets.symmetric(
                   horizontal: _sidebarCollapsed ? 0 : 12,
                 ),
@@ -2279,27 +2279,31 @@ class _HomeShellState extends ConsumerState<HomeShell>
             ),
           ),
           // عناصر القائمة الرئيسية والثانوية
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              children: [
-                for (final s in primaryItems) buildNavItem(s),
-                if (secondaryItems.isNotEmpty) ...[
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
+          const SizedBox(height: 6),
+          for (final s in primaryItems) buildNavItem(s),
+          if (secondaryItems.isNotEmpty)
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(top: 4, bottom: 6),
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
+                      child: Divider(
+                        height: 1,
+                        color: AppColors.borderOf(context),
+                      ),
                     ),
-                    child: Divider(
-                      height: 1,
-                      color: AppColors.borderOf(context),
-                    ),
-                  ),
-                  for (final s in secondaryItems) buildNavItem(s),
-                ],
-              ],
-            ),
-          ),
+                    for (final s in secondaryItems) buildNavItem(s),
+                  ],
+                ),
+              ),
+            )
+          else
+            const Spacer(),
           // تذييل الشريط الجانبي: المساعد الذكي + الدعم الفني
           Container(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
