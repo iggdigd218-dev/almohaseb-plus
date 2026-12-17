@@ -22,8 +22,14 @@ class CashboxesScreen extends ConsumerStatefulWidget {
 
 class _CashboxesScreenState extends ConsumerState<CashboxesScreen>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 2, vsync: this);
+  late TabController _tabs;
   int _desktopTab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 2, vsync: this);
+  }
 
   @override
   void dispose() {

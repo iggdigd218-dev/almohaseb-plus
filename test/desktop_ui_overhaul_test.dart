@@ -71,6 +71,8 @@ Future<(Repo, Database, Directory, SyncEngine, int)> _openDesktopFixture(
     'orgAddress': 'صنعاء - شارع الستين',
     'defaultCurrency': 'YER',
     'businessActivity': 'تجارة عامة',
+    'phone': '777000111',
+    'email': 'admin@test.com',
     ...extraSettings,
   };
   for (final e in initialSettings.entries) {
@@ -427,7 +429,9 @@ void main() {
     testWidgets(
         'HomeShell renders RTL enterprise sidebar + top bar + status bar + Dashboard at 1280x800 and 1000x900',
         (tester) async {
-      SharedPreferences.setMockInitialValues(<String, Object>{});
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'profileNudge.lastShownAt': DateTime.now().millisecondsSinceEpoch,
+      });
       addTearDown(tester.view.reset);
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(1280, 800);
@@ -469,7 +473,10 @@ void main() {
         expect(scaffold.drawer, isNull);
         expect(tester.takeException(), isNull);
 
-        await tester.tap(find.byKey(const ValueKey('desktop_nav_dashboard')));
+        await tester.tap(
+          find.byKey(const ValueKey('desktop_nav_dashboard')),
+          warnIfMissed: false,
+        );
         await _waitForWidget(
           tester,
           find.byKey(const ValueKey('toggle_hide_balances_btn')),
