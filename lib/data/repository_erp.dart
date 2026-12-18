@@ -798,6 +798,8 @@ extension RepoErpExtension on Repo {
     final nowIso = DateTime.now().toIso8601String();
     final refSuffix = notes.trim().isEmpty ? '' : ' — ${notes.trim()}';
 
+    // منع deadlock: استعلام المشغّل النشط يتم قبل فتح معاملة SQLite حتى لا يُستعلم عن _db داخل txn.
+    final activeOp = await activeShiftOperatorUser();
     await db.transaction((txn) async {
       if (!allowNegative && !await _allowNegativeCashbox(txn)) {
         final curBal = await _cashboxCurrentBalanceInTxn(txn, fromCashboxId);
@@ -809,7 +811,6 @@ extension RepoErpExtension on Repo {
       }
       final actorId = await _effectiveActorUserId(executor: txn);
       final rec = await newRecorder(txn);
-      final activeOp = await activeShiftOperatorUser();
       final transferShiftId = await ShiftService.ensureOpenShiftIdInTxn(
         txn,
         workspaceId: requireWorkspaceId,
