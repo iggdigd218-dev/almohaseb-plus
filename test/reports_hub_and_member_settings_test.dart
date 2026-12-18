@@ -83,7 +83,7 @@ void main() {
     await initializeDateFormatting('ar');
   });
 
-  group('Reports Hub, Device/User Report & Member Settings RBAC (v3.99.00)', () {
+  group('Reports Hub, Device/User Report & Member Settings RBAC (v3.99.0)', () {
     test('DrawerItems.of exposes AppScreen.settings for all member roles', () {
       for (final role in UserRole.values) {
         final u = AppUser(
@@ -452,6 +452,10 @@ void main() {
     testWidgets(
         'ReportsScreen renders Report Directory Hub and hides manager profit reports for non-managers',
         (tester) async {
+      tester.view.physicalSize = const Size(430, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
       SharedPreferences.setMockInitialValues(<String, Object>{});
       Repo? repo;
       Database? db;
