@@ -932,20 +932,41 @@ class CatalogSyncGuard {
       }
 
       // 5. إذا كان الجهاز عائداً بعد غياب طويل وتجاوزت اللقطة مؤشره المحلي (isCompactedGap)،
-      // نُرمّم الفواتير وبنودها والسندات وحركات المخزون المفقودة من اللقطة دون المساس بالموجود أو إحياء المحذوف.
+      // نُرمّم الجداول التشغيلية والوحدات الثلاث (الصناديق، المخازن، الموظفون) وفق ترتيب التبعيات (FK)
+      // دون المساس بالموجود أو طمس العمليات المعلقة أو إحياء المحذوف.
       if (isCompactedGap) {
         const tableEntityKind = <String, String>{
+          'cashboxes': 'cashbox',
+          'expense_categories': 'expenseCategory',
+          'warehouses': 'warehouse',
+          'employees': 'employee',
           'transactions': 'tx',
           'vouchers': 'voucher',
           'stock_moves': 'stockMove',
           'work_shifts': 'workShift',
+          'cashbox_moves': 'cashboxMove',
+          'warehouse_stocks': 'warehouseStock',
+          'warehouse_transfers': 'warehouseTransfer',
+          'employee_ledger': 'employeeLedger',
         };
         for (final table in const [
+          // الجداول الأب (Parents) أولاً احتراماً لترتيب التبعيات (FK)
+          'cashboxes',
+          'expense_categories',
+          'warehouses',
+          'employees',
+          // العمليات الأساسية
           'transactions',
           'transaction_items',
           'vouchers',
           'stock_moves',
           'work_shifts',
+          // الجداول التابعة للوحدات الثلاث
+          'cashbox_moves',
+          'warehouse_stocks',
+          'warehouse_transfers',
+          'warehouse_transfer_items',
+          'employee_ledger',
         ]) {
           if (safeSnapData[table] is List) {
             try {
@@ -968,6 +989,13 @@ class CatalogSyncGuard {
                   final txId = rMap['tx_id'];
                   if (pendingKeys.contains('tx:$txId') ||
                       wasDeletedAfter('tx', txId, remoteCompactedTs)) {
+                    continue;
+                  }
+                } else if (table == 'warehouse_transfer_items') {
+                  final trId = rMap['transfer_id'];
+                  if (pendingKeys.contains('warehouseTransfer:$trId') ||
+                      wasDeletedAfter(
+                          'warehouseTransfer', trId, remoteCompactedTs)) {
                     continue;
                   }
                 } else if (et != null) {

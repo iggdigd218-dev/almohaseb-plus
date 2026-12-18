@@ -1863,32 +1863,57 @@ extension ApplyRemoteOp on Repo {
             final alreadyDeleted =
                 '${oldMove['deleted_at'] ?? ''}'.trim().isNotEmpty;
             final itemId = oldMove['item_id'];
+            final whId = (oldMove['warehouse_id'] as num?)?.toInt();
             final moveQty = (oldMove['quantity'] as num?)?.toDouble() ?? 0.0;
             final kindStr = '${oldMove['kind'] ?? 'sale'}'.trim();
             if (!alreadyDeleted &&
                 itemId != null &&
                 moveQty != 0 &&
                 kindStr != 'adjust') {
-              final itRows = await txn.query(
-                'items',
-                columns: ['quantity'],
-                where: 'id = ?',
-                whereArgs: [itemId],
-                limit: 1,
-              );
-              if (itRows.isNotEmpty) {
-                final curQty =
-                    (itRows.first['quantity'] as num?)?.toDouble() ?? 0.0;
-                // (دفعة التدقيق) «return» (مرتجع بيع) إشارته موجبة كالشراء
-                // وفق StockKind.signForCode — إنشاؤه يزيد المخزون فحذفه يجب أن
-                // يخصم.
-                final newQty = curQty - StockKind.signForCode(kindStr) * moveQty;
-                await txn.update(
+              // (دفعة التدقيق) «return» (مرتجع بيع) إشارته موجبة كالشراء
+              // وفق StockKind.signForCode — إنشاؤه يزيد المخزون فحذفه يجب أن يخصم.
+              final delta = -StockKind.signForCode(kindStr) * moveQty;
+              // [C5] تحديث صف المخزن المطابق وإعادة حساب إجمالي الصنف عبر _recalculateItemQtyFromWarehouses
+              var adjustedWh = false;
+              if (whId != null && whId > 0) {
+                final wsRows = await txn.query(
+                  'warehouse_stocks',
+                  columns: const ['id', 'quantity'],
+                  where: 'warehouse_id = ? AND item_id = ?',
+                  whereArgs: [whId, itemId],
+                  limit: 1,
+                );
+                if (wsRows.isNotEmpty) {
+                  final curWhQty =
+                      (wsRows.first['quantity'] as num?)?.toDouble() ?? 0.0;
+                  await txn.update(
+                    'warehouse_stocks',
+                    {'quantity': curWhQty + delta, 'updated_at': now},
+                    where: 'id = ?',
+                    whereArgs: [wsRows.first['id']],
+                  );
+                  await _recalculateItemQtyFromWarehouses(txn, itemId, now: now);
+                  adjustedWh = true;
+                }
+              }
+              if (!adjustedWh) {
+                final itRows = await txn.query(
                   'items',
-                  {'quantity': newQty, 'updated_at': now},
+                  columns: ['quantity'],
                   where: 'id = ?',
                   whereArgs: [itemId],
+                  limit: 1,
                 );
+                if (itRows.isNotEmpty) {
+                  final curQty =
+                      (itRows.first['quantity'] as num?)?.toDouble() ?? 0.0;
+                  await txn.update(
+                    'items',
+                    {'quantity': curQty + delta, 'updated_at': now},
+                    where: 'id = ?',
+                    whereArgs: [itemId],
+                  );
+                }
               }
             }
           } catch (e, st) {
@@ -1982,20 +2007,31 @@ extension ApplyRemoteOp on Repo {
         }
         if (op.entityType == EntityKind.tx) {
           try {
+            // [M7] تقييد التحديث بـ workspace_id عند توفره للانضباط الهندسي وعزل المنشآت
+            final hasWs = op.workspaceId.trim().isNotEmpty;
             await txn.update(
               'cashbox_moves',
               {'deleted_at': delTime, 'updated_at': now},
-              where: "tx_id = ? AND COALESCE(deleted_at,'') = ''",
-              whereArgs: [int.tryParse(op.entityId) ?? op.entityId],
+              where: hasWs
+                  ? "workspace_id = ? AND tx_id = ? AND COALESCE(deleted_at,'') = ''"
+                  : "tx_id = ? AND COALESCE(deleted_at,'') = ''",
+              whereArgs: hasWs
+                  ? [op.workspaceId, int.tryParse(op.entityId) ?? op.entityId]
+                  : [int.tryParse(op.entityId) ?? op.entityId],
             );
           } catch (_) {}
         } else if (op.entityType == EntityKind.voucher) {
           try {
+            final hasWs = op.workspaceId.trim().isNotEmpty;
             await txn.update(
               'cashbox_moves',
               {'deleted_at': delTime, 'updated_at': now},
-              where: "voucher_id = ? AND COALESCE(deleted_at,'') = ''",
-              whereArgs: [int.tryParse(op.entityId) ?? op.entityId],
+              where: hasWs
+                  ? "workspace_id = ? AND voucher_id = ? AND COALESCE(deleted_at,'') = ''"
+                  : "voucher_id = ? AND COALESCE(deleted_at,'') = ''",
+              whereArgs: hasWs
+                  ? [op.workspaceId, int.tryParse(op.entityId) ?? op.entityId]
+                  : [int.tryParse(op.entityId) ?? op.entityId],
             );
           } catch (_) {}
         }
@@ -2115,6 +2151,7 @@ extension ApplyRemoteOp on Repo {
         if (restoredStockMoveApplied && restoredStockMoveRow != null) {
           try {
             final itemId = restoredStockMoveRow['item_id'];
+            final whId = (restoredStockMoveRow['warehouse_id'] as num?)?.toInt();
             final moveId = restoredStockMoveRow['id'] ?? op.entityId;
             final moveQty =
                 (restoredStockMoveRow['quantity'] as num?)?.toDouble() ?? 0.0;
@@ -2123,23 +2160,50 @@ extension ApplyRemoteOp on Repo {
             if (itemId != null && moveQty != 0 && kindStr != 'adjust') {
               final alreadyAppliedByItemOp = _snapshotAppliedMoveIds
                   .remove('${op.workspaceId}:$moveId');
-              final itRows = await txn.query(
-                'items',
-                columns: ['quantity'],
-                where: 'id = ?',
-                whereArgs: [itemId],
-                limit: 1,
-              );
-              if (itRows.isNotEmpty && !alreadyAppliedByItemOp) {
-                final curQty =
-                    (itRows.first['quantity'] as num?)?.toDouble() ?? 0.0;
-                final newQty = curQty + StockKind.signForCode(kindStr) * moveQty;
-                await txn.update(
-                  'items',
-                  {'quantity': newQty, 'updated_at': now},
-                  where: 'id = ?',
-                  whereArgs: [itemId],
-                );
+              if (!alreadyAppliedByItemOp) {
+                final delta = StockKind.signForCode(kindStr) * moveQty;
+                // [C5] تحديث صف المخزن المطابق وإعادة حساب إجمالي الصنف عند استعادة stockMove عن بُعد
+                var adjustedWh = false;
+                if (whId != null && whId > 0) {
+                  final wsRows = await txn.query(
+                    'warehouse_stocks',
+                    columns: const ['id', 'quantity'],
+                    where: 'warehouse_id = ? AND item_id = ?',
+                    whereArgs: [whId, itemId],
+                    limit: 1,
+                  );
+                  if (wsRows.isNotEmpty) {
+                    final curWhQty =
+                        (wsRows.first['quantity'] as num?)?.toDouble() ?? 0.0;
+                    await txn.update(
+                      'warehouse_stocks',
+                      {'quantity': curWhQty + delta, 'updated_at': now},
+                      where: 'id = ?',
+                      whereArgs: [wsRows.first['id']],
+                    );
+                    await _recalculateItemQtyFromWarehouses(txn, itemId, now: now);
+                    adjustedWh = true;
+                  }
+                }
+                if (!adjustedWh) {
+                  final itRows = await txn.query(
+                    'items',
+                    columns: ['quantity'],
+                    where: 'id = ?',
+                    whereArgs: [itemId],
+                    limit: 1,
+                  );
+                  if (itRows.isNotEmpty) {
+                    final curQty =
+                        (itRows.first['quantity'] as num?)?.toDouble() ?? 0.0;
+                    await txn.update(
+                      'items',
+                      {'quantity': curQty + delta, 'updated_at': now},
+                      where: 'id = ?',
+                      whereArgs: [itemId],
+                    );
+                  }
+                }
               }
             }
           } catch (e, st) {
@@ -3660,7 +3724,7 @@ extension ApplyRemoteOp on Repo {
         '''
         SELECT SUM(ws.quantity) AS total_qty, COUNT(*) AS cnt
         FROM warehouse_stocks ws
-        LEFT JOIN warehouses w ON w.id = ws.warehouse_id
+        INNER JOIN warehouses w ON w.id = ws.warehouse_id
         WHERE ws.item_id = ?
           AND COALESCE(TRIM(w.deleted_at), '') = ''
         ''',
@@ -3879,7 +3943,9 @@ extension ApplyRemoteOp on Repo {
             if (StockKind.fromCode(k) == StockKind.ret) moveReturnsSum += mq;
           } else {
             running -= mq;
-            moveSalesSum += mq;
+            if (StockKind.fromCode(k) == StockKind.sale) {
+              moveSalesSum += mq;
+            }
           }
         }
 
@@ -3907,8 +3973,10 @@ extension ApplyRemoteOp on Repo {
           for (final tl in txLines) {
             final docKind = '${tl['doc_kind'] ?? ''}'.trim();
             final accKind = '${tl['acc_kind'] ?? ''}'.trim();
-            if (docKind == 'purchase' || accKind == 'supplier') {
-              // فواتير المشتريات تُعالج عبر StockKind.purchase في stock_moves ولا تُحتسب كمبيعات
+            if (docKind == 'purchase' ||
+                docKind == 'purchase_return' ||
+                accKind == 'supplier') {
+              // فواتير المشتريات ومرتجع المشتريات للموردين تُعالج عبر stock_moves ولا تُحتسب كمبيعات للعملاء
               continue;
             }
             final rawQty = (tl['qty'] as num?)?.toDouble() ?? 0.0;

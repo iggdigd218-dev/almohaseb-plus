@@ -708,6 +708,11 @@ class _TransfersTab extends ConsumerWidget {
                             minWidth: 140,
                             flex: 1,
                           ),
+                          DesktopTableColumn(
+                            label: 'الحالة / إجراء',
+                            minWidth: 120,
+                            flex: 1,
+                          ),
                         ],
                         rows: [
                           for (final tr in list)
@@ -753,6 +758,29 @@ class _TransfersTab extends ConsumerWidget {
                                   style: TextStyle(
                                       fontSize: 12,
                                       color: AppColors.text2Of(context)),
+                                ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (tr.status == 'reversed')
+                                      const DesktopStatusBadge(
+                                        label: 'معكوس',
+                                        color: Color(0xFFE11D48),
+                                        icon: Icons.undo_rounded,
+                                      )
+                                    else
+                                      OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: AppColors.dangerOf(context),
+                                          side: BorderSide(color: AppColors.dangerOf(context).withValues(alpha: 0.4)),
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                        icon: const Icon(Icons.undo_rounded, size: 14),
+                                        label: const Text('عكس', style: TextStyle(fontSize: 11.5)),
+                                        onPressed: () => _confirmReverseTransfer(context, ref, tr),
+                                      ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -827,6 +855,10 @@ class _TransfersTab extends ConsumerWidget {
                                     fontWeight: FontWeight.w800),
                               ),
                             ),
+                            if (tr.status == 'reversed') ...[
+                              Pill('معكوس', color: AppColors.dangerOf(context)),
+                              const SizedBox(width: 4),
+                            ],
                             Pill('${tr.items.length} صنف',
                                 color: AppColors.greenOf(context)),
                           ],
@@ -857,6 +889,23 @@ class _TransfersTab extends ConsumerWidget {
                             style: TextStyle(
                               fontSize: 12,
                               color: AppColors.text2Of(context),
+                            ),
+                          ),
+                        ],
+                        if (tr.status != 'reversed') ...[
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppColors.dangerOf(context),
+                                side: BorderSide(color: AppColors.dangerOf(context).withValues(alpha: 0.45)),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              icon: const Icon(Icons.undo_rounded, size: 15),
+                              label: const Text('عكس السند وإرجاع الأصناف', style: TextStyle(fontSize: 11.5)),
+                              onPressed: () => _confirmReverseTransfer(context, ref, tr),
                             ),
                           ),
                         ],
@@ -1054,6 +1103,53 @@ Future<void> _openWarehouseStockSheet(
   );
 }
 
+Future<void> _confirmReverseTransfer(
+  BuildContext context,
+  WidgetRef ref,
+  WarehouseTransfer tr,
+) async {
+  final numStr = tr.number.isEmpty ? '#${tr.id}' : tr.number;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('تأكيد عكس سند التحويل'),
+      content: Text(
+        'هل أنت متأكد من عكس سند التحويل $numStr؟\n\n'
+        'سيتم إنشاء سند تحويل عكسي لإعادة الأصناف المنقولة إلى المخزن المصدر '
+        'مع التحقق من توفر الكميات في مخزن الوجهة.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.dangerOf(context),
+          ),
+          onPressed: () => Navigator.pop(ctx, true),
+          icon: const Icon(Icons.undo_rounded, size: 18),
+          label: const Text('تأكيد العكس'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || !context.mounted) return;
+
+  try {
+    final revId = await ref.read(repoProvider).reverseWarehouseTransfer(tr.id!);
+    Sfx.success();
+    bump(ref);
+    if (context.mounted) {
+      showSnack(context, 'تم عكس السند $numStr بنجاح (سند عكسي #$revId) 🔄');
+    }
+  } catch (e) {
+    if (context.mounted) {
+      showSnack(context, '$e', error: true);
+    }
+  }
+}
+
 Future<void> _openCreateTransferDialog(
   BuildContext context,
   WidgetRef ref, {
@@ -1064,165 +1160,326 @@ Future<void> _openCreateTransferDialog(
     showSnack(context, 'تأكد من وجود مخزنين وصنف واحد على الأقل.', error: true);
     return;
   }
+  final repo = ref.read(repoProvider);
   int fromWh = warehouses.first.id!;
-  int toWh = warehouses[1].id!;
-  int selectedItemId = items.first.id!;
+  int toWh = warehouses.firstWhere((w) => w.id != fromWh, orElse: () => warehouses[1]).id!;
+
+  Map<int, double> fromStocks = {};
+  Future<void> loadStocks(int whId) async {
+    try {
+      final list = await repo.warehouseStocks(warehouseId: whId);
+      fromStocks = {for (final s in list) s.itemId: s.quantity};
+    } catch (_) {
+      fromStocks = {};
+    }
+  }
+
+  await loadStocks(fromWh);
+
+  // اختيار أول صنف متوفر في المخزن المصدر إن وجد
+  int selectedItemId = items.firstWhere(
+    (it) => (fromStocks[it.id] ?? 0.0) > 0,
+    orElse: () => items.first,
+  ).id!;
+
   final qtyCtrl = TextEditingController(text: '1');
   final notesCtrl = TextEditingController();
   final lines = <WarehouseTransferItem>[];
 
+  if (!context.mounted) return;
+
   await showDialog<void>(
     context: context,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setS) => AlertDialog(
-        title: const Text('سند تحويل مخزني'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<int>(
-                initialValue: fromWh,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'من مخزن (المصدر)'),
-                items: [
-                  for (final w in warehouses)
-                    DropdownMenuItem(value: w.id, child: Text(w.name)),
-                ],
-                onChanged: (v) {
-                  if (v != null) setS(() => fromWh = v);
-                },
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<int>(
-                initialValue: toWh,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'إلى مخزن (الوجهة)'),
-                items: [
-                  for (final w in warehouses)
-                    DropdownMenuItem(value: w.id, child: Text(w.name)),
-                ],
-                onChanged: (v) {
-                  if (v != null) setS(() => toWh = v);
-                },
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 5,
-                    child: DropdownButtonFormField<int>(
-                      initialValue: selectedItemId,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'الصنف'),
-                      items: [
-                        for (final it in items)
-                          DropdownMenuItem(
-                            value: it.id,
-                            child: Text(
-                              '${it.name} (${Fmt.qty(it.quantity)})',
-                              overflow: TextOverflow.ellipsis,
-                            ),
+      builder: (ctx, setS) {
+        final toWhCandidates = warehouses.where((w) => w.id != fromWh).toList();
+        if (!toWhCandidates.any((w) => w.id == toWh) && toWhCandidates.isNotEmpty) {
+          toWh = toWhCandidates.first.id!;
+        }
+
+        final currentItemStock = fromStocks[selectedItemId] ?? 0.0;
+
+        return AlertDialog(
+          title: const Text('سند تحويل مخزني'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DropdownButtonFormField<int>(
+                  initialValue: fromWh,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'من مخزن (المصدر)'),
+                  items: [
+                    for (final w in warehouses)
+                      DropdownMenuItem(value: w.id, child: Text(w.name)),
+                  ],
+                  onChanged: (v) async {
+                    if (v != null && v != fromWh) {
+                      fromWh = v;
+                      await loadStocks(fromWh);
+                      final nextToCandidates = warehouses.where((w) => w.id != fromWh).toList();
+                      if (toWh == fromWh && nextToCandidates.isNotEmpty) {
+                        toWh = nextToCandidates.first.id!;
+                      }
+                      if (lines.isNotEmpty) {
+                        final invalidLines = <String>[];
+                        for (final l in lines) {
+                          final avail = fromStocks[l.itemId] ?? 0.0;
+                          if (l.qty > avail) {
+                            invalidLines.add('«${l.itemName}» (المتاح: ${Fmt.qty(avail)})');
+                          }
+                        }
+                        if (invalidLines.isNotEmpty && ctx.mounted) {
+                          showSnack(
+                            ctx,
+                            'تنبيه: تغير المخزن المصدر، وبعض الأصناف المضافة تتجاوز المتاح فيه: ${invalidLines.join('، ')}',
+                            error: true,
+                          );
+                        }
+                      }
+                      setS(() {});
+                    }
+                  },
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int>(
+                  key: ValueKey('transfer_to_wh_${fromWh}_$toWh'),
+                  initialValue: toWh,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'إلى مخزن (الوجهة)'),
+                  items: [
+                    for (final w in toWhCandidates)
+                      DropdownMenuItem(value: w.id, child: Text(w.name)),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setS(() => toWh = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 5,
+                      child: DropdownButtonFormField<int>(
+                        key: ValueKey('transfer_item_$selectedItemId'),
+                        initialValue: selectedItemId,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: 'الصنف',
+                          helperText: 'المتاح بالمصدر: ${Fmt.qty(currentItemStock)}',
+                          helperStyle: TextStyle(
+                            color: currentItemStock <= 0
+                                ? AppColors.dangerOf(context)
+                                : AppColors.text2Of(context),
+                            fontWeight: FontWeight.w700,
                           ),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setS(() => selectedItemId = v);
+                        ),
+                        items: [
+                          for (final it in items)
+                            DropdownMenuItem(
+                              value: it.id,
+                              child: Text(
+                                '${it.name} (المتاح: ${Fmt.qty(fromStocks[it.id] ?? 0.0)})',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setS(() => selectedItemId = v);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        controller: qtyCtrl,
+                        keyboardType:
+                            const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(labelText: 'الكمية'),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.add_circle_rounded),
+                      color: AppColors.primaryOf(context),
+                      tooltip: 'إضافة الصنف',
+                      onPressed: () {
+                        final q = Fmt.parseAmount(qtyCtrl.text) ?? 0;
+                        if (q <= 0) {
+                          showSnack(ctx, 'أدخل كمية صالحة أكبر من صفر.', error: true);
+                          return;
+                        }
+                        final it = items.firstWhere((e) => e.id == selectedItemId);
+                        final avail = fromStocks[it.id] ?? 0.0;
+                        if (avail <= 0) {
+                          showSnack(
+                            ctx,
+                            'الصنف «${it.name}» غير متوفر في المخزن المصدر (الرصيد: 0).',
+                            error: true,
+                          );
+                          return;
+                        }
+
+                        final existingIdx = lines.indexWhere((l) => l.itemId == it.id);
+                        if (existingIdx >= 0) {
+                          final mergedQty = lines[existingIdx].qty + q;
+                          if (mergedQty > avail) {
+                            showSnack(
+                              ctx,
+                              'الكمية الإجمالية (${Fmt.qty(mergedQty)}) تتجاوز الرصيد المتاح بالمخزن المصدر (${Fmt.qty(avail)}).',
+                              error: true,
+                            );
+                            return;
+                          }
+                          setS(() {
+                            lines[existingIdx] = WarehouseTransferItem(
+                              itemId: it.id!,
+                              itemName: it.name,
+                              qty: mergedQty,
+                              unit: it.unit,
+                              unitFactor: it.unitFactor,
+                            );
+                            qtyCtrl.text = '1';
+                          });
+                        } else {
+                          if (q > avail) {
+                            showSnack(
+                              ctx,
+                              'الكمية المطلوبة (${Fmt.qty(q)}) أكبر من الرصيد المتاح بالمخزن المصدر (${Fmt.qty(avail)}).',
+                              error: true,
+                            );
+                            return;
+                          }
+                          setS(() {
+                            lines.add(WarehouseTransferItem(
+                              itemId: it.id!,
+                              itemName: it.name,
+                              qty: q,
+                              unit: it.unit,
+                              unitFactor: it.unitFactor,
+                            ));
+                            qtyCtrl.text = '1';
+                          });
+                        }
                       },
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: qtyCtrl,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'الكمية'),
+                  ],
+                ),
+                if (lines.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  const Text('الأصناف المجهزة للتحويل:',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 4),
+                  for (var i = 0; i < lines.length; i++) ...[
+                    Builder(
+                      builder: (bCtx) {
+                        final l = lines[i];
+                        final avail = fromStocks[l.itemId] ?? 0.0;
+                        final isExcess = l.qty > avail;
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 4),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: isExcess
+                                ? AppColors.dangerOf(context).withValues(alpha: 0.1)
+                                : AppColors.surface2Of(context),
+                            borderRadius: BorderRadius.circular(8),
+                            border: isExcess
+                                ? Border.all(color: AppColors.dangerOf(context).withValues(alpha: 0.5))
+                                : null,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(l.itemName, style: const TextStyle(fontWeight: FontWeight.w700)),
+                                    if (isExcess)
+                                      Text(
+                                        'تتجاوز المتاح بالمصدر (${Fmt.qty(avail)})',
+                                        style: TextStyle(fontSize: 11, color: AppColors.dangerOf(context)),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              Text('${Fmt.qty(l.qty)} ${l.unit}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                              IconButton(
+                                icon: const Icon(Icons.close, size: 16),
+                                onPressed: () => setS(() => lines.removeAt(i)),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.add_circle_rounded),
-                    color: AppColors.primaryOf(context),
-                    onPressed: () {
-                      final q = Fmt.parseAmount(qtyCtrl.text) ?? 0;
-                      if (q <= 0) return;
-                      final it = items.firstWhere((e) => e.id == selectedItemId);
-                      setS(() {
-                        lines.add(WarehouseTransferItem(
-                          itemId: it.id!,
-                          itemName: it.name,
-                          qty: q,
-                          unit: it.unit,
-                        ));
-                      });
-                    },
-                  ),
+                  ],
                 ],
-              ),
-              if (lines.isNotEmpty) ...[
                 const SizedBox(height: 8),
-                for (var i = 0; i < lines.length; i++)
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(lines[i].itemName),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('${Fmt.qty(lines[i].qty)} ${lines[i].unit}'),
-                        IconButton(
-                          icon: const Icon(Icons.close, size: 16),
-                          onPressed: () => setS(() => lines.removeAt(i)),
-                        ),
-                      ],
-                    ),
-                  ),
+                TextField(
+                  controller: notesCtrl,
+                  decoration: const InputDecoration(labelText: 'ملاحظات التحويل'),
+                ),
               ],
-              const SizedBox(height: 8),
-              TextField(
-                controller: notesCtrl,
-                decoration: const InputDecoration(labelText: 'ملاحظات'),
-              ),
-            ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              try {
-                final submitLines = [...lines];
-                if (submitLines.isEmpty) {
-                  final q = Fmt.parseAmount(qtyCtrl.text) ?? 0;
-                  final it = items.firstWhere((e) => e.id == selectedItemId);
-                  if (q > 0) {
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  final submitLines = [...lines];
+                  if (submitLines.isEmpty) {
+                    final q = Fmt.parseAmount(qtyCtrl.text) ?? 0;
+                    final it = items.firstWhere((e) => e.id == selectedItemId);
+                    final avail = fromStocks[it.id] ?? 0.0;
+                    if (q <= 0) {
+                      showSnack(ctx, 'أضف صنفاً واحداً على الأقل للتحويل.', error: true);
+                      return;
+                    }
+                    if (q > avail) {
+                      showSnack(ctx, 'الكمية المطلوبة من «${it.name}» تتجاوز المتوفر بالمخزن المصدر (${Fmt.qty(avail)}).', error: true);
+                      return;
+                    }
                     submitLines.add(WarehouseTransferItem(
                       itemId: it.id!,
                       itemName: it.name,
                       qty: q,
                       unit: it.unit,
+                      unitFactor: it.unitFactor,
                     ));
                   }
+
+                  for (final l in submitLines) {
+                    final avail = fromStocks[l.itemId] ?? 0.0;
+                    if (l.qty > avail) {
+                      showSnack(ctx, 'الكمية المطلوبة من «${l.itemName}» (${Fmt.qty(l.qty)}) تتجاوز المتوفر بالمخزن المصدر (${Fmt.qty(avail)}).', error: true);
+                      return;
+                    }
+                  }
+
+                  await ref.read(repoProvider).createWarehouseTransfer(
+                        fromWarehouseId: fromWh,
+                        toWarehouseId: toWh,
+                        items: submitLines,
+                        notes: notesCtrl.text.trim(),
+                      );
+                  Sfx.success();
+                  bump(ref);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                } catch (e) {
+                  if (ctx.mounted) showSnack(ctx, '$e', error: true);
                 }
-                await ref.read(repoProvider).createWarehouseTransfer(
-                      fromWarehouseId: fromWh,
-                      toWarehouseId: toWh,
-                      items: submitLines,
-                      notes: notesCtrl.text.trim(),
-                    );
-                Sfx.success();
-                bump(ref);
-                if (ctx.mounted) Navigator.pop(ctx);
-              } catch (e) {
-                if (ctx.mounted) showSnack(ctx, '$e', error: true);
-              }
-            },
-            child: const Text('ترحيل التحويل'),
-          ),
-        ],
-      ),
+              },
+              child: const Text('ترحيل التحويل'),
+            ),
+          ],
+        );
+      },
     ),
   );
   qtyCtrl.dispose();

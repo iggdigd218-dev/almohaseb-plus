@@ -887,6 +887,8 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
   DateTime _date = DateTime.now();
   List<Account> _accounts = [];
   List<CurrencyDef> _currencies = [];
+  List<Cashbox> _cashboxes = [];
+  int? _cashboxId;
   Map<int, double> _balances = {};
   bool _loading = true;
   bool _saving = false;
@@ -945,10 +947,15 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
     final curs = await repo.currencies();
     final st = await repo.settings();
     final bals = await repo.allBalances(accs);
+    var cbs = const <Cashbox>[];
+    try {
+      cbs = await repo.cashboxes();
+    } catch (_) {}
     if (!mounted) return;
     setState(() {
       _accounts = accs;
       _currencies = curs;
+      _cashboxes = cbs;
       _balances = bals;
       _accountId = accs.isNotEmpty ? accs.first.id : null;
       final firstCur = accs.isNotEmpty ? accs.first.currency.trim() : '';
@@ -1031,6 +1038,7 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
         currency: effectiveCurrency,
         statement: statementText,
         notes: notesText,
+        cashboxId: isTransfer ? null : _cashboxId,
         status: 'draft',
         date: _date,
         createdByUserId: me?.id,
@@ -1230,6 +1238,41 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
                         ),
                       ],
                     ],
+                  ],
+                  if (_kind != VoucherKind.transfer &&
+                      (_kind == VoucherKind.receipt ||
+                          _kind == VoucherKind.payment) &&
+                      _cashboxes.length > 1) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int?>(
+                      key: ValueKey('voucher_cb_${_cashboxId ?? 0}_${_cashboxes.length}'),
+                      initialValue: _cashboxes.any((c) => c.id == _cashboxId)
+                          ? _cashboxId
+                          : null,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'الصندوق / الخزينة',
+                        prefixIcon: Icon(Icons.account_balance_wallet_outlined),
+                      ),
+                      items: [
+                        const DropdownMenuItem<int?>(
+                          value: null,
+                          child: Text(
+                            'تلقائي (الصندوق الافتراضي)',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        for (final c in _cashboxes)
+                          DropdownMenuItem<int?>(
+                            value: c.id,
+                            child: Text(
+                              '${c.name} (${c.currency})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (v) => setState(() => _cashboxId = v),
+                    ),
                   ],
                   if (_kind == VoucherKind.debit &&
                       _accounts.any((a) =>

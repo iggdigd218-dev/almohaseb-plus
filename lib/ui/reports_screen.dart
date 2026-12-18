@@ -1295,7 +1295,6 @@ ReportTable buildReport(
             break;
         }
       }
-      totalSales = totalSales.clamp(0.0, double.infinity);
       final profit = revenue - expense;
       return ReportTable(
         headers: const ['البند', 'المبلغ'],
@@ -1701,7 +1700,29 @@ ReportTable buildReport(
           returnsAmount += amt;
         }
       }
-      final netSales = (salesRevenue - returnsAmount).clamp(0.0, double.infinity);
+      final netSales = salesRevenue - returnsAmount;
+
+      // دالة تحويل موحدة إلى عملة العرض defCode (لتجنب ضرب قيمة USD بسعر الأساس ثم عرضها برمز $)
+      double toDisplayCurrency(double val, String sourceCur) {
+        final sCode = sourceCur.trim().toUpperCase();
+        if (sCode.isEmpty || sCode == defCode.trim().toUpperCase()) {
+          return val;
+        }
+        double curBase(String c) {
+          final norm = c.trim().toUpperCase();
+          for (final cur in currencies) {
+            if (cur.code.trim().toUpperCase() == norm &&
+                cur.rate.isFinite &&
+                cur.rate > 0) {
+              return cur.rate;
+            }
+          }
+          return 1.0;
+        }
+        final rs = curBase(sCode);
+        final rd = curBase(defCode);
+        return rd > 0 ? (val * rs) / rd : val;
+      }
 
       final hasPosSummary = d.salesSummary.isNotEmpty && d.salesSummary['allowed'] == true;
       double totalCost = 0.0;
@@ -1715,15 +1736,20 @@ ReportTable buildReport(
         if (costMap.isNotEmpty || profitMap.isNotEmpty) {
           hasCostData = true;
           for (final e in costMap.entries) {
-            totalCost += e.value * rateOf(e.key);
+            totalCost += toDisplayCurrency(e.value, e.key);
           }
           for (final e in profitMap.entries) {
-            realizedProfit += e.value * rateOf(e.key);
+            realizedProfit += toDisplayCurrency(e.value, e.key);
           }
         }
       }
-      if (!hasCostData && d.inventoryStats.containsKey('realisedProfit')) {
-        realizedProfit = d.inventoryStats['realisedProfit'] ?? 0.0;
+      final fallbackRealised =
+          d.inventoryStats['realisedProfit'] ?? d.inventoryStats['realised'];
+      if (!hasCostData && fallbackRealised != null) {
+        realizedProfit = toDisplayCurrency(
+          fallbackRealised,
+          rawDefCode.isNotEmpty ? rawDefCode : defCode,
+        );
         hasCostData = realizedProfit != 0.0;
       }
 
@@ -1774,11 +1800,23 @@ ReportTable buildReport(
         final activeItems = d.items.where((it) => !it.isDeleted).toList()
           ..sort((a, b) => b.stockValue.compareTo(a.stockValue));
         final totalCost = d.inventoryStats['stockCost'] ??
-            activeItems.fold<double>(0.0, (s, i) => s + i.stockCost);
+            d.inventoryStats['cost'] ??
+            activeItems.fold<double>(
+              0.0,
+              (s, i) => s + (i.stockCost * rateOf(i.currency)),
+            );
         final totalVal = d.inventoryStats['stockValue'] ??
-            activeItems.fold<double>(0.0, (s, i) => s + i.stockValue);
+            d.inventoryStats['value'] ??
+            activeItems.fold<double>(
+              0.0,
+              (s, i) => s + (i.stockValue * rateOf(i.currency)),
+            );
         final expectedProfit = d.inventoryStats['expectedProfit'] ??
-            activeItems.fold<double>(0.0, (s, i) => s + i.expectedProfit);
+            d.inventoryStats['expected'] ??
+            activeItems.fold<double>(
+              0.0,
+              (s, i) => s + (i.expectedProfit * rateOf(i.currency)),
+            );
         final lowCount = activeItems.where((i) => i.low || i.out).length;
 
         final rows = <List<String>>[

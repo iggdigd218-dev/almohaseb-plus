@@ -24,6 +24,7 @@ import '../data/providers.dart';
 import '../data/sync/subscription_guard.dart' show Feature, kWatermarkText;
 import 'account_form.dart';
 import 'desktop_widgets.dart';
+import 'purchase_return_dialog.dart';
 import 'reminders_screen.dart';
 import 'transactions_screen.dart' show showTxDetails;
 import 'trial_ui.dart' show featureNeedsStamp;
@@ -265,6 +266,17 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                   isOwner: isOwner,
                 ),
                 itemBuilder: (menuCtx) => [
+                  if (a.kind == AccountKind.supplier)
+                    const PopupMenuItem(
+                      value: 'purchase_return',
+                      child: Row(
+                        children: [
+                          Icon(Icons.assignment_return_outlined, size: 19),
+                          SizedBox(width: 10),
+                          Text('مرتجع مشتريات للمورد'),
+                        ],
+                      ),
+                    ),
                   const PopupMenuItem(
                     value: 'reminders',
                     child: Row(
@@ -1368,6 +1380,17 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
   }) async {
     final repo = ref.read(repoProvider);
     switch (action) {
+      case 'purchase_return':
+        final created = await openPurchaseReturnDialog(
+          context,
+          ref,
+          presetSupplierId: account.id,
+        );
+        if (created != null && context.mounted) {
+          _refreshAccountData();
+          showSnack(context, 'تم اعتماد مرتجع المشتريات بنجاح (#$created)');
+        }
+        break;
       case 'reminders':
         await openAccountRemindersSheet(context, ref, account: account);
         break;

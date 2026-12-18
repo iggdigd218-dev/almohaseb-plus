@@ -1249,7 +1249,8 @@ enum StockKind {
   purchase('purchase', 'شراء'),
   sale('sale', 'بيع'),
   adjust('adjust', 'تسوية'),
-  ret('return', 'مرتجع');
+  ret('return', 'مرتجع مبيعات'),
+  purchaseReturn('purchase_return', 'مرتجع مشتريات');
 
   final String code;
   final String label;
@@ -1258,6 +1259,9 @@ enum StockKind {
   static StockKind fromCode(String c) {
     final normalized = c.trim();
     if (normalized == 'returnIn') return StockKind.ret;
+    if (normalized == 'purchase_return' || normalized == 'purchaseReturn') {
+      return StockKind.purchaseReturn;
+    }
     return StockKind.values.firstWhere(
       (e) => e.code == normalized,
       orElse: () => StockKind.purchase,
@@ -1270,10 +1274,11 @@ enum StockKind {
         StockKind.ret => 1,
         StockKind.sale => -1,
         StockKind.adjust => 1,
+        StockKind.purchaseReturn => -1,
       };
 
   /// إشارة الحركة الكمية من رمزها النصي في قاعدة البيانات والمزامنة (مصدر موحد):
-  /// purchase / return / returnIn => +1، وما عداها (sale أو غير معروف) => -1.
+  /// purchase / return / returnIn => +1، وما عداها (sale أو purchase_return أو غير معروف) => -1.
   /// ملاحظة: حركة adjust (الجرد المطلق) تُفحص صراحةً قبل استدعاء هذه الدالة.
   static int signForCode(String code) {
     final normalized = code.trim();
@@ -1410,6 +1415,11 @@ class WorkShift {
   final int invoiceCount;
   final int? handoverToUserId;
   final String handoverToUserName;
+  final int? cashboxId;
+  final double openingCash;
+  final double closingCashExpected;
+  final double closingCashActual;
+  final double cashVariance;
   final String notes;
   final String notifiedAt;
   final DateTime updatedAt;
@@ -1430,6 +1440,11 @@ class WorkShift {
     this.invoiceCount = 0,
     this.handoverToUserId,
     this.handoverToUserName = '',
+    this.cashboxId,
+    this.openingCash = 0,
+    this.closingCashExpected = 0,
+    this.closingCashActual = 0,
+    this.cashVariance = 0,
     this.notes = '',
     this.notifiedAt = '',
     required this.updatedAt,
@@ -1462,6 +1477,11 @@ class WorkShift {
     int? invoiceCount,
     int? handoverToUserId,
     String? handoverToUserName,
+    int? cashboxId,
+    double? openingCash,
+    double? closingCashExpected,
+    double? closingCashActual,
+    double? cashVariance,
     String? notes,
     String? notifiedAt,
     DateTime? updatedAt,
@@ -1482,6 +1502,11 @@ class WorkShift {
         invoiceCount: invoiceCount ?? this.invoiceCount,
         handoverToUserId: handoverToUserId ?? this.handoverToUserId,
         handoverToUserName: handoverToUserName ?? this.handoverToUserName,
+        cashboxId: cashboxId ?? this.cashboxId,
+        openingCash: openingCash ?? this.openingCash,
+        closingCashExpected: closingCashExpected ?? this.closingCashExpected,
+        closingCashActual: closingCashActual ?? this.closingCashActual,
+        cashVariance: cashVariance ?? this.cashVariance,
         notes: notes ?? this.notes,
         notifiedAt: notifiedAt ?? this.notifiedAt,
         updatedAt: updatedAt ?? DateTime.now(),
@@ -1503,6 +1528,11 @@ class WorkShift {
         'invoice_count': invoiceCount,
         'handover_to_user_id': handoverToUserId,
         'handover_to_user_name': handoverToUserName,
+        'cashbox_id': cashboxId,
+        'opening_cash': openingCash,
+        'closing_cash_expected': closingCashExpected,
+        'closing_cash_actual': closingCashActual,
+        'cash_variance': cashVariance,
         'notes': notes,
         'notified_at': notifiedAt,
         'updated_at': updatedAt.toIso8601String(),
@@ -1531,6 +1561,11 @@ class WorkShift {
       invoiceCount: ((m['invoice_count'] ?? 0) as num).toInt(),
       handoverToUserId: (m['handover_to_user_id'] as num?)?.toInt(),
       handoverToUserName: '${m['handover_to_user_name'] ?? ''}'.trim(),
+      cashboxId: (m['cashbox_id'] as num?)?.toInt(),
+      openingCash: ((m['opening_cash'] ?? 0) as num).toDouble(),
+      closingCashExpected: ((m['closing_cash_expected'] ?? 0) as num).toDouble(),
+      closingCashActual: ((m['closing_cash_actual'] ?? 0) as num).toDouble(),
+      cashVariance: ((m['cash_variance'] ?? 0) as num).toDouble(),
       notes: '${m['notes'] ?? ''}'.trim(),
       notifiedAt: '${m['notified_at'] ?? ''}'.trim(),
       updatedAt: safeParseDateTime(m['updated_at'], fallback: opened),
@@ -2112,6 +2147,21 @@ class StockHistoryEntry {
   /// قبل أول حركة) — يُعرض كأول سطر في الجدول دون نوع حركة ولا تغيير.
   final bool isOpening;
 
+  /// معرف الحساب المرتبط (مورد أو عميل) إن وُجد.
+  final int? accountId;
+
+  /// اسم الحساب المرتبط إن وُجد.
+  final String accountName;
+
+  /// معرف المخزن المرتبط بالحركة إن وُجد.
+  final int? warehouseId;
+
+  /// اسم المخزن المرتبط بالحركة إن وُجد.
+  final String warehouseName;
+
+  /// رقم الفاتورة أو السند المرجعي إن وُجد.
+  final String docNumber;
+
   /// التغيير الفعلي المحتسب في الرصيد (يفيد خاصةً حركات الجرد `adjust`
   /// حيث تمثل `quantity` الرصيد الجديد بينما التغيير هو `quantity - الرصيد السابق`).
   final double? _delta;
@@ -2125,6 +2175,11 @@ class StockHistoryEntry {
     this.notes = '',
     this.deviceName = '',
     this.isOpening = false,
+    this.accountId,
+    this.accountName = '',
+    this.warehouseId,
+    this.warehouseName = '',
+    this.docNumber = '',
     double? delta,
   }) : _delta = delta;
 
@@ -2144,6 +2199,11 @@ class StockHistoryEntry {
         'running_qty': runningQty,
         'is_opening': isOpening,
         'delta': delta,
+        'account_id': accountId,
+        'account_name': accountName,
+        'warehouse_id': warehouseId,
+        'warehouse_name': warehouseName,
+        'doc_number': docNumber,
       };
 }
 
