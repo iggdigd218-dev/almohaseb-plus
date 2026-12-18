@@ -1,5 +1,5 @@
 {
-  "version": "3.98.99+414",
+  "version": "3.99.00+415",
   "minSupported": "3.13.0",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.99-414/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.00-415/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.99-414/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.99-414/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.00-415/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.00-415/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.98.99-414/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.00-415/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-17T00:00:00Z",
-  "notes": "• إعادة تصميم شاملة للهوية البصرية لنسخة الكمبيوتر (Windows) بقائمة جانبية مؤسسية، وشريط علوي موحد مع البحث السريع، وشريط حالة سفلي.\n• تحويل لوحة التحكم والعمليات والحسابات والمنتجات والمشتريات والسندات والصناديق والمخازن والموظفين والتقارير والتذكيرات وسلة المهملات إلى جداول بيانات مؤسسية متجاوبة وبطاقات إحصائية مدمجة.\n• الحفاظ الكامل على تجربة الهاتف المحمول والألوان والخط المعتمدين مع استغلال احترافي للشاشات العريضة."
+  "publishedAt": "2026-12-18T00:00:00Z",
+  "notes": "• إعادة تنظيم شاشة التقارير إلى دليل تقارير محاسبي حديث ومنظم مع تقرير جديد لإحصائيات وأداء المبيعات حسب الأجهزة والمستخدمين (نقدي، آجل، مرتجعات، وصافي).\n• تفعيل العزل المحاسبي وصلاحيات التقارير للأعضاء بحيث تُحجب تقارير الأرباح الحساسة وتُقيّد البيانات بنطاق العضو وجهازه.\n• إتاحة الوصول لشاشة الإعدادات الشخصية (الوضع الليلي، اللغة، المظهر، الأصوات، ومعلومات الجهاز والتحديثات) لجميع الأعضاء مع حماية أقسام الإدارة بالصلاحيات.\n• تحسين كثافة البطاقات والقائمة السريعة في شاشات الحسابات والعمليات على الهاتف المحمول."
 }

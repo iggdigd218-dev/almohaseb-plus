@@ -21,12 +21,17 @@ import '../data/sync/subscription_guard.dart' show Feature, kWatermarkText;
 /// أنواع التقارير — نقل حرفي لـ `REPORT_TABS` في نسخة الويب.
 enum ReportTab {
   summary('ملخص إجمالي المبالغ'),
-  detail('تفصيل العمليات'),
-  categories('التصنيفات'),
-  period('يومي/أسبوعي/شهري/سنوي'),
+  detail('الأستاذ العام وتفصيل العمليات'),
+  deviceUserSales('مبيعات وأداء الأجهزة والمستخدمين'),
+  customerBalances('أرصدة وحسابات العملاء'),
+  supplierBalances('أرصدة والتزامات الموردين'),
+  itemProfits('أرباح ومبيعات الأصناف'),
+  inventoryValuation('أرصدة وقيمة المخزون'),
+  pl('الأرباح والخسائر وصافي النشاط'),
+  categories('التصنيفات والأنشطة'),
+  period('التحليل الدوري (يومي/شهري)'),
   account('حسب عميل/مورد'),
   currency('حسب العملة'),
-  pl('إيرادات ومصروفات'),
   topDebt('أكثر الحسابات مديونية'),
   topActive('أكثر الحسابات نشاطًا'),
   overdue('تجاوز حد الائتمان');
@@ -76,12 +81,48 @@ class ReportTable {
   });
 }
 
+bool _canAccessManagerReports(WidgetRef ref) {
+  final devRole = ref.watch(deviceRoleProvider).valueOrNull?.role;
+  final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
+  final isOwnerAsync = ref.watch(isOwnerProvider).valueOrNull;
+  final isOwner = wsMode == 'member' ? false : (isOwnerAsync ?? true);
+  final curUser = ref.watch(currentUserProvider).valueOrNull;
+  if (curUser == null) {
+    if (wsMode == 'member') {
+      return devRole == UserRole.agent || devRole == UserRole.accountant;
+    }
+    return isOwner || wsMode == 'standalone';
+  }
+  if (wsMode == 'member') {
+    return curUser.role == UserRole.agent ||
+        curUser.role == UserRole.accountant ||
+        devRole == UserRole.agent;
+  }
+  return curUser.role == UserRole.admin ||
+      curUser.role == UserRole.agent ||
+      curUser.role == UserRole.accountant;
+}
+
+List<ReportTab> allowedReportTabs({
+  required bool restaurantSimple,
+  required bool isManager,
+}) {
+  final base = restaurantSimple
+      ? ReportsScreen._restaurantSimpleTabs
+      : ReportTab.values;
+  if (isManager) return base;
+  return base
+      .where((t) => t != ReportTab.pl && t != ReportTab.itemProfits)
+      .toList();
+}
+
 class ReportsScreen extends ConsumerWidget {
   const ReportsScreen({super.key});
 
   static const List<ReportTab> _restaurantSimpleTabs = <ReportTab>[
     ReportTab.summary,
     ReportTab.detail,
+    ReportTab.deviceUserSales,
     ReportTab.period,
     ReportTab.currency,
   ];
@@ -92,9 +133,12 @@ class ReportsScreen extends ConsumerWidget {
     final isRestaurant = ref.watch(isRestaurantActivityProvider);
     final accountingMode = ref.watch(restaurantAccountingModeProvider);
     final restaurantSimple = isRestaurant && !accountingMode;
-    final tab = (restaurantSimple && !_restaurantSimpleTabs.contains(rawTab))
-        ? ReportTab.summary
-        : rawTab;
+    final isManager = _canAccessManagerReports(ref);
+    final allowedTabs = allowedReportTabs(
+      restaurantSimple: restaurantSimple,
+      isManager: isManager,
+    );
+    final tab = allowedTabs.contains(rawTab) ? rawTab : ReportTab.summary;
     final data = ref.watch(reportDataProvider);
 
     return Column(
@@ -274,11 +318,12 @@ class _ScopeBar extends ConsumerWidget {
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
-                      children: ((rref.watch(isRestaurantActivityProvider) &&
-                                  !rref.watch(restaurantAccountingModeProvider))
-                              ? ReportsScreen._restaurantSimpleTabs
-                              : ReportTab.values)
-                          .map((t) {
+                      children: allowedReportTabs(
+                        restaurantSimple:
+                            rref.watch(isRestaurantActivityProvider) &&
+                                !rref.watch(restaurantAccountingModeProvider),
+                        isManager: _canAccessManagerReports(rref),
+                      ).map((t) {
                         final selected = tab == t;
                         return ChoiceChip(
                           selected: selected,
@@ -482,8 +527,9 @@ class _ScopeBar extends ConsumerWidget {
                         );
                       },
                     ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
+                    if (_canAccessManagerReports(rref))
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.badge_outlined),
                       title: const Text(
                         'الكاشير / الموظف',
@@ -680,9 +726,10 @@ class _ScopeBar extends ConsumerWidget {
     if (isDesktop) {
       final isRestaurant = ref.watch(isRestaurantActivityProvider);
       final accountingMode = ref.watch(restaurantAccountingModeProvider);
-      final visibleTabs = (isRestaurant && !accountingMode)
-          ? ReportsScreen._restaurantSimpleTabs
-          : ReportTab.values;
+      final visibleTabs = allowedReportTabs(
+        restaurantSimple: isRestaurant && !accountingMode,
+        isManager: _canAccessManagerReports(ref),
+      );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1368,8 +1415,628 @@ ReportTable buildReport(
         headers: const ['الحساب', 'الرصيد', 'حد الائتمان', 'التجاوز', 'العملة'],
         rows: rows,
       );
+
+    case ReportTab.deviceUserSales:
+      // [sales, cashSales, creditSales, returns, txCount, net]
+      final devMap = <String, List<double>>{};
+      final userMap = <String, List<double>>{};
+      var totalDevSales = 0.0;
+      var totalDevCash = 0.0;
+      var totalDevCredit = 0.0;
+      var totalDevReturns = 0.0;
+      var totalSalesCount = 0;
+      final convertDevs = txCurSet.length > 1 || multiCurrencyTxs;
+
+      for (final t in d.txs) {
+        if (isNonSalesDoc(t)) continue;
+        final isRet = isReturnTx(t);
+        final isSale = !isRet &&
+            (t.type == OpType.revenue ||
+                (t.type == OpType.debit &&
+                    t.accountKind != AccountKind.supplier));
+        if (!isSale && !isRet) continue;
+
+        final amt =
+            convertDevs ? t.amount * rateOf(t.currency, t.rate) : t.amount;
+        final isCash =
+            t.type == OpType.revenue || t.type == OpType.outflow || t.accountId == null;
+
+        final rawDevId = t.deviceId.trim().isNotEmpty
+            ? t.deviceId.trim()
+            : (t.id != null ? (d.opDeviceByTxId[t.id!] ?? '').trim() : '');
+        final resolvedDev = rawDevId.isNotEmpty
+            ? (d.deviceNames[rawDevId] ??
+                (d.ownDeviceId.isNotEmpty && rawDevId == d.ownDeviceId
+                    ? 'هذا الجهاز'
+                    : rawDevId))
+            : 'جهاز رئيسي / محلي';
+
+        final resolvedUser = t.cashierName.trim().isNotEmpty
+            ? t.cashierName.trim()
+            : (t.createdByUserId != null
+                ? (d.userNames[t.createdByUserId!] ?? 'مستخدم #${t.createdByUserId}')
+                : 'كاشير عام');
+
+        final dEntry = devMap.putIfAbsent(resolvedDev, () => [0, 0, 0, 0, 0, 0]);
+        final uEntry = userMap.putIfAbsent(resolvedUser, () => [0, 0, 0, 0, 0, 0]);
+        if (isSale) {
+          dEntry[0] += amt;
+          if (isCash) {
+            dEntry[1] += amt;
+            uEntry[1] += amt;
+            totalDevCash += amt;
+          } else {
+            dEntry[2] += amt;
+            uEntry[2] += amt;
+            totalDevCredit += amt;
+          }
+          dEntry[4] += 1;
+          dEntry[5] += amt;
+
+          uEntry[0] += amt;
+          uEntry[4] += 1;
+          uEntry[5] += amt;
+          totalDevSales += amt;
+        } else {
+          dEntry[3] += amt;
+          dEntry[4] += 1;
+          dEntry[5] -= amt;
+
+          uEntry[3] += amt;
+          uEntry[4] += 1;
+          uEntry[5] -= amt;
+          totalDevReturns += amt;
+        }
+        totalSalesCount += 1;
+      }
+
+      final singleDevCur = txCurSet.length == 1 ? txCurSet.first : '';
+      final defCode = (singleDevCur.isNotEmpty && !convertDevs)
+          ? singleDevCur
+          : (rawDefCode.isNotEmpty
+              ? rawDefCode
+              : (currencies.isNotEmpty ? currencies.first.code : 'YER'));
+      final defSym = sym(defCode);
+
+      final sortedDevs = devMap.entries.toList()
+        ..sort((a, b) => b.value[5].compareTo(a.value[5]));
+      final sortedUsers = userMap.entries.toList()
+        ..sort((a, b) => b.value[5].compareTo(a.value[5]));
+
+      final rows = <List<String>>[];
+      for (final e in sortedDevs) {
+        rows.add([
+          e.key,
+          'جهاز نقطة بيع',
+          Fmt.money(e.value[1]),
+          Fmt.money(e.value[2]),
+          Fmt.money(e.value[3]),
+          Fmt.money(e.value[5]),
+          '${e.value[4].toInt()}',
+          defSym,
+        ]);
+      }
+      for (final e in sortedUsers) {
+        rows.add([
+          e.key,
+          'كاشير / مستخدم',
+          Fmt.money(e.value[1]),
+          Fmt.money(e.value[2]),
+          Fmt.money(e.value[3]),
+          Fmt.money(e.value[5]),
+          '${e.value[4].toInt()}',
+          defSym,
+        ]);
+      }
+
+      final netOverall = (totalDevSales - totalDevReturns).clamp(0.0, double.infinity);
+      return ReportTable(
+        headers: const [
+          'الجهة / المنفّذ',
+          'النوع',
+          'نقدي',
+          'آجل',
+          'المرتجعات',
+          'صافي المبيعات',
+          'عدد الفواتير',
+          'العملة',
+        ],
+        rows: rows,
+        summary: [
+          (
+            d.isManagerScope ? 'صافي مبيعات الأجهزة' : 'صافي مبيعات هذا الجهاز',
+            Fmt.money(netOverall),
+          ),
+          ('المبيعات النقدية', Fmt.money(totalDevCash)),
+          ('المبيعات الآجلة', Fmt.money(totalDevCredit)),
+          ('إجمالي المرتجعات', Fmt.money(totalDevReturns)),
+          ('عدد الفواتير والعمليات', '$totalSalesCount'),
+          ('الأجهزة / المستخدمون', '${devMap.length} / ${userMap.length}'),
+        ],
+      );
+
+    case ReportTab.customerBalances:
+      final custs = d.accounts.where((a) => a.kind == AccountKind.customer).toList();
+      final custCurs = custs
+          .map((a) => a.currency.trim().toUpperCase())
+          .where((c) => c.isNotEmpty)
+          .toSet();
+      final convertCustTotals = custCurs.length > 1;
+      var totalReceivable = 0.0;
+      var totalPayable = 0.0;
+      var debtors = 0;
+      final sortedCusts = custs.toList()
+        ..sort((a, b) {
+          final ba = d.balances[a.id!] ?? 0.0;
+          final bb = d.balances[b.id!] ?? 0.0;
+          return bb.compareTo(ba);
+        });
+
+      final rows = <List<String>>[];
+      for (var i = 0; i < sortedCusts.length; i++) {
+        final a = sortedCusts[i];
+        final bal = d.balances[a.id!] ?? 0.0;
+        final count = d.txCount[a.id!] ?? 0;
+        final curRate = convertCustTotals ? rateOf(a.currency) : 1.0;
+        if (bal > 0) {
+          totalReceivable += bal * curRate;
+          debtors++;
+        } else if (bal < 0) {
+          totalPayable += bal.abs() * curRate;
+        }
+        rows.add([
+          '${i + 1}',
+          a.name,
+          Fmt.money(bal > 0 ? bal : 0),
+          Fmt.money(bal < 0 ? bal.abs() : 0),
+          Fmt.money(bal),
+          '$count',
+          sym(a.currency),
+        ]);
+      }
+      return ReportTable(
+        headers: const [
+          '#',
+          'العميل',
+          'مستحق لنا (مدين)',
+          'مستحق له (دائن)',
+          'الرصيد الصافي',
+          'عدد العمليات',
+          'العملة',
+        ],
+        rows: rows,
+        summary: [
+          ('إجمالي ديون العملاء (لنا)', Fmt.money(totalReceivable)),
+          ('إجمالي مبالغ العملاء الدائنة (علينا)', Fmt.money(totalPayable)),
+          ('صافي ذمم العملاء', Fmt.money(totalReceivable - totalPayable)),
+          ('عدد العملاء المدينين', '$debtors من أصل ${custs.length}'),
+        ],
+      );
+
+    case ReportTab.supplierBalances:
+      final supps = d.accounts.where((a) => a.kind == AccountKind.supplier).toList();
+      final suppCurs = supps
+          .map((a) => a.currency.trim().toUpperCase())
+          .where((c) => c.isNotEmpty)
+          .toSet();
+      final convertSuppTotals = suppCurs.length > 1;
+      var totalPayable = 0.0;
+      var totalReceivable = 0.0;
+      var creditors = 0;
+      final sortedSupps = supps.toList()
+        ..sort((a, b) {
+          final ba = d.balances[a.id!] ?? 0.0;
+          final bb = d.balances[b.id!] ?? 0.0;
+          return ba.compareTo(bb);
+        });
+
+      final rows = <List<String>>[];
+      for (var i = 0; i < sortedSupps.length; i++) {
+        final a = sortedSupps[i];
+        final bal = d.balances[a.id!] ?? 0.0;
+        final count = d.txCount[a.id!] ?? 0;
+        final curRate = convertSuppTotals ? rateOf(a.currency) : 1.0;
+        if (bal < 0) {
+          totalPayable += bal.abs() * curRate;
+          creditors++;
+        } else if (bal > 0) {
+          totalReceivable += bal * curRate;
+        }
+        rows.add([
+          '${i + 1}',
+          a.name,
+          Fmt.money(bal < 0 ? bal.abs() : 0),
+          Fmt.money(bal > 0 ? bal : 0),
+          Fmt.money(bal),
+          '$count',
+          sym(a.currency),
+        ]);
+      }
+      return ReportTable(
+        headers: const [
+          '#',
+          'المورد',
+          'مستحق له (علينا)',
+          'مستحق لنا (له)',
+          'الرصيد الصافي',
+          'عدد العمليات',
+          'العملة',
+        ],
+        rows: rows,
+        summary: [
+          ('إجمالي التزامات الموردين (علينا)', Fmt.money(totalPayable)),
+          ('إجمالي دفعاتنا الزائدة للموردين', Fmt.money(totalReceivable)),
+          ('صافي التزامات الموردين', Fmt.money(totalPayable - totalReceivable)),
+          ('عدد الموردين المستحقين', '$creditors من أصل ${supps.length}'),
+        ],
+      );
+
+    case ReportTab.itemProfits:
+      final convertProfits = txCurSet.length > 1 || multiCurrencyTxs;
+      final singleProfitCur = txCurSet.length == 1 ? txCurSet.first : '';
+      final defCode = (singleProfitCur.isNotEmpty && !convertProfits)
+          ? singleProfitCur
+          : (rawDefCode.isNotEmpty
+              ? rawDefCode
+              : (currencies.isNotEmpty ? currencies.first.code : 'YER'));
+      final defSym = sym(defCode);
+
+      var salesRevenue = 0.0;
+      var returnsAmount = 0.0;
+      var salesCount = 0;
+      for (final t in d.txs) {
+        if (isNonSalesDoc(t)) continue;
+        final isRet = isReturnTx(t);
+        final isSale = !isRet &&
+            (t.type == OpType.revenue ||
+                (t.type == OpType.debit &&
+                    t.accountKind != AccountKind.supplier));
+        if (!isSale && !isRet) continue;
+        final amt =
+            convertProfits ? t.amount * rateOf(t.currency, t.rate) : t.amount;
+        if (isSale) {
+          salesRevenue += amt;
+          salesCount++;
+        } else {
+          returnsAmount += amt;
+        }
+      }
+      final netSales = (salesRevenue - returnsAmount).clamp(0.0, double.infinity);
+
+      final hasPosSummary = d.salesSummary.isNotEmpty && d.salesSummary['allowed'] == true;
+      double totalCost = 0.0;
+      double realizedProfit = 0.0;
+      var hasCostData = false;
+      final byItem = (d.salesSummary['byItem'] as List?)?.whereType<Map<String, Object?>>().toList() ?? const [];
+
+      if (hasPosSummary) {
+        final costMap = (d.salesSummary['costByCurrency'] as Map?)?.cast<String, double>() ?? const {};
+        final profitMap = (d.salesSummary['profitByCurrency'] as Map?)?.cast<String, double>() ?? const {};
+        if (costMap.isNotEmpty || profitMap.isNotEmpty) {
+          hasCostData = true;
+          for (final e in costMap.entries) {
+            totalCost += e.value * rateOf(e.key);
+          }
+          for (final e in profitMap.entries) {
+            realizedProfit += e.value * rateOf(e.key);
+          }
+        }
+      }
+      if (!hasCostData && d.inventoryStats.containsKey('realisedProfit')) {
+        realizedProfit = d.inventoryStats['realisedProfit'] ?? 0.0;
+        hasCostData = realizedProfit != 0.0;
+      }
+
+      final rows = <List<String>>[
+        ['إجمالي مبيعات الفترة', Fmt.money(salesRevenue), '-', defSym],
+        ['إجمالي المرتجعات', Fmt.money(returnsAmount), '-', defSym],
+        ['صافي المبيعات', Fmt.money(netSales), '$salesCount فاتورة', defSym],
+        if (hasCostData) ...[
+          ['تكلفة الأصناف المباعة (COGS)', Fmt.money(totalCost), '-', defSym],
+          ['صافي الربح الفعلي من المبيعات', Fmt.money(realizedProfit), '-', defSym],
+        ],
+        ['متوسط قيمة الفاتورة', Fmt.money(salesCount > 0 ? netSales / salesCount : 0), '$salesCount فاتورة', defSym],
+      ];
+
+      for (final itemRow in byItem.take(25)) {
+        final name = '${itemRow['name'] ?? 'صنف'}';
+        final qty = ((itemRow['qty'] as num?) ?? 0).toDouble();
+        final amount = ((itemRow['amount'] as num?) ?? 0).toDouble();
+        final pct = ((itemRow['percent'] as num?) ?? 0).toDouble();
+        rows.add([
+          'صنف: $name',
+          Fmt.money(amount),
+          'الكمية: ${qty.toStringAsFixed(qty.truncateToDouble() == qty ? 0 : 2)} (${pct.toStringAsFixed(1)}%)',
+          defSym,
+        ]);
+      }
+
+      return ReportTable(
+        headers: const ['البند / الصنف', 'المبلغ', 'الكمية / التفاصيل', 'العملة'],
+        rows: rows,
+        summary: [
+          ('صافي المبيعات', Fmt.money(netSales)),
+          ('عدد فواتير البيع', '$salesCount'),
+          if (hasCostData) ('تكلفة المبيعات', Fmt.money(totalCost)),
+          if (hasCostData) ('صافي الربح الفعلي', Fmt.money(realizedProfit)),
+          if (!hasCostData)
+            ('متوسط الفاتورة', Fmt.money(salesCount > 0 ? netSales / salesCount : 0)),
+        ],
+      );
+
+    case ReportTab.inventoryValuation:
+      final defCode = rawDefCode.isNotEmpty
+          ? rawDefCode
+          : (currencies.isNotEmpty ? currencies.first.code : 'YER');
+      final defSym = sym(defCode);
+
+      if (d.items.isNotEmpty) {
+        final activeItems = d.items.where((it) => !it.isDeleted).toList()
+          ..sort((a, b) => b.stockValue.compareTo(a.stockValue));
+        final totalCost = d.inventoryStats['stockCost'] ??
+            activeItems.fold<double>(0.0, (s, i) => s + i.stockCost);
+        final totalVal = d.inventoryStats['stockValue'] ??
+            activeItems.fold<double>(0.0, (s, i) => s + i.stockValue);
+        final expectedProfit = d.inventoryStats['expectedProfit'] ??
+            activeItems.fold<double>(0.0, (s, i) => s + i.expectedProfit);
+        final lowCount = activeItems.where((i) => i.low || i.out).length;
+
+        final rows = <List<String>>[
+          for (final it in activeItems.take(60))
+            [
+              it.name,
+              it.quantity.toStringAsFixed(it.quantity.truncateToDouble() == it.quantity ? 0 : 2),
+              Fmt.money(it.buyPrice),
+              Fmt.money(it.stockCost),
+              Fmt.money(it.sellPrice),
+              Fmt.money(it.stockValue),
+              it.out ? 'نفد' : (it.low ? 'منخفض' : 'متوفر'),
+            ],
+        ];
+        return ReportTable(
+          headers: const [
+            'الصنف',
+            'الكمية',
+            'سعر الشراء',
+            'تكلفة المخزون',
+            'سعر البيع',
+            'قيمة البيع',
+            'الحالة',
+          ],
+          rows: rows,
+          summary: [
+            ('عدد الأصناف النشطة', '${activeItems.length}'),
+            ('تكلفة المخزون ($defSym)', Fmt.money(totalCost)),
+            ('القيمة البيعية ($defSym)', Fmt.money(totalVal)),
+            ('الربح المتوقع', Fmt.money(expectedProfit)),
+            ('نواقص / نافد', '$lowCount'),
+          ],
+        );
+      }
+
+      final itemTxs = d.txs
+          .where((t) =>
+              t.notes.contains('ITEM:') ||
+              t.description.contains('صنف') ||
+              t.description.contains('فاتورة'))
+          .length;
+      return ReportTable(
+        headers: const ['المؤشر المخزني', 'القيمة', 'البيان'],
+        rows: [
+          ['حركات المخزون والمبيعات', '${d.txs.length}', 'إجمالي العمليات المسجلة بالفترة'],
+          ['فواتير تتضمن أصنافاً', '$itemTxs', 'فواتير تحتوي على أصناف ومخزون'],
+          ['العملة الأساسية للتقييم', defSym, 'العملة المعتمدة لاحتساب الحركات'],
+        ],
+        summary: [
+          ('إجمالي حركات الفترة', '${d.txs.length}'),
+          ('فواتير الأصناف', '$itemTxs'),
+          ('عملة التقييم', defSym),
+        ],
+      );
   }
 }
+
+class _ReportHubItem {
+  final ReportTab tab;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final Color color;
+  final bool managerOnly;
+
+  const _ReportHubItem({
+    required this.tab,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.color,
+    this.managerOnly = false,
+  });
+}
+
+const _kReportHubItems = <_ReportHubItem>[
+  _ReportHubItem(
+    tab: ReportTab.deviceUserSales,
+    title: 'إحصائيات المستخدمين والأجهزة',
+    subtitle: 'مبيعات وأداء كل جهاز وكل كاشير وصافي العمليات حسب الفترة',
+    icon: Icons.devices_rounded,
+    color: Color(0xFF2563EB),
+  ),
+  _ReportHubItem(
+    tab: ReportTab.detail,
+    title: 'الأستاذ العام',
+    subtitle: 'كشف تفصيلي بجميع القيود والعمليات المالية والمستندات',
+    icon: Icons.account_balance_rounded,
+    color: Color(0xFF0284C7),
+  ),
+  _ReportHubItem(
+    tab: ReportTab.customerBalances,
+    title: 'رصيد العميل',
+    subtitle: 'كشف أرصدة العملاء والديون المستحقة لنا وصافي الحسابات',
+    icon: Icons.people_alt_rounded,
+    color: Color(0xFF10B981),
+  ),
+  _ReportHubItem(
+    tab: ReportTab.supplierBalances,
+    title: 'رصيد المورد',
+    subtitle: 'كشف مستحقات الموردين والالتزامات المالية وحركة التوريد',
+    icon: Icons.local_shipping_rounded,
+    color: Color(0xFFF59E0B),
+  ),
+  _ReportHubItem(
+    tab: ReportTab.itemProfits,
+    title: 'أرباح البيع',
+    subtitle: 'مبيعات الأصناف وتقدير هوامش الربحية للفترة المحددة',
+    icon: Icons.trending_up_rounded,
+    color: Color(0xFF0D9488),
+    managerOnly: true,
+  ),
+  _ReportHubItem(
+    tab: ReportTab.inventoryValuation,
+    title: 'رصيد المخزون',
+    subtitle: 'تقييم كميات الأصناف والمخزون المتبقي في المستودعات',
+    icon: Icons.inventory_2_rounded,
+    color: Color(0xFF8B5CF6),
+  ),
+  _ReportHubItem(
+    tab: ReportTab.pl,
+    title: 'الأرباح والخسائر',
+    subtitle: 'قائمة الدخل الشاملة: الإيرادات والمصروفات والربح التشغيلي',
+    icon: Icons.pie_chart_rounded,
+    color: Color(0xFFEF4444),
+    managerOnly: true,
+  ),
+  _ReportHubItem(
+    tab: ReportTab.period,
+    title: 'التحليل الدوري (يومي / شهري)',
+    subtitle: 'مقارنة المقبوضات والمدفوعات وصافي التدفق النقدي عبر الفترات',
+    icon: Icons.calendar_view_month_rounded,
+    color: Color(0xFF6366F1),
+  ),
+  _ReportHubItem(
+    tab: ReportTab.overdue,
+    title: 'تجاوز حد الائتمان',
+    subtitle: 'الحسابات التي تجاوزت السقف الائتماني المسموح به',
+    icon: Icons.warning_amber_rounded,
+    color: Color(0xFFDC2626),
+  ),
+];
+
+Widget _buildHubTile(
+  BuildContext context,
+  _ReportHubItem item,
+  VoidCallback onTap,
+) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  return Container(
+    margin: const EdgeInsets.only(bottom: 10),
+    decoration: BoxDecoration(
+      color: isDark ? const Color(0xFF1E293B) : Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(
+        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+        width: 1,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
+          blurRadius: 8,
+          offset: const Offset(0, 2),
+        ),
+      ],
+    ),
+    child: Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: item.color.withValues(alpha: isDark ? 0.2 : 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(item.icon, color: item.color, size: 24),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.tr(item.title),
+                      style: const TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      context.tr(item.subtitle),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.text2Of(context),
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                Directionality.of(context) == TextDirection.ltr
+                    ? Icons.chevron_right_rounded
+                    : Icons.chevron_left_rounded,
+                color: isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+                size: 22,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+Widget _buildDesktopHubGrid(
+  BuildContext context,
+  WidgetRef ref,
+  List<_ReportHubItem> items,
+) {
+  return LayoutBuilder(
+    builder: (ctx, constraints) {
+      final cols = constraints.maxWidth >= 900 ? 3 : 2;
+      final cardW = (constraints.maxWidth - (12 * (cols - 1))) / cols;
+      return Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        children: [
+          for (final it in items)
+            SizedBox(
+              width: cardW,
+              child: _buildHubTile(
+                context,
+                it,
+                () {
+                  ref.read(reportTabProvider.notifier).state = it.tab;
+                  ref.read(reportSelectedCardProvider.notifier).state = null;
+                },
+              ),
+            ),
+        ],
+      );
+    },
+  );
+}
+
+final _deviceUserFilterProvider = StateProvider<String>((ref) => 'all');
 
 class _ReportView extends ConsumerWidget {
   final ReportTab tab;
@@ -1617,14 +2284,27 @@ class _ReportView extends ConsumerWidget {
           label: context.tr(h),
           minWidth: h == '#'
               ? 44
-              : (h == 'البيان' || h == 'طبيعة الاحتساب')
-                  ? 180
-                  : (h == 'الحساب')
-                      ? 140
-                      : 105,
-          flex: (h == 'البيان' || h == 'طبيعة الاحتساب')
+              : (h == 'البيان' ||
+                      h == 'طبيعة الاحتساب' ||
+                      h == 'الجهة / المنفّذ' ||
+                      h == 'البند / الصنف' ||
+                      h == 'المؤشر المخزني')
+                  ? 175
+                  : (h == 'الحساب' ||
+                          h == 'العميل' ||
+                          h == 'المورد' ||
+                          h == 'الصنف')
+                      ? 145
+                      : 102,
+          flex: (h == 'البيان' ||
+                  h == 'طبيعة الاحتساب' ||
+                  h == 'الجهة / المنفّذ' ||
+                  h == 'البند / الصنف')
               ? 3
-              : (h == 'الحساب')
+              : (h == 'الحساب' ||
+                      h == 'العميل' ||
+                      h == 'المورد' ||
+                      h == 'الصنف')
                   ? 2
                   : 1,
           alignment: h == '#'
@@ -1642,6 +2322,14 @@ class _ReportView extends ConsumerWidget {
                 final raw = i < r.length ? r[i] : '';
                 final txt = raw.isEmpty ? '—' : context.tr(raw);
                 final isNumeric = RegExp(r'^-?[0-9,.]+$').hasMatch(raw.trim());
+                final colHeader = t.headers.length > i ? t.headers[i] : '';
+                final isBoldCol = i == 0 ||
+                    colHeader == 'الحساب' ||
+                    colHeader == 'العميل' ||
+                    colHeader == 'المورد' ||
+                    colHeader == 'الصنف' ||
+                    colHeader == 'الجهة / المنفّذ' ||
+                    colHeader == 'البند / الصنف';
                 return Text(
                   txt,
                   maxLines: 2,
@@ -1654,11 +2342,8 @@ class _ReportView extends ConsumerWidget {
                         )
                       : TextStyle(
                           fontSize: 12.5,
-                          fontWeight: i == 0 ||
-                                  (t.headers.length > i &&
-                                      t.headers[i] == 'الحساب')
-                              ? FontWeight.w700
-                              : FontWeight.w500,
+                          fontWeight:
+                              isBoldCol ? FontWeight.w700 : FontWeight.w500,
                           color: AppColors.textOf(context),
                         ),
                 );
@@ -1703,8 +2388,22 @@ class _ReportView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isDesktop = isDesktopLayout(context);
+    final devUserFilter =
+        tab == ReportTab.deviceUserSales ? ref.watch(_deviceUserFilterProvider) : 'all';
+    final displayTable = (tab == ReportTab.deviceUserSales && devUserFilter != 'all')
+        ? ReportTable(
+            headers: table.headers,
+            rows: table.rows.where((r) {
+              final kindCell = r.length > 1 ? r[1] : '';
+              if (devUserFilter == 'devices') return kindCell == 'جهاز نقطة بيع';
+              if (devUserFilter == 'users') return kindCell == 'كاشير / مستخدم';
+              return true;
+            }).toList(),
+            summary: table.summary,
+          )
+        : table;
     final exportPdfBtn = FilledButton.icon(
-      onPressed: (table.rows.isEmpty && table.summary.isEmpty)
+      onPressed: (displayTable.rows.isEmpty && displayTable.summary.isEmpty)
           ? null
           : () async {
               final stamp = await featureNeedsStamp(ref, Feature.reportsExport);
@@ -1724,7 +2423,7 @@ class _ReportView extends ConsumerWidget {
                 await _exportPdf(
                   context,
                   tab,
-                  table,
+                  displayTable,
                   selectedCard: selectedCard,
                   scopeLines: buildReportScopeLines(
                     scope: scope,
@@ -1744,7 +2443,7 @@ class _ReportView extends ConsumerWidget {
     );
 
     final copyCsvBtn = OutlinedButton.icon(
-      onPressed: (table.rows.isEmpty && table.summary.isEmpty)
+      onPressed: (displayTable.rows.isEmpty && displayTable.summary.isEmpty)
           ? null
           : () {
               final scope = ref.read(reportScopeProvider);
@@ -1758,7 +2457,7 @@ class _ReportView extends ConsumerWidget {
               _copyCsv(
                 context,
                 tab,
-                table,
+                displayTable,
                 selectedCard: selectedCard,
                 scopeLines: buildReportScopeLines(
                   scope: scope,
@@ -1794,39 +2493,181 @@ class _ReportView extends ConsumerWidget {
                   .toList(),
             ),
           ),
+        if (tab == ReportTab.deviceUserSales)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: isDesktop ? 0 : 14),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final opt in const [
+                    ('all', 'الكل (الأجهزة والمستخدمون)'),
+                    ('devices', 'الأجهزة فقط'),
+                    ('users', 'المستخدمون / الكاشيرات'),
+                  ])
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: ChoiceChip(
+                        selected: devUserFilter == opt.$1,
+                        onSelected: (_) => ref
+                            .read(_deviceUserFilterProvider.notifier)
+                            .state = opt.$1,
+                        label: Text(context.tr(opt.$2)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
         Expanded(
           // (دفعة 58) سحب للأسفل = تحديث فوري للبيانات.
           child: RefreshIndicator(
             onRefresh: () async => bump(ref),
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                isDesktop ? 0 : 14,
-                isDesktop ? 6 : 10,
-                isDesktop ? 0 : 14,
-                isDesktop ? 24 : 96,
-              ),
-              children: [
-                if (tab == ReportTab.summary) ...[
-                  _buildInteractiveSummaryGrid(context, ref),
-                  const SizedBox(height: 14),
-                ] else if (table.summary.isNotEmpty) ...[
-                  if (isDesktop)
-                    _buildDesktopSummaryStrip(context, table.summary)
-                  else
-                    StatCardGrid(
-                      children: table.summary
-                          .map(
-                            (e) => StatCard(
-                              title: e.$1,
-                              value: e.$2,
-                              icon: Icons.analytics_outlined,
+            child: () {
+              final isRestaurant = ref.watch(isRestaurantActivityProvider);
+              final accountingMode = ref.watch(restaurantAccountingModeProvider);
+              final restaurantSimple = isRestaurant && !accountingMode;
+              final isManager = _canAccessManagerReports(ref);
+              final allowedSet = allowedReportTabs(
+                restaurantSimple: restaurantSimple,
+                isManager: isManager,
+              ).toSet();
+
+              final visibleHubItems = _kReportHubItems.where((it) {
+                if (it.managerOnly && !isManager) return false;
+                if (!allowedSet.contains(it.tab)) return false;
+                return true;
+              }).toList();
+
+              return ListView(
+                padding: EdgeInsets.fromLTRB(
+                  isDesktop ? 0 : 14,
+                  isDesktop ? 6 : 10,
+                  isDesktop ? 0 : 14,
+                  isDesktop ? 24 : 96,
+                ),
+                children: [
+                  if (tab != ReportTab.summary) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: AppColors.primarySoftOf(context),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppColors.primaryOf(context).withValues(alpha: 0.2),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () {
+                              ref.read(reportTabProvider.notifier).state = ReportTab.summary;
+                              ref.read(reportSelectedCardProvider.notifier).state = null;
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Directionality.of(context) == TextDirection.ltr
+                                        ? Icons.arrow_back_rounded
+                                        : Icons.arrow_forward_rounded,
+                                    size: 16,
+                                    color: AppColors.primaryOf(context),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    context.tr('دليل التقارير'),
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13,
+                                      color: AppColors.primaryOf(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text('•', style: TextStyle(color: AppColors.text3Of(context))),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              context.tr(tab.label),
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (tab == ReportTab.summary) ...[
+                    _buildInteractiveSummaryGrid(context, ref),
+                    const SizedBox(height: 14),
+                    if (selectedCard == null) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 4, 4, 10),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.dashboard_customize_rounded,
+                              size: 20,
                               color: AppColors.primaryOf(context),
                             ),
-                          )
-                          .toList(),
-                    ),
-                  const SizedBox(height: 14),
-                ],
+                            const SizedBox(width: 8),
+                            Text(
+                              context.tr('دليل التقارير المحاسبية'),
+                              style: const TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (isDesktop)
+                        _buildDesktopHubGrid(context, ref, visibleHubItems)
+                      else
+                        for (final item in visibleHubItems)
+                          _buildHubTile(
+                            context,
+                            item,
+                            () {
+                              ref.read(reportTabProvider.notifier).state = item.tab;
+                              ref.read(reportSelectedCardProvider.notifier).state = null;
+                            },
+                          ),
+                      const SizedBox(height: 16),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+                        child: Text(
+                          context.tr('ملخص الأرصدة حسب العملات'),
+                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ],
+                  ] else if (table.summary.isNotEmpty) ...[
+                    if (isDesktop)
+                      _buildDesktopSummaryStrip(context, table.summary)
+                    else
+                      StatCardGrid(
+                        children: table.summary
+                            .map(
+                              (e) => StatCard(
+                                title: e.$1,
+                                value: e.$2,
+                                icon: Icons.analytics_outlined,
+                                color: AppColors.primaryOf(context),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    const SizedBox(height: 14),
+                  ],
                 if (tab == ReportTab.pl) ...[
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -1866,14 +2707,14 @@ class _ReportView extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                 ],
-                if (table.rows.isEmpty)
+                if (displayTable.rows.isEmpty)
                   EmptyState(
                     icon: Icons.bar_chart_outlined,
                     title: context.tr('لا بيانات في هذه الفترة'),
                     message: context.tr('وسّع الفترة أو غيّر المرشّحات.'),
                   )
                 else if (isDesktop)
-                  _buildDesktopReportTable(context, table)
+                  _buildDesktopReportTable(context, displayTable)
                 else
                   Card(
                     child: SingleChildScrollView(
@@ -1882,7 +2723,7 @@ class _ReportView extends ConsumerWidget {
                         headingRowHeight: 42,
                         dataRowMinHeight: 38,
                         dataRowMaxHeight: 48,
-                        columns: table.headers
+                        columns: displayTable.headers
                             .map(
                               (h) => DataColumn(
                                 label: Text(
@@ -1895,7 +2736,7 @@ class _ReportView extends ConsumerWidget {
                               ),
                             )
                             .toList(),
-                        rows: table.rows
+                        rows: displayTable.rows
                             .map(
                               (r) => DataRow(
                                 cells: r
@@ -1932,9 +2773,9 @@ class _ReportView extends ConsumerWidget {
                       const SizedBox(width: 10),
                       Expanded(child: copyCsvBtn),
                     ],
-                  ),
-              ],
-            ),
+                ],
+              );
+            }(),
           ),
         ),
       ],

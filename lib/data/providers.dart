@@ -931,12 +931,28 @@ class ReportData {
   final List<Account> accounts;
   final Map<int, double> balances;
   final Map<int, int> txCount;
+  final Map<String, String> deviceNames;
+  final Map<int, String> userNames;
+  final List<Item> items;
+  final Map<String, double> inventoryStats;
+  final Map<String, dynamic> salesSummary;
+  final bool isManagerScope;
+  final String ownDeviceId;
+  final Map<int, String> opDeviceByTxId;
 
   const ReportData({
     required this.txs,
     required this.accounts,
     required this.balances,
     required this.txCount,
+    this.deviceNames = const {},
+    this.userNames = const {},
+    this.items = const [],
+    this.inventoryStats = const {},
+    this.salesSummary = const {},
+    this.isManagerScope = true,
+    this.ownDeviceId = '',
+    this.opDeviceByTxId = const {},
   });
 }
 
@@ -945,11 +961,38 @@ final reportDataProvider = FutureProvider<ReportData>((ref) async {
   final s = ref.watch(reportScopeProvider);
   final repo = ref.watch(repoProvider);
 
+  var isManagerScope = true;
+  var scopeDeviceId = '';
+  int? scopeUserId;
+  var opDevByTxId = const <int, String>{};
+  try {
+    final scopeCtx = await repo.totalsScopeContext();
+    isManagerScope = scopeCtx.isManagerScope;
+    scopeDeviceId = scopeCtx.deviceId;
+    scopeUserId = scopeCtx.userId;
+    opDevByTxId = scopeCtx.opDeviceByTxId;
+  } catch (_) {}
+
   var txs = (await repo.transactions(
     from: s.from,
     to: s.to,
     accountId: s.accountId,
   )).where((t) => s.currency == null || t.currency == s.currency).toList();
+
+  // عزل العمليات حسب صلاحيات العضو: غير المدير يرى حركاته/جهازه فقط.
+  if (!isManagerScope) {
+    txs = txs
+        .where(
+          (t) => Repo.txBelongsToTotalsScope(
+            t,
+            isManagerScope: false,
+            deviceId: scopeDeviceId,
+            userId: scopeUserId,
+            opDeviceByTxId: opDevByTxId,
+          ),
+        )
+        .toList();
+  }
 
   if (s.cashier != null && s.cashier!.isNotEmpty) {
     txs = txs.where((t) {
@@ -979,11 +1022,59 @@ final reportDataProvider = FutureProvider<ReportData>((ref) async {
     counts[a.id!] = n;
   }
 
+  final deviceNames = <String, String>{};
+  final userNames = <int, String>{};
+  List<Item> items = const [];
+  Map<String, double> invStats = const {};
+  Map<String, dynamic> salesSummary = const {};
+
+  try {
+    final db = await repo.database;
+    final devRows = await db.query('devices', columns: ['id', 'name']);
+    for (final r in devRows) {
+      final id = '${r['id'] ?? ''}'.trim();
+      final name = '${r['name'] ?? ''}'.trim();
+      if (id.isNotEmpty && name.isNotEmpty) {
+        deviceNames[id] = name;
+      }
+    }
+  } catch (_) {}
+
+  try {
+    final users = await repo.users();
+    for (final u in users) {
+      if (u.id != null && u.name.trim().isNotEmpty) {
+        userNames[u.id!] = u.name.trim();
+      }
+    }
+  } catch (_) {}
+
+  try {
+    items = await repo.items();
+    invStats = await repo.inventorySummary();
+  } catch (_) {}
+
+  try {
+    salesSummary = await repo.posSalesSummary(
+      from: s.from,
+      to: s.to,
+      currency: s.currency,
+    );
+  } catch (_) {}
+
   return ReportData(
     txs: txs,
     accounts: accounts,
     balances: balances,
     txCount: counts,
+    deviceNames: deviceNames,
+    userNames: userNames,
+    items: items,
+    inventoryStats: invStats,
+    salesSummary: salesSummary,
+    isManagerScope: isManagerScope,
+    ownDeviceId: scopeDeviceId,
+    opDeviceByTxId: opDevByTxId,
   );
 });
 

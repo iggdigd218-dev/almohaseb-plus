@@ -1591,10 +1591,6 @@ class _HomeShellState extends ConsumerState<HomeShell>
     bool can(String p) => isAdmin || (user?.can(p) ?? false);
 
     // حظر الوصول للشاشات المقيدة
-    if (s == AppScreen.settings && !isAdmin) {
-      showSnack(context, 'الإعدادات مقيدة ومتاحة لمدير النظام فقط', error: true);
-      return;
-    }
     if (s == AppScreen.accounts && !isAdmin && !isAccountant && !can('edit_tx')) {
       showSnack(context, 'الوصول لقسم الحسابات مقيد لهذا المستخدم', error: true);
       return;
@@ -5675,9 +5671,9 @@ class DrawerItems {
         if (s == AppScreen.activity) {
           return isAdmin;
         }
-        // الإعدادات: للمدير العام والوكيل فقط.
+        // الإعدادات: متاحة لجميع المستخدمين لتخصيص المظهر واللغة والأصوات.
         if (s == AppScreen.settings) {
-          return isAdmin;
+          return true;
         }
         return true;
       }).toList();

@@ -121,7 +121,7 @@ void main() {
   });
 
   group('3. قائمة الدرج وحظر الشاشات المقيدة (Drawer Items & Screen Restrictions)', () {
-    test('الكاشير تُحجب عنه شاشات الحسابات والإعدادات والتقارير والنسخ وسلة المهملات', () {
+    test('الكاشير تُحجب عنه شاشات الحسابات والتقارير والنسخ وسلة المهملات مع إتاحة الإعدادات الشخصية', () {
       final cashier = AppUser(
         id: 5,
         name: 'كاشير المحل',
@@ -140,15 +140,15 @@ void main() {
       // الشاشات المحجوبة عن الكاشير
       expect(visibleScreens.contains(AppScreen.accounts), isFalse, reason: 'الحسابات محجوبة عن الكاشير');
       expect(visibleScreens.contains(AppScreen.transactions), isFalse, reason: 'العمليات محجوبة عن الكاشير');
-      expect(visibleScreens.contains(AppScreen.settings), isFalse, reason: 'الإعدادات محجوبة عن الكاشير');
       expect(visibleScreens.contains(AppScreen.reports), isFalse, reason: 'التقارير محجوبة عن الكاشير');
       expect(visibleScreens.contains(AppScreen.inventory), isFalse, reason: 'المخزون محجوب عن الكاشير');
       expect(visibleScreens.contains(AppScreen.trash), isFalse, reason: 'سلة المهملات محجوبة عن الكاشير');
       expect(visibleScreens.contains(AppScreen.backup), isFalse, reason: 'النسخ الاحتياطي محجوب عن الكاشير');
       expect(visibleScreens.contains(AppScreen.group), isFalse, reason: 'إدارة المجموعة محجوبة عن الكاشير');
 
-      // الشاشة المتاحة للكاشير
+      // الشاشات المتاحة للكاشير (نقطة البيع + الإعدادات الشخصية)
       expect(visibleScreens.contains(AppScreen.pos), isTrue, reason: 'نقطة البيع متاحة للكاشير');
+      expect(visibleScreens.contains(AppScreen.settings), isTrue, reason: 'الإعدادات الشخصية (المظهر/اللغة/الأصوات) متاحة للكاشير');
     });
 
     test('المدير تظهر له كافة الشاشات والإعدادات', () {

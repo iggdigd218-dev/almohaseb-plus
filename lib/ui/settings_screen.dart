@@ -1508,6 +1508,105 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             ),
                           ),
                         ]),
+                        // [صفحة جهاز العمل ومعلومات التحديث]
+                        _tabPage([
+                          Consumer(
+                            builder: (ctx, rref, _) {
+                              final stMap = rref.watch(settingsProvider).valueOrNull ?? const {};
+                              final wsModeCur = rref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
+                              final isLinked = wsModeCur != 'standalone';
+                              final devName = rref.watch(ownDeviceNameProvider).valueOrNull ?? (isLinked ? 'جهاز عضو بالمنشأة' : 'جهاز محلي');
+                              final curU = rref.watch(currentUserProvider).valueOrNull;
+                              final ownDevId = (stMap['sync.deviceId'] ?? '').trim();
+                              return Card(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Container(
+                                            width: 44,
+                                            height: 44,
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFF0284C7).withValues(alpha: 0.12),
+                                              borderRadius: BorderRadius.circular(12),
+                                            ),
+                                            child: const Icon(Icons.devices_rounded, color: Color(0xFF0284C7), size: 24),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  devName,
+                                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  'المستخدم: ${curU?.name ?? "عضو"} (${curU?.role.label ?? "مستخدم"})',
+                                                  style: TextStyle(fontSize: 12, color: AppColors.text2Of(ctx)),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                            decoration: BoxDecoration(
+                                              color: (isLinked ? const Color(0xFF10B981) : const Color(0xFF64748B)).withValues(alpha: 0.12),
+                                              borderRadius: BorderRadius.circular(8),
+                                            ),
+                                            child: Text(
+                                              isLinked ? 'متصل بالمنشأة' : 'محلي',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w800,
+                                                color: isLinked ? const Color(0xFF10B981) : const Color(0xFF64748B),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      if (ownDevId.isNotEmpty) ...[
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          'معرف الجهاز: $ownDevId',
+                                          style: TextStyle(fontSize: 11, color: AppColors.text3Of(ctx)),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          const UpdateSection(),
+                          const SizedBox(height: 14),
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                children: [
+                                  Text(
+                                    'المحاسب',
+                                    style: Theme.of(context).textTheme.titleMedium,
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '$appVersionLabel — تطبيق أصلي بالكامل',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.text3Of(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ]),
         ];
         return Stack(
           children: [
@@ -2032,14 +2131,40 @@ class _SettingsHome extends ConsumerWidget {
       Color(0xFFEA580C),
       3,
     ),
+    (
+      'جهاز العمل والتحديثات',
+      'بيانات هذا الجهاز وحالة الاتصال والتحقق من التحديثات',
+      Icons.devices_other_rounded,
+      Color(0xFF0284C7),
+      4,
+    ),
   ];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? false;
+    final devRole = ref.watch(deviceRoleProvider).valueOrNull?.role;
+    final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
+    final isOwnerAsync = ref.watch(isOwnerProvider).valueOrNull;
+    final isOwner = (wsMode == 'member') ? false : (isOwnerAsync ?? true);
     final curUser = ref.watch(currentUserProvider).valueOrNull;
-    final isAdmin = isOwner || curUser == null || curUser.role == UserRole.admin;
-    final visibleItems = _items.where((it) => it.$5 != -2 || isAdmin).toList();
+    final isDeputy = !isOwner &&
+        (curUser?.role == UserRole.agent || devRole == UserRole.agent);
+    final isAdmin = isDeputy ||
+        ((wsMode == 'member')
+            ? false
+            : (curUser != null
+                ? (curUser.role == UserRole.admin ||
+                    curUser.role == UserRole.agent)
+                : isOwner));
+    final isAccountant = curUser?.role == UserRole.accountant;
+    final canInvoices = isAdmin || isAccountant || (curUser?.can('edit_tx') ?? false);
+
+    final visibleItems = _items.where((it) {
+      if (it.$5 == -2) return isAdmin;
+      if (it.$5 == 0 || it.$5 == 2 || it.$5 == 3) return isAdmin;
+      if (it.$5 == 1) return canInvoices;
+      return true; // المظهر والأصوات وجهاز العمل والتحديثات متاحة للجميع
+    }).toList();
     final isDesktop = isDesktopLayout(context);
 
     void openItem((String, String, IconData, Color, int) it) {
@@ -2062,7 +2187,7 @@ class _SettingsHome extends ConsumerWidget {
             appBar: AppBar(
               title: Text(context.tr(it.$1)),
               actions: [
-                if (onSave != null)
+                if (onSave != null && (it.$5 == 0 || it.$5 == 1))
                   IconButton(
                     tooltip: context.tr('حفظ التعديلات'),
                     icon: const Icon(Icons.save_outlined),
@@ -2086,9 +2211,11 @@ class _SettingsHome extends ConsumerWidget {
               DesktopPageHeader(
                 icon: Icons.settings_outlined,
                 title: 'الإعدادات والنظام',
-                subtitle: 'تهيئة بيانات المنشأة، الفواتير، المظهر، الأمان، والمزامنة السحابية',
+                subtitle: isAdmin
+                    ? 'تهيئة بيانات المنشأة، الفواتير، المظهر، الأمان، والمزامنة السحابية'
+                    : 'تخصيص اللغة، المظهر، الوضع الليلي، الأصوات، ومعلومات الجهاز',
                 actions: [
-                  if (onSave != null)
+                  if (onSave != null && (isAdmin || canInvoices))
                     FilledButton.icon(
                       onPressed: saving ? null : onSave,
                       icon: saving

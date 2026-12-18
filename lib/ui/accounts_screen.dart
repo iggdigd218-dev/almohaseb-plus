@@ -360,9 +360,9 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
               return RefreshIndicator(
                 onRefresh: () async => bump(ref),
                 child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 90),
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 90),
                   itemCount: items.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  separatorBuilder: (_, __) => const SizedBox(height: 6),
                   itemBuilder: (_, i) => _AccountCard(
                     index: i,
                     item: items[i],
@@ -1669,14 +1669,14 @@ class _AccountCard extends StatelessWidget {
           },
           child: Padding(
             padding: EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: compact ? 8 : 12,
+              horizontal: 12,
+              vertical: compact ? 6.5 : 9.5,
             ),
             child: Row(
               children: [
                 Container(
-                  width: compact ? 36 : 44,
-                  height: compact ? 36 : 44,
+                  width: compact ? 32 : 38,
+                  height: compact ? 32 : 38,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: accent.withValues(alpha: isDark ? 0.22 : 0.12),
@@ -1689,10 +1689,10 @@ class _AccountCard extends StatelessWidget {
                   child: Icon(
                     Icons.person_rounded,
                     color: accent,
-                    size: compact ? 20 : 24,
+                    size: compact ? 18 : 21,
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1705,7 +1705,7 @@ class _AccountCard extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: compact ? 14 : 15,
+                                fontSize: compact ? 13.5 : 14.2,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
@@ -1758,7 +1758,7 @@ class _AccountCard extends StatelessWidget {
                         ],
                       ),
                       if (!compact) ...[
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 2),
                         Text(
                           [
                             if (a.phone.isNotEmpty) a.phone,
@@ -1771,7 +1771,7 @@ class _AccountCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 11.5,
                             color: isDark
                                 ? const Color(0xFF94A3B8)
                                 : const Color(0xFF64748B),
@@ -1781,7 +1781,7 @@ class _AccountCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1792,7 +1792,7 @@ class _AccountCard extends StatelessWidget {
                           const Text(
                             '••••••',
                             style: TextStyle(
-                              fontSize: 15,
+                              fontSize: 14,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 2,
                             ),
@@ -1803,12 +1803,12 @@ class _AccountCard extends StatelessWidget {
                                 ? '${Fmt.moneyFor(item.balance.abs(), c)} ${c.symbol}'
                                 : '0 ${c.symbol}',
                             style: TextStyle(
-                              fontSize: compact ? 14 : 15.5,
+                              fontSize: compact ? 13.5 : 14.5,
                               fontWeight: FontWeight.w900,
                               color: AppColors.textOf(context),
                             ),
                           ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 1.5),
                         Text(
                           isDebt
                               ? context.tr('عليه')
@@ -1816,7 +1816,7 @@ class _AccountCard extends StatelessWidget {
                                   ? context.tr('له')
                                   : context.tr('مسدد')),
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 10.5,
                             fontWeight: FontWeight.w700,
                             color: statusColor,
                           ),
@@ -1824,8 +1824,8 @@ class _AccountCard extends StatelessWidget {
                       ],
                     ),
                     if (isDebt || isCredit) ...[
-                      const SizedBox(width: 8),
-                      NatureArrowSquare(isDebit: isDebt, size: 22),
+                      const SizedBox(width: 6),
+                      NatureArrowSquare(isDebit: isDebt, size: 20),
                     ],
                   ],
                 ),

@@ -114,9 +114,9 @@ class TransactionsScreen extends ConsumerWidget {
               return RefreshIndicator(
                 onRefresh: () async => bump(ref),
                 child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 96),
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
                   itemCount: p.items.length + 1,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  separatorBuilder: (_, __) => const SizedBox(height: 6),
                   itemBuilder: (context, i) {
                     if (i == 0) return _Totals(page: p, hidden: hidden);
                     final idx = i - 1;
@@ -1290,20 +1290,20 @@ class _TxCard extends ConsumerWidget {
         borderRadius: BorderRadius.circular(16),
         onTap: () => _menu(context, ref),
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(
             children: [
               Container(
-                width: 44,
-                height: 44,
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
                   color: color.withValues(alpha: .12),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 alignment: Alignment.center,
-                child: Text(tx.type.icon, style: const TextStyle(fontSize: 19)),
+                child: Text(tx.type.icon, style: const TextStyle(fontSize: 17)),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1317,13 +1317,13 @@ class _TxCard extends ConsumerWidget {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontWeight: FontWeight.w700,
-                              fontSize: 14.5,
+                              fontSize: 14,
                             ),
                           ),
                         ),
                         if (tx.image.trim().isNotEmpty ||
                             tx.attachment.trim().isNotEmpty) ...[
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 5),
                           InkWell(
                             onTap: () => showReceiptPreview(
                               context,
@@ -1337,17 +1337,17 @@ class _TxCard extends ConsumerWidget {
                                   horizontal: 3, vertical: 2),
                               child: Icon(
                                 Icons.photo_outlined,
-                                size: 16,
+                                size: 15,
                                 color: AppColors.primaryOf(context),
                               ),
                             ),
                           ),
                         ],
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 5),
                         _buildCompactSyncBadge(context, ref),
                       ],
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 2.5),
                     Row(
                       children: [
                         Pill(tx.type.label, color: color),
@@ -1358,14 +1358,14 @@ class _TxCard extends ConsumerWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 11,
                               color: AppColors.text3Of(context),
                             ),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 3.5),
                     // سطر نظيف وغير مزدحم يعرض ملخص أصناف الفاتورة (أو البيان) بجانب اسم الجهاز/الموظف المنفذ.
                     Row(
                       children: [
@@ -1373,7 +1373,7 @@ class _TxCard extends ConsumerWidget {
                           hasItemsSummary
                               ? Icons.shopping_bag_outlined
                               : Icons.notes_rounded,
-                          size: 13.5,
+                          size: 13,
                           color: AppColors.text2Of(context),
                         ),
                         const SizedBox(width: 4),
@@ -1383,28 +1383,28 @@ class _TxCard extends ConsumerWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 11.5,
                               fontWeight: FontWeight.w600,
                               color: AppColors.text2Of(context),
                             ),
                           ),
                         ),
                         if (cleanExecutor.isNotEmpty) ...[
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 6),
                           Icon(
                             Icons.person_outline_rounded,
-                            size: 13,
+                            size: 12.5,
                             color: AppColors.text3Of(context),
                           ),
                           const SizedBox(width: 3),
                           ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 110),
+                            constraints: const BoxConstraints(maxWidth: 105),
                             child: Text(
                               cleanExecutor,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.text3Of(context),
                               ),
@@ -1424,15 +1424,15 @@ class _TxCard extends ConsumerWidget {
                     hidden ? '••••' : Fmt.money(tx.amount),
                     style: TextStyle(
                       fontWeight: FontWeight.w800,
-                      fontSize: 15.5,
+                      fontSize: 14.5,
                       color: AppColors.textOf(context),
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 1.5),
                   Text(
                     tx.currency,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 10.5,
                       fontWeight: FontWeight.w700,
                       color: AppColors.text3Of(context),
                     ),
@@ -1712,61 +1712,155 @@ class _TxCard extends ConsumerWidget {
     final canEditTx = !restrictedMember;
     final canDeleteTx = !restrictedMember &&
         (perms?.canDeleteTx ?? (me?.can('delete_tx') ?? false));
+    final cashLabel = context.tr('عميل نقدي');
+    final partyTitle = tx.type == OpType.transfer
+        ? '${account?.name ?? cashLabel} ← ${toAccount?.name ?? cashLabel}'
+        : (account?.name.trim().isNotEmpty == true
+            ? account!.name
+            : ((tx.customCustomerName ?? '').isNotEmpty
+                ? tx.customCustomerName!
+                : cashLabel));
     final action = await showModalBottomSheet<String>(
       context: context,
-      builder: (_) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 8),
-            // «عرض العملية» أول الخيارات: نافذة تفاصيل كاملة للقراءة فقط.
-            ListTile(
-              leading: Icon(Icons.visibility_outlined,
-                  color: AppColors.infoOf(context)),
-              title: const Text('عرض العملية'),
-              onTap: () => Navigator.pop(context, 'view'),
-            ),
-            if (canEditTx)
-              ListTile(
-                leading: const Icon(Icons.edit_outlined),
-                title: const Text('تعديل العملية'),
-                onTap: () => Navigator.pop(context, 'edit'),
-              ),
-            ListTile(
-              leading: const Icon(Icons.copy_all_outlined),
-              title: const Text('تكرار العملية'),
-              onTap: () => Navigator.pop(context, 'copy'),
-            ),
-            ListTile(
-              leading: Icon(Icons.send, color: AppColors.primaryOf(context)),
-              title: const Text('إرسال واتساب'),
-              onTap: () => Navigator.pop(context, 'send'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.image_outlined),
-              title: Text(
-                tx.image.trim().isNotEmpty || tx.attachment.trim().isNotEmpty
-                    ? 'معاينة الصورة المرفقة / الإيصال'
-                    : 'صورة الإيصال',
-              ),
-              onTap: () => Navigator.pop(context, 'image'),
-            ),
-            if (canDeleteTx)
-              ListTile(
-                leading: Icon(
-                  Icons.delete_outline,
-                  color: AppColors.dangerOf(context),
+      showDragHandle: true,
+      builder: (sheetCtx) {
+        Widget quickBtn({
+          required String value,
+          required IconData icon,
+          required String label,
+          required Color color,
+        }) {
+          return Expanded(
+            child: Material(
+              color: color.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => Navigator.pop(sheetCtx, value),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, color: color, size: 22),
+                      const SizedBox(height: 4),
+                      Text(
+                        context.tr(label),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: color,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                title: Text(
-                  'حذف العملية',
-                  style: TextStyle(color: AppColors.dangerOf(context)),
-                ),
-                onTap: () => Navigator.pop(context, 'delete'),
               ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+            ),
+          );
+        }
+
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          partyTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        hidden
+                            ? '••••'
+                            : '${Fmt.money(tx.amount)} ${tx.currency}',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w900,
+                          color: AppColors.primaryOf(sheetCtx),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    quickBtn(
+                      value: 'view',
+                      icon: Icons.visibility_outlined,
+                      label: 'عرض',
+                      color: AppColors.infoOf(sheetCtx),
+                    ),
+                    if (canEditTx) ...[
+                      const SizedBox(width: 8),
+                      quickBtn(
+                        value: 'edit',
+                        icon: Icons.edit_outlined,
+                        label: 'تعديل',
+                        color: AppColors.primaryOf(sheetCtx),
+                      ),
+                    ],
+                    const SizedBox(width: 8),
+                    quickBtn(
+                      value: 'send',
+                      icon: Icons.send_rounded,
+                      label: 'واتساب',
+                      color: AppColors.greenOf(sheetCtx),
+                    ),
+                    const SizedBox(width: 8),
+                    quickBtn(
+                      value: 'image',
+                      icon: Icons.image_outlined,
+                      label: 'الإيصال',
+                      color: const Color(0xFFD97706),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                const Divider(height: 12),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.copy_all_outlined),
+                  title: Text(context.tr('تكرار العملية')),
+                  onTap: () => Navigator.pop(sheetCtx, 'copy'),
+                ),
+                if (canDeleteTx)
+                  ListTile(
+                    dense: true,
+                    leading: Icon(
+                      Icons.delete_outline,
+                      color: AppColors.dangerOf(sheetCtx),
+                    ),
+                    title: Text(
+                      context.tr('حذف العملية'),
+                      style: TextStyle(
+                        color: AppColors.dangerOf(sheetCtx),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onTap: () => Navigator.pop(sheetCtx, 'delete'),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
     if (action == null || !context.mounted) return;
 

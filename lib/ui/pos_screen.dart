@@ -3306,7 +3306,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             effectiveRole == UserRole.agent);
                     final allowTrash = canPerm('delete_tx');
                     final allowActivity = isAdmin;
-                    final allowSettings = isAdmin;
+                    const allowSettings = true;
                     final hasSystemMenu = allowGroup ||
                         allowBackup ||
                         allowTrash ||
