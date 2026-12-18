@@ -257,7 +257,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         }(),
       AppScreen.chat => !isLocalStandalone,
       AppScreen.activity => isAdmin,
-      AppScreen.settings => isAdmin,
+      AppScreen.settings => true,
       _ => false,
     };
   }
