@@ -2773,6 +2773,7 @@ class _ReportView extends ConsumerWidget {
                       const SizedBox(width: 10),
                       Expanded(child: copyCsvBtn),
                     ],
+                  ),
                 ],
               );
             }(),
