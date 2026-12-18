@@ -11,7 +11,7 @@ import '../core/receipt_image.dart';
 import '../core/theme.dart';
 import '../core/whatsapp.dart';
 import '../data/providers.dart';
-import '../data/repository.dart' show AccountCreditSuspendedException;
+import '../data/repository.dart';
 import '../data/sync/subscription_guard.dart' show Feature;
 import 'desktop_widgets.dart';
 import 'trial_ui.dart' show featureNeedsStamp;

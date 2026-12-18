@@ -2986,7 +2986,7 @@ class Repo {
           final restoreWhId =
               prevWarehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn);
           final oldRows = await _lineMaps(txn, id);
-          final prevNotes = '${prev?['notes'] ?? ''}';
+          final prevNotes = '${prev['notes'] ?? ''}';
           if (!prevNotes.contains('[NO_STOCK_DEDUCT]')) {
             for (final oldMap in oldRows) {
               final oldLine = InvoiceLine.fromMap(oldMap);

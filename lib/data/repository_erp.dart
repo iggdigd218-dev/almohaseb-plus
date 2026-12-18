@@ -1696,15 +1696,10 @@ extension RepoErpExtension on Repo {
       final toWhId = (orig['to_warehouse_id'] as num).toInt();
       final origNumber = '${orig['number'] ?? '#$transferId'}'.trim();
 
-      final fromWhRows = await txn.query('warehouses',
-          where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
-          whereArgs: [fromWhId, requireWorkspaceId],
-          limit: 1);
       final toWhRows = await txn.query('warehouses',
           where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
           whereArgs: [toWhId, requireWorkspaceId],
           limit: 1);
-      final fromName = fromWhRows.isNotEmpty ? '${fromWhRows.first['name'] ?? ''}'.trim() : '#$fromWhId';
       final toName = toWhRows.isNotEmpty ? '${toWhRows.first['name'] ?? ''}'.trim() : '#$toWhId';
 
       final itemsRows = await txn.query(

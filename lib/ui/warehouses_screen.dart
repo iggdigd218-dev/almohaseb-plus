@@ -1338,7 +1338,7 @@ Future<void> _openCreateTransferDialog(
                               itemName: it.name,
                               qty: mergedQty,
                               unit: it.unit,
-                              unitFactor: it.unitFactor,
+                              unitFactor: 1.0,
                             );
                             qtyCtrl.text = '1';
                           });
@@ -1357,7 +1357,7 @@ Future<void> _openCreateTransferDialog(
                               itemName: it.name,
                               qty: q,
                               unit: it.unit,
-                              unitFactor: it.unitFactor,
+                              unitFactor: 1.0,
                             ));
                             qtyCtrl.text = '1';
                           });
@@ -1450,7 +1450,7 @@ Future<void> _openCreateTransferDialog(
                       itemName: it.name,
                       qty: q,
                       unit: it.unit,
-                      unitFactor: it.unitFactor,
+                      unitFactor: 1.0,
                     ));
                   }
 

@@ -47,14 +47,14 @@ void main() {
 
   test('[FX-C1] & [FX-M2] cashbox transfer USD -> SAR with direct pairRate 3.75 and rounding', () async {
     final now = DateTime.now();
-    await repo.saveCurrency(const CurrencyDef('YER', 'الريال اليمني', 'ر.ي', 0, rate: 1));
-    await repo.saveCurrency(const CurrencyDef('SAR', 'الريال السعودي', 'ر.س', 2, rate: 140));
-    await repo.saveCurrency(const CurrencyDef('USD', 'الدولار الأمريكي', '\$', 2, rate: 530));
+    await repo.saveCurrency(const CurrencyDef('YER', 'الريال اليمني', 'ر.ي', 0, 1));
+    await repo.saveCurrency(const CurrencyDef('SAR', 'الريال السعودي', 'ر.س', 2, 140));
+    await repo.saveCurrency(const CurrencyDef('USD', 'الدولار الأمريكي', '\$', 2, 530));
 
     final usdCb = await repo.saveCashbox(
       Cashbox(
         name: 'خزنة دولار',
-        kind: CashboxKind.safe,
+        kind: CashboxKind.main,
         currency: 'USD',
         openingBalance: 1000,
         createdAt: now,
@@ -64,7 +64,7 @@ void main() {
     final sarCb = await repo.saveCashbox(
       Cashbox(
         name: 'خزنة سعودي',
-        kind: CashboxKind.safe,
+        kind: CashboxKind.main,
         currency: 'SAR',
         openingBalance: 0,
         createdAt: now,
@@ -123,8 +123,8 @@ void main() {
   test('[FX-C2] itemProfits keeps single non-default currency USD consistent', () {
     final now = DateTime.now();
     final curs = [
-      const CurrencyDef('YER', 'الريال اليمني', 'ر.ي', 0, rate: 1),
-      const CurrencyDef('USD', 'الدولار الأمريكي', '\$', 2, rate: 530),
+      const CurrencyDef('YER', 'الريال اليمني', 'ر.ي', 0, 1),
+      const CurrencyDef('USD', 'الدولار الأمريكي', '\$', 2, 530),
     ];
     final sale = Tx(
       id: 1,
@@ -165,7 +165,7 @@ void main() {
 
   test('[WAC-H2] carton (24 pcs) purchase in YER keeps 4-decimal cost_price precision', () async {
     final now = DateTime.now();
-    await repo.saveCurrency(const CurrencyDef('YER', 'الريال اليمني', 'ر.ي', 0, rate: 1));
+    await repo.saveCurrency(const CurrencyDef('YER', 'الريال اليمني', 'ر.ي', 0, 1));
     final supId = await repo.saveAccount(
       Account(
         name: 'مورد جملة',
@@ -224,7 +224,7 @@ void main() {
 
   test('[WAC-C1] deleting erroneous purchase invoice restores items.buy_price from remaining purchases', () async {
     final now = DateTime.now();
-    await repo.saveCurrency(const CurrencyDef('YER', 'الريال اليمني', 'ر.ي', 0, rate: 1));
+    await repo.saveCurrency(const CurrencyDef('YER', 'الريال اليمني', 'ر.ي', 0, 1));
     final supId = await repo.saveAccount(
       Account(
         name: 'مورد رئيسي',
@@ -277,7 +277,7 @@ void main() {
 
   test('[WAC-H3.4] sales return inherits original line cost_price instead of current buy_price', () async {
     final now = DateTime.now();
-    await repo.saveCurrency(const CurrencyDef('YER', 'الريال اليمني', 'ر.ي', 0, rate: 1));
+    await repo.saveCurrency(const CurrencyDef('YER', 'الريال اليمني', 'ر.ي', 0, 1));
     final itemId = await repo.saveItem(
       Item(
         name: 'قهوة',
@@ -347,8 +347,8 @@ void main() {
 
   test('[FX-H1] & [WAC-H3.1-3] salesAnalytics converts currencies & subtracts returns; inventorySummary aligns keys', () async {
     final now = DateTime.now();
-    await repo.saveCurrency(const CurrencyDef('YER', 'الريال اليمني', 'ر.ي', 0, rate: 1));
-    await repo.saveCurrency(const CurrencyDef('USD', 'الدولار الأمريكي', '\$', 2, rate: 530));
+    await repo.saveCurrency(const CurrencyDef('YER', 'الريال اليمني', 'ر.ي', 0, 1));
+    await repo.saveCurrency(const CurrencyDef('USD', 'الدولار الأمريكي', '\$', 2, 530));
     final itemId = await repo.saveItem(
       Item(
         name: 'ملح',
@@ -447,7 +447,7 @@ void main() {
 
   test('[SHF-C1] [SHF-C2] [SHF-H1] [SHF-H3] shift expectedCash excludes credit/electronic sales and syncs Z-Report fields', () async {
     final now = DateTime.now();
-    await repo.saveCurrency(const CurrencyDef('YER', 'الريال اليمني', 'ر.ي', 0, rate: 1));
+    await repo.saveCurrency(const CurrencyDef('YER', 'الريال اليمني', 'ر.ي', 0, 1));
     final op = await repo.activeShiftOperatorUser();
     expect(op, isNotNull);
     final shift = await ShiftService.ensureOpenShift(
