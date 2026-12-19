@@ -662,7 +662,7 @@ void main() {
 
     test('نص الختم ثابت ويحمل اسم التطبيق', () {
       expect(kWatermarkText, isNotEmpty);
-      expect(kWatermarkText, contains('سجل الحسابات'));
+      expect(kWatermarkText, contains('المحاسب'));
     });
   });
 

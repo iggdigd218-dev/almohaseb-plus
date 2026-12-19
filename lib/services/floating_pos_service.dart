@@ -95,7 +95,7 @@ class FloatingPosService {
         enableDrag: true,
         positionGravity: PositionGravity.auto,
         visibility: NotificationVisibility.visibilityPublic,
-        overlayTitle: 'استعلام نكسورا — بيع سريع',
+        overlayTitle: 'استعلام المحاسب — بيع سريع',
         overlayContent: 'انقر للاستعلام الفوري أو أخفِ الزر من الإعدادات',
       );
       return true;

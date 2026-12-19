@@ -1287,8 +1287,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                     color: Color(0xFF128C4B),
                                   ),
                                   onTap: () async {
+                                    final storeName =
+                                        (st['businessName'] ?? '').trim();
+                                    final supportMsg = storeName.isEmpty
+                                        ? 'السلام عليكم، أحتاج الدعم الفني لتطبيق المحاسب (Almohaseb) — الإصدار: $appFullVersion'
+                                        : 'السلام عليكم، أحتاج الدعم الفني لتطبيق المحاسب (Almohaseb) — المنشأة: $storeName — الإصدار: $appFullVersion';
                                     final uri = Uri.parse(
-                                      'https://wa.me/967774190040?text=${Uri.encodeComponent('السلام عليكم، أحتاج الدعم الفني لتطبيق المحاسب.')}',
+                                      'https://wa.me/967774190040?text=${Uri.encodeComponent(supportMsg)}',
                                     );
                                     final ok = await canLaunchUrl(uri);
                                     if (ok) {
@@ -3391,7 +3396,7 @@ class _FloatingPosSectionState extends State<_FloatingPosSection> {
                   child: Text(
                     'يمكنك أيضاً تفعيل واستخدام الميزة مباشرة من لوحة '
                     'الإعدادات السريعة (الستارة) أعلى هاتفك عبر بلاطة '
-                    '«استعلام نكسورا».',
+                    '«استعلام المحاسب».',
                     style: TextStyle(fontSize: 10.5, height: 1.6),
                   ),
                 ),

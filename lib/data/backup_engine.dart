@@ -2,17 +2,16 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../core/app_version.dart';
 import '../core/database.dart';
-import '../core/desktop_net.dart';
 import '../core/format.dart';
 import 'repository.dart';
 import 'sync/subscription_guard.dart';
-import 'sync/sync_diagnostics.dart';
 import 'sync/sync_engine.dart';
 
 /// استثناء مخصص لعمليات النسخ الاحتياطي والاستعادة.
@@ -132,9 +131,10 @@ class BackupManifest {
 
   factory BackupManifest.fromJson(Map<String, dynamic> json) {
     final appVal = '${json['app'] ?? ''}'.trim();
-    if (appVal.toLowerCase() != 'nexora') {
+    final lowerApp = appVal.toLowerCase();
+    if (lowerApp != 'nexora' && lowerApp != 'almohaseb') {
       throw const BackupRestoreException(
-        'ملف manifest.json غير صالح أو لا ينتمي لتطبيق Nexora.',
+        'ملف الحزمة غير صالح أو لا ينتمي لتطبيق المحاسب (Almohaseb).',
       );
     }
     return BackupManifest(
@@ -348,13 +348,6 @@ class BackupEngine {
     }
     if (effectiveEngine != null) {
       if (!effectiveEngine.isCloudSyncActive) return false;
-    }
-    // فحص انقطاع الاتصال الفعلي: لا نمنع المستخدم من الاستعادة أوفلاين
-    final diag = SyncDiagnostics.instance.snapshot;
-    if (DesktopNet.netErrorNotifier.value != null ||
-        diag.lastPullFault == SyncFaultSource.network ||
-        diag.lastPushFault == SyncFaultSource.network) {
-      return false;
     }
     final effectiveSub = sub ?? SubscriptionGuard.lastState;
     if (effectiveSub.expired || effectiveSub.isFrozen || !effectiveSub.isActive) {
@@ -586,6 +579,12 @@ class BackupEngine {
       keepCount: isAuto ? 5 : 10,
       matcher: (n) => n.toLowerCase().endsWith('.nexora'),
     );
+    try {
+      await repo.setSetting(
+        'lastLocalBackupAtMs',
+        '${DateTime.now().millisecondsSinceEpoch}',
+      );
+    } catch (_) {}
     return file;
   }
 
@@ -774,7 +773,18 @@ class BackupEngine {
                   [accId],
                 )) ??
                 0;
-            if (activeTx > 0 || activeVouchers > 0) continue;
+            final activeStockMoves = Sqflite.firstIntValue(await vacDb.rawQuery(
+                  "SELECT COUNT(*) FROM stock_moves WHERE account_id = ? AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')",
+                  [accId],
+                )) ??
+                0;
+            if (activeTx > 0 || activeVouchers > 0 || activeStockMoves > 0) continue;
+            await vacDb.update(
+              'stock_moves',
+              {'account_id': null},
+              where: 'account_id = ?',
+              whereArgs: [accId],
+            );
             await vacDb.delete(
               'transactions',
               where: 'account_id = ? OR from_id = ? OR to_id = ?',
@@ -813,13 +823,17 @@ class BackupEngine {
                   whereArgs: [opId],
                 );
               }
-            } catch (_) {}
+            } catch (e) {
+              debugPrint('BackupEngine createNexoraPackage thumb cleanup error: $e');
+            }
           }
           await vacDb.execute('VACUUM');
         } finally {
           await vacDb.close();
         }
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('BackupEngine createNexoraPackage sanitize warning: $e');
+      }
 
       final dbBytes = await vacuumDbFile.readAsBytes();
 
@@ -895,6 +909,40 @@ class BackupEngine {
         "SELECT COUNT(*) AS c FROM items WHERE COALESCE(deleted_at, '') = '' AND COALESCE(is_deleted, 0) = 0",
       );
       if (((itemCount.first['c'] as num?)?.toInt() ?? 0) > 0) return false;
+      final voucherCount = await db.rawQuery(
+        "SELECT COUNT(*) AS c FROM vouchers WHERE COALESCE(deleted_at, '') = ''",
+      );
+      if (((voucherCount.first['c'] as num?)?.toInt() ?? 0) > 0) return false;
+      final moveCount = await db.rawQuery(
+        "SELECT COUNT(*) AS c FROM stock_moves WHERE COALESCE(deleted_at, '') = ''",
+      );
+      if (((moveCount.first['c'] as num?)?.toInt() ?? 0) > 0) return false;
+      final cbMoveCount = await db.rawQuery(
+        "SELECT COUNT(*) AS c FROM cashbox_moves WHERE COALESCE(deleted_at, '') = ''",
+      );
+      if (((cbMoveCount.first['c'] as num?)?.toInt() ?? 0) > 0) return false;
+      final cbCount = await db.rawQuery(
+        "SELECT COUNT(*) AS c FROM cashboxes WHERE COALESCE(deleted_at, '') = ''",
+      );
+      if (((cbCount.first['c'] as num?)?.toInt() ?? 0) > 1) return false;
+      final whCount = await db.rawQuery(
+        "SELECT COUNT(*) AS c FROM warehouses WHERE COALESCE(deleted_at, '') = ''",
+      );
+      if (((whCount.first['c'] as num?)?.toInt() ?? 0) > 1) return false;
+      final userCount = await db.rawQuery(
+        "SELECT COUNT(*) AS c FROM users WHERE COALESCE(deleted_at, '') = ''",
+      );
+      if (((userCount.first['c'] as num?)?.toInt() ?? 0) > 1) return false;
+      final groupRows = await db.query(
+        'settings',
+        columns: const <String>['value'],
+        where: "key = 'sync.groupId'",
+        limit: 1,
+      );
+      if (groupRows.isNotEmpty &&
+          '${groupRows.first['value'] ?? ''}'.trim().isNotEmpty) {
+        return false;
+      }
       return true;
     } catch (_) {
       return false;
@@ -1502,6 +1550,7 @@ class BackupEngine {
 
     var beganFileReplace = false;
     var rollbackFailed = false;
+    var restoreSucceeded = false;
     try {
       int restoredCount = 0;
       if (inspection.extractedDbFile != null) {
@@ -1539,6 +1588,7 @@ class BackupEngine {
         await repo.ensureOrgLogoFileMaterialized();
       } catch (_) {}
 
+      restoreSucceeded = true;
       return BackupRestoreResult(
         manifest: inspection.manifest,
         safetySnapshotFile: safetySnapshot,
@@ -1573,11 +1623,22 @@ class BackupEngine {
       }
       rethrow;
     } finally {
-      // [BKP-H1] إعادة تشغيل محرك المزامنة إن كان يعمل قبل المحاولة ولم يفشل التراجع
+      // [LED-H2] إعادة تشغيل محرك المزامنة فقط إذا فشل الاستبدال وتراجع بأمان أو في الوضع الفردي،
+      // حتى لا يُعاد تشغيل المزامنة عميانياً على قاعدة مستبدلة مرتبطة بمجموعة سحابية.
       if (wasEngineStarted && engine != null && !rollbackFailed) {
-        try {
-          await engine.start();
-        } catch (_) {}
+        var shouldRestart = !restoreSucceeded;
+        if (!shouldRestart) {
+          try {
+            shouldRestart = (await repo.workspaceMode()) == 'standalone';
+          } catch (_) {
+            shouldRestart = false;
+          }
+        }
+        if (shouldRestart) {
+          try {
+            await engine.start();
+          } catch (_) {}
+        }
       }
       await inspection.dispose();
     }

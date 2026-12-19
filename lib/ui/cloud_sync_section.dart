@@ -82,37 +82,40 @@ Future<void> showCloudInviteDialog(BuildContext context, WidgetRef ref) async {
   //   ٢) الحوار **قابل للإلغاء** بيد المستخدم.
   //   ٣) إغلاق حتمي في `finally`: نجاح، فشل، مهلة، أو مغادرة الشاشة.
   var cancelled = false;
+  BuildContext? progressDialogCtx;
   showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (dialogCtx) => AlertDialog(
-      content: const Row(
-        children: [
-          CircularProgressIndicator(),
-          SizedBox(width: 16),
-          Expanded(
-            child: Text('جارٍ رفع نسخة المجموعة إلى السحابة وإنشاء الدعوة...',
-                style: TextStyle(height: 1.5)),
+    builder: (dialogCtx) {
+      progressDialogCtx = dialogCtx;
+      return AlertDialog(
+        content: const Row(
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(width: 16),
+            Expanded(
+              child: Text(
+                'جارٍ إنشاء رمز الدعوة وتهيئة الاتصال السحابي...',
+                style: TextStyle(height: 1.5),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              cancelled = true;
+              Navigator.of(dialogCtx).pop();
+            },
+            child: const Text('إلغاء'),
           ),
         ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () {
-            cancelled = true;
-            Navigator.of(dialogCtx).pop();
-          },
-          child: const Text('إلغاء'),
-        ),
-      ],
-    ),
+      );
+    },
   );
   CloudInviteInfo? invite;
   String? error;
   try {
-    // (دفعة 65 — تصحيح انحدار) إنشاء الدعوة يرفع لقطة قاعدة البيانات
-    // كاملة: مهلة 15 ثانية كانت تجهضه قبل كتابة الدعوة في كل مؤسسة
-    // بحجم واقعي أو اتصال هاتفي، فلا يجد العضو المساحة أبداً.
     invite = await CloudJoin.createInvite(repo).timeout(kCloudInviteTimeout);
   } on TimeoutException {
     error = 'انتهت مهلة إنشاء الدعوة '
@@ -121,9 +124,9 @@ Future<void> showCloudInviteDialog(BuildContext context, WidgetRef ref) async {
   } catch (e) {
     error = e is CloudJoinException ? e.message : '$e';
   } finally {
-    // إغلاق حتمي — لا يُترك الحوار مفتوحاً تحت أي ظرف.
-    if (!cancelled && context.mounted) {
-      Navigator.of(context, rootNavigator: true).pop();
+    // إغلاق حتمي لنافذة الانتظار تحديداً دون المساس بأي حوارات أخرى.
+    if (!cancelled && progressDialogCtx != null && progressDialogCtx!.mounted) {
+      Navigator.of(progressDialogCtx!).pop();
     }
   }
   if (!context.mounted || cancelled) return;

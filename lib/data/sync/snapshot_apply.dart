@@ -2,6 +2,7 @@
 // تُستخدم حصرياً في مسار الانضمام السحابي (CloudJoin.join/completeApprovedJoin):
 // تمسح بيانات الجهاز المحلية كاملة وتستبدلها بنسخة المجموعة.
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
@@ -17,7 +18,95 @@ import 'sync_quarantine.dart';
 
 enum SnapshotApplyMode { memberJoin, ownerRestore }
 
+/// ضغط حمولة اللقطة بصيغة `gzip_v1` داخل Isolate لتفادي تجميد واجهة المستخدم.
+Map<String, Object?> encodeSnapshotGzipPayload(Map<String, Object?> snap) {
+  final rawBytes = utf8.encode(jsonEncode(snap));
+  final gzBytes = gzip.encode(rawBytes);
+  return <String, Object?>{
+    'encoding': SnapshotApply.kGzipEncoding,
+    'data_gz': base64Encode(gzBytes),
+    'raw_bytes': rawBytes.length,
+    'gz_bytes': gzBytes.length,
+    'checksum': SnapshotApply.computeSnapshotChecksum(snap),
+    'counts': SnapshotApply.computeTableCounts(snap),
+  };
+}
+
+/// فك ضغط حمولة اللقطة من صيغة `gzip_v1` داخل Isolate.
+Map<String, Object?> decodeSnapshotGzipPayload(String dataGz) {
+  final gzBytes = base64Decode(dataGz.trim());
+  final rawBytes = gzip.decode(gzBytes);
+  final decoded = jsonDecode(utf8.decode(rawBytes));
+  if (decoded is Map) {
+    return Map<String, Object?>.from(decoded);
+  }
+  throw const FormatException('INVALID_GZIP_SNAPSHOT_PAYLOAD');
+}
+
 class SnapshotApply {
+  static const String kGzipEncoding = 'gzip_v1';
+
+  /// يبني غلاف لقطة مضغوط بـ GZIP متوافق مع المسار الشقيق `snapshot_gz`/`joinSnapshot_gz`.
+  static Future<Map<String, Object?>> buildGzipEnvelopeAsync(
+    Map<String, Object?> snap, {
+    required int schemaVersion,
+    required String hostDeviceId,
+    required int compactedThroughTs,
+    String kind = 'full_accounting',
+    String? createdAt,
+    Object? serverWatermarkMs,
+  }) async {
+    final encoded = await compute(encodeSnapshotGzipPayload, snap);
+    return <String, Object?>{
+      'schemaVersion': schemaVersion,
+      'kind': kind,
+      'createdAt': createdAt ?? DateTime.now().toIso8601String(),
+      'hostDeviceId': hostDeviceId,
+      'compacted_through_ts': compactedThroughTs,
+      'serverWatermarkMs': serverWatermarkMs ?? {'.sv': 'timestamp'},
+      'encoding': encoded['encoding'],
+      'data_gz': encoded['data_gz'],
+      'raw_bytes': encoded['raw_bytes'],
+      'gz_bytes': encoded['gz_bytes'],
+      'checksum': encoded['checksum'],
+      'counts': encoded['counts'],
+    };
+  }
+
+  /// يستخرج خريطة الجداول من أي لقطة (مضغوطة `gzip_v1` أو قياسية غير مضغوطة).
+  static Future<Map<String, Object?>?> extractSnapshotDataAsync(
+    Map<dynamic, dynamic>? rec,
+  ) async {
+    if (rec == null) return null;
+    final encoding = '${rec['encoding'] ?? ''}'.trim();
+    final dataGz = rec['data_gz'];
+    if (encoding == kGzipEncoding &&
+        dataGz is String &&
+        dataGz.trim().isNotEmpty) {
+      return compute(decodeSnapshotGzipPayload, dataGz);
+    }
+    if (rec['payload'] is Map) {
+      final inner = rec['payload'] as Map;
+      if ('${inner['encoding'] ?? ''}'.trim() == kGzipEncoding &&
+          inner['data_gz'] is String &&
+          (inner['data_gz'] as String).trim().isNotEmpty) {
+        return compute(decodeSnapshotGzipPayload, inner['data_gz'] as String);
+      }
+      if (inner['data'] is Map) {
+        return Map<String, Object?>.from(inner['data'] as Map);
+      }
+    }
+    if (rec['data'] is Map) {
+      return Map<String, Object?>.from(rec['data'] as Map);
+    }
+    if (rec['accounts'] != null ||
+        rec['items'] != null ||
+        rec['transactions'] != null) {
+      return Map<String, Object?>.from(rec);
+    }
+    return null;
+  }
+
   static const List<String> kCoreSnapshotTables = [
     'workspaces',
     'sections',
@@ -370,7 +459,28 @@ class SnapshotApply {
       };
       final embeddedTxItems = <Map>[];
 
-      // 2) نسخ الجداول من اللقطة.
+      // 2) نسخ الجداول من اللقطة (مع استخدام txn.batch للسرعة العالية).
+      const criticalTables = <String>{
+        'workspaces',
+        'accounts',
+        'items',
+        'transactions',
+        'transaction_items',
+        'vouchers',
+        'stock_moves',
+        'devices',
+        'users',
+        // جداول ERP التسعة (v35): أي فشل فيها يوقف الاستعادة الذرية لمنع ضياع الأرصدة بصمت.
+        'cashboxes',
+        'expense_categories',
+        'cashbox_moves',
+        'warehouses',
+        'warehouse_stocks',
+        'warehouse_transfers',
+        'warehouse_transfer_items',
+        'employees',
+        'employee_ledger',
+      };
       Future<void> insertAll(String table) async {
         final raw = snap[table];
         if (raw is! List) return;
@@ -378,6 +488,7 @@ class SnapshotApply {
         final cols = {for (final c in tableInfo) c['name'] as String};
         if (cols.isEmpty) return;
 
+        final preparedRows = <Map<String, Object?>>[];
         for (final r in raw) {
           if (r is! Map) continue;
           try {
@@ -557,11 +668,7 @@ class SnapshotApply {
               map['is_synced'] = 1;
             }
             map.removeWhere((k, _) => !cols.contains(k));
-            await txn.insert(
-              table,
-              map,
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
+            preparedRows.add(map);
             if (table == 'sections' && map['id'] != null) {
               knownSectionIds.add(map['id']);
             }
@@ -573,29 +680,37 @@ class SnapshotApply {
             }
           } catch (e) {
             debugPrint('SnapshotApply insertAll($table) error: $e');
-            const criticalTables = {
-              'workspaces',
-              'accounts',
-              'items',
-              'transactions',
-              'transaction_items',
-              'vouchers',
-              'stock_moves',
-              'devices',
-              'users',
-              // جداول ERP التسعة (v35): أي فشل فيها يوقف الاستعادة الذرية لمنع ضياع الأرصدة بصمت.
-              'cashboxes',
-              'expense_categories',
-              'cashbox_moves',
-              'warehouses',
-              'warehouse_stocks',
-              'warehouse_transfers',
-              'warehouse_transfer_items',
-              'employees',
-              'employee_ledger',
-            };
             if (criticalTables.contains(table)) {
               rethrow;
+            }
+          }
+        }
+        if (preparedRows.isEmpty) return;
+        try {
+          final batch = txn.batch();
+          for (final row in preparedRows) {
+            batch.insert(
+              table,
+              row,
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          }
+          await batch.commit(noResult: true);
+        } catch (e) {
+          if (criticalTables.contains(table)) {
+            debugPrint('SnapshotApply batch($table) critical error: $e');
+            rethrow;
+          }
+          // للجداول غير الحرجة فقط: تراجع صفي لعزل أي صف تالف دون إسقاط الجدول كله.
+          for (final row in preparedRows) {
+            try {
+              await txn.insert(
+                table,
+                row,
+                conflictAlgorithm: ConflictAlgorithm.replace,
+              );
+            } catch (rowErr) {
+              debugPrint('SnapshotApply insertAll($table) row error: $rowErr');
             }
           }
         }

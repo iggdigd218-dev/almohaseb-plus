@@ -125,7 +125,10 @@ void main() {
     await db.close();
     db = await databaseFactory.openDatabase('${tmp.path}/qa.db');
     AppDatabase.overrideForTest(db);
-    expect((await Repo().transactions()).single.id, id);
+    final reopenedRepo = Repo();
+    await reopenedRepo.initSyncInfra();
+    await reopenedRepo.bindWorkspaceId('WS-QASYNC01');
+    expect((await reopenedRepo.transactions()).single.id, id);
   });
 
   test(

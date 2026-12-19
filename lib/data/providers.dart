@@ -1452,22 +1452,12 @@ final activeShiftProvider = FutureProvider<WorkShift?>((ref) async {
   ref.watch(refreshProvider);
   final repo = ref.read(repoProvider);
   final db = await repo.database;
-  if (repo.isVisitMode) {
-    final op = await repo.activeShiftOperatorUser();
-    return ShiftService.getOpenShift(
-      db,
-      workspaceId: repo.requireWorkspaceId,
-      deviceId: repo.deviceId ?? '',
-      userId: op?.id,
-    );
-  }
-  final user = await ref.watch(currentUserProvider.future);
-  if (user == null) return null;
-  return ShiftService.ensureOpenShift(
+  final op = await repo.activeShiftOperatorUser();
+  return ShiftService.getOpenShift(
     db,
     workspaceId: repo.requireWorkspaceId,
     deviceId: repo.deviceId ?? '',
-    user: user,
+    userId: op?.id,
   );
 });
 

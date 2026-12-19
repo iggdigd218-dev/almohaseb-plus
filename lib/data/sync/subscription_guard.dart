@@ -19,6 +19,7 @@ import 'package:http/http.dart' as http;
 
 import '../repository.dart';
 import '../../core/license_model.dart';
+import '../../core/sfx.dart';
 import 'device_id.dart';
 import 'device_id.dart' as dev_id;
 import 'firebase_auth_service.dart';
@@ -275,7 +276,7 @@ enum Feature {
 /// الكامل كان يحرم مستخدماً محلياً من مزايا يستعملها يومياً بلا أي نفع
 /// مقابل؛ الختم يُبقي الميزة تعمل كاملة ويمنح دافعاً واضحاً للترقية
 /// لإزالته — وهو ما يعبّر عنه المستخدم بـ «الشعارات الجمالية».
-const String kWatermarkText = 'تمت عبر تطبيق سجل الحسابات';
+const String kWatermarkText = 'تمت عبر تطبيق المحاسب (Almohaseb)';
 
 /// مستوى الوصول إلى ميزة مدفوعة (دفعة 65-ب) — بديل الحظر الثنائي.
 enum FeatureAccess {
@@ -1112,8 +1113,13 @@ class SubscriptionGuard {
             '${_trialsRoot(backendUrl)}/$fp.json',
             if (fp != hwFp) '${_trialsRoot(backendUrl)}/$hwFp.json',
           ];
-          for (final alt in altPaths) {
-            final altRec = await _readJson(alt);
+          final altResults = await Future.wait<Map<String, dynamic>?>(
+            altPaths.map(
+              (alt) => _readJson(alt)
+                  .then<Map<String, dynamic>?>((v) => v, onError: (_) => null),
+            ),
+          );
+          for (final altRec in altResults) {
             if (altRec != null && '${altRec['status'] ?? ''}' == 'active') {
               final altWs =
                   '${altRec['workspace_id'] ?? altRec['workspaceId'] ?? ''}'
@@ -1170,8 +1176,10 @@ class SubscriptionGuard {
         return st;
       }
       final st = _stateFrom(rec, now);
+      final pkgName =
+          '${rec['package_name'] ?? rec['packageName'] ?? ''}'.trim();
       _cache(st, normWs);
-      await _persist(repo, st, normWs);
+      await _persist(repo, st, normWs, pkgName);
       // (ترقيع صامت) سجلات /trials القديمة بلا device_id: نضيفه مرة
       // واحدة عند أول فحص ناجح — الأجهزة القائمة تصبح قابلة للمطابقة
       // في تطبيق الأدمن دون انتظار إعادة تفعيل.
@@ -1248,19 +1256,42 @@ class SubscriptionGuard {
   }
 
   /// تثبيت آخر حالة ناجحة محلياً — تُقرأ عند الإقلاع بلا شبكة.
-  static Future<void> _persist(Repo repo, SubscriptionState st,
-      [String workspaceId = '']) async {
+  static Future<void> _persist(
+    Repo repo,
+    SubscriptionState st, [
+    String workspaceId = '',
+    String packageName = '',
+  ]) async {
     try {
       if (st.status == 'none') return;
       final effWs = workspaceId.trim().isNotEmpty
           ? workspaceId.trim()
           : repo.requireWorkspaceId.trim();
+      Map<String, dynamic>? prevMap;
+      try {
+        final rawPrev = ((await repo.getSetting('subCachedState')) ?? '').trim();
+        if (rawPrev.isNotEmpty) {
+          final decoded = jsonDecode(rawPrev);
+          if (decoded is Map) {
+            final pWs = '${decoded['workspace_id'] ?? ''}'.trim();
+            if (pWs.isEmpty || effWs.isEmpty || pWs == effWs) {
+              prevMap = Map<String, dynamic>.from(decoded);
+            }
+          }
+        }
+      } catch (_) {}
+
       await repo.setSetting('subscription.status', st.status);
+      final prevMediaSync =
+          (await repo.getSetting('allow_cloud_media_sync')) == '1';
+      final nextMediaSync = st.features.allowCloudMediaSync;
       await repo.setSetting(
         'allow_cloud_media_sync',
-        st.features.allowCloudMediaSync ? '1' : '0',
+        nextMediaSync ? '1' : '0',
       );
-      unawaited(repo.backfillCloudMediaIfNeeded());
+      if (!prevMediaSync && nextMediaSync) {
+        unawaited(repo.backfillCloudMediaIfNeeded());
+      }
       await repo.setSetting(
           'subCachedState',
           jsonEncode({
@@ -1271,11 +1302,164 @@ class SubscriptionGuard {
             'created_at': st.createdAtMs,
             'expires_at': st.expiresAtMs,
             'is_active': st.isActive,
+            'is_frozen': st.isFrozen,
             'fp': st.deviceFingerprint,
             'features': st.features.toMap(),
             'server_now': st.serverNowMs,
             'device_ms': DateTime.now().millisecondsSinceEpoch,
+            if (packageName.isNotEmpty) 'package_name': packageName,
           }));
+      if (prevMap != null) {
+        await _notifySubscriptionChanges(
+          repo,
+          prevMap,
+          st,
+          packageName: packageName,
+        );
+      }
+      await _checkExpiryReminders(repo, st);
+    } catch (_) {}
+  }
+
+  static Future<void> _notifySubscriptionChanges(
+    Repo repo,
+    Map<String, dynamic> prev,
+    SubscriptionState st, {
+    String packageName = '',
+  }) async {
+    try {
+      final prevStatus = '${prev['status'] ?? ''}'.trim();
+      final prevExpires = _asInt(prev['expires_at']);
+      final prevDevices = _asInt(prev['max_devices']);
+      final prevFrozen = prev['is_frozen'] == true;
+      final prevFeaturesRaw = prev['features'];
+      final prevFeatures = prevFeaturesRaw is Map
+          ? PlanFeatures.fromMap(Map<String, dynamic>.from(prevFeaturesRaw))
+          : null;
+
+      String? title;
+      String? body;
+      String kind = 'success';
+      String eventKey = '';
+
+      if (prevFrozen != st.isFrozen) {
+        if (st.isFrozen) {
+          title = 'تم تعليق اشتراك المنشأة';
+          body = 'تم إيقاف صلاحيات الوصول مؤقتاً من الإدارة. يرجى التواصل مع الدعم.';
+          kind = 'warning';
+        } else {
+          title = 'تم فك تعليق حسابك بنجاح';
+          body = 'عادت صلاحيات استخدام تطبيق المحاسب (Almohaseb) بالكامل.';
+          kind = 'success';
+        }
+        eventKey = 'freeze_${st.isFrozen}_${st.expiresAtMs}';
+      } else if (prevStatus != 'active' && st.status == 'active') {
+        final pkg = packageName.isNotEmpty ? ' — الباقة: $packageName' : '';
+        final expLabel = st.expiresAtMs > 0
+            ? DateTime.fromMillisecondsSinceEpoch(st.expiresAtMs)
+                .toIso8601String()
+                .split('T')
+                .first
+            : 'مدى الحياة';
+        title = '🎉 تم تفعيل اشتراكك بنجاح';
+        body = 'تطبيق المحاسب (Almohaseb)$pkg • الصلاحية: $expLabel • الأجهزة المتاحة: ${st.maxDevices}';
+        eventKey = 'act_${st.status}_${st.expiresAtMs}_${st.maxDevices}';
+      } else if (prevStatus == 'active' &&
+          st.status == 'active' &&
+          st.expiresAtMs > prevExpires + 60000) {
+        final expLabel = DateTime.fromMillisecondsSinceEpoch(st.expiresAtMs)
+            .toIso8601String()
+            .split('T')
+            .first;
+        title = '🔄 تم تجديد اشتراكك';
+        body = 'تم تمديد صلاحية اشتراكك في تطبيق المحاسب حتى $expLabel • الأجهزة: ${st.maxDevices}';
+        eventKey = 'renew_${st.expiresAtMs}_${st.maxDevices}';
+      } else if (prevDevices > 0 && st.maxDevices != prevDevices) {
+        title = '📱 تم تحديث عدد الأجهزة المتاحة';
+        body = 'أصبح الحد المسموح لمنشأتك الآن: ${st.maxDevices} أجهزة (بدلاً من $prevDevices).';
+        kind = 'info';
+        eventKey = 'dev_${st.maxDevices}_$prevDevices';
+      } else if (prevFeatures != null) {
+        final changed = <String>[];
+        if (prevFeatures.allowCloudMediaSync != st.features.allowCloudMediaSync) {
+          changed.add('مزامنة الصور السحابية');
+        }
+        if (prevFeatures.multiBranch != st.features.multiBranch) {
+          changed.add('تعدد الفروع');
+        }
+        if (prevFeatures.multiUser != st.features.multiUser) {
+          changed.add('تعدد المستخدمين');
+        }
+        if (changed.isNotEmpty) {
+          title = '✨ تم تحديث مزايا اشتراكك';
+          body = 'تم تحديث صلاحية: ${changed.join('، ')}.';
+          kind = 'info';
+          eventKey =
+              'feat_${st.features.allowCloudMediaSync}_${st.features.multiBranch}_${st.features.multiUser}';
+        }
+      }
+
+      if (title == null || body == null || eventKey.isEmpty) return;
+      final lastKey = ((await repo.getSetting('sub_evt_last_key')) ?? '').trim();
+      if (lastKey == eventKey) return;
+      await repo.setSetting('sub_evt_last_key', eventKey);
+      await repo.notify(
+        title: title,
+        body: body,
+        kind: kind,
+        entityType: 'subscription',
+      );
+      unawaited(Sfx.systemNotify(
+        title: title,
+        body: body,
+        entityType: 'subscription',
+      ));
+    } catch (_) {}
+  }
+
+  static Future<void> _checkExpiryReminders(
+      Repo repo, SubscriptionState st) async {
+    try {
+      if (st.isFrozen || st.expiresAtMs <= 0) return;
+      if (st.status != 'trial' && st.status != 'active') return;
+      final remMs = st.expiresAtMs - st.serverNowMs;
+      const dayMs = 24 * 3600 * 1000;
+      String? stage;
+      String? title;
+      String? body;
+      String kind = 'warning';
+      final label = st.status == 'trial' ? 'الفترة التجريبية' : 'الاشتراك';
+
+      if (remMs <= 0) {
+        stage = 'expired';
+        title = 'انتهت $label';
+        body = 'يرجى تجديد اشتراكك في تطبيق المحاسب (Almohaseb) لمواصلة المزامنة والمزايا السحابية.';
+        kind = 'error';
+      } else if (remMs <= dayMs) {
+        stage = '24h';
+        title = 'تنبيه: يتبقى أقل من 24 ساعة على انتهاء $label';
+        body = 'سارع بالتجديد للحفاظ على استمرار العمل السحابي دون انقطاع.';
+      } else if (remMs <= 3 * dayMs) {
+        stage = '3d';
+        title = 'تذكير: يتبقى أقل من 3 أيام على انتهاء $label';
+        body = 'يمكنك التواصل مع الإدارة لتجديد اشتراكك في تطبيق المحاسب.';
+      }
+      if (stage == null || title == null || body == null) return;
+      final key = 'sub_exp_${stage}_${st.expiresAtMs}';
+      final lastKey = ((await repo.getSetting('sub_exp_last_key')) ?? '').trim();
+      if (lastKey == key) return;
+      await repo.setSetting('sub_exp_last_key', key);
+      await repo.notify(
+        title: title,
+        body: body,
+        kind: kind,
+        entityType: 'subscription',
+      );
+      unawaited(Sfx.systemNotify(
+        title: title,
+        body: body,
+        entityType: 'subscription',
+      ));
     } catch (_) {}
   }
 
@@ -1533,12 +1717,28 @@ class SubscriptionGuard {
     return uri.replace(queryParameters: q);
   }
 
+  /// منع تجديد التوكن بلا جدوى عند رفض قواعد RTDB (403 أو 401 Permission denied)
+  /// مع وجود توكن حي في الذاكرة.
+  static bool _shouldRefreshTokenOnReject(int statusCode, String responseBody) {
+    if (statusCode != 401 && statusCode != 403) return false;
+    final lower = responseBody.toLowerCase();
+    final isRuleDenial = statusCode == 403 ||
+        (lower.contains('permission denied') &&
+            !lower.contains('expired') &&
+            !lower.contains('invalid') &&
+            !lower.contains('revoked'));
+    if (isRuleDenial && FirebaseAuthRest.cachedIdToken != null) {
+      return false;
+    }
+    return true;
+  }
+
   static Future<Map<String, dynamic>?> _readJson(String url) async {
     var token = await _ensureToken();
     var res = await http
         .get(_withAuth(url, token))
         .timeout(const Duration(seconds: 20));
-    if (res.statusCode == 401 || res.statusCode == 403) {
+    if (_shouldRefreshTokenOnReject(res.statusCode, res.body)) {
       final fresh = await FirebaseAuthRest.forceRefreshToken();
       if (fresh != null && fresh.isNotEmpty) {
         token = fresh;
@@ -1571,7 +1771,7 @@ class SubscriptionGuard {
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode(body))
         .timeout(const Duration(seconds: 20));
-    if (res.statusCode == 401 || res.statusCode == 403) {
+    if (_shouldRefreshTokenOnReject(res.statusCode, res.body)) {
       final fresh = await FirebaseAuthRest.forceRefreshToken();
       if (fresh != null && fresh.isNotEmpty) {
         token = fresh;

@@ -27,7 +27,11 @@ class SyncQuarantineStore {
   /// [SYN-H1] الحد الأقصى لمحاولات إعادة التشغيل التلقائي قبل التحويل للمراجعة اليدوية.
   static const int kMaxReplayAttempts = 10;
 
+  static final Expando<bool> _ensuredExecutors =
+      Expando<bool>('sync_quarantine_ensured');
+
   static Future<void> ensureTable(DatabaseExecutor ex) async {
+    if (_ensuredExecutors[ex] == true) return;
     await ex.execute('''
       CREATE TABLE IF NOT EXISTS $kTable (
         op_id                TEXT PRIMARY KEY,
@@ -59,6 +63,7 @@ class SyncQuarantineStore {
         'ON $kTable(workspace_id, status)',
       );
     } catch (_) {}
+    _ensuredExecutors[ex] = true;
   }
 
   /// إدراج عملية في الحجر الصحي بشكل idempotent مع زيادة عداد المحاولات عند التكرار.

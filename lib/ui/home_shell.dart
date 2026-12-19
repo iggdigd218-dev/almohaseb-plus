@@ -374,7 +374,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     try {
       final repo = ref.read(repoProvider);
       final cfg = await DailyHarvestService.loadConfig(repo);
-      final me = await repo.currentUser();
+      final me = await repo.activeShiftOperatorUser();
       final now = DateTime.now();
       DateTime? earliest;
 
@@ -750,6 +750,21 @@ class _HomeShellState extends ConsumerState<HomeShell>
         if (mounted && summary.shouldShow) {
           await DailyHarvestService.showHarvestDialog(context, summary);
         }
+        return true;
+      case 'support_chat':
+        if (mounted) {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const SupportChatScreen(),
+            ),
+          );
+        }
+        return true;
+      case 'subscription':
+        _go(AppScreen.settings);
+        return true;
+      case 'backup':
+        _go(AppScreen.backup);
         return true;
       case 'update_download':
         try {

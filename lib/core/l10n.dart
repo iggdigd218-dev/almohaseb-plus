@@ -68,7 +68,7 @@ class AppLocalizations {
   String tr(String ar, [String? en]) => text(ar, en);
 
   // ───────── النصوص الأساسية ─────────
-  String get appTitle => isEn ? 'Al-Mohaseb' : 'المحاسب';
+  String get appTitle => isEn ? 'Almohaseb' : 'المحاسب';
   String get languageLabel => isEn ? 'Language / اللغة' : 'اللغة / Language';
   String get languageSubtitle => isEn
       ? 'Switch interface language immediately (Arabic / English)'
@@ -130,7 +130,7 @@ class AppLocalizations {
       : errAccountOrWorkspaceNotFoundAr;
 
   static const Map<String, String> _arToEnDictionary = {
-    'المحاسب': 'Al-Mohaseb',
+    'المحاسب': 'Almohaseb',
     'الرئيسية': 'Dashboard',
     'نقطة البيع': 'Point of Sale',
     'فواتير المبيعات': 'Sales Invoices',

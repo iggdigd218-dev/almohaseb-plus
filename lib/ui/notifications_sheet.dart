@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/cloud_config.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
@@ -26,7 +27,7 @@ Future<void> openNotifications(
   await repo.markAllNotificationsSeen();
   try {
     final settings = await repo.settings();
-    final backendUrl = (settings['backend_url'] ?? '').toString();
+    final backendUrl = effectiveBackendUrl(settings['cloudBackendUrl']);
     final wsId = repo.requireWorkspaceId;
     await CloudControlService.instance.markAllAlertsRead(backendUrl, wsId);
   } catch (_) {

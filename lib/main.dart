@@ -26,6 +26,8 @@ import 'ui/splash.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache.maximumSize = 150;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 64 << 20;
   initDbForPlatform();
   // حماية موحدة عبر كافة المنصات: بروكسي + تشخيص أخطاء TLS والتسامح مع تباعد توقيت الأجهزة
   HttpOverrides.global = DesktopHttpOverrides();
@@ -175,7 +177,7 @@ class NexoraApp extends ConsumerWidget {
     final isEn = activeLocale.languageCode.toLowerCase().startsWith('en');
     return MaterialApp(
       navigatorKey: rootNavigatorKey,
-      title: isEn ? 'Al-Mohaseb' : 'المحاسب',
+      title: isEn ? 'Almohaseb' : 'المحاسب',
       debugShowCheckedModeBanner: false,
       // سطح المكتب: تمرير طبيعي بعجلة الفأرة وبالسحب بالماوس معاً
       // في كل القوائم والصفوف الأفقية.

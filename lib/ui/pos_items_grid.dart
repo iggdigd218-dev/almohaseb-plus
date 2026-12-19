@@ -34,6 +34,7 @@ class PosItemTile extends StatelessWidget {
     this.isFavorite = false,
     this.tone,
     this.fallbackIcon,
+    this.stockOverride,
   });
 
   final Item item;
@@ -53,6 +54,9 @@ class PosItemTile extends StatelessWidget {
 
   /// الأيقونة البديلة المشتقة من الفئة أو القسم عند غياب صورة الصنف.
   final IconData? fallbackIcon;
+
+  /// رصيد المخزن المحدد إن وُجد (يتجاوز `item.quantity` عند تعدد المخازن).
+  final double? stockOverride;
 
   AppTone get _resolvedTone =>
       tone ??
@@ -118,14 +122,15 @@ class PosItemTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final price = item.sellPrice > 0 ? item.sellPrice : item.buyPrice;
-    final isNeg = item.quantity < 0;
-    final isOut = item.quantity <= 0;
+    final effQty = stockOverride ?? item.quantity;
+    final isNeg = effQty < 0;
+    final isOut = effQty <= 0;
     final isLow = !isOut &&
-        (item.low || (item.minQuantity > 0 && item.quantity <= item.minQuantity));
+        (item.low || (item.minQuantity > 0 && effQty <= item.minQuantity));
 
-    final rawCount = _rawQtyCount(item.quantity);
+    final rawCount = _rawQtyCount(effQty);
     final statusLabel = isNeg
-        ? 'متوفر $rawCount'
+        ? 'عجز ${_rawQtyCount(effQty.abs())}'
         : (isOut ? 'نفد 0' : (isLow ? 'منخفض $rawCount' : 'متوفر $rawCount'));
     // (PR-8) شارات نقية مشرقة: أخضر تفاحي نضر للمتوفر، أحمر لطيف صريح
     // للنفاد أو العجز السالب، أصفر عنبري للمنخفض.
@@ -377,6 +382,7 @@ class PosItemsGrid extends StatelessWidget {
     this.isFavorite,
     this.toneFor,
     this.iconFor,
+    this.stockByItemId,
   });
 
   final List<Item> items;
@@ -394,6 +400,7 @@ class PosItemsGrid extends StatelessWidget {
   final bool Function(Item item)? isFavorite;
   final AppTone Function(Item item)? toneFor;
   final IconData Function(Item item)? iconFor;
+  final Map<int, double>? stockByItemId;
 
   /// عدد الأعمدة حسب العرض المتاح: 4 · 6 · 8.
   static int crossAxisCountFor(double width) =>
@@ -431,6 +438,7 @@ class PosItemsGrid extends StatelessWidget {
               isFavorite: isFavorite?.call(it) ?? false,
               tone: toneFor?.call(it),
               fallbackIcon: iconFor?.call(it),
+              stockOverride: (it.id != null && stockByItemId != null) ? stockByItemId![it.id!] : null,
             );
           },
         );

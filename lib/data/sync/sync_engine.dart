@@ -171,11 +171,12 @@ class SyncEngine {
       final db = await _db;
       final rows = await db.rawQuery(
         "SELECT q.operation_id, q.status, q.attempts, q.last_error, q.created_at, "
-        "o.entity_type, o.op_type, o.payload, o.timestamp AS op_ts "
+        "o.entity_type, o.op_type, o.timestamp AS op_ts "
         "FROM sync_queue q JOIN operations o ON o.id = q.operation_id "
         "WHERE q.status IN ('failed','pending','syncing') "
         "AND o.entity_type NOT IN ${SyncQueueOps.silentEntities} "
-        "ORDER BY CASE WHEN q.status = 'failed' THEN 0 ELSE 1 END, q.attempts DESC",
+        "ORDER BY CASE WHEN q.status = 'failed' THEN 0 ELSE 1 END, q.attempts DESC "
+        "LIMIT 100",
       );
       if (rows.isEmpty) {
         _clearDanger();
@@ -243,11 +244,23 @@ class SyncEngine {
       };
       String itemTitle = '';
       try {
-        final rawPayload = '${firstFault['payload'] ?? ''}';
-        if (rawPayload.isNotEmpty) {
-          final decoded = jsonDecode(rawPayload);
-          if (decoded is Map) {
-            itemTitle = '${decoded['name'] ?? decoded['description'] ?? decoded['note'] ?? decoded['title'] ?? ''}'.trim();
+        final faultOpId = '${firstFault['operation_id'] ?? ''}';
+        if (faultOpId.isNotEmpty) {
+          final pRows = await db.query(
+            'operations',
+            columns: ['payload'],
+            where: 'id = ?',
+            whereArgs: [faultOpId],
+            limit: 1,
+          );
+          final rawPayload = pRows.isNotEmpty
+              ? '${pRows.first['payload'] ?? ''}'
+              : '';
+          if (rawPayload.isNotEmpty) {
+            final decoded = jsonDecode(rawPayload);
+            if (decoded is Map) {
+              itemTitle = '${decoded['name'] ?? decoded['description'] ?? decoded['note'] ?? decoded['title'] ?? ''}'.trim();
+            }
           }
         }
       } catch (_) {}
@@ -754,70 +767,72 @@ class SyncEngine {
 
   Future<void> _periodicCloudPull() async {
     if (_cloudPulling || !_started) return;
-    if (_cloudTransport == null) {
-      try {
-        await _ensureCloudTransport();
-      } catch (_) {}
-    }
-    if (_cloudTransport == null) return;
-    // 🔒 انتهاء التجربة يوقف السحب السحابي الدوري أيضاً.
-    if (await _trialBlocked()) {
-      if (!SyncDiagnostics.instance.snapshot.lastPullOk &&
-          !SyncDiagnostics.instance.snapshot.downloadFaulted) {
-        SyncDiagnostics.instance.pullFinished(
-          ok: true,
-          applied: 0,
-          context: '_periodicCloudPull → trial check ok',
-        );
-      }
-      return;
-    }
-
-    // 🔒 التحقق الصارم من صلاحيات العضو ومساحة العمل قبل السحب
+    _cloudPulling = true;
+    var pullDiagnosticActive = false;
     try {
-      final q = await _ensureQueue();
-      final activeWs = await repo.activeWorkspaceId();
-      final t = _cloudTransport!;
-      final isExpelled = await repo.amIExpelled();
-      // (دفعة التدقيق) سقوط احتياطي إلى currentUser(): جهاز بلا مستخدم
-      // معيَّن في سجل الجهاز (deviceAssignedUser == null) لا يُرفض بلا
-      // دور — هوية is_me وصلاحياتها المحلية معتمدة حتى يحدد المدير دوره.
-      final user =
-          await repo.deviceAssignedUser() ?? await repo.currentUser();
-      final access = await q.verifyMemberAccess(
-        activeWorkspaceId: activeWs,
-        expectedWorkspaceId: t.workspaceId,
-        userRole: user?.role.code,
-        userPermissions: user?.permissions.entries
-            .where((e) => e.value)
-            .map((e) => e.key)
-            .toList(),
-        isExpelledOrRevoked: isExpelled,
-        isPushOperation: false,
-      );
-      if (access['allowed'] != true) {
-        if (isExpelled) {
-          unawaited(_checkMemberPermissions());
+      if (_cloudTransport == null) {
+        try {
+          await _ensureCloudTransport();
+        } catch (_) {}
+      }
+      if (_cloudTransport == null) return;
+      // 🔒 انتهاء التجربة يوقف السحب السحابي الدوري أيضاً.
+      if (await _trialBlocked()) {
+        if (!SyncDiagnostics.instance.snapshot.lastPullOk &&
+            !SyncDiagnostics.instance.snapshot.downloadFaulted) {
+          SyncDiagnostics.instance.pullFinished(
+            ok: true,
+            applied: 0,
+            context: '_periodicCloudPull → trial check ok',
+          );
         }
+        return;
+      }
+
+      // 🔒 التحقق الصارم من صلاحيات العضو ومساحة العمل قبل السحب
+      try {
+        final q = await _ensureQueue();
+        final activeWs = await repo.activeWorkspaceId();
+        final t = _cloudTransport!;
+        final isExpelled = await repo.amIExpelled();
+        // (دفعة التدقيق) سقوط احتياطي إلى currentUser(): جهاز بلا مستخدم
+        // معيَّن في سجل الجهاز (deviceAssignedUser == null) لا يُرفض بلا
+        // دور — هوية is_me وصلاحياتها المحلية معتمدة حتى يحدد المدير دوره.
+        final user =
+            await repo.deviceAssignedUser() ?? await repo.currentUser();
+        final access = await q.verifyMemberAccess(
+          activeWorkspaceId: activeWs,
+          expectedWorkspaceId: t.workspaceId,
+          userRole: user?.role.code,
+          userPermissions: user?.permissions.entries
+              .where((e) => e.value)
+              .map((e) => e.key)
+              .toList(),
+          isExpelledOrRevoked: isExpelled,
+          isPushOperation: false,
+        );
+        if (access['allowed'] != true) {
+          if (isExpelled) {
+            unawaited(_checkMemberPermissions());
+          }
+          SyncDiagnostics.instance.pullFinished(
+            ok: false,
+            error: access['message'] ?? 'المزامنة متوقفة: المستخدم أو المنشأة غير مصرح بها.',
+            context: '_periodicCloudPull → verifyMemberAccess',
+          );
+          return;
+        }
+      } catch (e) {
         SyncDiagnostics.instance.pullFinished(
           ok: false,
-          error: access['message'] ?? 'المزامنة متوقفة: المستخدم أو المنشأة غير مصرح بها.',
-          context: '_periodicCloudPull → verifyMemberAccess',
+          error: e,
+          context: '_periodicCloudPull → verifyMemberAccess error',
         );
         return;
       }
-    } catch (e) {
-      SyncDiagnostics.instance.pullFinished(
-        ok: false,
-        error: e,
-        context: '_periodicCloudPull → verifyMemberAccess error',
-      );
-      return;
-    }
 
-    _cloudPulling = true;
-    try {
       // (3.71.0) تشخيص: سهم الاستقبال يومض أثناء الدورة وتُسجَّل نتيجتها.
+      pullDiagnosticActive = true;
       SyncDiagnostics.instance.pullStarted();
       await AppDatabase.ensureWorkspaceRow(
           await _db, _cloudTransport!.workspaceId);
@@ -916,7 +931,9 @@ class SyncEngine {
       );
     } finally {
       _cloudPulling = false;
-      SyncDiagnostics.instance.pullIdle();
+      if (pullDiagnosticActive) {
+        SyncDiagnostics.instance.pullIdle();
+      }
       if (_needsRepull && _started) {
         _needsRepull = false;
         unawaited(_periodicCloudPull());
@@ -986,11 +1003,11 @@ class SyncEngine {
     final db = await _db;
     final ourId = (await repo.settings())['sync.deviceId'] ?? '';
     if (ourId.isEmpty) return;
-    // (1) تجريد base64 من العمليات المتزامنة فقط مع حماية العمليات المعلقة:
+    // (1) تجريد base64 (file_b64 و thumb_b64) من العمليات المتزامنة فقط مع حماية العمليات المعلقة:
     // AND op_id NOT IN (SELECT op_id FROM sync_queue WHERE status IN ('pending', 'syncing'))
     final fat = await db.rawQuery('''
       SELECT id, payload FROM operations
-      WHERE payload LIKE '%"file_b64"%'
+      WHERE (payload LIKE '%"file_b64"%' OR payload LIKE '%"thumb_b64"%')
         AND id NOT IN (SELECT operation_id FROM sync_queue WHERE status IN ('pending', 'syncing'))
       LIMIT 200
     ''');
@@ -998,9 +1015,19 @@ class SyncEngine {
       try {
         final decoded =
             jsonDecode((r['payload'] as String?) ?? '{}') as Map;
-        final slim = Map<String, Object?>.from(decoded)
-          ..remove('file_b64')
-          ..['file_pruned'] = 1;
+        final slim = Map<String, Object?>.from(decoded);
+        var changed = false;
+        if (slim.containsKey('file_b64')) {
+          slim.remove('file_b64');
+          slim['file_pruned'] = 1;
+          changed = true;
+        }
+        if (slim.containsKey('thumb_b64')) {
+          slim.remove('thumb_b64');
+          slim['thumb_pruned'] = 1;
+          changed = true;
+        }
+        if (!changed) continue;
         await db.update('operations', {'payload': jsonEncode(slim)},
             where: 'id = ?', whereArgs: [r['id']]);
       } catch (_) {}
@@ -1139,6 +1166,10 @@ class SyncEngine {
   void stop() {
     _started = false;
     _generation++;
+    _cloudPulling = false;
+    _needsRepull = false;
+    _memberPermsSig = null;
+    _lastDangerMsg = '';
     _queue = null;
     _timer?.cancel();
     _maintenanceTimer?.cancel();

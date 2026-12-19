@@ -129,6 +129,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
   List<Cashbox> _cashboxes = const [];
   int? _selectedWarehouseId;
   int? _selectedCashboxId;
+  Future<void>? _posSelectorsFuture;
 
   bool get _hasDiscountPermission {
     if (_supervisorOverride) return true;
@@ -139,6 +140,79 @@ class _PosScreenState extends ConsumerState<PosScreen>
           user.can('can_discount');
     }
     return _canDiscount;
+  }
+
+  CurrencyDef _resolveDefaultCurrency(List<CurrencyDef> currencies) {
+    if (currencies.isEmpty) return kDefaultCurrencies.first;
+    final settings = ref.read(settingsProvider).valueOrNull ?? const {};
+    final defCode = (settings['defaultCurrency'] ?? '').trim().toUpperCase();
+    if (defCode.isNotEmpty) {
+      final hit = currencies
+          .where((c) => c.code.trim().toUpperCase() == defCode)
+          .firstOrNull;
+      if (hit != null) return hit;
+    }
+    return currencies.first;
+  }
+
+  void _syncCurrencyDecimals(CurrencyDef cur) {
+    if (_draft.currencyDecimals == cur.decimal) return;
+    Future.microtask(() {
+      if (mounted) _cartCtl.setCurrencyDecimals(cur.decimal);
+    });
+  }
+
+  double _availableQtyForItem(Item item) {
+    if (_warehouses.length > 1 &&
+        _selectedWarehouseId != null &&
+        item.id != null) {
+      final allWhStocks = ref.read(warehouseStocksProvider(null)).valueOrNull;
+      if (allWhStocks != null) {
+        final itemRows =
+            allWhStocks.where((s) => s.itemId == item.id!).toList();
+        if (itemRows.isNotEmpty) {
+          final whRow = itemRows
+              .where((s) => s.warehouseId == _selectedWarehouseId)
+              .firstOrNull;
+          return whRow?.quantity ?? 0.0;
+        }
+        final selWh =
+            _warehouses.where((w) => w.id == _selectedWarehouseId).firstOrNull;
+        if (selWh != null && !selWh.isDefault) {
+          return 0.0;
+        }
+      }
+    }
+    return item.quantity;
+  }
+
+  Map<int, double>? _buildStockByItemId(
+    List<Item> items,
+    List<WarehouseStock>? allWhStocks,
+  ) {
+    if (_warehouses.length <= 1 ||
+        _selectedWarehouseId == null ||
+        allWhStocks == null) {
+      return null;
+    }
+    final selWh =
+        _warehouses.where((w) => w.id == _selectedWarehouseId).firstOrNull;
+    final isDefaultWh = selWh?.isDefault ?? true;
+    final itemsWithWhRows = <int>{};
+    final selectedWhMap = <int, double>{};
+    for (final s in allWhStocks) {
+      itemsWithWhRows.add(s.itemId);
+      if (s.warehouseId == _selectedWarehouseId) {
+        selectedWhMap[s.itemId] = s.quantity;
+      }
+    }
+    return {
+      for (final it in items)
+        if (it.id != null)
+          it.id!: itemsWithWhRows.contains(it.id!)
+              ? (selectedWhMap[it.id!] ?? 0.0)
+              : (isDefaultWh ? it.quantity : 0.0),
+    };
   }
 
   Future<void> _promptSupervisorOverride(StateSetter setSheetState) async {
@@ -231,7 +305,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
         setState(() => _canDiscount = p.canDiscount);
       }
     });
-    Future.microtask(_loadPosErpSelectors);
+    _posSelectorsFuture = Future.microtask(_loadPosErpSelectors);
     // ربط الزر المركزي الموحد: على شاشة POS يفتح درج الدفع مباشرة.
     PosScreen.openCheckoutBridge = () {
       if (!mounted) return;
@@ -332,10 +406,18 @@ class _PosScreenState extends ConsumerState<PosScreen>
   }) {
     final allowNeg = _canSellUnrestricted;
     final factor = (unitFactor.isFinite && unitFactor > 0) ? unitFactor : 1.0;
-    if (!allowNeg && item.quantity <= 0) {
+    final availQty = _availableQtyForItem(item);
+    if (!allowNeg && availQty <= 0) {
       Sfx.reject();
-      showSnack(context, 'الصنف «${item.name}» نفد من المخزون', error: true);
+      showSnack(context, 'الصنف «${item.name}» نفد من المخزن المحدد', error: true);
       return;
+    }
+    if (overrideUnitPrice == null && item.sellPrice <= 0) {
+      showSnack(
+        context,
+        '⚠️ تنبيه: الصنف «${item.name}» مسجّل بسعر بيع 0 — راجع السعر قبل الحفظ',
+        silent: true,
+      );
     }
     final ok = _cartCtl.addItem(
       item,
@@ -344,18 +426,19 @@ class _PosScreenState extends ConsumerState<PosScreen>
       unitName: unitName,
       unitFactor: factor,
       overrideUnitPrice: overrideUnitPrice,
+      availableQuantity: availQty,
     );
     if (!ok) {
       Sfx.reject();
       showSnack(
         context,
-        'الكمية المتاحة من «${item.name}»: ${Fmt.qty(item.quantity)} ${item.unit} فقط',
+        'الكمية المتاحة من «${item.name}»: ${Fmt.qty(availQty)} ${item.unit} فقط',
         error: true,
       );
       return;
     }
     if (!_isRestaurantActivity && item.id != null) {
-      if (allowNeg && item.quantity - _draft.baseQuantityForItem(item.id!) < 0) {
+      if (allowNeg && availQty - _draft.baseQuantityForItem(item.id!) < 0) {
         showSnack(context,
             '⚠️ «${item.name}»: البيع تجاوز الرصيد الدفتري (رصيد سالب)',
             error: true, silent: true);
@@ -380,26 +463,28 @@ class _PosScreenState extends ConsumerState<PosScreen>
   /// إدخال كمية مباشر: نقرة على رقم الكمية تفتح لوحة إدخال سريعة بدل
   /// تكرار «+» للأعداد الكبيرة.
   Future<void> _editQuantity(int entryIndex, CartEntry entry) async {
+    final availQty = _availableQtyForItem(entry.item);
     final qty = await showQuickAmountPad(
       context,
       title: 'كمية «${entry.item.name}» (${entry.resolvedUnitName})',
       initial: entry.quantity,
       hint: _isRestaurantActivity
           ? 'أدخل الكمية المطلوبة'
-          : 'المتاح: ${Fmt.qty(entry.item.quantity)} ${entry.item.unit}',
+          : 'المتاح: ${Fmt.qty(availQty)} ${entry.item.unit}',
     );
     if (qty == null) return;
     final ok = _cartCtl.setEntryQuantity(
       entryIndex,
       qty,
       allowNegative: _canSellUnrestricted,
+      availableQuantity: availQty,
     );
     if (!ok) {
       Sfx.reject();
       if (mounted) {
         showSnack(
           context,
-          'الكمية المتاحة: ${Fmt.qty(entry.item.quantity)} ${entry.item.unit} فقط',
+          'الكمية المتاحة: ${Fmt.qty(availQty)} ${entry.item.unit} فقط',
           error: true,
         );
       }
@@ -475,18 +560,20 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   onTap: selected
                       ? null
                       : () {
+                          final availQty = _availableQtyForItem(entry.item);
                           final ok = _cartCtl.setEntryUnit(
                             entryIndex,
                             unitName: opt.name,
                             unitFactor: opt.factor,
                             unitPrice: opt.price,
                             allowNegative: _canSellUnrestricted,
+                            availableQuantity: availQty,
                           );
                           if (!ok) {
                             Sfx.reject();
                             showSnack(
                               context,
-                              'الكمية المتاحة (${Fmt.qty(entry.item.quantity)} ${entry.item.unit}) لا تكفي لوحدة «${opt.name}»',
+                              'الكمية المتاحة (${Fmt.qty(availQty)} ${entry.item.unit}) لا تكفي لوحدة «${opt.name}»',
                               error: true,
                             );
                             return;
@@ -829,6 +916,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
     _discountCtrl.clear();
     _notesCtrl.clear();
     _cashCustomerNameCtrl.text = 'عميل نقدي';
+    _supervisorOverride = false;
     setState(() {});
     Sfx.pop();
     showSnack(context, 'تم تعليق الفاتورة ⏸️');
@@ -845,6 +933,11 @@ class _PosScreenState extends ConsumerState<PosScreen>
     }
     final d = _cartCtl.resumeDraft(index);
     if (d != null) {
+      _supervisorOverride = false;
+      final liveItems = ref.read(itemsProvider).valueOrNull;
+      final syncRes = (liveItems != null && liveItems.isNotEmpty)
+          ? _cartCtl.syncItemsMetadata(liveItems)
+          : (removedNames: const <String>[], priceChangedNames: const <String>[]);
       _paidCtrl.text = d.paidText;
       _discountCtrl.text = d.discountText;
       _notesCtrl.text = d.notesText;
@@ -853,7 +946,20 @@ class _PosScreenState extends ConsumerState<PosScreen>
           : d.cashCustomerName;
       setState(() {});
       Sfx.pop();
-      showSnack(context, 'تم استئناف الفاتورة ▶️');
+      if (syncRes.removedNames.isNotEmpty) {
+        showSnack(
+          context,
+          '⚠️ استُعيدت الفاتورة مع حذف أصناف مؤرشفة/محذوفة: ${syncRes.removedNames.join('، ')}',
+          error: true,
+        );
+      } else if (syncRes.priceChangedNames.isNotEmpty) {
+        showSnack(
+          context,
+          'تم استئناف الفاتورة وتحديث أسعار: ${syncRes.priceChangedNames.join('، ')}',
+        );
+      } else {
+        showSnack(context, 'تم استئناف الفاتورة ▶️');
+      }
     }
   }
 
@@ -921,7 +1027,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
   Widget _buildDesktopPos() {
     final currencies =
         ref.watch(currenciesProvider).valueOrNull ?? kDefaultCurrencies;
-    final cur = currencies.first;
+    final cur = _resolveDefaultCurrency(currencies);
+    _syncCurrencyDecimals(cur);
     final held = ref.watch(heldInvoicesProvider);
     final isRestaurant = ref.watch(isRestaurantActivityProvider);
     final sections =
@@ -1334,7 +1441,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
             final held = ref.watch(heldInvoicesProvider);
             final currencies =
                 ref.watch(currenciesProvider).valueOrNull ?? kDefaultCurrencies;
-            final cur = currencies.first;
+            final cur = _resolveDefaultCurrency(currencies);
 
             final allAccounts =
                 ref.watch(allAccountsProvider).valueOrNull ?? const <Account>[];
@@ -2232,6 +2339,24 @@ class _PosScreenState extends ConsumerState<PosScreen>
                     ],
                     onChanged: (v) {
                       setState(() => _selectedWarehouseId = v);
+                      if (!_canSellUnrestricted && _draft.isNotEmpty) {
+                        final overNames = <String>[];
+                        for (final e in _draft.allEntries) {
+                          final avail = _availableQtyForItem(e.item);
+                          if (e.item.id != null &&
+                              _draft.baseQuantityForItem(e.item.id!) >
+                                  avail + 1e-6) {
+                            overNames.add(e.item.name);
+                          }
+                        }
+                        if (overNames.isNotEmpty) {
+                          showSnack(
+                            context,
+                            '⚠️ كمية السلة تتجاوز رصيد المخزن المحدد للأصناف: ${overNames.join('، ')}',
+                            error: true,
+                          );
+                        }
+                      }
                       onChanged?.call();
                     },
                   ),
@@ -2400,7 +2525,12 @@ class _PosScreenState extends ConsumerState<PosScreen>
         ref.watch(itemCategoryTreeProvider).valueOrNull ?? const <ItemCategory>[];
     final currencies =
         ref.watch(currenciesProvider).valueOrNull ?? kDefaultCurrencies;
-    final cur = currencies.first;
+    final cur = _resolveDefaultCurrency(currencies);
+    _syncCurrencyDecimals(cur);
+    final allWhStocks = _warehouses.length > 1
+        ? ref.watch(warehouseStocksProvider(null)).valueOrNull
+        : null;
+    final stockByItemId = _buildStockByItemId(allItems, allWhStocks);
     final isRestaurant = ref.watch(isRestaurantActivityProvider);
     final isDesktop = isDesktopLayout(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -2844,9 +2974,14 @@ class _PosScreenState extends ConsumerState<PosScreen>
                         child: PosItemsGrid(
                           items: filteredItems,
                           symbol: cur.symbol,
+                          stockByItemId: stockByItemId,
                           quantityInCart: (it) => _cart[it.id]?.quantity ?? 0,
-                          canAdd: (it) =>
-                              it.quantity > 0 || _canSellUnrestricted,
+                          canAdd: (it) {
+                            final q = it.id != null && stockByItemId != null
+                                ? (stockByItemId[it.id!] ?? 0.0)
+                                : it.quantity;
+                            return q > 0 || _canSellUnrestricted;
+                          },
                           onAdd: (it) => _addItem(it),
                           canLongPress: PosItemTile.hasDisplayableImage,
                           onLongPress: (it) {
@@ -4273,7 +4408,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
   Widget _buildCartBottomBar() {
     final currencies =
         ref.watch(currenciesProvider).valueOrNull ?? kDefaultCurrencies;
-    final cur = currencies.first;
+    final cur = _resolveDefaultCurrency(currencies);
+    _syncCurrencyDecimals(cur);
     final dark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
@@ -4472,7 +4608,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   final currencies =
                       ref.watch(currenciesProvider).valueOrNull ??
                           kDefaultCurrencies;
-                  final cur = currencies.first;
+                  final cur = _resolveDefaultCurrency(currencies);
+                  _syncCurrencyDecimals(cur);
                   final customers = accounts
                       .where(
                         (a) =>
@@ -4506,10 +4643,13 @@ class _PosScreenState extends ConsumerState<PosScreen>
                           : 0.0);
                   final remainingNow =
                       (_netTotal - paidNow).clamp(0.0, double.infinity);
+                  final minStep = cur.decimal <= 0
+                      ? 1.0
+                      : (1.0 / math.pow(10, cur.decimal));
                   final partialInvalid = _payment == _PosPayment.partial &&
-                      (_netTotal <= Fmt.moneyEpsilon ||
-                          paidNow < Fmt.moneyEpsilon ||
-                          paidNow > (_netTotal - Fmt.moneyEpsilon) ||
+                      (_netTotal <= minStep ||
+                          paidNow < minStep ||
+                          paidNow > (_netTotal - minStep) ||
                           paidNow >= _netTotal);
 
                   final heldCount = ref.watch(heldInvoicesProvider).length;
@@ -4730,14 +4870,18 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                                     size: 20,
                                                   ),
                                                   onPressed: () {
+                                                    final availQty =
+                                                        _availableQtyForItem(
+                                                            entry.item);
                                                     final ok = _cartCtl.setEntryQuantity(
                                                         i, entry.quantity + 1,
-                                                        allowNegative: _canSellUnrestricted);
+                                                        allowNegative: _canSellUnrestricted,
+                                                        availableQuantity: availQty);
                                                     if (!ok) {
                                                       Sfx.reject();
                                                       showSnack(
                                                         context,
-                                                        'الكمية المتاحة: ${Fmt.qty(entry.item.quantity)} ${entry.item.unit} فقط',
+                                                        'الكمية المتاحة: ${Fmt.qty(availQty)} ${entry.item.unit} فقط',
                                                         error: true,
                                                       );
                                                       return;
@@ -5089,17 +5233,19 @@ class _PosScreenState extends ConsumerState<PosScreen>
                         validator: (val) {
                           final raw = ThousandsFormatter.strip(val ?? '').trim();
                           final p = Fmt.parseAmount(raw);
+                          final minLabel = Fmt.money(minStep, cur.decimal);
+                          final maxVal = (_netTotal - minStep).clamp(minStep, double.infinity);
                           if (p == null || !p.isFinite) {
-                            return 'أدخل المبلغ المدفوع مقدماً (من 0.01 إلى ${Fmt.money((_netTotal - 0.01).clamp(0.01, double.infinity), 2)})';
+                            return 'أدخل المبلغ المدفوع مقدماً (من $minLabel إلى ${Fmt.money(maxVal, cur.decimal)})';
                           }
                           if (p < 0) {
                             return 'لا يُسمح بإدخال مبلغ مدفوع بالسالب';
                           }
-                          if (p < Fmt.moneyEpsilon) {
-                            return 'المبلغ المدفوع يجب أن يكون 0.01 على الأقل (أو اختر آجل كامل)';
+                          if (p < minStep) {
+                            return 'المبلغ المدفوع يجب أن يكون $minLabel على الأقل (أو اختر آجل كامل)';
                           }
-                          if (p > (_netTotal - Fmt.moneyEpsilon) || p >= _netTotal) {
-                            return 'المبلغ المدفوع يجب أن يكون أقل من الصافي (${Fmt.money((_netTotal - Fmt.moneyEpsilon).clamp(Fmt.moneyEpsilon, double.infinity), 2)}) — أو اختر نقداً';
+                          if (p > (_netTotal - minStep) || p >= _netTotal) {
+                            return 'المبلغ المدفوع يجب أن يكون أقل من الصافي (${Fmt.money(maxVal, cur.decimal)}) — أو اختر نقداً';
                           }
                           return null;
                         },
@@ -5435,15 +5581,46 @@ class _PosScreenState extends ConsumerState<PosScreen>
     if (_draft.isEmpty || _saving) return;
 
     final repo = ref.read(repoProvider);
-    if (_payment == _PosPayment.credit || _payment == _PosPayment.partial) {
-      if (_selectedCustomerId == null) {
-        Sfx.reject();
+    await (_posSelectorsFuture ??= _loadPosErpSelectors());
+    _selectedWarehouseId ??= await repo.defaultWarehouseId();
+    if (_discount > 0 && !_hasDiscountPermission) {
+      _cartCtl.setDiscount('');
+      _discountCtrl.clear();
+      Sfx.reject();
+      if (mounted) {
         showSnack(
           context,
-          'يجب اختيار أو تسجيل حساب عميل لتسجيل المديونية/المتبقي الآجل',
+          'ليس لديك صلاحية تطبيق خصم — أُلغي الخصم غير المصرح به',
           error: true,
           silent: true,
         );
+      }
+      return;
+    }
+
+    final currenciesList = await repo.currencies();
+    final stNow = await repo.settings();
+    final defCodeNow = (stNow['defaultCurrency'] ?? 'YER').trim().toUpperCase();
+    final cur = currenciesList
+            .where((c) => c.code.trim().toUpperCase() == defCodeNow)
+            .firstOrNull ??
+        (currenciesList.isNotEmpty
+            ? currenciesList.first
+            : kDefaultCurrencies.first);
+    final minStep =
+        cur.decimal <= 0 ? 1.0 : (1.0 / math.pow(10, cur.decimal));
+
+    if (_payment == _PosPayment.credit || _payment == _PosPayment.partial) {
+      if (_selectedCustomerId == null) {
+        Sfx.reject();
+        if (mounted) {
+          showSnack(
+            context,
+            'يجب اختيار أو تسجيل حساب عميل لتسجيل المديونية/المتبقي الآجل',
+            error: true,
+            silent: true,
+          );
+        }
         return;
       }
       final acc = await repo.account(_selectedCustomerId!);
@@ -5492,9 +5669,9 @@ class _PosScreenState extends ConsumerState<PosScreen>
           if (!mounted) return;
           showSnack(
             context,
-            '🚨 تجاوز حد الائتمان للعميل «${acc.name}»: الحد ${Fmt.money(creditLimit)} — '
-            'الدين الحالي ${Fmt.money(debtNow)} — المتاح من الحد '
-            '${Fmt.money((creditLimit - debtNow).clamp(0.0, double.infinity))}. '
+            '🚨 تجاوز حد الائتمان للعميل «${acc.name}»: الحد ${Fmt.money(creditLimit, cur.decimal)} — '
+            'الدين الحالي ${Fmt.money(debtNow, cur.decimal)} — المتاح من الحد '
+            '${Fmt.money((creditLimit - debtNow).clamp(0.0, double.infinity), cur.decimal)}. '
             'عدّل حد الائتمان أو اختر الدفع النقدي.',
             error: true,
             silent: true,
@@ -5516,18 +5693,18 @@ class _PosScreenState extends ConsumerState<PosScreen>
           );
           return;
         }
-        if (paidRaw < Fmt.moneyEpsilon) {
+        if (paidRaw < minStep) {
           Sfx.reject();
           if (!mounted) return;
           showSnack(
             context,
-            'في الدفع الجزئي يجب أن يكون المبلغ المدفوع 0.01 على الأقل (أو اختر البيع الآجل الكامل)',
+            'في الدفع الجزئي يجب أن يكون المبلغ المدفوع ${Fmt.money(minStep, cur.decimal)} على الأقل (أو اختر البيع الآجل الكامل)',
             error: true,
             silent: true,
           );
           return;
         }
-        if (paidRaw > (_netTotal - Fmt.moneyEpsilon) || paidRaw >= _netTotal) {
+        if (paidRaw > (_netTotal - minStep) || paidRaw >= _netTotal) {
           Sfx.reject();
           if (!mounted) return;
           showSnack(
@@ -5541,11 +5718,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
       }
     }
 
+    if (!mounted) return;
     setState(() => _saving = true);
 
     try {
-      final currencies = await repo.currencies();
-      final cur = currencies.first;
       // رقم فاتورة تسلسلي رقمي بحت (بدون أحرف)
       final refNum = await repo.nextTxNumber();
 
@@ -5571,7 +5747,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
       final int? creatorId = user?.id;
       final cashierName = user?.name.trim().isNotEmpty == true ? user!.name : 'الكاشير';
       final discountNote = _discount > 0
-          ? '\nالخصم: ${Fmt.money(_discount)} ${cur.symbol}'
+          ? '\nالخصم: ${Fmt.money(_discount, cur.decimal)} ${cur.symbol}'
           : '';
       final supNote = _supervisorOverride
           ? '\n[تم اعتماد الخصم بواسطة المشرف]'
@@ -5583,6 +5759,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
       final orderTypeLine = _isRestaurantActivity
           ? 'نوع الطلب: ${_draft.orderTypeLabel}\n'
           : '';
+      final zeroStr = Fmt.money(0, cur.decimal);
 
       if (_payment == _PosPayment.cash) {
         // مبيعات نقدية: إيراد بصفر أثر على مديونية العميل (فاتورة نقدية مدفوعة)
@@ -5599,7 +5776,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
           description: 'فاتورة نقدية مدفوعة رقم #$refNum',
           reference: refNum,
           notes:
-              '$orderTypeLineاسم العميل: $cashCustomerName\nطريقة الدفع: مدفوع نقداً\nالمبلغ المدفوع: ${Fmt.money(_netTotal)} ${cur.symbol}\nالمتبقي: 0.00 ${cur.symbol}$discountNote$supNote',
+              '$orderTypeLineاسم العميل: $cashCustomerName\nطريقة الدفع: مدفوع نقداً\nالمبلغ المدفوع: ${Fmt.money(_netTotal, cur.decimal)} ${cur.symbol}\nالمتبقي: $zeroStr ${cur.symbol}$discountNote$supNote',
           createdByUserId: creatorId,
           cashierName: cashierName,
           warehouseId: _selectedWarehouseId,
@@ -5624,7 +5801,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
           description: 'فاتورة إلكترونية ($provider) رقم #$refNum',
           reference: refNum,
           notes:
-              '$orderTypeLineاسم العميل: $cashCustomerName\nطريقة الدفع: الدفع الإلكتروني ($provider)\n[PAY_CHANNEL:$provider]\nالمبلغ المدفوع: ${Fmt.money(_netTotal)} ${cur.symbol}\nالمتبقي: 0.00 ${cur.symbol}$discountNote$supNote',
+              '$orderTypeLineاسم العميل: $cashCustomerName\nطريقة الدفع: الدفع الإلكتروني ($provider)\n[PAY_CHANNEL:$provider]\nالمبلغ المدفوع: ${Fmt.money(_netTotal, cur.decimal)} ${cur.symbol}\nالمتبقي: $zeroStr ${cur.symbol}$discountNote$supNote',
           createdByUserId: creatorId,
           cashierName: cashierName,
           warehouseId: _selectedWarehouseId,
@@ -5645,7 +5822,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
           description: 'فاتورة مبيعات آجلة',
           reference: refNum,
           notes:
-              '$orderTypeLineطريقة الدفع: آجل (على الحساب)\nالمبلغ المدفوع: 0.00 ${cur.symbol}\nالمبلغ المتبقي: ${Fmt.money(_netTotal)} ${cur.symbol}$discountNote$supNote',
+              '$orderTypeLineطريقة الدفع: آجل (على الحساب)\nالمبلغ المدفوع: $zeroStr ${cur.symbol}\nالمبلغ المتبقي: ${Fmt.money(_netTotal, cur.decimal)} ${cur.symbol}$discountNote$supNote',
           createdByUserId: creatorId,
           cashierName: cashierName,
           warehouseId: _selectedWarehouseId,
@@ -5667,10 +5844,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
           type: OpType.debit,
           date: now,
           description:
-              'فاتورة مبيعات جزئية (إجمالي ${Fmt.money(_netTotal)} ${cur.symbol} — مدفوع ${Fmt.money(paid)} ${cur.symbol} — متبقي ${Fmt.money(remainder)} ${cur.symbol})',
+              'فاتورة مبيعات جزئية (إجمالي ${Fmt.money(_netTotal, cur.decimal)} ${cur.symbol} — مدفوع ${Fmt.money(paid, cur.decimal)} ${cur.symbol} — متبقي ${Fmt.money(remainder, cur.decimal)} ${cur.symbol})',
           reference: refNum,
           notes:
-              '$orderTypeLineطريقة الدفع: جزئي (مقدم + آجل)\nالمبلغ المدفوع: ${Fmt.money(paid)} ${cur.symbol}\nالمبلغ المتبقي: ${Fmt.money(remainder)} ${cur.symbol}$discountNote$supNote',
+              '$orderTypeLineطريقة الدفع: جزئي (مقدم + آجل)\nالمبلغ المدفوع: ${Fmt.money(paid, cur.decimal)} ${cur.symbol}\nالمبلغ المتبقي: ${Fmt.money(remainder, cur.decimal)} ${cur.symbol}$discountNote$supNote',
           createdByUserId: creatorId,
           cashierName: cashierName,
           warehouseId: _selectedWarehouseId,
@@ -5686,7 +5863,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
           type: OpType.inflow,
           date: now,
           description:
-              'دفعة مقدمة من فاتورة مبيعات (المتبقي: ${Fmt.money(remainder)} ${cur.symbol})',
+              'دفعة مقدمة من فاتورة مبيعات (المتبقي: ${Fmt.money(remainder, cur.decimal)} ${cur.symbol})',
           reference: '',
           docKind: 'sale_payment',
           cashboxId: _selectedCashboxId,
@@ -5734,7 +5911,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
         final isPartialSale = _payment == _PosPayment.partial;
         final paidAmt = isPartialSale
             ? (Fmt.parseAmount(ThousandsFormatter.strip(_paidCtrl.text)) ?? 0.0)
-            : (_payment == _PosPayment.cash ? _netTotal : 0.0);
+            : ((_payment == _PosPayment.cash ||
+                    _payment == _PosPayment.electronic)
+                ? _netTotal
+                : 0.0);
         final remAmt = (_netTotal - paidAmt).clamp(0.0, double.infinity);
         final totAmt = _netTotal;
         final sym = cur.symbol;
@@ -6783,6 +6963,7 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
   double _discountRatio = 1.0;
   double _origGrossTotal = 0.0;
   double _prevReturnedAmount = 0.0;
+  double _refundableCashCap = 0.0;
   int _curDecimals = 0;
 
   @override
@@ -6806,6 +6987,7 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
       final items = await repo.transactionItems(id);
       final prevMap = await repo.returnedQuantitiesForInvoice(id);
       final prevAmount = await repo.returnedAmountForInvoice(id);
+      final cashCap = await repo.refundableCashRemainingForInvoice(id);
       final curs = await repo.currencies();
       final curDec = curs
           .firstWhere(
@@ -6824,6 +7006,12 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
         _origGrossTotal = grossTotal;
         _discountRatio = ratio;
         _prevReturnedAmount = prevAmount;
+        _refundableCashCap = cashCap;
+        if (widget.tx.accountId != null &&
+            widget.tx.type != OpType.revenue &&
+            cashCap <= 1e-6) {
+          _refundCash = false;
+        }
         _curDecimals = curDec;
         _lines.clear();
         if (items.isEmpty) {
@@ -7275,25 +7463,59 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
 
             const SizedBox(height: 8),
             // خيار طريقة التسوية المالية إذا كانت الفاتورة مرتبطة بحساب عميل
-            if (widget.tx.accountId != null)
+            if (widget.tx.accountId != null && widget.tx.type != OpType.revenue)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment<bool>(
-                      value: false,
-                      icon: Icon(Icons.account_balance_wallet_outlined, size: 17),
-                      label: Text('خصم من حساب العميل (له)'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SegmentedButton<bool>(
+                      segments: [
+                        const ButtonSegment<bool>(
+                          value: false,
+                          icon: Icon(Icons.account_balance_wallet_outlined, size: 17),
+                          label: Text('خصم من حساب العميل (له)'),
+                        ),
+                        ButtonSegment<bool>(
+                          value: true,
+                          enabled: _refundableCashCap > 1e-6,
+                          icon: const Icon(Icons.payments_outlined, size: 17),
+                          label: const Text('استرداد نقدي'),
+                        ),
+                      ],
+                      selected: <bool>{
+                        _refundableCashCap > 1e-6 ? _refundCash : false,
+                      },
+                      onSelectionChanged: (s) => setState(() {
+                        _refundCash =
+                            s.first && _refundableCashCap > 1e-6;
+                      }),
                     ),
-                    ButtonSegment<bool>(
-                      value: true,
-                      icon: Icon(Icons.payments_outlined, size: 17),
-                      label: Text('استرداد نقدي'),
-                    ),
+                    if (_refundableCashCap <= 1e-6)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'فاتورة آجلة بدون دفعة نقدية — يُخصم المرتجع من حساب العميل.',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.text2Of(context),
+                          ),
+                        ),
+                      )
+                    else if (_refundCash &&
+                        _totalReturnAmount > _refundableCashCap + 1e-6)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'الحد الأقصى للاسترداد النقدي ${Fmt.money(_refundableCashCap, _curDecimals)} ${widget.tx.currency}، والمتبقي (${Fmt.money(_totalReturnAmount - _refundableCashCap, _curDecimals)}) سيُخصم تلقائياً من ذمة العميل.',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFFD97706),
+                          ),
+                        ),
+                      ),
                   ],
-                  selected: <bool>{_refundCash},
-                  onSelectionChanged: (s) =>
-                      setState(() => _refundCash = s.first),
                 ),
               ),
 

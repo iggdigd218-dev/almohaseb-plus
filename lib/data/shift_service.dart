@@ -9,8 +9,10 @@ import '../core/models.dart';
 import '../core/sfx.dart';
 import 'daily_harvest_service.dart';
 import 'repository.dart';
+import 'sync/error_localization_mapper.dart';
 import 'sync/operation.dart';
 import 'sync/recorder.dart';
+import 'sync/sync_diagnostics.dart';
 
 /// إحصائيات حية لوردية عمل واحدة وتقرير الإقفال اليومي (Z-Report).
 class ShiftMetrics {
@@ -94,7 +96,17 @@ class ShiftService {
         opType: opType,
         payload: Map<String, Object?>.from(shiftRow),
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('ShiftService._recordShiftSync error (shift=$shiftId): $e');
+      try {
+        SyncDiagnostics.instance.recordLocalizedError(
+          ErrorLocalizationMapper.map(
+            e,
+            customTitle: 'تعذّر تسجيل مزامنة الوردية',
+          ),
+        );
+      } catch (_) {}
+    }
   }
 
   static Future<(String defCode, Map<String, double> rates)> _loadCurrencyRates(
@@ -533,12 +545,35 @@ class ShiftService {
       }
     }
 
-    // قراءة تحويلات الصناديق المرتبطة بهذه الوردية (cashbox_transfer)
+    // قراءة تحويلات الصناديق والحركات اليدوية المرتبطة بهذه الوردية
     double transfersIn = 0.0;
     double transfersOut = 0.0;
+    double manualIn = 0.0;
+    double manualOut = 0.0;
     double cashboxShiftDelta = 0.0;
     var hasCashboxMoves = false;
     try {
+      final mainCashboxIds = <int>{};
+      try {
+        final cbRows = await db.query(
+          'cashboxes',
+          columns: ['id', 'is_main'],
+          where: "COALESCE(deleted_at, '') = ''",
+        );
+        for (final r in cbRows) {
+          final cid = (r['id'] as num?)?.toInt();
+          if (cid != null && ((r['is_main'] as num?)?.toInt() ?? 0) == 1) {
+            mainCashboxIds.add(cid);
+          }
+        }
+      } catch (_) {}
+
+      final txRateById = <int, double>{};
+      for (final r in rows) {
+        final t = Tx.fromMap(r);
+        if (t.id != null) txRateById[t.id!] = t.rate;
+      }
+
       final cbClauses = <String>[
         "COALESCE(deleted_at, '') = ''",
       ];
@@ -556,6 +591,8 @@ class ShiftService {
         where: cbClauses.join(' AND '),
         whereArgs: cbArgs.isEmpty ? null : cbArgs,
       );
+
+      final belongedMoves = <Map<String, Object?>>[];
       for (final m in cbMoves) {
         final mvShiftId = (m['shift_id'] as num?)?.toInt();
         final mvUserId = (m['created_by_user_id'] as num?)?.toInt();
@@ -572,16 +609,33 @@ class ShiftService {
               !localDt.isBefore(openLocal) &&
               !localDt.isAfter(endLocal);
         }
-        if (!mvBelongs) continue;
+        if (mvBelongs) belongedMoves.add(m);
+      }
 
+      // عند الحساب الإجمالي بدون cashboxId محدد: إذا كان هناك تحويل بين درج
+      // غير رئيسي وخزينة رئيسية (is_main == 1) داخل نفس الوردية، نتجاهل طرف
+      // الخزينة الرئيسية حتى لا يلغي (+X - X = 0) أثر التوريد الفعلي من الدرج.
+      final hasNonMainTransferLeg = cashboxId == null &&
+          belongedMoves.any((m) {
+            final rk = '${m['ref_kind'] ?? ''}'.trim().toLowerCase();
+            final cid = (m['cashbox_id'] as num?)?.toInt();
+            return rk == 'cashbox_transfer' &&
+                cid != null &&
+                !mainCashboxIds.contains(cid);
+          });
+
+      for (final m in belongedMoves) {
+        final cid = (m['cashbox_id'] as num?)?.toInt();
         final amt = ((m['amount'] as num?) ?? 0.0).toDouble();
         final dir = '${m['direction'] ?? ''}'.trim().toLowerCase();
         final refKind = '${m['ref_kind'] ?? ''}'.trim().toLowerCase();
+        final mvTxId = (m['tx_id'] as num?)?.toInt();
         final cur = '${m['currency'] ?? defCode}'.trim();
+        final mvTxRate = mvTxId != null ? (txRateById[mvTxId] ?? 1.0) : 1.0;
         final conv = convertToDefaultCurrency(
           amount: amt,
           txCurrency: cur,
-          txRate: 1.0,
+          txRate: mvTxRate,
           defaultCurrencyCode: defCode,
           currencyRates: curRates,
         );
@@ -590,10 +644,21 @@ class ShiftService {
           cashboxShiftDelta += (dir == 'in' ? amt : -amt);
         }
         if (refKind == 'cashbox_transfer') {
+          if (hasNonMainTransferLeg &&
+              cid != null &&
+              mainCashboxIds.contains(cid)) {
+            continue;
+          }
           if (dir == 'in') {
             transfersIn += conv;
           } else if (dir == 'out') {
             transfersOut += conv;
+          }
+        } else if (mvTxId == null) {
+          if (dir == 'in') {
+            manualIn += conv;
+          } else if (dir == 'out') {
+            manualOut += conv;
           }
         }
       }
@@ -604,8 +669,8 @@ class ShiftService {
     final expectedCash = (cashboxId != null && hasCashboxMoves)
         ? (shift.openingCash + cashboxShiftDelta)
         : (shift.openingCash +
-            (cashSales + receiptsTotal + transfersIn) -
-            (cashReturns + expensesTotal + paymentsTotal + transfersOut));
+            (cashSales + receiptsTotal + transfersIn + manualIn) -
+            (cashReturns + expensesTotal + paymentsTotal + transfersOut + manualOut));
 
     return ShiftMetrics(
       salesTotal: sales,
@@ -620,8 +685,8 @@ class ShiftService {
       expensesTotal: expensesTotal,
       receiptsTotal: receiptsTotal,
       paymentsTotal: paymentsTotal,
-      transfersIn: transfersIn,
-      transfersOut: transfersOut,
+      transfersIn: transfersIn + manualIn,
+      transfersOut: transfersOut + manualOut,
       expectedCash: expectedCash,
       byCurrency: byCurrency,
     );
@@ -1198,9 +1263,12 @@ class ShiftService {
       final now = DateTime.now();
       final openLocal =
           open.openedAt.isUtc ? open.openedAt.toLocal() : open.openedAt;
+      final openDay = DateTime(openLocal.year, openLocal.month, openLocal.day);
+      final todayDay = DateTime(now.year, now.month, now.day);
+      final anchorDay = openDay.isBefore(todayDay) ? todayDay : openDay;
       var plannedDt =
-          DateTime(openLocal.year, openLocal.month, openLocal.day, h, m);
-      if (!plannedDt.isAfter(openLocal)) {
+          DateTime(anchorDay.year, anchorDay.month, anchorDay.day, h, m);
+      if (!plannedDt.isAfter(openLocal) && !openDay.isBefore(todayDay)) {
         plannedDt = plannedDt.add(const Duration(days: 1));
       }
       if (now.isBefore(plannedDt)) return false;

@@ -44,7 +44,9 @@ extension RepoErpExtension on Repo {
     double amount, {
     required String fromCurrency,
     required String toCurrency,
-    double explicitRate = 1.0,
+    double? explicitPairRate,
+    double? fromBaseRateOverride,
+    bool forceDirectRate = false,
     required Map<String, double> rates,
   }) {
     final fromCode = fromCurrency.trim().toUpperCase();
@@ -54,10 +56,14 @@ extension RepoErpExtension on Repo {
     }
     // [FX-C1] سعر الصرف المُدخَل صراحةً في التحويل بين صندوقين هو معامل زوج مباشر (pairRate)
     // مثال: 100 USD × 3.75 = 375 SAR (ولا يُقسم على rates['SAR']).
-    if (explicitRate.isFinite && explicitRate > 0 && explicitRate != 1.0) {
+    // [FIN-M1] إذا فعّل المستخدم التحويل اليدوي الصريح forceDirectRate (مثل 1:1)، نلتزم به مباشرةً.
+    if (explicitPairRate != null &&
+        explicitPairRate.isFinite &&
+        explicitPairRate > 0 &&
+        (forceDirectRate || explicitPairRate != 1.0)) {
       return CurrencyMath.convertWithPairRate(
         amount,
-        pairRate: explicitRate,
+        pairRate: explicitPairRate,
       );
     }
     return CurrencyMath.convertWithBaseRate(
@@ -65,6 +71,7 @@ extension RepoErpExtension on Repo {
       fromCurrency: fromCode,
       toCurrency: toCode,
       baseRates: rates,
+      fromBaseRateOverride: fromBaseRateOverride,
     );
   }
 
@@ -285,7 +292,7 @@ extension RepoErpExtension on Repo {
       amount,
       fromCurrency: currency,
       toCurrency: cbCur,
-      explicitRate: rate,
+      fromBaseRateOverride: rate,
       rates: rates,
     );
     if (!moveAmount.isFinite || moveAmount <= 0) {
@@ -676,6 +683,7 @@ extension RepoErpExtension on Repo {
       throw StateError('نوع الحركة يجب أن يكون إيداع أو سحب.');
     }
     await _ensureCan('add_tx');
+    final activeOp = await activeShiftOperatorUser();
     final db = await _db;
     final cbRows = await db.query(
       'cashboxes',
@@ -702,6 +710,12 @@ extension RepoErpExtension on Repo {
         }
       }
       final actorId = await _effectiveActorUserId(executor: txn);
+      final manualShiftId = await ShiftService.ensureOpenShiftIdInTxn(
+        txn,
+        workspaceId: requireWorkspaceId,
+        deviceId: _deviceId ?? '',
+        user: activeOp,
+      );
       final rec = await newRecorder(txn);
       id = newGlobalId();
       final row = <String, Object?>{
@@ -711,6 +725,7 @@ extension RepoErpExtension on Repo {
         'direction': direction,
         'amount': amount,
         'currency': cb.currency,
+        if (manualShiftId != null) 'shift_id': manualShiftId,
         'ref_kind': refKind,
         'description': description.trim().isEmpty
             ? (direction == 'in' ? 'تغذية / إيداع يدوي' : 'سحب / صرف يدوي')
@@ -744,6 +759,7 @@ extension RepoErpExtension on Repo {
     required int toCashboxId,
     required double amount,
     double rate = 1.0,
+    bool forceDirectRate = false,
     String notes = '',
     DateTime? date,
     bool allowNegative = false,
@@ -785,7 +801,8 @@ extension RepoErpExtension on Repo {
       sourceAmount,
       fromCurrency: fromCb.currency,
       toCurrency: toCb.currency,
-      explicitRate: rate,
+      explicitPairRate: rate,
+      forceDirectRate: forceDirectRate,
       rates: rates,
     );
     // [FX-M2] تقريب المبلغ المحوّل وفق منازل عملة الصندوق الوجهة وإعادة التحقق أنه > 0
@@ -1168,6 +1185,9 @@ extension RepoErpExtension on Repo {
     double? exactQuantity,
     bool allowNegative = false,
     bool emitStockSync = true,
+    int? fromStockMoveId,
+    int? fromStockMoveDeleteId,
+    int? fromTransferId,
   }) async {
     final nowIso = DateTime.now().toIso8601String();
     // إذا لم يكن للصنف أي صف في warehouse_stocks بعد، نرحّل رصيده الحالي للمخزن الرئيسي أولاً
@@ -1211,7 +1231,7 @@ extension RepoErpExtension on Repo {
               entityType: EntityKind.warehouseStock,
               entityId: '$seedId',
               opType: OpKind.create,
-              payload: seedRow,
+              payload: {...seedRow, '__is_wh_seed': 1},
             );
           }
         }
@@ -1269,7 +1289,15 @@ extension RepoErpExtension on Repo {
         entityType: EntityKind.warehouseStock,
         entityId: '$wsRowId',
         opType: isNewWsRow ? OpKind.create : OpKind.update,
-        payload: wsRow,
+        payload: {
+          ...wsRow,
+          if (!setExact) '__wh_stock_delta': delta,
+          if (fromStockMoveId != null) '__from_stock_move': fromStockMoveId,
+          if (fromStockMoveDeleteId != null)
+            '__from_stock_move_delete': fromStockMoveDeleteId,
+          if (fromTransferId != null)
+            '__from_warehouse_transfer': fromTransferId,
+        },
       );
     }
 
@@ -1614,6 +1642,7 @@ extension RepoErpExtension on Repo {
           unit: itemUnit,
           delta: -baseQty,
           allowNegative: false,
+          fromTransferId: transferId,
         );
         final totalAfter = await _adjustWarehouseStockInTxn(
           txn,
@@ -1624,6 +1653,7 @@ extension RepoErpExtension on Repo {
           unit: itemUnit,
           delta: baseQty,
           allowNegative: true,
+          fromTransferId: transferId,
         );
         await txn.update(
           'items',
@@ -1783,6 +1813,7 @@ extension RepoErpExtension on Repo {
           unit: unit,
           delta: -baseQty,
           allowNegative: false,
+          fromTransferId: reversalId,
         );
 
         // إضافة لمخزن المصدر السابق
@@ -1795,6 +1826,7 @@ extension RepoErpExtension on Repo {
           unit: unit,
           delta: baseQty,
           allowNegative: true,
+          fromTransferId: reversalId,
         );
 
         await txn.update(
@@ -2172,7 +2204,7 @@ extension RepoErpExtension on Repo {
           'type': opType.code,
           'amount': amount,
           'currency': effCur,
-          'rate': 1.0,
+          'rate': (await _loadCurrencyRatesInEx(txn))[effCur.toUpperCase()] ?? 1.0,
           'sign': isReimbursementIn ? '+' : '-',
           'description': desc,
           'reference': txRef,
@@ -2189,6 +2221,7 @@ extension RepoErpExtension on Repo {
           'created_at': nowIso,
           'updated_at': nowIso,
         };
+        final txRate = ((txMap['rate'] as num?)?.toDouble() ?? 1.0);
         await txn.insert('transactions', txMap);
         usedCbId = await _syncCashboxMoveForTxInTxn(
           txn,
@@ -2197,7 +2230,7 @@ extension RepoErpExtension on Repo {
           type: opType,
           amount: amount,
           currency: effCur,
-          rate: 1.0,
+          rate: txRate,
           explicitCashboxId: usedCbId,
           date: dt,
           description: desc,
@@ -2361,7 +2394,7 @@ extension RepoErpExtension on Repo {
           'type': OpType.expense.code,
           'amount': netPaid,
           'currency': emp.currency,
-          'rate': 1.0,
+          'rate': (await _loadCurrencyRatesInEx(txn))[empCur] ?? 1.0,
           'sign': '-',
           'description': desc,
           'reference': txRef,
@@ -2378,6 +2411,7 @@ extension RepoErpExtension on Repo {
           'created_at': nowIso,
           'updated_at': nowIso,
         };
+        final txRate = ((txMap['rate'] as num?)?.toDouble() ?? 1.0);
         await txn.insert('transactions', txMap);
         usedCbId = await _syncCashboxMoveForTxInTxn(
           txn,
@@ -2386,7 +2420,7 @@ extension RepoErpExtension on Repo {
           type: OpType.expense,
           amount: netPaid,
           currency: emp.currency,
-          rate: 1.0,
+          rate: txRate,
           explicitCashboxId: usedCbId,
           date: dt,
           description: desc,

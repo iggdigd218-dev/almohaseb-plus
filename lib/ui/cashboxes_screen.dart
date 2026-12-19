@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/accounting.dart';
+import '../core/currency_math.dart';
 import '../core/desktop.dart';
 import '../core/format.dart';
 import '../core/models.dart';
@@ -11,6 +12,21 @@ import '../data/providers.dart';
 import '../data/repository.dart' show RepoErpExtension;
 import 'desktop_widgets.dart';
 import 'widgets.dart';
+
+CurrencyDef _resolveDefaultCurrencyDef(
+  List<CurrencyDef> currencies,
+  Map<String, String> settings,
+) {
+  if (currencies.isEmpty) return kDefaultCurrencies.first;
+  final defCode = (settings['defaultCurrency'] ?? '').trim().toUpperCase();
+  if (defCode.isNotEmpty) {
+    final hit = currencies
+        .where((c) => c.code.trim().toUpperCase() == defCode)
+        .firstOrNull;
+    if (hit != null) return hit;
+  }
+  return currencies.first;
+}
 
 /// شاشة الصناديق والخزائن والمصروفات التشغيلية (Phase 1 ERP).
 class CashboxesScreen extends ConsumerStatefulWidget {
@@ -150,8 +166,8 @@ class _CashboxesTab extends ConsumerWidget {
       ),
       data: (list) {
         if (isDesktop) {
-          final defCur =
-              currencies.isNotEmpty ? currencies.first : kDefaultCurrencies.first;
+          final st = ref.watch(settingsProvider).valueOrNull ?? const {};
+          final defCur = _resolveDefaultCurrencyDef(currencies, st);
           final totalBal = list
               .where((c) =>
                   c.currency.trim().toUpperCase() ==
@@ -723,7 +739,8 @@ class _OperatingExpensesTab extends ConsumerWidget {
     final breakdownAsync = ref.watch(expenseBreakdownProvider);
     final currencies =
         ref.watch(currenciesProvider).valueOrNull ?? kDefaultCurrencies;
-    final defCur = currencies.isNotEmpty ? currencies.first : kDefaultCurrencies.first;
+    final st = ref.watch(settingsProvider).valueOrNull ?? const {};
+    final defCur = _resolveDefaultCurrencyDef(currencies, st);
     final isDesktop = isDesktopLayout(context);
 
     if (isDesktop) {
@@ -1232,8 +1249,9 @@ Future<void> _openCashboxDialog(
   );
   final notesCtrl = TextEditingController(text: existing?.notes ?? '');
   var kind = existing?.kind ?? CashboxKind.drawer;
+  final stNow = ref.read(settingsProvider).valueOrNull ?? const {};
   var cur = existing?.currency ??
-      (currencies.isNotEmpty ? currencies.first.code : 'YER');
+      _resolveDefaultCurrencyDef(currencies, stNow).code;
   var isMain = existing?.isMain ?? false;
 
   await showDialog<void>(
@@ -1414,11 +1432,18 @@ Future<void> _openTransferDialog(
   required List<Cashbox> cashboxes,
 }) async {
   if (cashboxes.length < 2) return;
+  final currencies =
+      ref.read(currenciesProvider).valueOrNull ?? kDefaultCurrencies;
+  final baseRates = <String, double>{
+    for (final c in kDefaultCurrencies) c.code.trim().toUpperCase(): c.rate,
+    for (final c in currencies) c.code.trim().toUpperCase(): c.rate,
+  };
   int fromId = cashboxes.first.id!;
   int toId = cashboxes[1].id!;
   final amtCtrl = TextEditingController();
   final rateCtrl = TextEditingController(text: '1');
   final notesCtrl = TextEditingController();
+  var autoRate = true;
 
   await showDialog<void>(
     context: context,
@@ -1426,7 +1451,34 @@ Future<void> _openTransferDialog(
       builder: (ctx, setS) {
         final fromCb = cashboxes.firstWhere((c) => c.id == fromId);
         final toCb = cashboxes.firstWhere((c) => c.id == toId);
-        final diffCur = fromCb.currency != toCb.currency;
+        final diffCur = fromCb.currency.trim().toUpperCase() !=
+            toCb.currency.trim().toUpperCase();
+        final parsedAmt = Fmt.parseAmount(amtCtrl.text) ?? 0.0;
+        final parsedRate = Fmt.parseAmount(rateCtrl.text);
+        final destDec = CurrencyMath.decimalsOfCurrency(
+          toCb.currency,
+          currencies: currencies,
+        );
+        double? previewDestAmt;
+        if (diffCur && parsedAmt > 0) {
+          if (autoRate) {
+            previewDestAmt = CurrencyMath.convertWithBaseRate(
+              parsedAmt,
+              fromCurrency: fromCb.currency,
+              toCurrency: toCb.currency,
+              baseRates: baseRates,
+              targetDecimals: destDec,
+            );
+          } else if (parsedRate != null &&
+              parsedRate.isFinite &&
+              parsedRate > 0) {
+            previewDestAmt = CurrencyMath.convertWithPairRate(
+              parsedAmt,
+              pairRate: parsedRate,
+              targetDecimals: destDec,
+            );
+          }
+        }
         return AlertDialog(
           title: const Text('تحويل مالي بين الصناديق'),
           content: SingleChildScrollView(
@@ -1472,17 +1524,57 @@ Future<void> _openTransferDialog(
                   decoration: InputDecoration(
                     labelText: 'المبلغ (${fromCb.currency}) *',
                   ),
+                  onChanged: (_) => setS(() {}),
                 ),
                 if (diffCur) ...[
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: rateCtrl,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                      labelText: 'سعر الصرف (اترك 1 للاعتماد التلقائي)',
+                  const SizedBox(height: 6),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text(
+                      'تحويل تلقائي حسب جدول العملات',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                     ),
+                    value: autoRate,
+                    onChanged: (v) => setS(() => autoRate = v),
                   ),
+                  if (!autoRate) ...[
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: rateCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText:
+                            'سعر التحويل المباشر (${fromCb.currency} ← ${toCb.currency})',
+                        helperText:
+                            'مثال: إدخال 1 يرحّل المبلغ بنسبة 1:1 مباشرة',
+                      ),
+                      onChanged: (_) => setS(() {}),
+                    ),
+                  ],
+                  if (previewDestAmt != null) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.primarySoftOf(ctx),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        'المبلغ المحوّل للصندوق الوجهة: ${Fmt.money(previewDestAmt, destDec)} ${toCb.currency}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryOf(ctx),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
                 const SizedBox(height: 10),
                 TextField(
@@ -1501,12 +1593,24 @@ Future<void> _openTransferDialog(
               onPressed: () async {
                 try {
                   final amt = Fmt.parseAmount(amtCtrl.text) ?? 0;
-                  final rate = Fmt.parseAmount(rateCtrl.text) ?? 1.0;
+                  final useDirect = diffCur && !autoRate;
+                  final rateVal = useDirect
+                      ? (Fmt.parseAmount(rateCtrl.text) ?? 0.0)
+                      : 1.0;
+                  if (useDirect && rateVal <= 0) {
+                    showSnack(
+                      ctx,
+                      'أدخل سعر صرف يدوي أكبر من الصفر',
+                      error: true,
+                    );
+                    return;
+                  }
                   await ref.read(repoProvider).transferBetweenCashboxes(
                         fromCashboxId: fromId,
                         toCashboxId: toId,
                         amount: amt,
-                        rate: rate,
+                        rate: rateVal,
+                        forceDirectRate: useDirect,
                         notes: notesCtrl.text.trim(),
                       );
                   Sfx.success();
@@ -1580,6 +1684,9 @@ Future<void> _openMovesSheet(
                         title: 'لا توجد حركات على هذا الصندوق',
                       );
                     }
+                    final currencies =
+                        ref.watch(currenciesProvider).valueOrNull ??
+                            kDefaultCurrencies;
                     return ListView.separated(
                       controller: sc,
                       padding: const EdgeInsets.all(12),
@@ -1588,6 +1695,10 @@ Future<void> _openMovesSheet(
                       itemBuilder: (_, i) {
                         final m = moves[i];
                         final isIn = m.isIn;
+                        final dec = CurrencyMath.decimalsOfCurrency(
+                          m.currency,
+                          currencies: currencies,
+                        );
                         return ListTile(
                           leading: CircleAvatar(
                             backgroundColor: (isIn
@@ -1609,7 +1720,7 @@ Future<void> _openMovesSheet(
                           ),
                           subtitle: Text(Fmt.dateTime(m.date)),
                           trailing: Text(
-                            '${isIn ? '+' : '-'}${Fmt.money(m.amount, 2)} ${m.currency}',
+                            '${isIn ? '+' : '-'}${Fmt.money(m.amount, dec)} ${m.currency}',
                             style: TextStyle(
                               fontWeight: FontWeight.w800,
                               color: isIn
@@ -1706,13 +1817,14 @@ Future<void> _openQuickExpenseDialog(
   final repo = ref.read(repoProvider);
   final cats = await repo.expenseCategories();
   final cbs = await repo.cashboxes();
+  final st = await repo.settings();
   if (!context.mounted) return;
 
   final amtCtrl = TextEditingController();
   final descCtrl = TextEditingController();
   int? selectedCatId = cats.isNotEmpty ? cats.first.id : null;
   int? selectedCbId = cbs.isNotEmpty ? cbs.first.id : null;
-  final fallbackCur = currencies.isNotEmpty ? currencies.first.code : 'YER';
+  final fallbackCur = _resolveDefaultCurrencyDef(currencies, st).code;
   final initCbCur = cbs.isNotEmpty ? cbs.first.currency.trim().toUpperCase() : '';
   var cur = (initCbCur.isNotEmpty &&
           (currencies.isEmpty ||

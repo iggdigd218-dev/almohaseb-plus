@@ -165,57 +165,75 @@ class CurrenciesScreen extends ConsumerWidget {
     final name = TextEditingController();
     final symbol = TextEditingController();
     final rate = TextEditingController(text: '1');
+    var decimal = 2;
 
     // (دفعة التدقيق) المتحكمات محلية للحوار — تُتلف فور إغلاقه دوماً
     // (finally) مهما كان مسار الخروج، لا تُترك دون dispose.
     final ok = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('إضافة عملة'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: code,
-                decoration: const InputDecoration(
-                  labelText: 'الرمز الدولي (مثل EUR)',
+      builder: (c) => StatefulBuilder(
+        builder: (c, setS) => AlertDialog(
+          title: const Text('إضافة عملة'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: code,
+                  decoration: const InputDecoration(
+                    labelText: 'الرمز الدولي (مثل EUR)',
+                  ),
+                  textCapitalization: TextCapitalization.characters,
                 ),
-                textCapitalization: TextCapitalization.characters,
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: name,
-                decoration: const InputDecoration(labelText: 'الاسم'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: symbol,
-                decoration: const InputDecoration(labelText: 'العلامة'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: rate,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+                const SizedBox(height: 10),
+                TextField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'الاسم'),
                 ),
-                decoration: const InputDecoration(
-                  labelText: 'سعر الصرف مقابل الأساس',
+                const SizedBox(height: 10),
+                TextField(
+                  controller: symbol,
+                  decoration: const InputDecoration(labelText: 'العلامة'),
                 ),
-              ),
-            ],
+                const SizedBox(height: 10),
+                TextField(
+                  controller: rate,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'سعر الصرف مقابل الأساس',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int>(
+                  initialValue: decimal,
+                  decoration: const InputDecoration(
+                    labelText: 'المنازل العشرية',
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 0, child: Text('0 — بدون كسور (ر.ي)')),
+                    DropdownMenuItem(value: 2, child: Text('2 — منزلتان (USD / SAR)')),
+                    DropdownMenuItem(value: 3, child: Text('3 — 3 منازل (KWD / BHD / OMR)')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setS(() => decimal = v);
+                  },
+                ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('حفظ'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('حفظ'),
-          ),
-        ],
       ),
     );
 
@@ -228,7 +246,7 @@ class CurrenciesScreen extends ConsumerWidget {
               cd,
               name.text.trim(),
               symbol.text.trim().isEmpty ? cd : symbol.text.trim(),
-              2,
+              decimal,
             ),
             rate: Fmt.parseAmount(rate.text) ?? 1,
           );
@@ -358,12 +376,24 @@ class _CurrencyCardState extends ConsumerState<_CurrencyCard> {
                 else if (canEdit)
                   TextButton(
                     onPressed: () async {
+                      final ok = await confirmDialog(
+                        context,
+                        title: 'تغيير العملة الافتراضية للمنشأة',
+                        message:
+                            'سيتم اعتماد «${c.name} (${c.code})» كعملة أساسية للمنشأة '
+                            'مع تطبيع أسعار صرف بقية العملات تلقائياً لتكون نسبة ${c.code} تساوي 1.',
+                        confirmText: 'تعيين وتطبيع الأسعار',
+                      );
+                      if (!ok) return;
                       await ref
                           .read(repoProvider)
-                          .setSetting('defaultCurrency', c.code);
+                          .switchDefaultCurrency(c.code);
                       bump(ref);
                       if (context.mounted) {
-                        showSnack(context, 'تم تعيين ${c.name} افتراضية');
+                        showSnack(
+                          context,
+                          'تم تعيين ${c.name} افتراضية وتطبيع أسعار الصرف ✅',
+                        );
                       }
                     },
                     child: Text(context.tr('تعيين افتراضية')),
@@ -423,62 +453,81 @@ class _CurrencyCardState extends ConsumerState<_CurrencyCard> {
   Future<void> _editCurrencyDialog(BuildContext context, CurrencyDef c) async {
     final nameCtrl = TextEditingController(text: c.name);
     final symbolCtrl = TextEditingController(text: c.symbol);
+    var decimal = (c.decimal == 0 || c.decimal == 3) ? c.decimal : 2;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('تعديل العملة (${c.code})'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              DropdownButtonFormField<CurrencyDef>(
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'اختيار سريع من العملات المتاحة (اختياري)',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text('تعديل العملة (${c.code})'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<CurrencyDef>(
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'اختيار سريع من العملات المتاحة (اختياري)',
+                  ),
+                  items: kPresetCurrencies
+                      .map(
+                        (p) => DropdownMenuItem<CurrencyDef>(
+                          value: p,
+                          child: Text('${p.name} (${p.symbol})'),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (selected) {
+                    if (selected != null) {
+                      nameCtrl.text = selected.name;
+                      symbolCtrl.text = selected.symbol;
+                      setS(() => decimal = selected.decimal);
+                    }
+                  },
                 ),
-                items: kPresetCurrencies
-                    .map(
-                      (p) => DropdownMenuItem<CurrencyDef>(
-                        value: p,
-                        child: Text('${p.name} (${p.symbol})'),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (selected) {
-                  if (selected != null) {
-                    nameCtrl.text = selected.name;
-                    symbolCtrl.text = selected.symbol;
-                  }
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'اسم العملة (مثل: محلي، الريال اليمني، ...)',
+                const SizedBox(height: 12),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'اسم العملة (مثل: محلي، الريال اليمني، ...)',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: symbolCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'رمز العملة (مثل: محلي، ر.ي، ر.س، ...)',
+                const SizedBox(height: 10),
+                TextField(
+                  controller: symbolCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'رمز العملة (مثل: محلي، ر.ي، ر.س، ...)',
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int>(
+                  initialValue: decimal,
+                  decoration: const InputDecoration(
+                    labelText: 'المنازل العشرية',
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 0, child: Text('0 — بدون كسور (ر.ي)')),
+                    DropdownMenuItem(value: 2, child: Text('2 — منزلتان (USD / SAR)')),
+                    DropdownMenuItem(value: 3, child: Text('3 — 3 منازل (KWD / BHD / OMR)')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setS(() => decimal = v);
+                  },
+                ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('حفظ'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('حفظ'),
-          ),
-        ],
       ),
     );
 
@@ -493,7 +542,7 @@ class _CurrencyCardState extends ConsumerState<_CurrencyCard> {
               c.code,
               newName,
               newSymbol.isEmpty ? newName : newSymbol,
-              c.decimal,
+              decimal,
               currentRate <= 0 ? 1 : currentRate,
             ),
             rate: currentRate <= 0 ? 1 : currentRate,
