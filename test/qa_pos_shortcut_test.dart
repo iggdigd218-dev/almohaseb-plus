@@ -108,6 +108,12 @@ void main() {
       expect(tester.takeException(), isNull);
     } finally {
       await tester.pumpWidget(const SizedBox.shrink());
+      // السماح باستكمال استعلامات SQLite الجارية وإلغاء مؤقت القفل في sqflite قبل الإغلاق.
+      for (var i = 0; i < 6; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 80)));
+        await tester.pump(const Duration(milliseconds: 80));
+      }
       engine.stop();
       container.dispose();
       await tester.runAsync(() async {
