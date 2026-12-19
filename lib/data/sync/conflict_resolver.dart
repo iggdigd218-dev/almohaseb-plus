@@ -80,9 +80,22 @@ class ConflictResolver {
     }
 
     // مسار عدم اكتمال server_time في أحد الطرفين:
-    // لا نقارن version بين أجهزة مختلفة لأن عدادات version مستقلة لكل جهاز وليست ساعة سببية مشتركة.
+    // نقارن الطابع الزمني أولاً حتى لا يتفوق version مستقل لجهاز قديم على تعديل أحدث،
+    // وعند التساوي التام في نفس الملي ثانية نعتمد الحذف أولاً ثم version كفاصل تعادل.
     if (tIn != tLocal) {
       return tIn > tLocal;
+    }
+    if (incoming.opType == OpKind.delete_ &&
+        localLatest?.opType != OpKind.delete_) {
+      return true;
+    }
+    if (localLatest?.opType == OpKind.delete_ &&
+        incoming.opType != OpKind.delete_ &&
+        incoming.opType != OpKind.restore) {
+      return false;
+    }
+    if (incoming.version != localVersion) {
+      return incoming.version > localVersion;
     }
 
     final localDevId = localLatest?.deviceId ?? '';

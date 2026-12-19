@@ -3610,7 +3610,23 @@ class CloudJoin {
                     } catch (_) {}
                     continue;
                   }
-                  // غياب السجل مؤقتاً دون شاهدة طرد أو موافقة مغادرة لا يُعلّق العضو في حالة حظر دائم.
+                  // غياب السجل مؤقتاً دون شاهدة طرد أو موافقة مغادرة:
+                  // نوقف المزامنة احترازياً (revoked_at فقط) دون وسم طرد نهائي أو selfRevoked،
+                  // فتبقى البيانات المحلية كاملة وتُستأنف المزامنة فور عودة السجل (MLOG-01 + EVICT-C1).
+                  final pauseIso = DateTime.now().toIso8601String();
+                  try {
+                    await db.update(
+                      'devices',
+                      {
+                        'is_paired': 0,
+                        'revoked_at': pauseIso,
+                        'updated_at': pauseIso,
+                      },
+                      where: 'id = ?',
+                      whereArgs: [devIdStr],
+                    );
+                    changed = true;
+                  } catch (_) {}
                   continue;
                 }
               }

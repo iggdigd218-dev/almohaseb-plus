@@ -152,8 +152,24 @@ void main() {
   group('Round 4 — Payroll, Advances & RBAC', () {
     test('[EMP-C1][EMP-H2] duplicate salary guard, advance cap, currency check & reversePayroll', () async {
       final now = DateTime.now();
-      final mainBox = (await repo.cashboxes(respectScope: false))
-          .firstWhere((c) => c.isMain);
+      final existingBoxes = await repo.cashboxes(respectScope: false);
+      final Cashbox mainBox;
+      if (existingBoxes.any((c) => c.isMain)) {
+        mainBox = existingBoxes.firstWhere((c) => c.isMain);
+      } else {
+        final boxId = await repo.saveCashbox(
+          Cashbox(
+            name: 'الصندوق الرئيسي',
+            kind: CashboxKind.main,
+            currency: 'YER',
+            isMain: true,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+        mainBox = (await repo.cashboxes(respectScope: false))
+            .firstWhere((c) => c.id == boxId);
+      }
       await repo.addManualCashboxMove(
         cashboxId: mainBox.id!,
         direction: 'in',

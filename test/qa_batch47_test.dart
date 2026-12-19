@@ -105,7 +105,7 @@ void main() {
         'updated_at': DateTime.now().toIso8601String(),
       });
       expect(await engine.roleDisplayNameOf('DEV-CASHIER', ''),
-          'الكاشير (جهاز الكاشير)');
+          'المحاسب (جهاز الكاشير)');
     });
 
     test('المالك يظهر «المدير (…)» ولو بلا مستخدم مرتبط', () async {

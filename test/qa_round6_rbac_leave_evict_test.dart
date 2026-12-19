@@ -107,24 +107,13 @@ void main() {
     final futureHeartbeatIso = now.add(const Duration(hours: 1)).toIso8601String();
     final reinstatedIso = now.subtract(const Duration(minutes: 5)).toIso8601String();
 
-    // Ensure an admin exists first so repo.saveUser bootstrap guard does not promote the test member to admin.
-    await repo.saveUser(
-      AppUser(
-        name: 'مالك المنشأة',
-        email: 'owner@r6.test',
-        role: UserRole.admin,
-        permissions: defaultPerms(UserRole.admin),
-        isMe: true,
-        createdAt: now,
-        updatedAt: now,
-      ),
-    );
     final memberUid = await repo.saveUser(
       AppUser(
         name: 'سعيد العضو',
         email: 'member@r6.test',
         role: UserRole.cashier,
         permissions: defaultPerms(UserRole.cashier),
+        deviceId: 'DEV-MEM-1',
         createdAt: now,
         updatedAt: now,
       ),
@@ -223,6 +212,22 @@ void main() {
     final olderIso = DateTime.fromMillisecondsSinceEpoch(nowMs - 60000).toIso8601String();
     final freshIso = DateTime.fromMillisecondsSinceEpoch(nowMs).toIso8601String();
     final resolver = ConflictResolver();
+    await db.insert(
+      'devices',
+      {
+        'id': 'DEV-OWNER',
+        'workspace_id': ws,
+        'name': 'جهاز المالك',
+        'user_id': 1,
+        'is_owner': 1,
+        'is_paired': 1,
+        'revoked_at': '',
+        'expelled_at': '',
+        'created_at': olderIso,
+        'updated_at': olderIso,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
 
     await repo.applyRemoteOperation(
       db,
