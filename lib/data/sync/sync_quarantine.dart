@@ -323,10 +323,10 @@ class SyncQuarantineStore {
         if (applied) {
           replayed++;
         } else if (!alreadyExisted) {
-          // قد يكون applyRemoteOperation قد أعاد العزل وزاد attempts تلقائياً
+          // قد يكون applyRemoteOperation قد أعاد العزل وزاد attempts وحدّث details تلقائياً
           final refreshed = await db.query(
             kTable,
-            columns: ['attempts'],
+            columns: ['attempts', 'details'],
             where: 'op_id = ?',
             whereArgs: [opId],
             limit: 1,
@@ -334,12 +334,16 @@ class SyncQuarantineStore {
           final latestAttempts =
               (refreshed.firstOrNull?['attempts'] as num?)?.toInt() ??
                   curAttempts;
+          final existingDetails =
+              '${refreshed.firstOrNull?['details'] ?? ''}'.trim();
           final alreadyBumped = latestAttempts > curAttempts;
           await _recordReplayFailure(
             db,
             opId,
             latestAttempts,
-            'replay_returned_false',
+            alreadyBumped && existingDetails.isNotEmpty
+                ? existingDetails
+                : 'replay_returned_false',
             increment: !alreadyBumped,
           );
         }

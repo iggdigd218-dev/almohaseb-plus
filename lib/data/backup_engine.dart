@@ -1501,6 +1501,7 @@ class BackupEngine {
     } catch (_) {}
 
     var beganFileReplace = false;
+    var rollbackFailed = false;
     try {
       int restoredCount = 0;
       if (inspection.extractedDbFile != null) {
@@ -1564,6 +1565,7 @@ class BackupEngine {
             );
           }
         } catch (_) {
+          rollbackFailed = true;
           // نُبقي الخطأ الأصلي هو الظاهر للمستخدم مع توفر ملف safetySnapshot
         } finally {
           await rollbackInspection?.dispose();
@@ -1571,8 +1573,8 @@ class BackupEngine {
       }
       rethrow;
     } finally {
-      // [BKP-H1] إعادة تشغيل محرك المزامنة دائماً إن كان يعمل قبل محاولة الاستعادة
-      if (wasEngineStarted && engine != null) {
+      // [BKP-H1] إعادة تشغيل محرك المزامنة إن كان يعمل قبل المحاولة ولم يفشل التراجع
+      if (wasEngineStarted && engine != null && !rollbackFailed) {
         try {
           await engine.start();
         } catch (_) {}
