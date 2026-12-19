@@ -131,9 +131,10 @@ class BackupManifest {
 
   factory BackupManifest.fromJson(Map<String, dynamic> json) {
     final appVal = '${json['app'] ?? ''}'.trim();
-    if (appVal.toLowerCase() != 'nexora') {
+    final lowerApp = appVal.toLowerCase();
+    if (lowerApp != 'nexora' && lowerApp != 'almohaseb') {
       throw const BackupRestoreException(
-        'ملف manifest.json غير صالح أو لا ينتمي لتطبيق Nexora.',
+        'ملف الحزمة غير صالح أو لا ينتمي لتطبيق المحاسب (Almohaseb).',
       );
     }
     return BackupManifest(
@@ -578,6 +579,12 @@ class BackupEngine {
       keepCount: isAuto ? 5 : 10,
       matcher: (n) => n.toLowerCase().endsWith('.nexora'),
     );
+    try {
+      await repo.setSetting(
+        'lastLocalBackupAtMs',
+        '${DateTime.now().millisecondsSinceEpoch}',
+      );
+    } catch (_) {}
     return file;
   }
 

@@ -751,6 +751,21 @@ class _HomeShellState extends ConsumerState<HomeShell>
           await DailyHarvestService.showHarvestDialog(context, summary);
         }
         return true;
+      case 'support_chat':
+        if (mounted) {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const SupportChatScreen(),
+            ),
+          );
+        }
+        return true;
+      case 'subscription':
+        _go(AppScreen.settings);
+        return true;
+      case 'backup':
+        _go(AppScreen.backup);
+        return true;
       case 'update_download':
         try {
           await const MethodChannel('nexora/updates')

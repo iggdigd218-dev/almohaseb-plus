@@ -177,7 +177,7 @@ class NexoraApp extends ConsumerWidget {
     final isEn = activeLocale.languageCode.toLowerCase().startsWith('en');
     return MaterialApp(
       navigatorKey: rootNavigatorKey,
-      title: isEn ? 'Al-Mohaseb' : 'المحاسب',
+      title: isEn ? 'Almohaseb' : 'المحاسب',
       debugShowCheckedModeBanner: false,
       // سطح المكتب: تمرير طبيعي بعجلة الفأرة وبالسحب بالماوس معاً
       // في كل القوائم والصفوف الأفقية.

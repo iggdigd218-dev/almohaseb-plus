@@ -2232,9 +2232,12 @@ class _ForgotPasswordRecoveryScreenState
         );
       }
 
+      final recoveryMsg = resolvedStoreName.trim().isNotEmpty
+          ? 'السلام عليكم، طلب استعادة كلمة مرور حساب تطبيق المحاسب (Almohaseb) — المنشأة: $resolvedStoreName\n\n$aiPacket'
+          : 'السلام عليكم، طلب استعادة كلمة مرور حساب تطبيق المحاسب (Almohaseb)\n\n$aiPacket';
       final launched = await _launchWhatsAppMessage(
         targetPhone: '967774190040',
-        message: aiPacket,
+        message: recoveryMsg,
       );
 
       if (!mounted) return;

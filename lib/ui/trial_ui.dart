@@ -1121,8 +1121,10 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
       // (Device ID، بصمة التفعيل، معرف المنشأة، البريد، الهاتف) — فكلها
       // مُسجلّة سلفاً في طلب التسجيل الخاطفي ولا حاجة لتكرارها للمستخدم.
       final msg =
-          'مرحباً، أود طلب ترخيص وتفعيل اشتراك تطبيق المحاسب:\n'
+          'السلام عليكم، أود طلب تفعيل اشتراك تطبيق المحاسب (Almohaseb):\n'
           '🏢 اسم المنشأة: $storeName\n'
+          '👤 الاسم: $clientName\n'
+          '${email.isNotEmpty ? '📧 البريد الإلكتروني: $email\n' : ''}'
           '⚡ كود التفعيل: $licenseKey';
 
       final ok = await launchActivationWhatsApp(msg);
@@ -2119,7 +2121,8 @@ class FrozenAccountBarrier extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
-                onPressed: () => launchActivationWhatsApp('السلام عليكم، تم تعليق حساب المنشأة في التطبيق، نرجو المساعدة.'),
+                onPressed: () => launchActivationWhatsApp(
+                    'السلام عليكم، تم تعليق حساب المنشأة في تطبيق المحاسب (Almohaseb)، نرجو المساعدة.'),
                 icon: const Icon(Icons.chat_outlined),
                 label: const Text('تواصل مع الإدارة (واتساب)', style: TextStyle(fontWeight: FontWeight.w800)),
               ),
@@ -2345,7 +2348,7 @@ class _MaintenanceModeBarrierState
                           borderRadius: BorderRadius.circular(14)),
                     ),
                     onPressed: () => launchActivationWhatsApp(
-                        'السلام عليكم، بخصوص وضع صيانة النظام المؤقت.'),
+                        'السلام عليكم، أحتاج مساعدة بخصوص وضع صيانة نظام تطبيق المحاسب (Almohaseb).'),
                     icon: const Icon(Icons.chat_outlined),
                     label: const Text('تواصل مع الدعم الفني'),
                   ),
