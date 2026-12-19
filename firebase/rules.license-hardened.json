@@ -60,6 +60,10 @@
       "broadcast_alerts": {
         ".read": "auth != null",
         ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')"
+      },
+      "packages": {
+        ".read": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')",
+        ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')"
       }
     },
     "trials": {

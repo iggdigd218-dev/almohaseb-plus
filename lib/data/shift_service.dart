@@ -685,8 +685,8 @@ class ShiftService {
       expensesTotal: expensesTotal,
       receiptsTotal: receiptsTotal,
       paymentsTotal: paymentsTotal,
-      transfersIn: transfersIn,
-      transfersOut: transfersOut,
+      transfersIn: transfersIn + manualIn,
+      transfersOut: transfersOut + manualOut,
       expectedCash: expectedCash,
       byCurrency: byCurrency,
     );

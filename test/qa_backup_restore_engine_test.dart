@@ -416,6 +416,7 @@ void main() {
       final repo = Repo(databaseProvider: () async => db);
       await repo.initSyncInfra();
       await repo.setSetting('sync.groupId', 'ws_main_777');
+      await repo.bindWorkspaceId('ws_main_777');
 
       // 1) إنشاء بيانات في القاعدة وأخذ نسخة احتياطية (.nexora) في وقت T1
       final acc1 = await repo.saveAccount(

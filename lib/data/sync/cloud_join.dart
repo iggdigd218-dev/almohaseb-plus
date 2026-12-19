@@ -284,9 +284,18 @@ class CloudJoinException implements Exception {
 
 class CloudJoin {
   static http.Client? _httpClient;
+  static Zone? _httpClientZone;
 
-  /// عميل HTTP مشترك لتجميع اتصالات TLS/TCP وتجنب إعادة المصافحة في كل طلب.
-  static http.Client get _client => _httpClient ??= http.Client();
+  /// عميل HTTP مشترك لتجميع اتصالات TLS/TCP وتجنب إعادة المصافحة في كل طلب،
+  /// مع ربطه بـ Zone الحالية كي لا تتسرّب عملاء الاختبار الوهمية عبر runWithClient.
+  static http.Client get _client {
+    final zone = Zone.current;
+    if (_httpClient == null || !identical(zone, _httpClientZone)) {
+      _httpClientZone = zone;
+      _httpClient = http.Client();
+    }
+    return _httpClient!;
+  }
 
   /// إغلاق وإعادة تهيئة العميل المشترك عند تسجيل الخروج أو تغيّر الشبكة.
   static void resetClient() {
@@ -294,6 +303,7 @@ class CloudJoin {
       _httpClient?.close();
     } catch (_) {}
     _httpClient = null;
+    _httpClientZone = null;
   }
 
   /// (المرحلة 2) تثبيت عضوية **مالك المساحة** في `/members/{uid}`.

@@ -1559,6 +1559,7 @@ void main() {
         await settle(tester);
 
         // يظهر مربع حوار تأكيد إغلاق الوردية والانتقال مباشرة دون قفل أو مطالبة برمز الموظف الغائب
+        await waitForFinder(tester, find.text('إغلاق والانتقال الآن'));
         expect(find.text('إغلاق والانتقال الآن'), findsOneWidget);
         await tester.tap(find.text('إغلاق والانتقال الآن'));
         await waitForFinder(
@@ -2008,6 +2009,7 @@ void main() {
         await settle(tester);
 
         // يتجاوز قفل جهاز العضو ويصل مباشرة لحوار تسليم وإغلاق الوردية
+        await waitForFinder(tester, find.text('إغلاق والانتقال الآن'));
         expect(find.text('إغلاق والانتقال الآن'), findsOneWidget);
         await tester.tap(find.text('إغلاق والانتقال الآن'));
         await waitForFinder(

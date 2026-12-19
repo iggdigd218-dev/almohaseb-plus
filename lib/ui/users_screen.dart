@@ -1734,16 +1734,7 @@ Future<bool> _performUserSwitchFlow(
 
   final cashboxes =
       openPrev != null ? await repo.cashboxes().catchError((_) => const <Cashbox>[]) : const <Cashbox>[];
-  int? selectedCashboxId = cashboxes.isNotEmpty ? cashboxes.first.id : null;
-  if (openPrev != null && selectedCashboxId != null) {
-    prevMetrics = await ShiftService.computeShiftMetrics(
-      db,
-      openPrev,
-      cashboxId: selectedCashboxId,
-      currencies: currencies,
-      defaultCurrency: defCode,
-    );
-  }
+  int? selectedCashboxId;
   final actualCtrl = TextEditingController();
 
   if (!context.mounted) {

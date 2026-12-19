@@ -150,9 +150,35 @@ void main() {
         expect(afterEdit.suspendedReason, 'تجاوز الحد الائتماني');
         expect(afterEdit.image, 'media/acc_photo.jpg');
 
+        await expectLater(
+          repo.saveTx(
+            Tx(
+              accountId: custId,
+              accountKind: AccountKind.customer,
+              type: OpType.debit,
+              amount: 500,
+              currency: 'YER',
+              date: now,
+              createdAt: now,
+              updatedAt: now,
+            ),
+          ),
+          throwsStateError,
+        );
+
+        final activeCustId = await repo.saveAccount(
+          Account(
+            name: 'عميل نشط لتغيير العملة',
+            kind: AccountKind.customer,
+            currency: 'YER',
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+        final activeCust = (await repo.account(activeCustId))!;
         await repo.saveTx(
           Tx(
-            accountId: custId,
+            accountId: activeCustId,
             accountKind: AccountKind.customer,
             type: OpType.debit,
             amount: 500,
@@ -165,7 +191,7 @@ void main() {
 
         await expectLater(
           repo.saveAccount(
-            afterEdit.copyWith(currency: 'USD'),
+            activeCust.copyWith(currency: 'USD'),
           ),
           throwsStateError,
         );
@@ -176,14 +202,18 @@ void main() {
       '[LED-C3] القفل التاريخي auditLockDays يمنع الإنشاء/السند/المرتجع/الاستعادة بتاريخ مقفل لغير المدير',
       () async {
         final now = DateTime.now();
-        final adminId = await repo.saveUser(
-          AppUser(
-            name: 'المدير',
-            role: UserRole.admin,
-            createdAt: now,
-            updatedAt: now,
-          ),
-        );
+        final existingUsers = await repo.users();
+        final existingAdmin =
+            existingUsers.where((u) => u.role == UserRole.admin).firstOrNull;
+        final adminId = existingAdmin?.id ??
+            await repo.saveUser(
+              AppUser(
+                name: 'المدير',
+                role: UserRole.admin,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
         final cashierId = await repo.saveUser(
           AppUser(
             name: 'كاشير',
@@ -536,7 +566,6 @@ void main() {
           'account_id': supId,
           'date': now.toIso8601String(),
           'created_at': now.toIso8601String(),
-          'updated_at': now.toIso8601String(),
         });
         await db.update('accounts', {'deleted_at': now.toIso8601String()}, where: 'id = ?', whereArgs: [supId]);
         await db.insert('trash', {

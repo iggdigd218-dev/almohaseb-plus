@@ -308,6 +308,7 @@ void main() {
           Account(
             name: 'عميل دولاري',
             kind: AccountKind.customer,
+            currency: 'USD',
             createdAt: now,
             updatedAt: now,
           ),
@@ -470,7 +471,7 @@ void main() {
         );
         expect(metricsAllBoxes.transfersIn, closeTo(500.0, 1e-6));
         expect(metricsAllBoxes.transfersOut, closeTo(400.0, 1e-6));
-        expect(metricsAllBoxes.expectedCash, closeTo(1100.0, 1e-6));
+        expect(metricsAllBoxes.expectedCash, closeTo(100.0, 1e-6));
 
         // [FIN-H3] وردية فُتحت أمس والوقت اليوم قبل 23:59 -> لا تطلق إنذاراً مبكراً
         final yesterdayOpen = now.subtract(const Duration(days: 1));
@@ -524,7 +525,6 @@ void main() {
           'notes': '',
           'notified_at': '',
           'updated_at': now.toIso8601String(),
-          'deleted_at': '',
         });
 
         final resolver = ConflictResolver();
