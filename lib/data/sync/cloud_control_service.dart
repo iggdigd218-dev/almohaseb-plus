@@ -64,6 +64,11 @@ class CloudControlService {
 
   Timer? _heartbeatTimer;
   bool _isChecking = false;
+  DateTime _lastIdentityScanAt = DateTime.fromMillisecondsSinceEpoch(0);
+  String _lastIdentityScanKey = '';
+  bool _lastIdentityRegistered = false;
+  static const Duration _identityScanInterval = Duration(minutes: 5);
+  static const Duration _identityRetryInterval = Duration(seconds: 60);
 
   /// بدء المراقبة الدورية لمركز التحكم (نبض كل 30 ثانية).
   void startPeriodicHeartbeat(Repo repo) {
@@ -228,7 +233,16 @@ class CloudControlService {
 
       // مطابقة آمنة لهوية الجهاز داخل المنشأة: تمنع تصادم الأعضاء عبر البريد المشترك
       // أو البصمة وتقصر حذف التكرارات المؤكدة على المالك فقط دون المساس بأي مالك/عضو آخر.
-      bool alreadyRegisteredInWorkspace = false;
+      final identityScanKey = '$wsId|$devId';
+      final nowScan = DateTime.now();
+      final minScanGap = _lastIdentityRegistered
+          ? _identityScanInterval
+          : _identityRetryInterval;
+      final shouldScanIdentity = _lastIdentityScanKey != identityScanKey ||
+          nowScan.difference(_lastIdentityScanAt) >= minScanGap;
+      bool alreadyRegisteredInWorkspace =
+          _lastIdentityScanKey == identityScanKey && _lastIdentityRegistered;
+      if (shouldScanIdentity) {
       try {
         final existingDevices =
             await _getJson('$base/workspaces/$encWs/devices.json');
@@ -316,7 +330,11 @@ class CloudControlService {
             fingerprint: fpHash,
           );
         }
+        _lastIdentityScanAt = nowScan;
+        _lastIdentityScanKey = '$wsId|$devId';
+        _lastIdentityRegistered = alreadyRegisteredInWorkspace;
       } catch (_) {}
+      }
 
       // 1) فحص حالة التجميد والتعليق (Kill Switch) ومفتاح مزامنة الوسائط السحابية
       final subUrl = '$base/workspaces/${Uri.encodeComponent(wsId)}/subscription.json';

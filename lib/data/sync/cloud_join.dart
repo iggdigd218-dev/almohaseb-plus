@@ -1223,6 +1223,77 @@ class CloudJoin {
     } catch (_) {}
   }
 
+  /// فحص خفيف لوجود عقدة عبر `?shallow=true` دون تنزيل محتواها الكامل.
+  static Future<bool> _existsShallow(String url) async {
+    try {
+      final sep = url.contains('?') ? '&' : '?';
+      final shallowUrl = url.contains('shallow=') ? url : '$url${sep}shallow=true';
+      var token = await _ensureToken();
+      var res = await http
+          .get(_authedUrl(shallowUrl, token))
+          .timeout(const Duration(seconds: 15));
+      if (_shouldRefreshTokenOnReject(res.statusCode, res.body)) {
+        final fresh = await FirebaseAuthRest.forceRefreshToken();
+        if (fresh != null && fresh.isNotEmpty) {
+          res = await http
+              .get(_authedUrl(shallowUrl, fresh))
+              .timeout(const Duration(seconds: 15));
+        }
+      }
+      if (res.statusCode < 200 || res.statusCode >= 300) return false;
+      final t = res.body.trim();
+      return t.isNotEmpty && t != 'null' && t != 'false';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// تنفيذ REST PATCH متعدد المسارات مع التحقق من نجاح HTTP 2xx (يُستخدم للحذف الدفعي بـ null).
+  static Future<bool> _patchJsonChecked(
+    String url,
+    Map<String, dynamic> body, {
+    Duration timeout = const Duration(seconds: 25),
+    bool refreshOnReject = true,
+  }) async {
+    if (body.isEmpty) return true;
+    try {
+      final safeBody = _sanitizeRtdbValue(body) ?? body;
+      final encodedBody = jsonEncode(safeBody);
+      var token = await _ensureToken();
+      var res = await http
+          .patch(
+            _authedUrl(url, token),
+            headers: {'Content-Type': 'application/json'},
+            body: encodedBody,
+          )
+          .timeout(timeout);
+      if (refreshOnReject &&
+          _shouldRefreshTokenOnReject(res.statusCode, res.body)) {
+        final fresh = await FirebaseAuthRest.forceRefreshToken();
+        if (fresh != null && fresh.isNotEmpty) {
+          res = await http
+              .patch(
+                _authedUrl(url, fresh),
+                headers: {'Content-Type': 'application/json'},
+                body: encodedBody,
+              )
+              .timeout(timeout);
+        }
+      }
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (e) {
+      debugPrint('CloudJoin._patchJsonChecked warning ($url): $e');
+      return false;
+    }
+  }
+
+  /// استخلاص وقت الخادم بالملي ثانية مع دعم server_time و server_ts معاً.
+  static int _extractOpServerMs(Map v) {
+    final st = parseSyncMs(v['server_time']);
+    if (st > 0) return st;
+    return parseSyncMs(v['server_ts']);
+  }
+
   /// (PR-6) الدفع الذري لاسم جهاز إلى فهرس الأجهزة السحابي (`/devices/{id}`)
   /// — البديل عن حمل الاسم في النبض الدوري: يُستدعى عند إعادة التسمية فقط
   /// (ذاتية من العضو أو من المدير). `includeSubscription` يحدّث اسم عقدة
@@ -1477,11 +1548,61 @@ class CloudJoin {
   }
 
   /// بناء لقطة عمل متكاملة للمنشأة (حسابات، أصناف، أقسام، فئات، فواتير، مستخدمين).
+  /// بناء لقطة كتالوج خفيفة (بدون فواتير أو سندات أو حركات مخزون أو محادثات).
+  /// تُستخدم في `/catalog_snapshot.json` لترميم الحسابات والأصناف المؤقتة بأقل استهلاك للإنترنت.
+  static Future<Map<String, Object?>> buildCatalogSnapshot(
+    Repo repo, {
+    bool skipCatalogHeal = false,
+  }) async {
+    final db = await repo.database;
+    if (!skipCatalogHeal) {
+      try {
+        await ApplyRemoteOp.healCorruptedItemCatalog(db);
+      } catch (_) {}
+    }
+    final allowMediaSync =
+        (await repo.getSetting('allow_cloud_media_sync')) == '1' ||
+            SubscriptionGuard.lastState.features.allowCloudMediaSync;
+    const catalogTables = [
+      'sections',
+      'accounts',
+      'currencies',
+      'categories',
+      'item_categories',
+      'items',
+    ];
+    final snapshot = <String, Object?>{};
+    for (final t in catalogTables) {
+      List<Map<String, Object?>> rows;
+      try {
+        rows = await db.query(t);
+      } catch (_) {
+        snapshot[t] = const <Map<String, Object?>>[];
+        continue;
+      }
+      final outList = <Map<String, Object?>>[];
+      for (final source in rows) {
+        final row = Map<String, Object?>.from(source);
+        if (t == 'items') {
+          final itemId = (row['id'] as num?)?.toInt() ?? 0;
+          if (isKnownAutoSplitItemId(itemId)) continue;
+          if (!allowMediaSync) {
+            row['image'] = '';
+          }
+        }
+        outList.add(row);
+      }
+      snapshot[t] = outList;
+    }
+    return snapshot;
+  }
+
   static Future<Map<String, Object?>> buildWorkspaceSnapshot(
     Repo repo, {
     String? hostDeviceId,
     bool includeMediaThumbs = true,
     bool skipCatalogHeal = false,
+    bool includeChatHistory = false,
   }) async {
     final db = await repo.database;
     if (!skipCatalogHeal) {
@@ -1494,7 +1615,6 @@ class CloudJoin {
         columns: ['id'], where: 'is_owner = 1', limit: 1);
     final hostDevId = hostDeviceId ??
         (ownerDevs.isNotEmpty ? '${ownerDevs.first['id'] ?? ourId}' : ourId);
-
     final snapshot = <String, Object?>{};
     const tables = [
       'sections',
@@ -1515,17 +1635,37 @@ class CloudJoin {
       'activity',
       'workspaces',
       'devices',
+      // جداول ERP v35 (مطابقة لـ SnapshotApply.criticalTables لمنع فقدان أي أرصدة عند الاستعادة أو الضغط).
+      'cashboxes',
+      'expense_categories',
+      'cashbox_moves',
+      'warehouses',
+      'warehouse_stocks',
+      'warehouse_transfers',
+      'warehouse_transfer_items',
+      'employees',
+      'employee_ledger',
     ];
     final allowMediaSync =
         (await repo.getSetting('allow_cloud_media_sync')) == '1' ||
             SubscriptionGuard.lastState.features.allowCloudMediaSync;
     for (final t in tables) {
-      // في لقطة الانضمام السريعة، نتجنب تضخيم الحمولة بسجل النشاط أو سلة المحذوفات التاريخية
+      // استبعاد المحادثات المؤقتة (24 ساعة) وسجل النشاط وسلة المحذوفات من اللقطة الافتراضية لتقليص الحجم.
+      if (!includeChatHistory && (t == 'conversations' || t == 'messages')) {
+        snapshot[t] = const <Map<String, Object?>>[];
+        continue;
+      }
       if (!includeMediaThumbs && (t == 'trash' || t == 'activity')) {
         snapshot[t] = const <Map<String, Object?>>[];
         continue;
       }
-      final rows = await db.query(t);
+      List<Map<String, Object?>> rows;
+      try {
+        rows = await db.query(t);
+      } catch (_) {
+        snapshot[t] = const <Map<String, Object?>>[];
+        continue;
+      }
       final filteredRows = t == 'devices'
           ? rows.where((r) =>
               '${r['revoked_at'] ?? ''}'.trim().isEmpty &&
@@ -6205,8 +6345,8 @@ class CloudJoin {
     }
     // لا دعوات حية ولا طلبات معلقة: هل توجد لقطة أصلاً؟ احذفها.
     try {
-      final snap = await _getJson('$root/joinSnapshot.json');
-      if (snap == null) return false;
+      final exists = await _existsShallow('$root/joinSnapshot.json');
+      if (!exists) return false;
       await _delete('$root/joinSnapshot.json');
       return true;
     } catch (_) {
@@ -6222,6 +6362,77 @@ class CloudJoin {
   /// يحذف من /operations كل عملية entity=message تجاوز server_ts عمرها
   /// المقرر — حمولات المرفقات (base64) تختفي من السحابة نهائياً.
   /// يستدعيها المدير في دورة الصيانة. يعيد عدد العقد المحذوفة.
+  static Future<int> _deleteOperationsByCutoff({
+    required String root,
+    required int cutoffMs,
+    bool chatMessagesOnly = false,
+    int pageSize = 500,
+    int maxBatches = 20,
+  }) async {
+    var removed = 0;
+    final token = await _ensureToken();
+    for (final indexField in const ['server_ts', 'server_time']) {
+      for (var batch = 0; batch < maxBatches; batch++) {
+        Map<String, dynamic>? page;
+        try {
+          Future<http.Response> fetchWithToken(String? tok) {
+            final uri = Uri.parse('$root/operations.json').replace(
+              queryParameters: {
+                'orderBy': jsonEncode(indexField),
+                'endAt': '$cutoffMs',
+                'limitToFirst': '$pageSize',
+                if (tok != null && tok.isNotEmpty) 'auth': tok,
+              },
+            );
+            return http.get(uri).timeout(const Duration(seconds: 30));
+          }
+
+          var res = await fetchWithToken(token);
+          if (_shouldRefreshTokenOnReject(res.statusCode, res.body)) {
+            final fresh = await FirebaseAuthRest.forceRefreshToken();
+            if (fresh != null && fresh.isNotEmpty) {
+              res = await fetchWithToken(fresh);
+            }
+          }
+          if (res.statusCode == 400 && res.body.contains('Index not defined')) {
+            debugPrint(
+                'CloudJoin._deleteOperationsByCutoff: missing .indexOn for $indexField (skipping full dump)');
+            break;
+          }
+          if (res.statusCode < 200 || res.statusCode >= 300) break;
+          final body = res.body.trim();
+          if (body.isEmpty || body == 'null') break;
+          final decoded = jsonDecode(body);
+          page = decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+        } catch (e) {
+          debugPrint('CloudJoin._deleteOperationsByCutoff fetch warning: $e');
+          break;
+        }
+        if (page == null || page.isEmpty) break;
+        final deletePatch = <String, dynamic>{};
+        for (final e in page.entries) {
+          final v = e.value;
+          if (v is! Map) continue;
+          if (chatMessagesOnly && '${v['entity_type'] ?? ''}' != 'message') {
+            continue;
+          }
+          final ts = _extractOpServerMs(v);
+          if (ts <= 0 || ts > cutoffMs) continue;
+          deletePatch[e.key] = null;
+        }
+        if (deletePatch.isEmpty) break;
+        final ok = await _patchJsonChecked(
+          '$root/operations.json',
+          deletePatch,
+        );
+        if (!ok) break;
+        removed += deletePatch.length;
+        if (page.length < pageSize) break;
+      }
+    }
+    return removed;
+  }
+
   static Future<int> purgeOldChatOperations({
     required String backendUrl,
     String workspaceId = 'default',
@@ -6229,53 +6440,11 @@ class CloudJoin {
   }) async {
     final root = _root(backendUrl, workspaceId);
     final cutoffMs = DateTime.now().subtract(ttl).millisecondsSinceEpoch;
-    Map<String, dynamic>? all;
-    try {
-      final token = await _ensureToken();
-      final uri = Uri.parse('$root/operations.json').replace(
-        queryParameters: {
-          'orderBy': jsonEncode('server_ts'),
-          'endAt': '$cutoffMs',
-          if (token != null && token.isNotEmpty) 'auth': token,
-        },
-      );
-      var res = await http.get(uri).timeout(const Duration(seconds: 30));
-      if ((res.statusCode == 401 || res.statusCode == 403) && token != null) {
-        final fresh = await FirebaseAuthRest.forceRefreshToken();
-        if (fresh != null) {
-          final rUri = Uri.parse('$root/operations.json').replace(
-            queryParameters: {
-              'orderBy': jsonEncode('server_ts'),
-              'endAt': '$cutoffMs',
-              'auth': fresh,
-            },
-          );
-          res = await http.get(rUri).timeout(const Duration(seconds: 30));
-        }
-      }
-      if (res.statusCode == 400 && res.body.contains('Index not defined')) {
-        all = await _getJson('$root/operations.json');
-      } else if (res.statusCode >= 200 && res.statusCode < 300) {
-        final d = jsonDecode(res.body);
-        all = d is Map ? Map<String, dynamic>.from(d) : null;
-      }
-    } catch (_) {
-      return 0;
-    }
-    if (all == null || all.isEmpty) return 0;
-    var removed = 0;
-    for (final e in all.entries) {
-      final v = e.value;
-      if (v is! Map) continue;
-      if ('${v['entity_type'] ?? ''}' != 'message') continue;
-      final ts = (v['server_ts'] as num?)?.toInt() ?? 0;
-      if (ts == 0 || ts > cutoffMs) continue;
-      try {
-        await _delete('$root/operations/${Uri.encodeComponent(e.key)}.json');
-        removed++;
-      } catch (_) {}
-    }
-    return removed;
+    return _deleteOperationsByCutoff(
+      root: root,
+      cutoffMs: cutoffMs,
+      chatMessagesOnly: true,
+    );
   }
 
   static Future<int> compactOperations({
@@ -6283,108 +6452,156 @@ class CloudJoin {
     String workspaceId = 'default',
     required int throughTsMs,
   }) async {
+    if (throughTsMs <= 0) return 0;
     final root = _root(backendUrl, workspaceId);
-    Map<String, dynamic>? all;
+    return _deleteOperationsByCutoff(
+      root: root,
+      cutoffMs: throughTsMs,
+      chatMessagesOnly: false,
+    );
+  }
+
+  /// تقليم شواهد حذف الأصناف `/deleted_items` المنتهية (TTL الافتراضي 90 يوماً)
+  /// عبر استعلام مفهرس بـ `limitToFirst=500` وحذف دفعي بـ PATCH.
+  static Future<int> pruneExpiredDeletedItems({
+    required String backendUrl,
+    String workspaceId = 'default',
+    Duration ttl = const Duration(days: 90),
+    int pageSize = 500,
+  }) async {
+    final root = _root(backendUrl, workspaceId);
+    final cutoffMs = DateTime.now().subtract(ttl).millisecondsSinceEpoch;
+    var removed = 0;
+    final token = await _ensureToken();
     try {
-      // ترشيح خادمي إن توفر الفهرس.
-      final token = await _ensureToken();
-      var uri = Uri.parse('$root/operations.json').replace(
-        queryParameters: {
-          'orderBy': jsonEncode('server_ts'),
-          'endAt': '$throughTsMs',
-          if (token != null && token.isNotEmpty) 'auth': token,
-        },
-      );
-      var res = await http.get(uri).timeout(const Duration(seconds: 30));
-      if ((res.statusCode == 401 || res.statusCode == 403) && token != null) {
+      Future<http.Response> fetchWithToken(String? tok) {
+        final uri = Uri.parse('$root/deleted_items.json').replace(
+          queryParameters: {
+            'orderBy': jsonEncode('server_time'),
+            'endAt': '$cutoffMs',
+            'limitToFirst': '$pageSize',
+            if (tok != null && tok.isNotEmpty) 'auth': tok,
+          },
+        );
+        return http.get(uri).timeout(const Duration(seconds: 20));
+      }
+
+      var res = await fetchWithToken(token);
+      if (_shouldRefreshTokenOnReject(res.statusCode, res.body)) {
         final fresh = await FirebaseAuthRest.forceRefreshToken();
-        if (fresh != null) {
-          uri = Uri.parse('$root/operations.json').replace(
-            queryParameters: {
-              'orderBy': jsonEncode('server_ts'),
-              'endAt': '$throughTsMs',
-              'auth': fresh,
-            },
-          );
-          res = await http.get(uri).timeout(const Duration(seconds: 30));
+        if (fresh != null && fresh.isNotEmpty) {
+          res = await fetchWithToken(fresh);
         }
       }
       if (res.statusCode == 400 && res.body.contains('Index not defined')) {
-        all = await _getJson('$root/operations.json');
-      } else if (res.statusCode >= 200 && res.statusCode < 300) {
-        final d = jsonDecode(res.body);
-        all = d is Map ? Map<String, dynamic>.from(d) : null;
+        debugPrint(
+            'CloudJoin.pruneExpiredDeletedItems: missing .indexOn for deleted_items/server_time');
+        return 0;
       }
-    } catch (_) {
-      return 0;
-    }
-    if (all == null || all.isEmpty) return 0;
-    var removed = 0;
-    for (final e in all.entries) {
-      final v = e.value;
-      if (v is! Map) continue;
-      final ts = (v['server_ts'] as num?)?.toInt() ?? 0;
-      if (ts == 0 || ts > throughTsMs) continue;
-      try {
-        await _delete(
-            '$root/operations/${Uri.encodeComponent(e.key)}.json');
-        removed++;
-      } catch (_) {}
+      if (res.statusCode < 200 || res.statusCode >= 300) return 0;
+      final body = res.body.trim();
+      if (body.isEmpty || body == 'null') return 0;
+      final decoded = jsonDecode(body);
+      if (decoded is! Map) return 0;
+      final deletePatch = <String, dynamic>{};
+      for (final e in decoded.entries) {
+        final v = e.value;
+        if (v is! Map) continue;
+        final ts = _extractOpServerMs(v);
+        if (ts <= 0 || ts > cutoffMs) continue;
+        deletePatch['${e.key}'] = null;
+      }
+      if (deletePatch.isEmpty) return 0;
+      final ok = await _patchJsonChecked('$root/deleted_items.json', deletePatch);
+      if (ok) removed = deletePatch.length;
+    } catch (e) {
+      debugPrint('CloudJoin.pruneExpiredDeletedItems warning: $e');
     }
     return removed;
   }
 
   /// (أ-2) تقليم فهرس الدعوات المنتهية — ينظّف المسار الأساسي
   /// `workspaces/_invite_index/invites` والجذر التراثي `/invite_index`.
-  /// يعيد عدد المفاتيح المُقلَّمة.
+  /// عند تمرير `workspaceId` يُقصر الاستعلام على دعوات هذه المنشأة فقط (`orderBy="ws"`).
   static Future<int> pruneExpiredInviteIndex({
     required String backendUrl,
+    String? workspaceId,
   }) async {
     final base = backendUrl.trim().replaceAll(RegExp(r'/+$'), '');
     final now = DateTime.now();
+    final wsFilter = workspaceId?.trim() ?? '';
     var pruned = 0;
 
     Future<void> pruneMap(
-      String listUrl,
-      String Function(String key) entryUrl, {
+      String listUrl, {
       bool refreshOnReject = true,
     }) async {
       Map<String, dynamic>? all;
       try {
-        all = await _getJson(listUrl, refreshOnReject: refreshOnReject);
+        final token = await _ensureToken();
+        final params = <String, String>{
+          if (wsFilter.isNotEmpty) ...{
+            'orderBy': jsonEncode('ws'),
+            'equalTo': jsonEncode(wsFilter),
+          } else ...{
+            'orderBy': jsonEncode('expiresAt'),
+            'endAt': jsonEncode(now.toUtc().toIso8601String()),
+            'limitToFirst': '100',
+          },
+        };
+        final baseUri = Uri.parse(listUrl).replace(queryParameters: params);
+        var res = await http
+            .get(_authedUrl(baseUri.toString(), token))
+            .timeout(const Duration(seconds: 20));
+        if (refreshOnReject &&
+            _shouldRefreshTokenOnReject(res.statusCode, res.body)) {
+          final fresh = await FirebaseAuthRest.forceRefreshToken();
+          if (fresh != null && fresh.isNotEmpty) {
+            res = await http
+                .get(_authedUrl(baseUri.toString(), fresh))
+                .timeout(const Duration(seconds: 20));
+          }
+        }
+        if (res.statusCode == 400 && res.body.contains('Index not defined')) {
+          debugPrint(
+              'CloudJoin.pruneExpiredInviteIndex: missing index on $listUrl');
+          return;
+        }
+        if (res.statusCode < 200 || res.statusCode >= 300) return;
+        final body = res.body.trim();
+        if (body.isEmpty || body == 'null') return;
+        final decoded = jsonDecode(body);
+        all = decoded is Map ? Map<String, dynamic>.from(decoded) : null;
       } catch (_) {
         return;
       }
       if (all == null || all.isEmpty) return;
+      final deletePatch = <String, dynamic>{};
       for (final e in all.entries) {
         final v = e.value;
         if (v is! Map) continue;
+        if (wsFilter.isNotEmpty && '${v['ws'] ?? ''}'.trim() != wsFilter) {
+          continue;
+        }
         final exp = DateTime.tryParse('${v['expiresAt'] ?? ''}');
         if (exp != null && now.isBefore(exp)) continue;
-        try {
-          await _delete(entryUrl(e.key), refreshOnReject: refreshOnReject);
-          pruned++;
-        } catch (_) {}
+        deletePatch[e.key] = null;
       }
+      if (deletePatch.isEmpty) return;
+      final ok = await _patchJsonChecked(
+        listUrl,
+        deletePatch,
+        refreshOnReject: refreshOnReject,
+      );
+      if (ok) pruned += deletePatch.length;
     }
 
-    await pruneMap(
-      '$base/workspaces/_invite_index/invites.json',
-      (k) => _workspaceInviteIndexPath(backendUrl, k),
-    );
-    await pruneMap(
-      '$base/invite_index.json',
-      (k) => _inviteIndexPath(backendUrl, k),
-      refreshOnReject: false,
-    );
+    await pruneMap('$base/workspaces/_invite_index/invites.json');
+    await pruneMap('$base/invite_index.json', refreshOnReject: false);
     return pruned;
   }
 
-  /// تقليم طلبات الانضمام التي سُوّي أمرها وانقضت مهلتها (قبولاً أو رفضاً).
-  ///
-  /// يُستدعى من دورة صيانة المدير بجانب `pruneExpiredEvictions` فيمنع
-  /// تراكم `/joinRequests` بلا حذف فوري يُعلّق العضو المنتظر.
-  /// يعيد عدد الطلبات المُقلَّمة.
+  /// تقليم طلبات الانضمام التي سُوّي أمرها وانقضت مهلتها (قبولاً أو رفضاً) بحذف دفعي PATCH.
   static Future<int> pruneStaleJoinRequests({
     required String backendUrl,
     String workspaceId = 'default',
@@ -6398,7 +6615,7 @@ class CloudJoin {
     }
     if (all == null || all.isEmpty) return 0;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    var pruned = 0;
+    final deletePatch = <String, dynamic>{};
     for (final e in all.entries) {
       final v = e.value;
       if (v is! Map) continue;
@@ -6412,13 +6629,11 @@ class CloudJoin {
         dueMs = exp.millisecondsSinceEpoch;
       }
       if (nowMs < dueMs) continue;
-      try {
-        await _delete(
-            '$root/joinRequests/${Uri.encodeComponent(e.key)}.json');
-        pruned++;
-      } catch (_) {}
+      deletePatch[e.key] = null;
     }
-    return pruned;
+    if (deletePatch.isEmpty) return 0;
+    final ok = await _patchJsonChecked('$root/joinRequests.json', deletePatch);
+    return ok ? deletePatch.length : 0;
   }
 
   /// (المدير — دفعة 56) «حذف نهائي من السجل»: محو كل أثر سحابي لجهاز

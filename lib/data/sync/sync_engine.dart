@@ -571,6 +571,8 @@ class SyncEngine {
   }
 
   DateTime _lastHeavyMaintenanceCheck = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastPeriodicPullAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastRosterSyncAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// (3.71.0) بصمة صلاحيات العضو المنتدب — أي تغيّر فيها يُخطر فوراً.
   String? _memberPermsSig;
@@ -824,55 +826,76 @@ class SyncEngine {
         await _backfillMissedCloudOps();
         unawaited(processQueue());
       } catch (_) {}
-      final applied = await _cloudTransport!.pull(resolver: ConflictResolver());
-      SyncDiagnostics.instance.pullFinished(
-        ok: true,
-        applied: applied,
-        context: '_periodicCloudPull → transport.pull',
-      );
-      if (applied > 0) {
+      final now = DateTime.now();
+      final sseHealthy = _cloudTransport!.isSseHealthy;
+      final pullMinGap =
+          sseHealthy ? const Duration(seconds: 60) : const Duration(seconds: 15);
+      final shouldPullNow =
+          _lastPeriodicPullAt.millisecondsSinceEpoch == 0 ||
+              now.difference(_lastPeriodicPullAt) >= pullMinGap;
+      if (shouldPullNow) {
+        _lastPeriodicPullAt = now;
+        final applied =
+            await _cloudTransport!.pull(resolver: ConflictResolver());
+        SyncDiagnostics.instance.pullFinished(
+          ok: true,
+          applied: applied,
+          context: '_periodicCloudPull → transport.pull',
+        );
+        if (applied > 0) {
+          try {
+            onSyncActivity?.call();
+          } catch (_) {}
+        }
+      } else {
+        SyncDiagnostics.instance.pullFinished(
+          ok: true,
+          applied: 0,
+          context: '_periodicCloudPull → SSE healthy (throttled)',
+        );
+      }
+      // (3.71.0) الصلاحيات المنتدبة وحالة المغادرة/الطرد تُفحص دورياً بعقدة خفيفة.
+      await _checkMemberPermissions();
+      // سجل الأجهزة السحابي (3 عقد كاملة): يُقيّد زمنياً إلى 120 ثانية عند استقرار SSE
+      // (أو 60 ثانية عند انقطاعها) بدلاً من جلبه كل 20 ثانية في المنشآت الخاملة.
+      final rosterMinGap =
+          sseHealthy ? const Duration(seconds: 120) : const Duration(seconds: 60);
+      final shouldSyncRosterNow =
+          _lastRosterSyncAt.millisecondsSinceEpoch == 0 ||
+              now.difference(_lastRosterSyncAt) >= rosterMinGap;
+      if (shouldSyncRosterNow) {
+        _lastRosterSyncAt = now;
         try {
-          onSyncActivity?.call();
+          final t = _cloudTransport!;
+          final db = await _db;
+          await AppDatabase.ensureWorkspaceRow(db, t.workspaceId);
+          final changed = await CloudJoin.syncRoster(
+            repo,
+            db,
+            backendUrl: t.backendUrl,
+            workspaceId: t.workspaceId,
+          );
+          if (changed) {
+            await _checkMemberPermissions();
+            try {
+              onSyncActivity?.call();
+            } catch (_) {}
+          }
+          final healed = await CatalogSyncGuard.healStubEntities(
+            repo: repo,
+            backendUrl: t.backendUrl,
+            workspaceId: t.workspaceId,
+          );
+          if (healed > 0) {
+            try {
+              onSyncActivity?.call();
+            } catch (_) {}
+          }
         } catch (_) {}
       }
-      // (3.71.0) الصلاحيات المنتدبة تُفحص كل دورة (5 ثوانٍ): تعديل المدير
-      // يُنفذ على جهاز العضو فوراً ويُخطر به بدون إغلاق التطبيق وفتحه.
-      await _checkMemberPermissions();
-      // سجل الأجهزة السحابي: يرى المدير أجهزة الأعضاء البعيدة (المنضمة عبر
-      // السحابة) ويعيّن لها مستخدمين، وتصل التعيينات/الحظر/الطرد للأعضاء.
-      try {
-        final t = _cloudTransport!;
-        final db = await _db;
-        await AppDatabase.ensureWorkspaceRow(db, t.workspaceId);
-        final changed = await CloudJoin.syncRoster(
-          repo,
-          db,
-          backendUrl: t.backendUrl,
-          workspaceId: t.workspaceId,
-        );
-        if (changed) {
-          await _checkMemberPermissions();
-          try {
-            onSyncActivity?.call();
-          } catch (_) {}
-        }
-        final healed = await CatalogSyncGuard.healStubEntities(
-          repo: repo,
-          backendUrl: t.backendUrl,
-          workspaceId: t.workspaceId,
-        );
-        if (healed > 0) {
-          try {
-            onSyncActivity?.call();
-          } catch (_) {}
-        }
-      } catch (_) {}
-
-      // (1) فحص تطابق الكتالوج محلياً دون إسقاط المؤشر أو سحب الشجرة كاملة (No Full Dumps)
-      // وتطهير الإشعارات القديمة بفاصل زمني هادئ (كل 3 دقائق).
-      final now = DateTime.now();
+      // (1) فحص تطابق الكتالوج ونشر اللقطة الخفيفة بفاصل هادئ (كل 15 دقيقة).
       if (now.difference(_lastHeavyMaintenanceCheck) >=
-          const Duration(minutes: 3)) {
+          const Duration(minutes: 15)) {
         _lastHeavyMaintenanceCheck = now;
         try {
           final t = _cloudTransport!;
@@ -1077,9 +1100,19 @@ class SyncEngine {
               await CloudJoin.pruneStaleJoinRequests(
                   backendUrl: url, workspaceId: ws);
             } catch (_) {}
-            // (أ-2) مفاتيح فهرس الدعوات المنتهية على الجذر.
+            // (أ-2) مفاتيح فهرس الدعوات المنتهية الخاصة بهذه المنشأة فقط (عزل متعدد المستأجرين).
             try {
-              await CloudJoin.pruneExpiredInviteIndex(backendUrl: url);
+              await CloudJoin.pruneExpiredInviteIndex(
+                backendUrl: url,
+                workspaceId: ws,
+              );
+            } catch (_) {}
+            // تقليم شواهد حذف الأصناف المنتهية (TTL 90 يوماً).
+            try {
+              await CloudJoin.pruneExpiredDeletedItems(
+                backendUrl: url,
+                workspaceId: ws,
+              );
             } catch (_) {}
             try {
               await compactCloudOperations(backendUrl: url, workspaceId: ws);
@@ -1111,6 +1144,8 @@ class SyncEngine {
     _maintenanceTimer?.cancel();
     _cloudPullTimer?.cancel();
     _cloudPullTimer = null;
+    _lastPeriodicPullAt = DateTime.fromMillisecondsSinceEpoch(0);
+    _lastRosterSyncAt = DateTime.fromMillisecondsSinceEpoch(0);
     unawaited(_cloudTransport?.stopListening() ?? Future.value());
     _cloudTransport = null;
     _cloudUrl = null;
@@ -1669,16 +1704,31 @@ class SyncEngine {
           }
 
           if (canRunParallel) {
-            final results = await Future.wait(
-              prepared.map((item) async {
-                try {
-                  await t.push(item.op).timeout(const Duration(seconds: 20));
-                  return (item: item, error: null as Object?);
-                } catch (e) {
-                  return (item: item, error: e);
-                }
-              }),
-            );
+            final results = t is CloudFirebaseTransport
+                ? await () async {
+                    final byId = {
+                      for (final item in prepared) item.op.id: item
+                    };
+                    final batchRes = await t
+                        .pushBatch(prepared.map((i) => i.op).toList())
+                        .timeout(const Duration(seconds: 45));
+                    return [
+                      for (final r in batchRes)
+                        (item: byId[r.op.id]!, error: r.error),
+                    ];
+                  }()
+                : await Future.wait(
+                    prepared.map((item) async {
+                      try {
+                        await t
+                            .push(item.op)
+                            .timeout(const Duration(seconds: 20));
+                        return (item: item, error: null as Object?);
+                      } catch (e) {
+                        return (item: item, error: e);
+                      }
+                    }),
+                  );
             for (final res in results) {
               final item = res.item;
               final err = res.error;

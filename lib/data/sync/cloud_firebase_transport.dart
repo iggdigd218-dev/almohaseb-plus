@@ -490,6 +490,272 @@ class CloudFirebaseTransport implements SyncTransport {
     }
   }
 
+  /// دفع دفعي متعدد المسارات (multi-path PATCH) حتى 20 عملية في الطلب الواحد لتقليص ترويسات HTTP والكمون.
+  /// يحافظ على التوافق الخلفي للحقول (`server_time`, `server_ts`, `is_synced`, `synced`, `payload`).
+  /// عند أي خطأ غير متوقع على مستوى الدفعة، يتراجع تلقائياً إلى `push()` الفردية كي لا تعطل عملية واحدة بقية الدفعة.
+  Future<List<({SyncOperation op, Object? error})>> pushBatch(
+    List<SyncOperation> ops, {
+    int maxChunkSize = 20,
+  }) async {
+    final results = <({SyncOperation op, Object? error})>[];
+    if (ops.isEmpty) return results;
+    if (ops.length == 1) {
+      try {
+        await push(ops.first);
+        results.add((op: ops.first, error: null));
+      } catch (e) {
+        results.add((op: ops.first, error: e));
+      }
+      return results;
+    }
+
+    final db = await _db;
+    final barrierMs = await getAtomicSyncBarrier();
+    final allowMediaSync =
+        (await repo.getSetting('allow_cloud_media_sync')) == '1' ||
+            SubscriptionGuard.lastState.features.allowCloudMediaSync;
+    final token = await _idToken();
+    final auth =
+        token == null ? null : 'auth=${Uri.encodeQueryComponent(token)}';
+
+    for (var start = 0; start < ops.length; start += maxChunkSize) {
+      final chunk = ops.sublist(
+        start,
+        math.min(start + maxChunkSize, ops.length),
+      );
+      final prepared = <({
+        SyncOperation op,
+        Map<String, Object?> rawMap,
+        Map<String, Object?> localSanitizedPayload,
+      })>[];
+
+      for (final op in chunk) {
+        try {
+          final existingRows = await db.query(
+            'operations',
+            columns: ['is_synced', 'synced'],
+            where: 'id = ?',
+            whereArgs: [op.id],
+            limit: 1,
+          );
+          if (existingRows.isNotEmpty) {
+            final isSynced = (existingRows.first['is_synced'] as int?) ?? 0;
+            final synced = (existingRows.first['synced'] as int?) ?? 0;
+            if (isSynced == 1 || synced == 1) {
+              results.add((op: op, error: null));
+              continue;
+            }
+          }
+          if (barrierMs > 0 &&
+              op.serverTimeMs > 0 &&
+              op.serverTimeMs <= barrierMs) {
+            try {
+              await db.update(
+                'operations',
+                {'synced': 1, 'is_synced': 1},
+                where: 'id = ?',
+                whereArgs: [op.id],
+              );
+            } catch (_) {}
+            results.add((op: op, error: null));
+            continue;
+          }
+        } on DatabaseException catch (_) {}
+
+        final cloudPayload = Map<String, Object?>.from(
+          sanitizeOperationPayload(
+            op.payload,
+            entityType: op.entityType,
+            entityId: op.entityId,
+            preserveChatAttachment: false,
+          ),
+        );
+        if (op.entityType == EntityKind.setting &&
+            (op.entityId == 'org.icon.b64' || op.entityId == 'org_icon_b64')) {
+          final rawLogo = '${op.payload['value'] ?? ''}'.trim();
+          if (rawLogo.isNotEmpty) {
+            final compactLogo =
+                await MediaPaths.compactOrgLogoBase64String(rawLogo);
+            if (compactLogo.isNotEmpty) {
+              cloudPayload['value'] = compactLogo;
+            }
+          }
+        }
+        if (!allowMediaSync) {
+          final tb = cloudPayload['thumb_b64'];
+          if (tb is String && tb.trim().isNotEmpty) {
+            cloudPayload.remove('thumb_b64');
+          }
+        } else if (op.entityType == EntityKind.item &&
+            op.opType != OpKind.delete_ &&
+            cloudPayload['image_cleared'] != 1 &&
+            '${cloudPayload['thumb_b64'] ?? ''}'.trim().isEmpty) {
+          final imgPath = '${op.payload['image'] ?? ''}'.trim();
+          if (imgPath.isNotEmpty) {
+            try {
+              final b64 = await MediaPaths.encodeRawItemImageBase64(imgPath);
+              if (b64.isNotEmpty) {
+                cloudPayload['thumb_b64'] = b64;
+              }
+            } catch (_) {}
+          }
+        }
+        final localSanitizedPayload = sanitizeOperationPayload(
+          op.payload,
+          entityType: op.entityType,
+          entityId: op.entityId,
+          preserveChatAttachment: false,
+        );
+        final rawMap = Map<String, Object?>.from(jsonDecode(op.toJson()) as Map)
+          ..['payload'] = jsonEncode(cloudPayload)
+          ..['server_time'] = kServerValueTimestamp
+          ..['server_ts'] = kServerValueTimestamp
+          ..['is_synced'] = 1
+          ..['synced'] = 1;
+        prepared.add((
+          op: op,
+          rawMap: rawMap,
+          localSanitizedPayload: localSanitizedPayload,
+        ));
+      }
+
+      if (prepared.isEmpty) continue;
+      final patchBodyMap = <String, Object?>{
+        for (final p in prepared) p.op.id: p.rawMap,
+      };
+      final body = jsonEncode(patchBodyMap);
+      final uri = Uri.parse('$_root/operations.json');
+      final targetUri = auth == null ? uri : uri.replace(query: auth);
+      final patchTimeout = Duration(seconds: body.length > 200000 ? 45 : 20);
+      var batchOk = false;
+      String? respBody;
+      try {
+        var res = await http
+            .patch(targetUri, body: body, headers: _authHeaders)
+            .timeout(patchTimeout);
+        if ((res.statusCode == 401 || res.statusCode == 403) && token != null) {
+          final fresh = await FirebaseAuthRest.forceRefreshToken();
+          if (fresh != null && fresh != token) {
+            res = await http
+                .patch(
+                  uri.replace(query: 'auth=${Uri.encodeComponent(fresh)}'),
+                  body: body,
+                  headers: _authHeaders,
+                )
+                .timeout(patchTimeout);
+          }
+        }
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          batchOk = true;
+          respBody = res.body;
+        }
+      } catch (_) {
+        batchOk = false;
+      }
+
+      if (!batchOk) {
+        // تراجع آمن: عملية معيبة واحدة لا يجوز أن توقف بقية العمليات المحاسبية السليمة.
+        for (final p in prepared) {
+          try {
+            await push(p.op);
+            results.add((op: p.op, error: null));
+          } catch (e) {
+            results.add((op: p.op, error: e));
+          }
+        }
+        continue;
+      }
+
+      Map<String, dynamic>? decodedResp;
+      try {
+        final d = jsonDecode(respBody ?? '{}');
+        if (d is Map) decodedResp = Map<String, dynamic>.from(d);
+      } catch (_) {}
+
+      final nowMsFallback = DateTime.now().millisecondsSinceEpoch;
+      final tombPatch = <String, Object?>{};
+      for (final p in prepared) {
+        String resolvedServerTime = '$nowMsFallback';
+        final child = decodedResp?[p.op.id];
+        if (child is Map) {
+          final st = child['server_time'] ?? child['server_ts'];
+          if (st is int && st > 0) {
+            resolvedServerTime = '$st';
+          } else if (st is num && st > 0) {
+            resolvedServerTime = '${st.toInt()}';
+          }
+        }
+        try {
+          await db.update(
+            'operations',
+            {
+              'server_time': resolvedServerTime,
+              'synced': 1,
+              'is_synced': 1,
+              'payload': jsonEncode(p.localSanitizedPayload),
+            },
+            where: 'id = ?',
+            whereArgs: [p.op.id],
+          );
+        } on DatabaseException catch (_) {
+          await db.update(
+            'operations',
+            {
+              'server_time': resolvedServerTime,
+              'synced': 1,
+              'payload': jsonEncode(p.localSanitizedPayload),
+            },
+            where: 'id = ?',
+            whereArgs: [p.op.id],
+          );
+        }
+        final resolvedSyncMs =
+            int.tryParse(resolvedServerTime) ?? nowMsFallback;
+        final resolvedSyncIso =
+            DateTime.fromMillisecondsSinceEpoch(resolvedSyncMs)
+                .toIso8601String();
+        await db.update(
+          'devices',
+          {
+            'last_sync_at': resolvedSyncIso,
+            'last_seen_at': resolvedSyncIso,
+          },
+          where: 'id = ?',
+          whereArgs: [p.op.deviceId],
+        );
+        if (p.op.entityType == EntityKind.item &&
+            p.op.opType == OpKind.delete_) {
+          tombPatch[p.op.entityId] = {
+            'id': p.op.entityId,
+            'is_deleted': 1,
+            'deleted_at': p.op.deviceTime.isNotEmpty
+                ? p.op.deviceTime
+                : DateTime.now().toIso8601String(),
+            'server_time': kServerValueTimestamp,
+            'server_ts': kServerValueTimestamp,
+          };
+        }
+        results.add((op: p.op, error: null));
+      }
+
+      if (tombPatch.isNotEmpty) {
+        try {
+          final tombUri = Uri.parse('$_root/deleted_items.json');
+          final targetTombUri =
+              auth == null ? tombUri : tombUri.replace(query: auth);
+          await http
+              .patch(
+                targetTombUri,
+                body: jsonEncode(tombPatch),
+                headers: _authHeaders,
+              )
+              .timeout(const Duration(seconds: 6));
+        } catch (_) {}
+      }
+    }
+    return results;
+  }
+
   // ==================== المصافحة النشطة للسجل (دفعة 53) ====================
   // الجهاز يتحقق بنفسه من عضويته في /roster/$deviceId — الطرد يُكتشف حتى
   // لو حُذفت عقدته نهائياً (وليس فقط عند وسمها revoked/expelled).
@@ -1287,12 +1553,14 @@ class CloudFirebaseTransport implements SyncTransport {
 
   HttpClient? _sseClient;
   bool _listening = false;
+  bool _sseConnected = false;
   int _sseRetrySeconds = 2;
 
   /// يُستدعى عند وصول إشعار بتغيير في السحابة — يشغّل pull فوراً.
   void Function()? onCloudChanged;
 
   bool get isListening => _listening;
+  bool get isSseHealthy => _listening && _sseConnected;
 
   /// يفتح قناة SSE على مسار العمليات مع حصر الاستعلام بالمؤشر الزمني `last_synced_cursor`
   /// `.orderByChild('server_time').startAfter(last_synced_cursor)`.
@@ -1391,6 +1659,7 @@ class CloudFirebaseTransport implements SyncTransport {
         if (resp.statusCode < 200 || resp.statusCode >= 300) {
           throw StateError('sse-http-${resp.statusCode}');
         }
+        _sseConnected = true;
         _sseRetrySeconds = 2; // الاتصال نجح — صفّر التراجع.
         DesktopNet.clearError(); // الشبكة سليمة — امسح أي خطأ معروض.
         String? eventName;
@@ -1431,6 +1700,7 @@ class CloudFirebaseTransport implements SyncTransport {
         // ليُعرض في واجهة المزامنة بدل الفشل الصامت.
         DesktopNet.recordError(e);
       } finally {
+        _sseConnected = false;
         try {
           _sseClient?.close(force: true);
         } catch (_) {}
