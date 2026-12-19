@@ -153,7 +153,8 @@ void main() {
 
       expect(await repo.items(), hasLength(1));
 
-      // محاكاة وصول opType = delete_ من السحابة
+      // محاكاة وصول opType = delete_ أحدث من الإنشاء المحلي من السحابة
+      final delIso = DateTime.now().add(const Duration(seconds: 1)).toIso8601String();
       final delOp = SyncOperation(
         id: 'op-cloud-delete',
         deviceId: 'DEV-REMOTE-OWNER',
@@ -168,10 +169,10 @@ void main() {
           'id': itemId,
           'name': 'صنف سيحذف سحابياً',
           'is_deleted': 1,
-          'deleted_at': now.toIso8601String(),
+          'deleted_at': delIso,
         },
-        deviceTime: now.toIso8601String(),
-        timestamp: now.toIso8601String(),
+        deviceTime: delIso,
+        timestamp: delIso,
       );
 
       await db.transaction((txn) async {

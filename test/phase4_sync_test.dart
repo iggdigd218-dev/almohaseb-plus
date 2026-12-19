@@ -170,7 +170,8 @@ void main() {
 
       expect(await repo.items(), hasLength(1));
 
-      // حذف الصنف سحابياً
+      // حذف الصنف سحابياً بطابع زمني أحدث من عملية الإنشاء المحلية
+      final delIso = DateTime.now().add(const Duration(seconds: 1)).toIso8601String();
       final deleteOp = SyncOperation(
         id: 'op-cloud-del-rice',
         deviceId: 'DEV-CLOUD-HOST',
@@ -185,10 +186,10 @@ void main() {
           'id': itemId,
           'name': 'أرز بسمتي فاخر',
           'is_deleted': 1,
-          'deleted_at': nowIso,
+          'deleted_at': delIso,
         },
-        deviceTime: nowIso,
-        timestamp: nowIso,
+        deviceTime: delIso,
+        timestamp: delIso,
       );
 
       await db.transaction((txn) async {
