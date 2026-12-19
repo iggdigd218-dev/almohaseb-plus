@@ -718,10 +718,25 @@ class BackupEngine {
       }
 
       if (!vacuumSucceeded) {
-        // احتياط آمن إذا كان محرك SQLite على نظام قديم لا يدعم VACUUM INTO
+        // [BKP-M1] احتياط آمن إذا فشل VACUUM INTO مع التحقق الصارم من اكتمال wal_checkpoint
+        final List<Map<String, Object?>> cpRows;
         try {
-          await db.rawQuery('PRAGMA wal_checkpoint(FULL)');
-        } catch (_) {}
+          cpRows = await db.rawQuery('PRAGMA wal_checkpoint(FULL)');
+        } catch (e) {
+          throw BackupRestoreException(
+            'تعذّر تفريغ ملف WAL المؤقت قبل النسخ الاحتياطي: $e',
+          );
+        }
+        if (cpRows.isNotEmpty) {
+          final busy = (cpRows.first['busy'] as num?)?.toInt() ??
+              (cpRows.first.values.first as num?)?.toInt() ??
+              0;
+          if (busy != 0) {
+            throw const BackupRestoreException(
+              'تعذّر تفريغ ملف WAL المؤقت لأن قاعدة البيانات مشغولة بقارئ نشط. أعد المحاولة بعد ثوانٍ.',
+            );
+          }
+        }
         final srcPath = db.path;
         if (srcPath.isNotEmpty &&
             srcPath != ':memory:' &&
@@ -1485,10 +1500,12 @@ class BackupEngine {
       engine?.stop();
     } catch (_) {}
 
+    var beganFileReplace = false;
     try {
       int restoredCount = 0;
       if (inspection.extractedDbFile != null) {
         final dbFile = inspection.extractedDbFile!;
+        beganFileReplace = true;
         final reopenedDb = await repo.replaceDatabaseFile(
           dbFile,
           workspaceId: inspection.manifest.workspaceId,
@@ -1521,18 +1538,45 @@ class BackupEngine {
         await repo.ensureOrgLogoFileMaterialized();
       } catch (_) {}
 
-      if (wasEngineStarted && engine != null) {
-        try {
-          await engine.start();
-        } catch (_) {}
-      }
-
       return BackupRestoreResult(
         manifest: inspection.manifest,
         safetySnapshotFile: safetySnapshot,
         restoredRecordsCount: restoredCount,
       );
+    } catch (e) {
+      // [BKP-H1] محاولة تراجع تلقائي آمن إلى لقطة الأمان فقط إذا فشل الاستبدال بعد تجاوز الفحص
+      if (beganFileReplace &&
+          e is! BackupImportException &&
+          await safetySnapshot.exists()) {
+        BackupInspectionResult? rollbackInspection;
+        try {
+          rollbackInspection = await inspectBackupFile(
+            repo,
+            safetySnapshot,
+            enforceSyncGuard: false,
+            allowCrossWorkspace: true,
+          );
+          final safeDbFile = rollbackInspection.extractedDbFile;
+          if (safeDbFile != null && await safeDbFile.exists()) {
+            await repo.replaceDatabaseFile(
+              safeDbFile,
+              workspaceId: rollbackInspection.manifest.workspaceId,
+            );
+          }
+        } catch (_) {
+          // نُبقي الخطأ الأصلي هو الظاهر للمستخدم مع توفر ملف safetySnapshot
+        } finally {
+          await rollbackInspection?.dispose();
+        }
+      }
+      rethrow;
     } finally {
+      // [BKP-H1] إعادة تشغيل محرك المزامنة دائماً إن كان يعمل قبل محاولة الاستعادة
+      if (wasEngineStarted && engine != null) {
+        try {
+          await engine.start();
+        } catch (_) {}
+      }
       await inspection.dispose();
     }
   }

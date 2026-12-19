@@ -5203,9 +5203,10 @@ class Repo {
 
   Future<int> _decimalsOf(String code) async {
     final cache = _decimalsCache ??= <String, int>{
-      for (final c in await currencies()) c.code: c.decimal,
+      for (final c in await currencies())
+        c.code.trim().toUpperCase(): c.decimal,
     };
-    return cache[code] ?? 2;
+    return cache[code.trim().toUpperCase()] ?? 2;
   }
 
   Future<void> saveCurrency(CurrencyDef c, {double rate = 1}) async {

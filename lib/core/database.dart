@@ -2959,6 +2959,37 @@ class AppDatabase {
       'idx_ops_type_op_entity',
       'CREATE INDEX IF NOT EXISTS idx_ops_type_op_entity ON operations(entity_type, op_type, entity_id)',
     );
+    // [PRF-C1] فهارس الأداء الحرجة لمنع Full Table Scan عند 10,000+ عملية وصنف
+    await _tryCreateIndex(
+      db,
+      'idx_cashbox_moves_tx',
+      'CREATE INDEX IF NOT EXISTS idx_cashbox_moves_tx ON cashbox_moves(tx_id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_cashbox_moves_voucher',
+      'CREATE INDEX IF NOT EXISTS idx_cashbox_moves_voucher ON cashbox_moves(voucher_id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_tx_items_item',
+      'CREATE INDEX IF NOT EXISTS idx_tx_items_item ON transaction_items(item_id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_stock_moves_wh_date',
+      'CREATE INDEX IF NOT EXISTS idx_stock_moves_wh_date ON stock_moves(warehouse_id, date)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_stock_moves_acc',
+      'CREATE INDEX IF NOT EXISTS idx_stock_moves_acc ON stock_moves(account_id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_tx_ws_del_date',
+      'CREATE INDEX IF NOT EXISTS idx_tx_ws_del_date ON transactions(workspace_id, deleted_at, date)',
+    );
 
     // Seed idempotent defaults (Main Cashbox, Expense Categories, Main Warehouse + Stock Backfill)
     final now = DateTime.now().toIso8601String();

@@ -153,16 +153,34 @@ Future<({String table, String id})?> findMissingForeignParent(
 }) async {
   for (final entry in row.entries) {
     if (entry.key == 'section_id') continue;
+    // [SYN-H2] استكمال خريطة الآباء لحقول ERP الاختيارية والمرجعية
     final parent = switch ((table, entry.key)) {
-      ('cashbox_moves', 'cashbox_id') => 'cashboxes',
-      ('warehouse_stocks', 'warehouse_id') => 'warehouses',
+      ('cashbox_moves', 'cashbox_id') ||
+      ('transactions', 'cashbox_id') ||
+      ('vouchers', 'cashbox_id') ||
+      ('employee_ledger', 'cashbox_id') ||
+      ('work_shifts', 'cashbox_id') =>
+        'cashboxes',
+      ('warehouse_stocks', 'warehouse_id') ||
+      ('transactions', 'warehouse_id') ||
+      ('stock_moves', 'warehouse_id') =>
+        'warehouses',
+      ('cashbox_moves', 'voucher_id') => 'vouchers',
+      ('transactions', 'expense_category_id') ||
+      ('cashbox_moves', 'expense_category_id') =>
+        'expense_categories',
       _ => kForeignParentTable[entry.key],
     };
     final id = entry.value;
     if (parent == null || parent == table || id == null) continue;
     if (id is String && id.trim().isEmpty) continue;
-    if (id is num && id == 0 && entry.key == 'category_id') {
-      row['category_id'] = null;
+    final isNullableOptionalFk = entry.key == 'category_id' ||
+        entry.key == 'voucher_id' ||
+        entry.key == 'expense_category_id' ||
+        (entry.key == 'cashbox_id' && table != 'cashbox_moves') ||
+        (entry.key == 'warehouse_id' && table != 'warehouse_stocks');
+    if (id is num && id == 0 && isNullableOptionalFk) {
+      row[entry.key] = null;
       continue;
     }
     try {
