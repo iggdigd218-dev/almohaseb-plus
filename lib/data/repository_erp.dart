@@ -52,12 +52,20 @@ extension RepoErpExtension on Repo {
     if (fromCode.isEmpty || toCode.isEmpty || fromCode == toCode) {
       return amount;
     }
-    final rFrom = (explicitRate.isFinite && explicitRate > 0 && explicitRate != 1.0)
-        ? explicitRate
-        : (rates[fromCode] ?? 1.0);
-    final rTo = rates[toCode] ?? 1.0;
-    if (rFrom <= 0 || rTo <= 0) return amount;
-    return (amount * rFrom) / rTo;
+    // [FX-C1] سعر الصرف المُدخَل صراحةً في التحويل بين صندوقين هو معامل زوج مباشر (pairRate)
+    // مثال: 100 USD × 3.75 = 375 SAR (ولا يُقسم على rates['SAR']).
+    if (explicitRate.isFinite && explicitRate > 0 && explicitRate != 1.0) {
+      return CurrencyMath.convertWithPairRate(
+        amount,
+        pairRate: explicitRate,
+      );
+    }
+    return CurrencyMath.convertWithBaseRate(
+      amount,
+      fromCurrency: fromCode,
+      toCurrency: toCode,
+      baseRates: rates,
+    );
   }
 
   // ==================== 1) الصناديق والخزائن والمصروفات ====================
@@ -66,8 +74,10 @@ extension RepoErpExtension on Repo {
   Future<int?> _resolveDefaultCashboxIdInTxn(
     DatabaseExecutor txn, {
     required String currency,
+    String? payChannel,
   }) async {
     final cleanCur = currency.trim().toUpperCase();
+    final cleanChannel = (payChannel ?? '').trim().toLowerCase();
     final dev = (_deviceId ?? '').trim();
     final rows = await txn.query(
       'cashboxes',
@@ -77,6 +87,37 @@ extension RepoErpExtension on Repo {
       orderBy: 'is_main DESC, id ASC',
     );
     if (rows.isEmpty) return null;
+
+    // 0. إذا كانت العملية عبر قناة دفع إلكترونية، نتحقق أولاً من الصندوق المربوط بها صراحةً
+    if (cleanChannel.isNotEmpty) {
+      try {
+        final st = await txn.query(
+          'settings',
+          columns: const <String>['value'],
+          where: 'key = ?',
+          whereArgs: ['cashbox.channel.$cleanChannel'],
+          limit: 1,
+        );
+        if (st.isNotEmpty) {
+          final mappedId = int.tryParse('${st.first['value'] ?? ''}'.trim());
+          if (mappedId != null && mappedId > 0) {
+            for (final r in rows) {
+              if ((r['id'] as num?)?.toInt() == mappedId) {
+                return mappedId;
+              }
+            }
+          }
+        }
+      } catch (_) {}
+      // تفضيل صندوق بنكي/محفظة إلكترونية بنفس العملة عند عدم وجود ربط مخصص
+      for (final r in rows) {
+        final kindStr = '${r['kind'] ?? ''}'.trim().toLowerCase();
+        final curStr = '${r['currency'] ?? ''}'.trim().toUpperCase();
+        if ((kindStr == 'bank' || kindStr == 'wallet') && curStr == cleanCur) {
+          return (r['id'] as num?)?.toInt();
+        }
+      }
+    }
 
     // 1. صندوق/درج مخصص لهذا الجهاز بنفس العملة
     if (dev.isNotEmpty) {
@@ -109,6 +150,25 @@ extension RepoErpExtension on Repo {
       }
     }
     return (rows.first['id'] as num?)?.toInt();
+  }
+
+  /// استرجاع معرّف الصندوق/الحساب البنكي المربوط بقناة دفع إلكترونية.
+  Future<int?> paymentChannelCashboxId(String channel) async {
+    final clean = channel.trim().toLowerCase();
+    if (clean.isEmpty) return null;
+    final raw = (await getSetting('cashbox.channel.$clean')) ?? '';
+    final parsed = int.tryParse(raw.trim());
+    return (parsed != null && parsed > 0) ? parsed : null;
+  }
+
+  /// ربط قناة دفع إلكترونية بصندوق أو حساب بنكي معيّن (أو مسح الربط عند تمرير null).
+  Future<void> setPaymentChannelCashboxId(String channel, int? cashboxId) async {
+    final clean = channel.trim().toLowerCase();
+    if (clean.isEmpty) return;
+    await setSetting(
+      'cashbox.channel.$clean',
+      (cashboxId != null && cashboxId > 0) ? '$cashboxId' : '',
+    );
   }
 
   Future<bool> _allowNegativeCashbox(DatabaseExecutor ex) async {
@@ -169,6 +229,7 @@ extension RepoErpExtension on Repo {
     required DateTime date,
     String description = '',
     String refKind = 'tx',
+    String? payChannel,
     int? actorUserId,
   }) async {
     final g = opGroup(type);
@@ -176,7 +237,14 @@ extension RepoErpExtension on Repo {
     final now = DateTime.now().toIso8601String();
 
     if (!isCashFlow) {
-      await _deleteCashboxMovesForTxInTxn(txn, rec, txId);
+      await _deleteCashboxMovesForTxInTxn(txn, rec, txId, actorUserId: actorUserId);
+      // [H3] تصفير cashbox_id في transactions عند تحول العملية إلى آجلة/غير نقدية
+      await txn.update(
+        'transactions',
+        {'cashbox_id': null},
+        where: 'id = ?',
+        whereArgs: [txId],
+      );
       return null;
     }
 
@@ -192,8 +260,17 @@ extension RepoErpExtension on Repo {
     } else {
       targetCbId = null;
     }
-    targetCbId ??= await _resolveDefaultCashboxIdInTxn(txn, currency: currency);
-    if (targetCbId == null || targetCbId <= 0) return null;
+    targetCbId ??= await _resolveDefaultCashboxIdInTxn(
+      txn,
+      currency: currency,
+      payChannel: payChannel,
+    );
+    if (targetCbId == null || targetCbId <= 0) {
+      debugPrint(
+        'cashbox sync skipped for tx#$txId ($currency): no active cashbox found.',
+      );
+      return null;
+    }
 
     final cbRows = await txn.query(
       'cashboxes',
@@ -211,7 +288,12 @@ extension RepoErpExtension on Repo {
       explicitRate: rate,
       rates: rates,
     );
-    if (!moveAmount.isFinite || moveAmount <= 0) return targetCbId;
+    if (!moveAmount.isFinite || moveAmount <= 0) {
+      debugPrint(
+        'cashbox sync skipped for tx#$txId ($currency -> $cbCur): invalid converted amount $moveAmount.',
+      );
+      return targetCbId;
+    }
 
     final direction = g == 'inflow' ? 'in' : 'out';
     final existingMoves = await txn.query(
@@ -693,40 +775,57 @@ extension RepoErpExtension on Repo {
     final fromCb = Cashbox.fromMap(fromRows.first);
     final toCb = Cashbox.fromMap(toRows.first);
     final rates = await _loadCurrencyRatesInEx(db);
-    final destAmount = _convertMoneyWithRates(
-      amount,
+    final fromDec = await _decimalsOf(fromCb.currency);
+    final toDec = await _decimalsOf(toCb.currency);
+    final sourceAmount = Fmt.roundMoney(amount, fromDec);
+    if (!sourceAmount.isFinite || sourceAmount <= 0) {
+      throw StateError('أدخل مبلغاً صحيحاً أكبر من صفر بعد التقريب لعملة الصندوق المصدر.');
+    }
+    final rawDestAmount = _convertMoneyWithRates(
+      sourceAmount,
       fromCurrency: fromCb.currency,
       toCurrency: toCb.currency,
       explicitRate: rate,
       rates: rates,
     );
+    // [FX-M2] تقريب المبلغ المحوّل وفق منازل عملة الصندوق الوجهة وإعادة التحقق أنه > 0
+    final destAmount = Fmt.roundMoney(rawDestAmount, toDec);
     if (!destAmount.isFinite || destAmount <= 0) {
-      throw StateError('سعر الصرف غير صالح للتحويل بين الصندوقين.');
+      throw StateError('سعر الصرف أو المبلغ غير كافٍ بعد التقريب لعملة الصندوق الوجهة.');
     }
     final dt = date ?? DateTime.now();
     final dt2 = dt.add(const Duration(milliseconds: 1));
     final nowIso = DateTime.now().toIso8601String();
     final refSuffix = notes.trim().isEmpty ? '' : ' — ${notes.trim()}';
 
+    // منع deadlock: استعلام المشغّل النشط يتم قبل فتح معاملة SQLite حتى لا يُستعلم عن _db داخل txn.
+    final activeOp = await activeShiftOperatorUser();
     await db.transaction((txn) async {
       if (!allowNegative && !await _allowNegativeCashbox(txn)) {
         final curBal = await _cashboxCurrentBalanceInTxn(txn, fromCashboxId);
-        if (Fmt.moneyGt(amount, curBal)) {
+        if (Fmt.moneyGt(sourceAmount, curBal)) {
           throw StateError(
-            'رصيد الصندوق «${fromCb.name}» غير كافٍ للتحويل (المتاح: ${Fmt.money(curBal)} ${fromCb.currency}).',
+            'رصيد الصندوق «${fromCb.name}» غير كافٍ للتحويل (المتاح: ${Fmt.money(curBal, fromDec)} ${fromCb.currency}).',
           );
         }
       }
       final actorId = await _effectiveActorUserId(executor: txn);
       final rec = await newRecorder(txn);
+      final transferShiftId = await ShiftService.ensureOpenShiftIdInTxn(
+        txn,
+        workspaceId: requireWorkspaceId,
+        deviceId: _deviceId ?? '',
+        user: activeOp,
+      );
       final outId = newGlobalId();
       final outRow = <String, Object?>{
         'id': outId,
         'workspace_id': requireWorkspaceId,
         'cashbox_id': fromCashboxId,
         'direction': 'out',
-        'amount': amount,
+        'amount': sourceAmount,
         'currency': fromCb.currency,
+        'shift_id': transferShiftId,
         'ref_kind': 'cashbox_transfer',
         'description': 'تحويل إلى ${toCb.name}$refSuffix',
         'device_id': _deviceId ?? '',
@@ -753,6 +852,7 @@ extension RepoErpExtension on Repo {
         'direction': 'in',
         'amount': destAmount,
         'currency': toCb.currency,
+        'shift_id': transferShiftId,
         'ref_kind': 'cashbox_transfer',
         'description': 'تحويل وارد من ${fromCb.name}$refSuffix',
         'device_id': _deviceId ?? '',
@@ -1023,6 +1123,38 @@ extension RepoErpExtension on Repo {
     return whId;
   }
 
+  /// [H4] يُرجع المخزن الرئيسي للمنشأة (is_default = 1) بشكل موحّد عبر كل الأجهزة
+  /// بغض النظر عن تفضيل الجهاز المحلي `warehouse.defaultId`.
+  Future<int?> _resolveCanonicalMainWarehouseIdInTxn(
+    DatabaseExecutor txn,
+  ) async {
+    final primRows = await txn.query(
+      'warehouses',
+      columns: ['id'],
+      where:
+          "workspace_id = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(is_default, 0) = 1",
+      whereArgs: [requireWorkspaceId],
+      orderBy: 'id ASC',
+      limit: 1,
+    );
+    if (primRows.isNotEmpty) {
+      return (primRows.first['id'] as num?)?.toInt();
+    }
+    // احتياط: أقدم مخزن نشط غير محذوف في المنشأة (وليس تفضيل الجهاز المحلي)
+    final anyRows = await txn.query(
+      'warehouses',
+      columns: ['id'],
+      where: "workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [requireWorkspaceId],
+      orderBy: 'is_default DESC, id ASC',
+      limit: 1,
+    );
+    if (anyRows.isNotEmpty) {
+      return (anyRows.first['id'] as num?)?.toInt();
+    }
+    return _resolveDefaultWarehouseIdInTxn(txn);
+  }
+
   /// يُحدّث رصيد الصنف في مخزن محدد ويعيد احتساب الرصيد الإجمالي في `items.quantity`.
   Future<double> _adjustWarehouseStockInTxn(
     Transaction txn,
@@ -1056,7 +1188,8 @@ extension RepoErpExtension on Repo {
         final curTotal = ((itemRows.first['quantity'] as num?) ?? 0).toDouble();
         final curMin =
             ((itemRows.first['min_quantity'] as num?) ?? 0).toDouble();
-        final mainWhId = await _resolveDefaultWarehouseIdInTxn(txn);
+        // ترحيل الرصيد الافتتاحي حصراً للمخزن الرئيسي للمنشأة (is_default = 1) وليس لمخزن الجهاز المفضل
+        final mainWhId = await _resolveCanonicalMainWarehouseIdInTxn(txn);
         if (mainWhId != null) {
           final seedId = newGlobalId();
           final seedRow = <String, Object?>{
@@ -1104,6 +1237,7 @@ extension RepoErpExtension on Repo {
 
     late final int wsRowId;
     late final Map<String, Object?> wsRow;
+    final bool isNewWsRow = whRows.isEmpty;
     if (whRows.isNotEmpty) {
       wsRowId = (whRows.first['id'] as num).toInt();
       wsRow = {
@@ -1134,7 +1268,7 @@ extension RepoErpExtension on Repo {
       await rec.record(
         entityType: EntityKind.warehouseStock,
         entityId: '$wsRowId',
-        opType: OpKind.update,
+        opType: isNewWsRow ? OpKind.create : OpKind.update,
         payload: wsRow,
       );
     }
@@ -1145,7 +1279,7 @@ extension RepoErpExtension on Repo {
       FROM warehouse_stocks ws
       INNER JOIN warehouses w ON w.id = ws.warehouse_id
       WHERE ws.item_id = ?
-        AND COALESCE(w.deleted_at,'') = ''
+        AND COALESCE(TRIM(w.deleted_at),'') = ''
       ''',
       [itemId],
     );
@@ -1393,7 +1527,11 @@ extension RepoErpExtension on Repo {
     if (items.isEmpty) {
       throw StateError('أضف صنفاً واحداً على الأقل للتحويل.');
     }
+    final seenItemIds = <int>{};
     for (final line in items) {
+      if (!seenItemIds.add(line.itemId)) {
+        throw StateError('لا يمكن تكرار نفس الصنف («${line.itemName}») في أكثر من سطر بالسند.');
+      }
       if (!line.qty.isFinite || line.qty <= 0) {
         throw StateError('الكمية المحولة لكل صنف يجب أن تكون أكبر من صفر.');
       }
@@ -1407,7 +1545,6 @@ extension RepoErpExtension on Repo {
     await db.transaction((txn) async {
       final actorId = await _effectiveActorUserId(executor: txn);
       final rec = await newRecorder(txn);
-      final allowNeg = await _allowNegativeStock(txn);
       final number = await _nextSequence(
         txn,
         'counter_wh_transfer',
@@ -1467,6 +1604,7 @@ extension RepoErpExtension on Repo {
                 ? line.unitFactor
                 : 1.0);
 
+        // حظر التحويل بالسالب من المخزن المصدر مطلقاً بغض النظر عن إعداد السالب أو نشاط المنشأة
         await _adjustWarehouseStockInTxn(
           txn,
           rec,
@@ -1475,7 +1613,7 @@ extension RepoErpExtension on Repo {
           itemName: itemName,
           unit: itemUnit,
           delta: -baseQty,
-          allowNegative: allowNeg,
+          allowNegative: false,
         );
         final totalAfter = await _adjustWarehouseStockInTxn(
           txn,
@@ -1485,7 +1623,7 @@ extension RepoErpExtension on Repo {
           itemName: itemName,
           unit: itemUnit,
           delta: baseQty,
-          allowNegative: allowNeg,
+          allowNegative: true,
         );
         await txn.update(
           'items',
@@ -1522,6 +1660,209 @@ extension RepoErpExtension on Repo {
       );
     });
     return transferId;
+  }
+
+  /// إرجاع / عكس سند تحويل مخزني معتمد بإنشاء سند عكسي وتوثيق أثر التدقيق.
+  Future<int> reverseWarehouseTransfer(
+    int transferId, {
+    String reason = '',
+  }) async {
+    _ensureNotVisitMode();
+    await _ensureCan('edit_tx');
+    final db = await _db;
+    final nowDt = DateTime.now();
+    final nowIso = nowDt.toIso8601String();
+    late final int reversalId;
+
+    await db.transaction((txn) async {
+      final actorId = await _effectiveActorUserId(executor: txn);
+      final rec = await newRecorder(txn);
+
+      final trRows = await txn.query(
+        'warehouse_transfers',
+        where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+        whereArgs: [transferId, requireWorkspaceId],
+        limit: 1,
+      );
+      if (trRows.isEmpty) {
+        throw StateError('سند التحويل غير موجود أو محذوف.');
+      }
+      final orig = trRows.first;
+      final origStatus = '${orig['status'] ?? ''}'.trim();
+      if (origStatus == 'reversed') {
+        throw StateError('هذا السند معكوس مسبقاً ولا يمكن عكسه مرة أخرى.');
+      }
+
+      final fromWhId = (orig['from_warehouse_id'] as num).toInt();
+      final toWhId = (orig['to_warehouse_id'] as num).toInt();
+      final origNumber = '${orig['number'] ?? '#$transferId'}'.trim();
+
+      final toWhRows = await txn.query('warehouses',
+          where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+          whereArgs: [toWhId, requireWorkspaceId],
+          limit: 1);
+      final toName = toWhRows.isNotEmpty ? '${toWhRows.first['name'] ?? ''}'.trim() : '#$toWhId';
+
+      final itemsRows = await txn.query(
+        'warehouse_transfer_items',
+        where: 'transfer_id = ?',
+        whereArgs: [transferId],
+      );
+      if (itemsRows.isEmpty) {
+        throw StateError('لا توجد أصناف مسجلة في هذا السند لعكسها.');
+      }
+
+      // 1. التحقق من توفر الكميات في مخزن الوجهة الأصلي (toWhId) قبل الإرجاع
+      for (final r in itemsRows) {
+        final itemId = (r['item_id'] as num).toInt();
+        final itemName = '${r['item_name'] ?? ''}'.trim();
+        final qty = ((r['qty'] as num?) ?? 0).toDouble();
+        final factor = ((r['unit_factor'] as num?) ?? 1.0).toDouble();
+        final baseQty = qty * (factor > 0 ? factor : 1.0);
+
+        final toStockRows = await txn.query(
+          'warehouse_stocks',
+          where: 'warehouse_id = ? AND item_id = ?',
+          whereArgs: [toWhId, itemId],
+          limit: 1,
+        );
+        final currentToQty = toStockRows.isNotEmpty
+            ? (((toStockRows.first['quantity'] as num?) ?? 0).toDouble())
+            : 0.0;
+        if (Fmt.moneyGt(baseQty, currentToQty)) {
+          throw StateError(
+            'تعذّر إرجاع التحويل: الكمية المتاحة من «$itemName» في مخزن الوجهة ($toName) '
+            'هي ${Fmt.qty(currentToQty)} وهي أقل من الكمية المطلوب إرجاعها (${Fmt.qty(baseQty)}).',
+          );
+        }
+      }
+
+      // 2. إنشاء سند التحويل العكسي (من toWhId إلى fromWhId)
+      final number = await _nextSequence(
+        txn,
+        'counter_wh_transfer',
+        table: 'warehouse_transfers',
+      );
+      reversalId = newGlobalId();
+      final revNotes = 'عكس سند تحويل $origNumber${reason.trim().isNotEmpty ? ' — ${reason.trim()}' : ''}'.trim();
+      final revMap = <String, Object?>{
+        'id': reversalId,
+        'workspace_id': requireWorkspaceId,
+        'number': number.startsWith('TX-')
+            ? number.replaceFirst('TX-', 'WT-')
+            : 'WT-$number',
+        'from_warehouse_id': toWhId,
+        'to_warehouse_id': fromWhId,
+        'status': 'completed',
+        'notes': revNotes,
+        'created_by_user_id': actorId,
+        'device_id': _deviceId ?? '',
+        'date': nowDt.toIso8601String(),
+        'deleted_at': '',
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      };
+      await txn.insert('warehouse_transfers', revMap);
+
+      final savedRevLines = <Map<String, Object?>>[];
+      for (final r in itemsRows) {
+        final itemId = (r['item_id'] as num).toInt();
+        final itemName = '${r['item_name'] ?? ''}'.trim();
+        final unit = '${r['unit'] ?? ''}'.trim();
+        final qty = ((r['qty'] as num?) ?? 0).toDouble();
+        final factor = ((r['unit_factor'] as num?) ?? 1.0).toDouble();
+        final baseQty = qty * (factor > 0 ? factor : 1.0);
+
+        // خصم من مخزن الوجهة السابق (بدون سالب)
+        await _adjustWarehouseStockInTxn(
+          txn,
+          rec,
+          warehouseId: toWhId,
+          itemId: itemId,
+          itemName: itemName,
+          unit: unit,
+          delta: -baseQty,
+          allowNegative: false,
+        );
+
+        // إضافة لمخزن المصدر السابق
+        final totalAfter = await _adjustWarehouseStockInTxn(
+          txn,
+          rec,
+          warehouseId: fromWhId,
+          itemId: itemId,
+          itemName: itemName,
+          unit: unit,
+          delta: baseQty,
+          allowNegative: true,
+        );
+
+        await txn.update(
+          'items',
+          {'quantity': totalAfter, 'updated_at': nowIso},
+          where: 'id = ?',
+          whereArgs: [itemId],
+        );
+
+        final revLineId = newGlobalId();
+        final revLm = <String, Object?>{
+          'id': revLineId,
+          'transfer_id': reversalId,
+          'item_id': itemId,
+          'item_name': itemName,
+          'qty': qty,
+          'unit': unit,
+          'unit_factor': factor,
+        };
+        await txn.insert('warehouse_transfer_items', revLm);
+        savedRevLines.add(revLm);
+      }
+
+      // 3. تعليم السند الأصلي بحالة 'reversed' وتوثيق السند العكسي
+      final updatedOrigNotes = [
+        if ('${orig['notes'] ?? ''}'.trim().isNotEmpty) '${orig['notes']}'.trim(),
+        '[REVERSED_BY:${revMap['number']}]',
+      ].join('\n');
+
+      await txn.update(
+        'warehouse_transfers',
+        {
+          'status': 'reversed',
+          'notes': updatedOrigNotes,
+          'updated_at': nowIso,
+        },
+        where: 'id = ?',
+        whereArgs: [transferId],
+      );
+
+      // 4. تسجيل عمليات المزامنة
+      await rec.record(
+        entityType: EntityKind.warehouseTransfer,
+        entityId: '$transferId',
+        opType: OpKind.update,
+        payload: {
+          ...orig,
+          'status': 'reversed',
+          'notes': updatedOrigNotes,
+          'updated_at': nowIso,
+        },
+      );
+      await rec.record(
+        entityType: EntityKind.warehouseTransfer,
+        entityId: '$reversalId',
+        opType: OpKind.create,
+        payload: {...revMap, 'items': savedRevLines, '__stock_synced': 1},
+      );
+
+      // 5. تسجيل النشاط
+      await logActivityTx(
+        txn,
+        'عكس سند التحويل المخزني $origNumber وإنشاء سند عكسي ${revMap['number']}',
+        'warehouse_transfer',
+        '$reversalId',
+      );
+    });
+    return reversalId;
   }
 
   // ==================== 3) الموظفون والرواتب والسلف ====================

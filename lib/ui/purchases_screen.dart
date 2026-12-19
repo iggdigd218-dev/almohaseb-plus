@@ -16,6 +16,7 @@ import 'account_form.dart';
 import 'barcode_scanner.dart';
 import 'desktop_widgets.dart';
 import 'inventory_screen.dart' show openDraftItemForm;
+import 'purchase_return_dialog.dart';
 import 'widgets.dart';
 
 /// شاشة المشتريات: كتالوج أصناف مباشر مرتّب من الأصناف النافدة،
@@ -40,6 +41,10 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
   String _historyQuery = '';
   bool _showExtraHeaderFields = false;
   bool _saving = false;
+  List<Warehouse> _warehouses = const [];
+  List<Cashbox> _cashboxes = const [];
+  int? _selectedWarehouseId;
+  int? _selectedCashboxId;
 
   @override
   void initState() {
@@ -49,6 +54,104 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
     _paidCtrl.text = initial.paidText;
     _refCtrl.text = initial.refText;
     _notesCtrl.text = initial.notesText;
+    Future.microtask(_loadErpSelectors);
+  }
+
+  Future<void> _loadErpSelectors() async {
+    try {
+      final repo = ref.read(repoProvider);
+      final whs = await repo.warehouses();
+      final cbs = await repo.cashboxes();
+      final defWhId = await repo.defaultWarehouseId();
+      if (!mounted) return;
+      setState(() {
+        _warehouses = whs;
+        _cashboxes = cbs;
+        _selectedWarehouseId ??= whs.any((w) => w.id == defWhId)
+            ? defWhId
+            : (whs.isNotEmpty ? whs.first.id : null);
+      });
+    } catch (_) {}
+  }
+
+  Widget _buildPurchaseErpSelectorsRow(PurchaseDraft draft) {
+    final showWh = _warehouses.length > 1;
+    final showCb = draft.paymentMode != 'credit' && _cashboxes.length > 1;
+    if (!showWh && !showCb) return const SizedBox.shrink();
+    final safeWh = _warehouses.any((w) => w.id == _selectedWarehouseId)
+        ? _selectedWarehouseId
+        : null;
+    final safeCb = _cashboxes.any((c) => c.id == _selectedCashboxId)
+        ? _selectedCashboxId
+        : null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          if (showWh)
+            Expanded(
+              child: DropdownButtonFormField<int?>(
+                key: ValueKey('pur_wh_${safeWh}_${_warehouses.length}'),
+                initialValue: safeWh,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'المخزن',
+                  isDense: true,
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                ),
+                items: [
+                  for (final w in _warehouses)
+                    DropdownMenuItem<int?>(
+                      value: w.id,
+                      child: Text(
+                        w.isDefault ? '${w.name} (رئيسي)' : w.name,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                ],
+                onChanged: (v) => setState(() => _selectedWarehouseId = v),
+              ),
+            ),
+          if (showWh && showCb) const SizedBox(width: 8),
+          if (showCb)
+            Expanded(
+              child: DropdownButtonFormField<int?>(
+                key: ValueKey('pur_cb_${safeCb}_${_cashboxes.length}'),
+                initialValue: safeCb,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'الصندوق / الخزينة',
+                  isDense: true,
+                  contentPadding:
+                      EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                ),
+                items: [
+                  const DropdownMenuItem<int?>(
+                    value: null,
+                    child: Text(
+                      'تلقائي (الافتراضي)',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  for (final c in _cashboxes)
+                    DropdownMenuItem<int?>(
+                      value: c.id,
+                      child: Text(
+                        '${c.name} (${c.currency})',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                ],
+                onChanged: (v) => setState(() => _selectedCashboxId = v),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -430,6 +533,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
         updateItemCost: draft.updateCost,
         updateItemSellPrice: draft.updateSell,
         pendingNewItems: draft.pendingNewItems,
+        warehouseId: _selectedWarehouseId,
+        cashboxId: draft.paymentMode == 'credit' ? null : _selectedCashboxId,
       );
       ref.read(purchaseDraftProvider.notifier).clear();
       _paidCtrl.clear();
@@ -1302,6 +1407,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                     ],
                   ],
                 ),
+                _buildPurchaseErpSelectorsRow(draft),
                 if (_showExtraHeaderFields) ...[
                   const SizedBox(height: 8),
                   Row(
@@ -1927,6 +2033,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                   ],
                 ],
               ),
+              _buildPurchaseErpSelectorsRow(draft),
               if (_showExtraHeaderFields) ...[
                 const SizedBox(height: 8),
                 Row(
@@ -2442,17 +2549,36 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                 onChanged: (v) => setState(() => _historyQuery = v.trim()),
               ),
             ),
+            actions: [
+              OutlinedButton.icon(
+                onPressed: () => openPurchaseReturnDialog(context, ref),
+                icon: const Icon(Icons.assignment_return_outlined, size: 17),
+                label: const Text('مرتجع مشتريات حر'),
+              ),
+            ],
           )
         else
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-            child: TextField(
-              decoration: const InputDecoration(
-                hintText: 'ابحث برقم الفاتورة أو اسم المورد...',
-                prefixIcon: Icon(Icons.search, size: 19),
-                isDense: true,
-              ),
-              onChanged: (v) => setState(() => _historyQuery = v.trim()),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    decoration: const InputDecoration(
+                      hintText: 'ابحث برقم الفاتورة أو اسم المورد...',
+                      prefixIcon: Icon(Icons.search, size: 19),
+                      isDense: true,
+                    ),
+                    onChanged: (v) => setState(() => _historyQuery = v.trim()),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filledTonal(
+                  tooltip: 'مرتجع مشتريات حر',
+                  icon: const Icon(Icons.assignment_return_outlined, size: 20),
+                  onPressed: () => openPurchaseReturnDialog(context, ref),
+                ),
+              ],
             ),
           ),
         if (desktop) const SizedBox(height: 10),
@@ -2775,6 +2901,27 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                 ),
               ],
             ),
+            if (p.tx.id != null) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.assignment_return_outlined, size: 18),
+                label: const Text('إنشاء مرتجع مشتريات من هذه الفاتورة'),
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  final created = await openPurchaseReturnDialog(
+                    context,
+                    ref,
+                    originalPurchaseTx: p.tx,
+                  );
+                  if (created != null && mounted) {
+                    showSnack(
+                      context,
+                      'تم اعتماد مرتجع المشتريات بنجاح (#$created)',
+                    );
+                  }
+                },
+              ),
+            ],
           ],
         ),
       ),

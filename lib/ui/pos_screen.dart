@@ -24,7 +24,7 @@ import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/pos_cart.dart';
 import '../data/providers.dart';
-import '../data/repository.dart' show AccountCreditSuspendedException, Repo;
+import '../data/repository.dart';
 import '../data/sync/subscription_guard.dart' show Feature;
 import 'barcode_scanner.dart';
 import 'pos_gate.dart';
@@ -125,6 +125,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
   bool _canDiscount = true;
   /// اعتماد المشرف لتخطي حجب الخصم في الفاتورة الحالية فقط (Supervisor Override)
   bool _supervisorOverride = false;
+  List<Warehouse> _warehouses = const [];
+  List<Cashbox> _cashboxes = const [];
+  int? _selectedWarehouseId;
+  int? _selectedCashboxId;
 
   bool get _hasDiscountPermission {
     if (_supervisorOverride) return true;
@@ -227,6 +231,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
         setState(() => _canDiscount = p.canDiscount);
       }
     });
+    Future.microtask(_loadPosErpSelectors);
     // ربط الزر المركزي الموحد: على شاشة POS يفتح درج الدفع مباشرة.
     PosScreen.openCheckoutBridge = () {
       if (!mounted) return;
@@ -2045,6 +2050,23 @@ class _PosScreenState extends ConsumerState<PosScreen>
     );
   }
 
+  Future<void> _loadPosErpSelectors() async {
+    try {
+      final repo = ref.read(repoProvider);
+      final whs = await repo.warehouses();
+      final cbs = await repo.cashboxes();
+      final defWhId = await repo.defaultWarehouseId();
+      if (!mounted) return;
+      setState(() {
+        _warehouses = whs;
+        _cashboxes = cbs;
+        _selectedWarehouseId ??= whs.any((w) => w.id == defWhId)
+            ? defWhId
+            : (whs.isNotEmpty ? whs.first.id : null);
+      });
+    } catch (_) {}
+  }
+
   /// محدد طرق الدفع المدمج مع قنوات «الدفع الإلكتروني» الخمس المعتمدة.
   Widget _buildCompactPaymentSelector({
     VoidCallback? onChanged,
@@ -2174,6 +2196,94 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   }),
               ],
             ),
+          ),
+        ],
+        if (_warehouses.length > 1 ||
+            (_cashboxes.length > 1 && current != _PosPayment.credit)) ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              if (_warehouses.length > 1)
+                Expanded(
+                  child: DropdownButtonFormField<int?>(
+                    key: ValueKey(
+                        'pos_wh_${_selectedWarehouseId ?? 0}_${_warehouses.length}'),
+                    initialValue:
+                        _warehouses.any((w) => w.id == _selectedWarehouseId)
+                            ? _selectedWarehouseId
+                            : null,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'المخزن',
+                      isDense: true,
+                      contentPadding:
+                          EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    ),
+                    items: [
+                      for (final w in _warehouses)
+                        DropdownMenuItem<int?>(
+                          value: w.id,
+                          child: Text(
+                            w.isDefault ? '${w.name} (رئيسي)' : w.name,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      setState(() => _selectedWarehouseId = v);
+                      onChanged?.call();
+                    },
+                  ),
+                ),
+              if (_warehouses.length > 1 &&
+                  _cashboxes.length > 1 &&
+                  current != _PosPayment.credit)
+                const SizedBox(width: 6),
+              if (_cashboxes.length > 1 && current != _PosPayment.credit)
+                Expanded(
+                  child: DropdownButtonFormField<int?>(
+                    key: ValueKey(
+                        'pos_cb_${_selectedCashboxId ?? 0}_${_cashboxes.length}_${current.code}'),
+                    initialValue:
+                        _cashboxes.any((c) => c.id == _selectedCashboxId)
+                            ? _selectedCashboxId
+                            : null,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'الصندوق / الحساب',
+                      isDense: true,
+                      contentPadding:
+                          EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    ),
+                    items: [
+                      DropdownMenuItem<int?>(
+                        value: null,
+                        child: Text(
+                          current == _PosPayment.electronic
+                              ? 'تلقائي (قناة الدفع)'
+                              : 'تلقائي (الدرج الافتراضي)',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ),
+                      for (final c in _cashboxes)
+                        DropdownMenuItem<int?>(
+                          value: c.id,
+                          child: Text(
+                            '${c.name} (${c.currency})',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      setState(() => _selectedCashboxId = v);
+                      onChanged?.call();
+                    },
+                  ),
+                ),
+            ],
           ),
         ],
       ],
@@ -5492,6 +5602,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
               '$orderTypeLineاسم العميل: $cashCustomerName\nطريقة الدفع: مدفوع نقداً\nالمبلغ المدفوع: ${Fmt.money(_netTotal)} ${cur.symbol}\nالمتبقي: 0.00 ${cur.symbol}$discountNote$supNote',
           createdByUserId: creatorId,
           cashierName: cashierName,
+          warehouseId: _selectedWarehouseId,
+          cashboxId: _selectedCashboxId,
           createdAt: now,
           updatedAt: now,
         );
@@ -5515,6 +5627,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
               '$orderTypeLineاسم العميل: $cashCustomerName\nطريقة الدفع: الدفع الإلكتروني ($provider)\n[PAY_CHANNEL:$provider]\nالمبلغ المدفوع: ${Fmt.money(_netTotal)} ${cur.symbol}\nالمتبقي: 0.00 ${cur.symbol}$discountNote$supNote',
           createdByUserId: creatorId,
           cashierName: cashierName,
+          warehouseId: _selectedWarehouseId,
+          cashboxId: _selectedCashboxId,
           createdAt: now,
           updatedAt: now,
         );
@@ -5534,6 +5648,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
               '$orderTypeLineطريقة الدفع: آجل (على الحساب)\nالمبلغ المدفوع: 0.00 ${cur.symbol}\nالمبلغ المتبقي: ${Fmt.money(_netTotal)} ${cur.symbol}$discountNote$supNote',
           createdByUserId: creatorId,
           cashierName: cashierName,
+          warehouseId: _selectedWarehouseId,
           createdAt: now,
           updatedAt: now,
         );
@@ -5558,6 +5673,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
               '$orderTypeLineطريقة الدفع: جزئي (مقدم + آجل)\nالمبلغ المدفوع: ${Fmt.money(paid)} ${cur.symbol}\nالمبلغ المتبقي: ${Fmt.money(remainder)} ${cur.symbol}$discountNote$supNote',
           createdByUserId: creatorId,
           cashierName: cashierName,
+          warehouseId: _selectedWarehouseId,
           createdAt: now,
           updatedAt: now,
         );
@@ -5573,6 +5689,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
               'دفعة مقدمة من فاتورة مبيعات (المتبقي: ${Fmt.money(remainder)} ${cur.symbol})',
           reference: '',
           docKind: 'sale_payment',
+          cashboxId: _selectedCashboxId,
           createdByUserId: creatorId,
           cashierName: cashierName,
           createdAt: now,

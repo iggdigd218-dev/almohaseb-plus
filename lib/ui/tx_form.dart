@@ -108,8 +108,10 @@ class _TxFormState extends ConsumerState<TxForm> {
   List<Account> _accounts = [];
   List<CurrencyDef> _currencies = [];
   List<Cashbox> _cashboxes = [];
+  List<Warehouse> _warehouses = [];
   List<ExpenseCategory> _expenseCategories = [];
   int? _cashboxId;
+  int? _warehouseId;
   int? _expenseCategoryId;
   Map<String, String> _settings = const {};
 
@@ -191,6 +193,7 @@ class _TxFormState extends ConsumerState<TxForm> {
         _sign = t.sign.isEmpty ? '+' : t.sign;
         _status = t.status;
         _cashboxId = t.cashboxId;
+        _warehouseId = t.warehouseId;
         _expenseCategoryId = t.expenseCategoryId;
         _image = MediaPaths.toAbsolute(t.image);
         _date = t.date;
@@ -278,14 +281,17 @@ class _TxFormState extends ConsumerState<TxForm> {
       final results = await Future.wait<Object>([
         repo.cashboxes(),
         repo.expenseCategories(),
+        repo.warehouses(),
       ]);
       if (!mounted) return;
       final cbs = results[0] as List<Cashbox>;
       final expCats = results[1] as List<ExpenseCategory>;
-      if (cbs.isNotEmpty || expCats.isNotEmpty) {
+      final whs = results[2] as List<Warehouse>;
+      if (cbs.isNotEmpty || expCats.isNotEmpty || whs.isNotEmpty) {
         setState(() {
           _cashboxes = cbs;
           _expenseCategories = expCats;
+          _warehouses = whs;
         });
       }
     } catch (_) {}
@@ -544,7 +550,7 @@ class _TxFormState extends ConsumerState<TxForm> {
         shiftId: isEdit ? old.shiftId : null,
         docKind: isEdit ? old.docKind : '',
         cashboxId: lockFin ? old.cashboxId : _cashboxId,
-        warehouseId: isEdit ? old.warehouseId : null,
+        warehouseId: lockFin ? old.warehouseId : _warehouseId,
         expenseCategoryId: lockFin ? old.expenseCategoryId : _expenseCategoryId,
         date: _date,
         createdAt: isEdit ? old.createdAt : now,
@@ -586,8 +592,11 @@ class _TxFormState extends ConsumerState<TxForm> {
           if (mounted) setState(() => _saveSlow = true);
         });
       }
+      // [C4] تضمين OpType.revenue حتى تُخصم مبيعات نقطة البيع النقدية المنسوخة بشكل مطابق للحذف
       final shouldDeduct = canCopyInvoiceLines &&
-          (_type == OpType.inflow || _type == OpType.debit);
+          (_type == OpType.inflow ||
+              _type == OpType.debit ||
+              _type == OpType.revenue);
       savedId = await repo.saveTx(
         tx,
         items: saleLines,
@@ -810,6 +819,14 @@ class _TxFormState extends ConsumerState<TxForm> {
                     if (_isCashType && _cashboxes.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       _cashboxAndExpenseRow(),
+                    ],
+                    if (!_isTransfer &&
+                        _warehouses.length > 1 &&
+                        (_invoiceLines.isNotEmpty ||
+                            widget.isCopy ||
+                            (widget.existing?.warehouseId != null))) ...[
+                      const SizedBox(height: 8),
+                      _warehouseSelectorRow(),
                     ],
 
                     if (_saveSlow)
@@ -1750,6 +1767,47 @@ class _TxFormState extends ConsumerState<TxForm> {
           ),
         ],
       ],
+    );
+  }
+
+  Widget _warehouseSelectorRow() {
+    final validWhIds = _warehouses.map((w) => w.id).whereType<int>().toSet();
+    final safeWhVal =
+        (_warehouseId != null && validWhIds.contains(_warehouseId))
+            ? _warehouseId
+            : null;
+    return DropdownButtonFormField<int?>(
+      key: ValueKey('wh_${safeWhVal}_${_warehouses.length}'),
+      initialValue: safeWhVal,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'المخزن',
+        prefixIcon: Icon(Icons.warehouse_outlined, size: 18),
+        isDense: true,
+        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      ),
+      items: [
+        const DropdownMenuItem<int?>(
+          value: null,
+          child: Text(
+            'تلقائي (المخزن الافتراضي)',
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12),
+          ),
+        ),
+        for (final w in _warehouses)
+          DropdownMenuItem<int?>(
+            value: w.id,
+            child: Text(
+              w.isDefault ? '${w.name} (رئيسي)' : w.name,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+      ],
+      onChanged: _isCompanionFinancialLocked
+          ? null
+          : (v) => setState(() => _warehouseId = v),
     );
   }
 }

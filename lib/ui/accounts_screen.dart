@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -90,28 +88,20 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
     if (trimmed.isEmpty) return;
 
     final repo = ref.read(repoProvider);
-    final st = await repo.settings();
-    final existing = <String>[...ref.read(customAccountCategoriesProvider)];
-    final raw = (st['account.customCategories'] ?? '').trim();
-    if (raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is List) {
-          for (final e in decoded) {
-            final s = '$e'.trim();
-            if (s.isNotEmpty && !existing.contains(s)) existing.add(s);
-          }
-        }
-      } catch (_) {}
-    }
-    if (!existing.contains(trimmed)) existing.add(trimmed);
-    await repo.setSyncedSetting(
-      'account.customCategories',
-      jsonEncode(existing),
-    );
-    bump(ref);
-    if (mounted) {
-      showSnack(context, 'تمت إضافة التصنيف «$trimmed»');
+    try {
+      final added = await repo.addAccountCategory(trimmed);
+      bump(ref);
+      if (mounted) {
+        showSnack(
+          context,
+          added
+              ? 'تمت إضافة التصنيف «$trimmed»'
+              : 'التصنيف «$trimmed» موجود مسبقاً.',
+          error: !added,
+        );
+      }
+    } catch (e) {
+      if (mounted) showSnack(context, '$e', error: true);
     }
   }
 
@@ -408,6 +398,11 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
               : 'إدارة حسابات العملاء والموردين والأرصدة وكشوف الحساب',
           countLabel: count != null ? '$count حساب' : null,
           actions: [
+            OutlinedButton.icon(
+              onPressed: () => _openManageAccountCategoriesDialog(context, ref),
+              icon: const Icon(Icons.folder_outlined, size: 17),
+              label: Text(context.tr('إدارة التصنيفات')),
+            ),
             OutlinedButton.icon(
               onPressed: _promptAddCategoryDesktop,
               icon: const Icon(Icons.create_new_folder_outlined, size: 17),
@@ -1259,30 +1254,20 @@ class _AccountsHeaderControlsState
     if (trimmed.isEmpty) return;
 
     final repo = ref.read(repoProvider);
-    final st = await repo.settings();
-    final existing = <String>[...widget.customCategories];
-    final raw = (st['account.customCategories'] ?? '').trim();
-    if (raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is List) {
-          for (final e in decoded) {
-            final s = '$e'.trim();
-            if (s.isNotEmpty && !existing.contains(s)) existing.add(s);
-          }
-        }
-      } catch (_) {}
-    }
-    if (!existing.contains(trimmed)) {
-      existing.add(trimmed);
-    }
-    await repo.setSyncedSetting(
-      'account.customCategories',
-      jsonEncode(existing),
-    );
-    bump(ref);
-    if (mounted) {
-      showSnack(context, 'تمت إضافة التصنيف «$trimmed»');
+    try {
+      final added = await repo.addAccountCategory(trimmed);
+      bump(ref);
+      if (mounted) {
+        showSnack(
+          context,
+          added
+              ? 'تمت إضافة التصنيف «$trimmed»'
+              : 'التصنيف «$trimmed» موجود مسبقاً.',
+          error: !added,
+        );
+      }
+    } catch (e) {
+      if (mounted) showSnack(context, '$e', error: true);
     }
   }
 
@@ -1322,6 +1307,8 @@ class _AccountsHeaderControlsState
                       widget.onOpenSearch();
                     case 'new_category':
                       await _promptAddCategory();
+                    case 'manage_categories':
+                      await _openManageAccountCategoriesDialog(context, ref);
                     case 'new_account':
                       await openAccountForm(
                         context,
@@ -1395,6 +1382,15 @@ class _AccountsHeaderControlsState
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.create_new_folder_outlined),
                       title: Text('إضافة تصنيف جديد'),
+                    ),
+                  ),
+                  const PopupMenuItem<String>(
+                    value: 'manage_categories',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.drive_file_rename_outline),
+                      title: Text('إدارة التصنيفات'),
                     ),
                   ),
                   const PopupMenuItem<String>(
@@ -1837,3 +1833,332 @@ class _AccountCard extends StatelessWidget {
     );
   }
 }
+
+Future<void> _openManageAccountCategoriesDialog(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final repo = ref.read(repoProvider);
+  var categories = <String>[...ref.read(customAccountCategoriesProvider)];
+  var counts = await repo.accountCategoryCounts();
+  if (!context.mounted) return;
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setS) {
+        Future<void> reload() async {
+          bump(ref);
+          counts = await repo.accountCategoryCounts();
+          categories = <String>[...ref.read(customAccountCategoriesProvider)];
+          // fallback: refresh from settings directly if provider hasn't rebuilt yet
+          if (categories.isEmpty && counts.isNotEmpty) {
+            categories = counts.keys.toList();
+          }
+          setS(() {});
+        }
+
+        int countFor(String cat) {
+          final norm = cat.trim().toLowerCase();
+          var total = 0;
+          counts.forEach((k, v) {
+            if (k.trim().toLowerCase() == norm) total += v;
+          });
+          return total;
+        }
+
+        return AlertDialog(
+          title: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'إدارة تصنيفات الحسابات',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900),
+                ),
+              ),
+              TextButton.icon(
+                icon: const Icon(Icons.add, size: 17),
+                label: const Text('إضافة'),
+                onPressed: () async {
+                  final ctrl = TextEditingController();
+                  final val = await showDialog<String>(
+                    context: ctx,
+                    builder: (dCtx) => AlertDialog(
+                      title: const Text('إضافة تصنيف جديد'),
+                      content: TextField(
+                        controller: ctrl,
+                        autofocus: true,
+                        maxLength: 32,
+                        decoration:
+                            const InputDecoration(labelText: 'اسم التصنيف'),
+                        onSubmitted: (v) => Navigator.pop(dCtx, v),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dCtx),
+                          child: const Text('إلغاء'),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(dCtx, ctrl.text),
+                          child: const Text('حفظ'),
+                        ),
+                      ],
+                    ),
+                  );
+                  ctrl.dispose();
+                  final trimmed = (val ?? '').trim();
+                  if (trimmed.isEmpty) return;
+                  try {
+                    final added = await repo.addAccountCategory(trimmed);
+                    if (added) {
+                      if (!categories.any(
+                        (c) => c.trim().toLowerCase() == trimmed.toLowerCase(),
+                      )) {
+                        categories = [...categories, trimmed];
+                      }
+                      await reload();
+                      if (ctx.mounted) {
+                        showSnack(ctx, 'تمت إضافة التصنيف «$trimmed»');
+                      }
+                    } else if (ctx.mounted) {
+                      showSnack(
+                        ctx,
+                        'التصنيف «$trimmed» موجود مسبقاً.',
+                        error: true,
+                      );
+                    }
+                  } catch (e) {
+                    if (ctx.mounted) showSnack(ctx, '$e', error: true);
+                  }
+                },
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 440,
+            child: categories.isEmpty
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 20),
+                    child: Text(
+                      'لا توجد تصنيفات مخصصة بعد. استخدم زر «إضافة» لإنشاء تصنيف جديد.',
+                      textAlign: TextAlign.center,
+                    ),
+                  )
+                : SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final cat in categories) ...[
+                          ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.label_outline_rounded),
+                            title: Text(
+                              cat,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                            subtitle: Text('${countFor(cat)} حساب مرتبط'),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'إعادة تسمية',
+                                  icon:
+                                      const Icon(Icons.edit_outlined, size: 19),
+                                  onPressed: () async {
+                                    final ctrl =
+                                        TextEditingController(text: cat);
+                                    final nextName = await showDialog<String>(
+                                      context: ctx,
+                                      builder: (dCtx) => AlertDialog(
+                                        title: Text('إعادة تسمية «$cat»'),
+                                        content: TextField(
+                                          controller: ctrl,
+                                          autofocus: true,
+                                          maxLength: 32,
+                                          decoration: const InputDecoration(
+                                            labelText: 'الاسم الجديد',
+                                          ),
+                                          onSubmitted: (v) =>
+                                              Navigator.pop(dCtx, v),
+                                        ),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () =>
+                                                Navigator.pop(dCtx),
+                                            child: const Text('إلغاء'),
+                                          ),
+                                          FilledButton(
+                                            onPressed: () =>
+                                                Navigator.pop(dCtx, ctrl.text),
+                                            child: const Text('تحديث'),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                    ctrl.dispose();
+                                    final trimmed = (nextName ?? '').trim();
+                                    if (trimmed.isEmpty || trimmed == cat) {
+                                      return;
+                                    }
+                                    try {
+                                      final affected = await repo
+                                          .renameAccountCategory(cat, trimmed);
+                                      final selectedFilter = ref
+                                          .read(_selectedCustomCategoryProvider);
+                                      if (selectedFilter?.trim().toLowerCase() ==
+                                          cat.trim().toLowerCase()) {
+                                        ref
+                                            .read(_selectedCustomCategoryProvider
+                                                .notifier)
+                                            .state = trimmed;
+                                      }
+                                      categories = [
+                                        for (final c in categories)
+                                          c == cat ? trimmed : c,
+                                      ];
+                                      await reload();
+                                      if (ctx.mounted) {
+                                        showSnack(
+                                          ctx,
+                                          'تمت إعادة التسمية إلى «$trimmed» ($affected حساب)',
+                                        );
+                                      }
+                                    } catch (e) {
+                                      if (ctx.mounted) {
+                                        showSnack(ctx, '$e', error: true);
+                                      }
+                                    }
+                                  },
+                                ),
+                                IconButton(
+                                  tooltip: 'حذف التصنيف',
+                                  icon: Icon(
+                                    Icons.delete_outline,
+                                    size: 19,
+                                    color: AppColors.dangerOf(ctx),
+                                  ),
+                                  onPressed: () async {
+                                    final others = categories
+                                        .where((c) => c != cat)
+                                        .toList();
+                                    String? moveTarget;
+                                    final confirmed = await showDialog<bool>(
+                                      context: ctx,
+                                      builder: (dCtx) => StatefulBuilder(
+                                        builder: (dCtx, setD) => AlertDialog(
+                                          title: Text('حذف تصنيف «$cat»'),
+                                          content: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              Text(
+                                                'عدد الحسابات المرتبطة: ${countFor(cat)}. لن يُحذف أي حساب أو قيد مالي.',
+                                                style: const TextStyle(
+                                                    fontSize: 12.5),
+                                              ),
+                                              const SizedBox(height: 12),
+                                              DropdownButtonFormField<String?>(
+                                                initialValue: moveTarget,
+                                                isExpanded: true,
+                                                decoration:
+                                                    const InputDecoration(
+                                                  labelText:
+                                                      'إجراء مع الحسابات المرتبطة',
+                                                  isDense: true,
+                                                ),
+                                                items: [
+                                                  const DropdownMenuItem<
+                                                      String?>(
+                                                    value: null,
+                                                    child: Text(
+                                                        'فك ارتباط الحسابات فقط'),
+                                                  ),
+                                                  for (final o in others)
+                                                    DropdownMenuItem<String?>(
+                                                      value: o,
+                                                      child: Text('نقل إلى: $o'),
+                                                    ),
+                                                ],
+                                                onChanged: (v) =>
+                                                    setD(() => moveTarget = v),
+                                              ),
+                                            ],
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(dCtx, false),
+                                              child: const Text('إلغاء'),
+                                            ),
+                                            FilledButton(
+                                              style: FilledButton.styleFrom(
+                                                backgroundColor:
+                                                    AppColors.dangerOf(dCtx),
+                                              ),
+                                              onPressed: () =>
+                                                  Navigator.pop(dCtx, true),
+                                              child: const Text('تأكيد الحذف'),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                    if (confirmed != true) return;
+                                    try {
+                                      final affected =
+                                          await repo.deleteAccountCategory(
+                                        cat,
+                                        moveToCategory: moveTarget,
+                                      );
+                                      final selectedFilter = ref
+                                          .read(_selectedCustomCategoryProvider);
+                                      if (selectedFilter?.trim().toLowerCase() ==
+                                          cat.trim().toLowerCase()) {
+                                        ref
+                                            .read(_selectedCustomCategoryProvider
+                                                .notifier)
+                                            .state = null;
+                                      }
+                                      categories = categories
+                                          .where((c) => c != cat)
+                                          .toList();
+                                      await reload();
+                                      if (ctx.mounted) {
+                                        showSnack(
+                                          ctx,
+                                          moveTarget == null
+                                              ? 'تم حذف التصنيف «$cat» وفك ارتباط $affected حساب'
+                                              : 'تم حذف «$cat» ونقل $affected حساب إلى «$moveTarget»',
+                                        );
+                                      }
+                                    } catch (e) {
+                                      if (ctx.mounted) {
+                                        showSnack(ctx, '$e', error: true);
+                                      }
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Divider(height: 1),
+                        ],
+                      ],
+                    ),
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إغلاق'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+

@@ -7,9 +7,33 @@ import '../core/theme.dart';
 import '../data/providers.dart';
 import '../ui/widgets.dart';
 
+enum _HistoryFilter {
+  all('الكل'),
+  purchases('مشتريات وموردون'),
+  sales('مبيعات'),
+  returns('مرتجعات'),
+  adjusts('تسويات');
+
+  final String label;
+  const _HistoryFilter(this.label);
+
+  bool matches(StockHistoryEntry e) {
+    if (e.isOpening) return this == _HistoryFilter.all;
+    return switch (this) {
+      _HistoryFilter.all => true,
+      _HistoryFilter.purchases =>
+        e.kind == StockKind.purchase || e.kind == StockKind.purchaseReturn,
+      _HistoryFilter.sales => e.kind == StockKind.sale,
+      _HistoryFilter.returns =>
+        e.kind == StockKind.ret || e.kind == StockKind.purchaseReturn,
+      _HistoryFilter.adjusts => e.kind == StockKind.adjust,
+    };
+  }
+}
+
 /// صفحة «تتبع حركات الصنف»: جدول مرتّب من الأقدم إلى الأحدث يبدأ
 /// بالكمية الافتتاحية، ويعرض كل حركة (تاريخ، نوع، مقدار، رصيد تراكمي،
-/// والجهاز الذي نفّذها) دون أي تعديل على البيانات أو المزامنة — قراءة فقط.
+/// المورد/الحساب، المخزن، رقم المستند، سعر الوحدة، والجهاز المنفّذ).
 class ItemStockHistoryScreen extends ConsumerWidget {
   final int itemId;
   final String itemName;
@@ -72,7 +96,7 @@ class ItemStockHistoryScreen extends ConsumerWidget {
   }
 }
 
-class _HistoryBody extends StatelessWidget {
+class _HistoryBody extends StatefulWidget {
   final String itemName;
   final double currentQty;
   final String unit;
@@ -86,13 +110,31 @@ class _HistoryBody extends StatelessWidget {
   });
 
   @override
+  State<_HistoryBody> createState() => _HistoryBodyState();
+}
+
+class _HistoryBodyState extends State<_HistoryBody> {
+  _HistoryFilter _filter = _HistoryFilter.all;
+
+  @override
   Widget build(BuildContext context) {
-    // الكمية الافتتاحية هي أول إدخال مُدرَج صراحةً (isOpening = true)،
-    // أو الصفر إذا لم توجد حركات مسجّلة.
+    final entries = widget.entries;
+    final unit = widget.unit;
+    final currentQty = widget.currentQty;
+
     final openingEntries = entries.where((e) => e.isOpening).toList();
     final moveEntries = entries.where((e) => !e.isOpening).toList();
     final openingQty =
         openingEntries.isNotEmpty ? openingEntries.first.runningQty : 0.0;
+
+    // آخر حركة شراء لعرض ملخص آخر مورد وسعر وتاريخ شراء
+    final purchaseEntries =
+        moveEntries.where((e) => e.kind == StockKind.purchase).toList();
+    final lastPurchase =
+        purchaseEntries.isNotEmpty ? purchaseEntries.last : null;
+
+    final filteredMoves =
+        moveEntries.where((e) => _filter.matches(e)).toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
@@ -112,7 +154,7 @@ class _HistoryBody extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      itemName,
+                      widget.itemName,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -153,7 +195,8 @@ class _HistoryBody extends StatelessWidget {
               const SizedBox(height: 4),
               _SummaryRow(
                 label: 'الرصيد التراكمي (بعد كل الحركات)',
-                value: '${Fmt.qty(entries.isEmpty ? openingQty : entries.last.runningQty)} $unit',
+                value:
+                    '${Fmt.qty(entries.isEmpty ? openingQty : entries.last.runningQty)} $unit',
                 color: entries.isEmpty ||
                         (entries.last.runningQty - currentQty).abs() <
                             Fmt.moneyEpsilon
@@ -163,27 +206,168 @@ class _HistoryBody extends StatelessWidget {
             ],
           ),
         ),
+
+        // بطاقة ملخّص آخر عملية شراء والمورد
+        if (lastPurchase != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            decoration: BoxDecoration(
+              color: AppColors.greenOf(context).withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(AppRadius.card),
+              border: Border.all(
+                color: AppColors.greenOf(context).withValues(alpha: 0.3),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.local_shipping_outlined,
+                        size: 16, color: AppColors.greenOf(context)),
+                    const SizedBox(width: 6),
+                    Text(
+                      'آخر عملية شراء موثقة',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.greenOf(context),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  children: [
+                    _MetaItem(
+                      label: 'آخر مورد',
+                      value: lastPurchase.accountName.isNotEmpty
+                          ? lastPurchase.accountName
+                          : '—',
+                    ),
+                    _MetaItem(
+                      label: 'تاريخ آخر شراء',
+                      value: _formatDateShort(lastPurchase.date),
+                    ),
+                    _MetaItem(
+                      label: 'آخر سعر شراء',
+                      value: lastPurchase.unitPrice > 0
+                          ? Fmt.qty(lastPurchase.unitPrice)
+                          : '—',
+                    ),
+                    if (lastPurchase.warehouseName.isNotEmpty)
+                      _MetaItem(
+                        label: 'المخزن',
+                        value: lastPurchase.warehouseName,
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+
         const SizedBox(height: 12),
 
+        // شريط فلترة سريع
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final f in _HistoryFilter.values) ...[
+                ChoiceChip(
+                  label: Text(
+                    f.label,
+                    style: const TextStyle(
+                        fontSize: 11.5, fontWeight: FontWeight.w700),
+                  ),
+                  selected: _filter == f,
+                  onSelected: (_) => setState(() => _filter = f),
+                  visualDensity: VisualDensity.compact,
+                ),
+                const SizedBox(width: 6),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+
         // عنوان الجدول.
-        Text(
-          'سجل الحركات (من الأقدم إلى الأحدث)',
-          style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w800,
-              color: AppColors.text2Of(context)),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'سجل الحركات (من الأقدم إلى الأحدث)',
+                style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.text2Of(context)),
+              ),
+            ),
+            if (_filter != _HistoryFilter.all)
+              Text(
+                '${filteredMoves.length} حركة',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.text3Of(context),
+                ),
+              ),
+          ],
         ),
         const SizedBox(height: 6),
 
-        ...openingEntries.map((e) => _MovementRow(entry: e, unit: unit)),
-        if (moveEntries.isEmpty)
-          const EmptyState(
+        if (_filter == _HistoryFilter.all)
+          ...openingEntries.map((e) => _MovementRow(entry: e, unit: unit)),
+        if (filteredMoves.isEmpty)
+          EmptyState(
             icon: Icons.history_rounded,
-            title: 'لا توجد حركات مسجلة',
-            message: 'لم تُسجّل أي حركة شراء أو بيع أو تسوية لهذا الصنف.',
+            title: _filter == _HistoryFilter.all
+                ? 'لا توجد حركات مسجلة'
+                : 'لا توجد حركات ضمن هذا الفلتر',
+            message: _filter == _HistoryFilter.all
+                ? 'لم تُسجّل أي حركة شراء أو بيع أو تسوية لهذا الصنف.'
+                : 'جرّب اختيار «الكل» لعرض جميع الحركات.',
           )
         else
-          ...moveEntries.map((e) => _MovementRow(entry: e, unit: unit)),
+          ...filteredMoves.map((e) => _MovementRow(entry: e, unit: unit)),
+      ],
+    );
+  }
+
+  String _formatDateShort(DateTime d) {
+    if (d.millisecondsSinceEpoch < 1) return '—';
+    return '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  }
+}
+
+class _MetaItem extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _MetaItem({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: TextStyle(fontSize: 10.5, color: AppColors.text3Of(context)),
+        ),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            color: AppColors.textOf(context),
+          ),
+        ),
       ],
     );
   }
@@ -227,8 +411,6 @@ class _MovementRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // (تصحيح #1) إدخال «الكمية الافتتاحية» يُعرض بشكل مميَّز: لا نوع حركة
-    // ولا تغيير، بل المقدار والرصيد التراكمي فقط.
     if (entry.isOpening) {
       return Container(
         margin: const EdgeInsets.only(bottom: 8),
@@ -245,9 +427,11 @@ class _MovementRow extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                   decoration: BoxDecoration(
-                    color: AppColors.primaryOf(context).withValues(alpha: 0.14),
+                    color:
+                        AppColors.primaryOf(context).withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(AppRadius.pill),
                   ),
                   child: Text(
@@ -266,8 +450,7 @@ class _MovementRow extends StatelessWidget {
                         ? '—'
                         : _formatDate(context, entry.date),
                     style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.text3Of(context)),
+                        fontSize: 11.5, color: AppColors.text3Of(context)),
                   ),
                 ),
               ],
@@ -285,7 +468,8 @@ class _MovementRow extends StatelessWidget {
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                   decoration: BoxDecoration(
                     color: AppColors.borderOf(context).withValues(alpha: 0.35),
                     borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -312,8 +496,21 @@ class _MovementRow extends StatelessWidget {
       StockKind.sale => AppColors.dangerOf(context),
       StockKind.adjust => AppColors.accentOf(context),
       StockKind.ret => AppColors.primaryOf(context),
+      StockKind.purchaseReturn => const Color(0xFFD97706),
+    };
+    final kindIcon = switch (kind) {
+      StockKind.purchase => Icons.add_shopping_cart_rounded,
+      StockKind.sale => Icons.point_of_sale_rounded,
+      StockKind.adjust => Icons.tune_rounded,
+      StockKind.ret => Icons.keyboard_return_rounded,
+      StockKind.purchaseReturn => Icons.assignment_return_outlined,
     };
     final isIncrease = entry.delta >= 0;
+
+    final hasMetadata = entry.accountName.isNotEmpty ||
+        entry.warehouseName.isNotEmpty ||
+        entry.docNumber.isNotEmpty ||
+        entry.unitPrice > 0;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -330,18 +527,26 @@ class _MovementRow extends StatelessWidget {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
                   color: kindColor.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(AppRadius.pill),
                 ),
-                child: Text(
-                  kind.label,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    color: kindColor,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(kindIcon, size: 12, color: kindColor),
+                    const SizedBox(width: 4),
+                    Text(
+                      kind.label,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: kindColor,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(width: 8),
@@ -349,10 +554,26 @@ class _MovementRow extends StatelessWidget {
                 child: Text(
                   _formatDate(context, entry.date),
                   style: TextStyle(
-                      fontSize: 11.5,
-                      color: AppColors.text3Of(context)),
+                      fontSize: 11.5, color: AppColors.text3Of(context)),
                 ),
               ),
+              if (entry.docNumber.isNotEmpty)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: AppColors.borderOf(context).withValues(alpha: 0.28),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    entry.docNumber,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.text2Of(context),
+                    ),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 7),
@@ -375,31 +596,58 @@ class _MovementRow extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         Fmt.stripInternalTags(entry.notes),
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                            fontSize: 10.5,
-                            color: AppColors.text3Of(context)),
+                            fontSize: 10.5, color: AppColors.text3Of(context)),
                       ),
                     ],
                   ],
                 ),
               ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    '${isIncrease ? '+' : '−'} ${Fmt.qty(entry.delta.abs())} $unit',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: kindColor,
-                    ),
-                  ),
-                ],
+              Text(
+                '${isIncrease ? '+' : '−'} ${Fmt.qty(entry.delta.abs())} $unit',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: kindColor,
+                ),
               ),
             ],
           ),
+
+          // شارات المورد والمخزن وسعر الوحدة
+          if (hasMetadata) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                if (entry.accountName.isNotEmpty)
+                  _InfoTag(
+                    icon: kind == StockKind.purchase ||
+                            kind == StockKind.purchaseReturn
+                        ? Icons.store_outlined
+                        : Icons.person_outline,
+                    text: entry.accountName,
+                    color: AppColors.primaryOf(context),
+                  ),
+                if (entry.warehouseName.isNotEmpty)
+                  _InfoTag(
+                    icon: Icons.warehouse_outlined,
+                    text: entry.warehouseName,
+                    color: const Color(0xFF0F766E),
+                  ),
+                if (entry.unitPrice > 0)
+                  _InfoTag(
+                    icon: Icons.payments_outlined,
+                    text: 'السعر: ${Fmt.qty(entry.unitPrice)}',
+                    color: AppColors.text2Of(context),
+                  ),
+              ],
+            ),
+          ],
+
           const SizedBox(height: 7),
 
           // سطر الجهاز والرصيد التراكمي.
@@ -417,15 +665,15 @@ class _MovementRow extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                            fontSize: 11,
-                            color: AppColors.text3Of(context)),
+                            fontSize: 11, color: AppColors.text3Of(context)),
                       ),
                     ),
                   ],
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
                   color: AppColors.borderOf(context).withValues(alpha: 0.35),
                   borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -448,9 +696,8 @@ class _MovementRow extends StatelessWidget {
 
   String _formatDate(BuildContext context, DateTime d) {
     final now = DateTime.now();
-    final isToday = d.day == now.day &&
-        d.month == now.month &&
-        d.year == now.year;
+    final isToday =
+        d.day == now.day && d.month == now.month && d.year == now.year;
     if (isToday) {
       return 'اليوم · ${_time(d)}';
     }
@@ -459,4 +706,47 @@ class _MovementRow extends StatelessWidget {
 
   String _time(DateTime d) =>
       '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+}
+
+class _InfoTag extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final Color color;
+
+  const _InfoTag({
+    required this.icon,
+    required this.text,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withValues(alpha: 0.22)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11, color: color),
+          const SizedBox(width: 3),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
