@@ -335,7 +335,7 @@ void main() {
         final mvRows = await db.query(
           'cashbox_moves',
           where: 'cashbox_id = ? AND ref_kind = ?',
-          whereArgs: [sarCb, 'tx'],
+          whereArgs: [sarCb, 'voucher'],
         );
         expect(mvRows.length, 1);
         expect((mvRows.first['amount'] as num).toDouble(), closeTo(378.57, 0.02));
@@ -617,7 +617,7 @@ void main() {
 
         final alerts = await db.query(
           'notifications',
-          where: "kind = 'cashbox_conflict'",
+          where: "entity_type = 'cashbox_conflict'",
         );
         expect(alerts, isNotEmpty);
       },

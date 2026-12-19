@@ -4998,7 +4998,7 @@ class Repo {
     final days = int.tryParse(st['auditLockDays'] ?? '0') ?? 0;
     if (days <= 0) return 0;
     final me = await currentUser();
-    if (me == null || me.role == UserRole.admin || await isWorkspaceOwner()) {
+    if (me == null || me.role == UserRole.admin) {
       return 0;
     }
     return days;

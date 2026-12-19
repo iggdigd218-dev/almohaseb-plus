@@ -163,7 +163,7 @@ void main() {
               updatedAt: now,
             ),
           ),
-          throwsStateError,
+          throwsA(isA<AccountCreditSuspendedException>()),
         );
 
         final activeCustId = await repo.saveAccount(

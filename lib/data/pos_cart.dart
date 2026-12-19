@@ -614,7 +614,6 @@ class PosDraftNotifier extends StateNotifier<PosDraft> {
 
   /// [POS-H2] تصفير مسودة السلة والفواتير المعلّقة وإعادة تحميلها عند تسجيل الخروج أو تبديل المنشأة.
   Future<void> resetForWorkspaceChange({bool clearPersisted = true}) async {
-    final keyToClear = _activePrefsKey;
     state = const PosDraft();
     _heldDrafts = [];
     _hasLocalHeldMutation = false;
@@ -622,10 +621,7 @@ class PosDraftNotifier extends StateNotifier<PosDraft> {
       _ref.read(heldInvoicesProvider.notifier).state = const [];
     }
     if (clearPersisted) {
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.remove(keyToClear);
-      } catch (_) {}
+      await _saveHeldToStorage(const []);
     }
     await _loadHeldFromStorage();
   }
