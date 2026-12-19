@@ -13187,7 +13187,9 @@ class Repo {
             );
           } catch (_) {}
         }
-        final defWhId = await _resolveDefaultWarehouseIdInTxn(txn);
+        // [H4] ترحيل الرصيد الافتتاحي للصنف الجديد إلى المخزن الرئيسي للمنشأة (is_default=1)
+        // وليس إلى مخزن الجهاز المحلي المفضل لضمان اتساق الأرصدة عبر كل الأجهزة.
+        final defWhId = await _resolveCanonicalMainWarehouseIdInTxn(txn);
         if (defWhId != null) {
           final wsRowId = newGlobalId();
           final wsRow = <String, Object?>{
@@ -14695,6 +14697,27 @@ class Repo {
           sales += isRet ? -txSalesDef : txSalesDef;
         }
       }
+    }
+
+    // تضمين حركات البيع اليدوية المسجّلة مباشرة في stock_moves دون فاتورة مرتبطة ([#sale:])
+    // للحفاظ على احتساب الربح المحقق والمبيعات دون ازدواجية مع transaction_items.
+    final manualSaleRows = await db.rawQuery(
+      "SELECT s.quantity AS q, s.unit_price AS p, i.buy_price AS b, i.currency AS c "
+      "FROM stock_moves s JOIN items i ON i.id = s.item_id "
+      "WHERE s.kind = 'sale' "
+      "AND (s.deleted_at IS NULL OR s.deleted_at = '') "
+      "AND COALESCE(s.notes, '') NOT LIKE '%[#sale:%' "
+      "AND (i.is_deleted = 0 OR i.is_deleted IS NULL) "
+      "AND (i.deleted_at IS NULL OR TRIM(i.deleted_at) = '' OR TRIM(i.deleted_at) = 'null')",
+    );
+    for (final r in manualSaleRows) {
+      final q = ((r['q'] as num?) ?? 0.0).toDouble();
+      final p = ((r['p'] as num?) ?? 0.0).toDouble();
+      final b = ((r['b'] as num?) ?? 0.0).toDouble();
+      final itemCur = '${r['c'] ?? defCode}'.trim();
+      final safeCur = itemCur.isEmpty ? defCode : itemCur;
+      sales += toDef(p * q, safeCur);
+      realised += toDef((p - b) * q, safeCur);
     }
 
     return {

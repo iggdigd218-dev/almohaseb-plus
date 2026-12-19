@@ -460,7 +460,7 @@ void main() {
     // تحقق من مزامنة إنشاء الوردية [SHF-H1]
     final createOps = await db.query(
       'operations',
-      where: "entity_type = 'work_shift' AND entity_id = ? AND op_type = 'create'",
+      where: "entity_type = 'workShift' AND entity_id = ? AND op_type = 'create'",
       whereArgs: ['${shift.id}'],
     );
     expect(createOps.isNotEmpty, isTrue);
@@ -577,9 +577,9 @@ void main() {
     // تحقق من مزامنة الحقول الأربعة داخل جدول operations [SHF-C2]
     final updateOps = await db.query(
       'operations',
-      where: "entity_type = 'work_shift' AND entity_id = ? AND op_type = 'update'",
+      where: "entity_type = 'workShift' AND entity_id = ? AND op_type = 'update'",
       whereArgs: ['${shift.id}'],
-      orderBy: 'id DESC',
+      orderBy: 'timestamp DESC',
       limit: 1,
     );
     expect(updateOps.isNotEmpty, isTrue);

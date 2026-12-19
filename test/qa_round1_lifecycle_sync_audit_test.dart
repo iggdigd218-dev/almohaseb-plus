@@ -298,15 +298,19 @@ void main() {
     final itemId = await repo.saveItem(
       Item(name: 'ملح', unit: 'كيس', buyPrice: 5, sellPrice: 10, quantity: 0, createdAt: now, updatedAt: now),
     );
-    await db.insert('warehouse_stocks', {
-      'id': newGlobalId(),
-      'workspace_id': repo.requireWorkspaceId,
-      'warehouse_id': wh,
-      'item_id': itemId,
-      'quantity': 10.0,
-      'min_quantity': 0.0,
-      'updated_at': nowIso,
-    });
+    await db.insert(
+      'warehouse_stocks',
+      {
+        'id': newGlobalId(),
+        'workspace_id': repo.requireWorkspaceId,
+        'warehouse_id': wh,
+        'item_id': itemId,
+        'quantity': 10.0,
+        'min_quantity': 0.0,
+        'updated_at': nowIso,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
     await db.update('items', {'quantity': 10.0}, where: 'id = ?', whereArgs: [itemId]);
     final moveId = newGlobalId();
     await db.insert('stock_moves', {
