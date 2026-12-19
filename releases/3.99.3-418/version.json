@@ -1,0 +1,37 @@
+{
+  "version": "3.99.3+418",
+  "minSupported": "3.13.0",
+  "sha256": "d135dae9093532268dfc06cdc2e163005fa59969b4290e0be4a66318a6b75b8c",
+  "sha256Variants": {
+    "arm64": "d135dae9093532268dfc06cdc2e163005fa59969b4290e0be4a66318a6b75b8c",
+    "armv7": "6276dc23c355c3f925e801225fe951cb9c063ffc6bf5356e7ef2e9b9e22f2830"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.3-418/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.3-418/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.3-418/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.3-418/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-19T22:47:21Z",
+  "notes": "• تعزيز سلامة المزامنة والنسخ الاحتياطي والرواتب (ERP) وعزل الصلاحيات وحماية أدوار الأعضاء عبر نبضات الأجهزة.\n• تأمين دورة المغادرة والطرد النهائي بآلية ACK واضحة ومنع فصل الأعضاء مؤقتي الغياب دون شاهدة طرد صريحة.\n• تقليص استهلاك الإنترنت ومساحة Firebase بفصل لقطة الكتالوج الخفيفة والدفع الدفعي PATCH وتقييد السحب الذكي."
+}
