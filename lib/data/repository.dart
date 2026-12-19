@@ -3197,6 +3197,7 @@ class Repo {
           }
         }
         final compNormCur = companionTx.currency.trim().toUpperCase();
+        final curRates = await _loadCurrencyRatesInEx(txn);
         final resolvedCompRate = companionTx.type != OpType.transfer
             ? ((companionTx.rate.isFinite &&
                     companionTx.rate > 0 &&

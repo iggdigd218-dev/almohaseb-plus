@@ -99,7 +99,7 @@ void main() {
         );
 
         final resolver = ConflictResolver();
-        final remoteMoveId = 995501;
+        const remoteMoveId = 995501;
         final t1 = now.add(const Duration(seconds: 10)).toIso8601String();
         await db.transaction((txn) async {
           await repo.applyRemoteOperation(
@@ -444,8 +444,6 @@ void main() {
           workspaceId: wsId,
           deviceId: repo.deviceId ?? '',
           user: cashier,
-          cashboxId: drawerId,
-          openingCash: 1000,
         );
 
         // حركة تغذية يدوية للدرج (+500) ثم توريد من الدرج للخزينة الرئيسية (-400)

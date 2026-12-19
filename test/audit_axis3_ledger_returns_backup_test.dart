@@ -192,7 +192,7 @@ void main() {
             updatedAt: now,
           ),
         );
-        await repo.grantPermissions(cashierId, ['add_tx', 'edit_tx', 'delete_tx']);
+        await repo.upsertUserPermission(email: 'cashier@test.local', role: 'cashier', userId: cashierId, canDeleteTx: true, sync: false);
         await repo.setSetting('auditLockDays', '7');
 
         final custId = await repo.saveAccount(
@@ -266,7 +266,7 @@ void main() {
             originalTx: oldSale,
             refundCash: false,
             returnLines: [
-              InvoiceLine(name: 'صنف', quantity: 1, unitPrice: 100, total: 100),
+              const InvoiceLine(name: 'صنف', quantity: 1, unitPrice: 100, total: 100),
             ],
           ),
           throwsStateError,
@@ -327,7 +327,7 @@ void main() {
             name: 'الصندوق الرئيسي',
             currency: 'YER',
             openingBalance: 1000,
-            isDefault: true,
+            isMain: true,
             createdAt: now,
             updatedAt: now,
           ),
@@ -497,7 +497,7 @@ void main() {
         final vCust = await repo.saveAccount(
           Account(name: 'عميل سند', kind: AccountKind.customer, currency: 'YER', createdAt: now, updatedAt: now),
         );
-        final orphanVoucherId = 77661;
+        const orphanVoucherId = 77661;
         await db.insert('trash', {
           'store': 'vouchers',
           'label': 'سند قبض مبتور',

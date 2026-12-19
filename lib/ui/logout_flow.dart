@@ -23,6 +23,7 @@ import '../core/factory_reset.dart';
 import '../core/models.dart';
 import '../core/security.dart';
 import '../data/google_drive_service.dart';
+import '../data/pos_cart.dart';
 import '../data/providers.dart';
 import '../data/repository.dart';
 import '../data/sync/account_workspace.dart';

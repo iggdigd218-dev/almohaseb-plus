@@ -438,7 +438,7 @@ class PosItemsGrid extends StatelessWidget {
               isFavorite: isFavorite?.call(it) ?? false,
               tone: toneFor?.call(it),
               fallbackIcon: iconFor?.call(it),
-              stockOverride: it.id != null ? stockByItemId?[it.id!] : null,
+              stockOverride: (it.id != null && stockByItemId != null) ? stockByItemId![it.id!] : null,
             );
           },
         );

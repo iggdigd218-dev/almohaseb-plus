@@ -1462,29 +1462,20 @@ Future<void> _openTransferDialog(
         double? previewDestAmt;
         if (diffCur && parsedAmt > 0) {
           if (autoRate) {
-            previewDestAmt = CurrencyMath.roundForCurrency(
-              CurrencyMath.convertWithBaseRate(
-                parsedAmt,
-                fromCurrency: fromCb.currency,
-                toCurrency: toCb.currency,
-                baseRates: baseRates,
-              ),
-              toCb.currency,
-              currencies: currencies,
+            previewDestAmt = CurrencyMath.convertWithBaseRate(
+              parsedAmt,
+              fromCurrency: fromCb.currency,
+              toCurrency: toCb.currency,
+              baseRates: baseRates,
+              targetDecimals: destDec,
             );
           } else if (parsedRate != null &&
               parsedRate.isFinite &&
               parsedRate > 0) {
-            previewDestAmt = CurrencyMath.roundForCurrency(
-              CurrencyMath.convertWithPairRate(
-                parsedAmt,
-                fromCurrency: fromCb.currency,
-                toCurrency: toCb.currency,
-                pairRate: parsedRate,
-                baseRates: baseRates,
-              ),
-              toCb.currency,
-              currencies: currencies,
+            previewDestAmt = CurrencyMath.convertWithPairRate(
+              parsedAmt,
+              pairRate: parsedRate,
+              targetDecimals: destDec,
             );
           }
         }

@@ -937,7 +937,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
       final liveItems = ref.read(itemsProvider).valueOrNull;
       final syncRes = (liveItems != null && liveItems.isNotEmpty)
           ? _cartCtl.syncItemsMetadata(liveItems)
-          : (removedNames: const <String>[], updatedPriceNames: const <String>[]);
+          : (removedNames: const <String>[], priceChangedNames: const <String>[]);
       _paidCtrl.text = d.paidText;
       _discountCtrl.text = d.discountText;
       _notesCtrl.text = d.notesText;
@@ -952,10 +952,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
           '⚠️ استُعيدت الفاتورة مع حذف أصناف مؤرشفة/محذوفة: ${syncRes.removedNames.join('، ')}',
           error: true,
         );
-      } else if (syncRes.updatedPriceNames.isNotEmpty) {
+      } else if (syncRes.priceChangedNames.isNotEmpty) {
         showSnack(
           context,
-          'تم استئناف الفاتورة وتحديث أسعار: ${syncRes.updatedPriceNames.join('، ')}',
+          'تم استئناف الفاتورة وتحديث أسعار: ${syncRes.priceChangedNames.join('، ')}',
         );
       } else {
         showSnack(context, 'تم استئناف الفاتورة ▶️');

@@ -569,7 +569,8 @@ class ShiftService {
       } catch (_) {}
 
       final txRateById = <int, double>{};
-      for (final t in txs) {
+      for (final r in rows) {
+        final t = Tx.fromMap(r);
         if (t.id != null) txRateById[t.id!] = t.rate;
       }
 
