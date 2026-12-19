@@ -22,6 +22,8 @@ import '../../core/database.dart';
 import '../../core/desktop_net.dart';
 import '../../core/item_conflict.dart';
 import '../../core/media_paths.dart';
+import '../../core/models.dart';
+import '../../core/rbac.dart';
 import '../repository.dart';
 import 'apply_remote.dart';
 import 'cloud_join.dart';
@@ -1037,12 +1039,64 @@ class CloudFirebaseTransport implements SyncTransport {
                 : null;
             if ((assignedUid == null && isOurUserForRole) ||
                 assignedUid == opUid) {
+              final roleObj = UserRole.values.firstWhere(
+                (x) => x.code == roleCode,
+                orElse: () => UserRole.cashier,
+              );
+              final rawPerms = '${op.payload['permissions'] ?? ''}'.trim();
+              final permStr = rawPerms.isNotEmpty
+                  ? rawPerms
+                  : defaultPerms(roleObj)
+                      .entries
+                      .where((e) => e.value)
+                      .map((e) => e.key)
+                      .join(',');
+              final updStr = '${op.payload['updated_at'] ?? op.timestamp}'.trim();
+              final updMs = op.serverTimeMs > 0
+                  ? op.serverTimeMs
+                  : (DateTime.tryParse(updStr)?.millisecondsSinceEpoch ??
+                      DateTime.now().millisecondsSinceEpoch);
               await db.update('users', {'is_me': 0});
               await db.update('users', {
                 'is_me': 1,
                 'role': roleCode,
+                'permissions': permStr,
+                if (updStr.isNotEmpty) 'updated_at': updStr,
                 'active': 1,
               }, where: 'id = ?', whereArgs: [opUid]);
+              final uRows = await db.query(
+                'users',
+                columns: const ['email'],
+                where: 'id = ?',
+                whereArgs: [opUid],
+                limit: 1,
+              );
+              final uEmail = uRows.isNotEmpty
+                  ? '${uRows.first['email'] ?? ''}'.trim().toLowerCase()
+                  : '';
+              final effEmail = uEmail.isNotEmpty ? uEmail : 'user_$opUid@local';
+              final eff = deriveFromRolePerms(effEmail, roleCode, permStr);
+              await db.delete(
+                'user_permissions',
+                where: 'user_id = ? AND user_email != ?',
+                whereArgs: [opUid, effEmail],
+              );
+              await db.insert(
+                'user_permissions',
+                {
+                  'user_email': effEmail,
+                  'store_id': op.workspaceId,
+                  'role': eff.role,
+                  'user_id': opUid,
+                  'can_discount': (eff.canDiscount || permStr.contains('edit_tx')) ? 1 : 0,
+                  'can_delete_tx': eff.canDeleteTx ? 1 : 0,
+                  'can_view_reports': eff.canViewReports ? 1 : 0,
+                  'can_manage_items': (eff.canManageItems || permStr.contains('items') || permStr.contains('edit_tx')) ? 1 : 0,
+                  'is_active': 1,
+                  'updated_at': updMs,
+                },
+                conflictAlgorithm: ConflictAlgorithm.replace,
+              );
               if (assignedUid == null) {
                 await db.update(
                   'devices',

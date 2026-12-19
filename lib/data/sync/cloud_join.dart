@@ -2584,7 +2584,48 @@ class CloudJoin {
   ///  - الدمج: أي سجل سحابي أحدث من المحلي (updated_at) يُطبَّق محلياً
   ///    (بلا مساس بأسرار المصادقة المحلية ولا بملكية جهازنا).
   ///  - الرفع: المدير يرفع سجلات كل الأجهزة التي تغيّرت، والعضو يرفع سجله فقط.
+  static final Map<String, Future<bool>> _syncRosterInFlight = {};
+  static final Set<String> _syncRosterRerun = {};
+
   static Future<bool> syncRoster(
+    Repo repo,
+    Database db, {
+    required String backendUrl,
+    required String workspaceId,
+  }) async {
+    final key = '${backendUrl.trim()}|${workspaceId.trim()}';
+    final existing = _syncRosterInFlight[key];
+    if (existing != null) {
+      _syncRosterRerun.add(key);
+      return existing;
+    }
+    Future<bool> run() async {
+      var changed = false;
+      do {
+        _syncRosterRerun.remove(key);
+        final c = await _syncRosterImpl(
+          repo,
+          db,
+          backendUrl: backendUrl,
+          workspaceId: workspaceId,
+        );
+        if (c) changed = true;
+      } while (_syncRosterRerun.contains(key));
+      return changed;
+    }
+    final fut = run();
+    _syncRosterInFlight[key] = fut;
+    try {
+      return await fut;
+    } finally {
+      if (identical(_syncRosterInFlight[key], fut)) {
+        _syncRosterInFlight.remove(key);
+      }
+      _syncRosterRerun.remove(key);
+    }
+  }
+
+  static Future<bool> _syncRosterImpl(
     Repo repo,
     Database db, {
     required String backendUrl,
@@ -2714,9 +2755,9 @@ class CloudJoin {
                       ? updMs >= curUpdMs
                       : upd.compareTo(curUpd) >= 0));
           final needsDeviceBind = peerDevId.isNotEmpty && curDevId.isEmpty;
-          final isStrictlyNewerRole = updMs > 0 &&
-              curUpdMs > 0 &&
-              updMs > curUpdMs &&
+          final remRoleUpdMs = parseSyncMs(r['role_updated_at_ms']);
+          final isStrictlyNewerRole = remRoleUpdMs > 0 &&
+              remRoleUpdMs > curUpdMs &&
               (curRole != role.code || curPerms != permStr);
           if (shouldSyncName || needsDeviceBind || isStrictlyNewerRole) {
             await db.update(
@@ -2726,7 +2767,11 @@ class CloudJoin {
                 if (isStrictlyNewerRole) 'permissions': permStr,
                 if (shouldSyncName) 'name': devName,
                 if (needsDeviceBind) 'device_id': peerDevId,
-                'updated_at': (updMs >= curUpdMs || curUpd.isEmpty) ? upd : curUpd,
+                if (isStrictlyNewerRole || curUpd.isEmpty)
+                  'updated_at': isStrictlyNewerRole
+                      ? DateTime.fromMillisecondsSinceEpoch(remRoleUpdMs)
+                          .toIso8601String()
+                      : upd,
               },
               where: 'id = ? AND COALESCE(is_me, 0) = 0',
               whereArgs: [uid],
@@ -2734,19 +2779,15 @@ class CloudJoin {
             if (isStrictlyNewerRole) {
               final uEm = '${existing.first['email'] ?? ''}'.trim().toLowerCase();
               final effEm = uEm.isNotEmpty ? uEm : 'user_$uid@local';
+              final eff = deriveFromRolePerms(effEm, role.code, permStr);
               await repo.upsertUserPermission(
                 email: effEm,
-                role: role.code,
+                role: eff.role,
                 userId: uid,
-                canDiscount: permStr.contains('discount') ||
-                    permStr.contains('edit_tx') ||
-                    roleGrantsAdvanced(role),
-                canDeleteTx: permStr.contains('delete_tx'),
-                canViewReports: permStr.contains('view_reports'),
-                canManageItems: permStr.contains('manage_items') ||
-                    permStr.contains('items') ||
-                    permStr.contains('edit_tx') ||
-                    roleGrantsAdvanced(role),
+                canDiscount: eff.canDiscount || permStr.contains('edit_tx'),
+                canDeleteTx: eff.canDeleteTx,
+                canViewReports: eff.canViewReports,
+                canManageItems: eff.canManageItems || permStr.contains('edit_tx'),
                 sync: false,
               );
             }
@@ -3391,34 +3432,45 @@ class CloudJoin {
                     evDirect = await _getJson(
                         '$root/evictions/${Uri.encodeComponent(devIdStr)}.json');
                   } catch (_) {}
+                  Map<String, dynamic>? jrDirect;
+                  try {
+                    jrDirect = await _getJson(
+                        requestPath(backendUrl, workspaceId, devIdStr));
+                  } catch (_) {}
+                  final leaveApproved = jrDirect != null &&
+                      '${jrDirect['status'] ?? ''}' == 'approved' &&
+                      '${jrDirect['kind'] ?? ''}' == 'leave';
                   final evDirectMs =
                       evDirect == null ? 0 : extractEvictionTimeMs(evDirect);
-                  final hasFreshEviction = evDirect != null &&
-                      (effJoinedAtMs == 0 ||
-                          evDirectMs == 0 ||
-                          evDirectMs > effJoinedAtMs + 5000);
-                  final nowIso = DateTime.now().toIso8601String();
-                  try {
-                    await db.update(
-                      'devices',
-                      {
-                        'is_paired': 0,
-                        'revoked_at': nowIso,
-                        if (hasFreshEviction) 'expelled_at': nowIso,
-                        'updated_at': nowIso,
-                      },
-                      where: 'id = ?',
-                      whereArgs: [devIdStr],
-                    );
-                    if (hasFreshEviction) {
+                  final hasFreshEviction = leaveApproved ||
+                      (evDirect != null &&
+                          (effJoinedAtMs == 0 ||
+                              evDirectMs == 0 ||
+                              evDirectMs > effJoinedAtMs + 5000));
+                  if (hasFreshEviction) {
+                    final nowIso = DateTime.now().toIso8601String();
+                    try {
+                      await db.update(
+                        'devices',
+                        {
+                          'is_paired': 0,
+                          'revoked_at': nowIso,
+                          'expelled_at': nowIso,
+                          'updated_at': nowIso,
+                        },
+                        where: 'id = ?',
+                        whereArgs: [devIdStr],
+                      );
                       await db.insert(
                         'sync_meta',
                         {'key': 'selfRevoked', 'value': '1'},
                         conflictAlgorithm: ConflictAlgorithm.replace,
                       );
-                    }
-                    changed = true;
-                  } catch (_) {}
+                      changed = true;
+                    } catch (_) {}
+                    continue;
+                  }
+                  // غياب السجل مؤقتاً دون شاهدة طرد أو موافقة مغادرة لا يُعلّق العضو في حالة حظر دائم.
                   continue;
                 }
               }
@@ -3501,13 +3553,16 @@ class CloudJoin {
         final updMs = parseSyncMs(upd);
         final lastPushMs = parseSyncMs(lastPush);
         final localUserUpdMs = parseSyncMs(d['user_updated_at'] ?? d['updated_at']);
-        final remoteUserUpdMs =
-            remoteEntry is Map ? parseSyncMs(remoteEntry['updated_at']) : 0;
-        final remoteHasFresherUserRole = remoteEntry is Map &&
+        // فصل طابع تعديل الدور (role_updated_at_ms) عن طابع نبضة الجهاز (updated_at):
+        // المدير هو مصدر الحقيقة الوحيد لأدوار الأعضاء؛ لا يجوز لنبضة عضو أن تُعيد دوره القديم.
+        final remoteRoleUpdMs = remoteEntry is Map
+            ? parseSyncMs(remoteEntry['role_updated_at_ms'])
+            : 0;
+        final remoteHasFresherUserRole = !canManage &&
+            remoteEntry is Map &&
             normalizeRosterUserRoleCode(remoteEntry['user_role']).isNotEmpty &&
-            remoteUserUpdMs > 0 &&
-            localUserUpdMs > 0 &&
-            remoteUserUpdMs > localUserUpdMs;
+            remoteRoleUpdMs > 0 &&
+            (localUserUpdMs == 0 || remoteRoleUpdMs > localUserUpdMs);
         final roleOrPermsMismatch = remoteEntry is Map &&
             !remoteHasFresherUserRole &&
             ('${remoteEntry['user_role'] ?? ''}' != '${d['user_role'] ?? ''}' ||
@@ -3558,6 +3613,11 @@ class CloudJoin {
               } else {
                 map['user_role'] = u['role'];
                 map['user_permissions'] = u['permissions'];
+                if (canManage) {
+                  map['role_updated_at_ms'] = localUserUpdMs > 0
+                      ? localUserUpdMs
+                      : DateTime.now().millisecondsSinceEpoch;
+                }
               }
               final uName = '${u['name'] ?? ''}'.trim();
               if (uName.isNotEmpty) {
@@ -3574,6 +3634,8 @@ class CloudJoin {
             'revoked',
             'joined_at_ms',
             'approved_at_ms',
+            'reinstated_at',
+            'role_updated_at_ms',
             'fingerprint',
             'hw_fingerprint',
           ]) {
@@ -3593,6 +3655,9 @@ class CloudJoin {
           }
           if ('${remoteEntry['user_permissions'] ?? ''}'.trim().isNotEmpty) {
             map['user_permissions'] = remoteEntry['user_permissions'];
+          }
+          if (remoteEntry['role_updated_at_ms'] != null) {
+            map['role_updated_at_ms'] = remoteEntry['role_updated_at_ms'];
           }
           if (remoteEntry['is_paired'] != null) map['is_paired'] = remoteEntry['is_paired'];
         }
@@ -3637,11 +3702,12 @@ class CloudJoin {
                   '${remVal['role'] ?? ''}' == 'owner';
               if (remClaimsOwner) continue;
               final remUid = '${remVal['uid'] ?? ''}'.trim();
-              if (myUserUid.isNotEmpty &&
+              final strictSameUid = myUserUid.isNotEmpty &&
                   !myUserUid.startsWith('email:') &&
                   remUid.isNotEmpty &&
                   !remUid.startsWith('email:') &&
-                  remUid != myUserUid) {
+                  remUid == myUserUid;
+              if (!strictSameUid) {
                 continue;
               }
               final remEmail =
@@ -4538,25 +4604,24 @@ class CloudJoin {
     required String deviceId,
     int? joinedAtMs,
   }) async {
+    final root = _root(backendUrl, workspaceId);
+    final enc = Uri.encodeComponent(deviceId);
+    final joinedMs = joinedAtMs ?? 0;
+
+    // 1) فحص طلب المغادرة أولاً (يبقى مقروءاً للعضو بفضل uid حتى بعد حذف /members/$uid)
     try {
-      final root = _root(backendUrl, workspaceId);
-      final enc = Uri.encodeComponent(deviceId);
-      // 1) فحص حالة طلب المغادرة في السحابة — حصراً لطلبات المغادرة kind == 'leave'
-      // منع الخلط القاتل: طلب الانضمام المعتمد (kind == 'join') هو موافقة دخول وليس طرداً!
       final req = await _getJson(requestPath(backendUrl, workspaceId, deviceId));
       if (req != null &&
           '${req['status'] ?? ''}' == 'approved' &&
           '${req['kind'] ?? ''}' == 'leave') {
-        try {
-          await _delete(requestPath(backendUrl, workspaceId, deviceId));
-        } catch (_) {}
         return 'expelled';
       }
-      // 2) فحص عقدة الطرد الصريحة (evictions):
-      // تبقى الشاهدة في السحابة ولا تُحذف إلا عند موافقة المدير على طلب انضمام جديد أو رفع الحظر.
-      // (PR-5) المقارنة الزمنية: لا يُنفَّذ الطرد إلا إذا كان طابع الشاهد أحدث
-      // من طابع آخر انضمام ناجح — الشاهد الأقدم أثرٌ منتهٍ يُمسح ذاتياً.
-      final joinedMs = joinedAtMs ?? 0;
+    } catch (e) {
+      debugPrint('evictionKind joinRequests probe warning ($deviceId): $e');
+    }
+
+    // 2) فحص شاهدة الطرد الصريحة (evictions) بمعزل عن بقية الفحوصات
+    try {
       final eviction = await _getJson('$root/evictions/$enc.json');
       if (eviction != null) {
         final evictMs = extractEvictionTimeMs(eviction);
@@ -4571,7 +4636,12 @@ class CloudJoin {
           return 'expelled';
         }
       }
-      // 3) فحص عقدة السجل (roster): إذا تم وسمه صراحة كمطرود أو محظور أو فُك اقترانه
+    } catch (e) {
+      debugPrint('evictionKind evictions probe warning ($deviceId): $e');
+    }
+
+    // 3) فحص عقدة السجل (roster) بمعزل عن بقية الفحوصات
+    try {
       final roster = await _getJson('$root/roster/$enc.json');
       if (roster != null) {
         final expelledStr = '${roster['expelled_at'] ?? ''}'.trim();
@@ -4581,8 +4651,6 @@ class CloudJoin {
         final revoked = revokedStr.isNotEmpty;
         final unpaired = _isUnpairedValue(roster['is_paired']);
         if (expelled || revoked || unpaired) {
-          // (PR-5) نفس المقارنة الزمنية على وسوم السجل: وسم أقدم من الانضمام
-          // المعتمد يُصحَّح سحابياً بدل طرده.
           final rosterEvictMs = extractEvictionTimeMs(roster);
           if (joinedMs > 0 &&
               (rosterEvictMs == 0 || rosterEvictMs <= joinedMs + 5000)) {
@@ -4600,16 +4668,16 @@ class CloudJoin {
           } else if (expelled) {
             return 'expelled';
           } else {
-            // revoked_at فقط أو فك اقتران — حظر مؤقت لا يُدمِّر البيانات.
             return 'revoked';
           }
         }
       }
-      // غياب السجل أو تأخره لا يعني أبداً الطرد — لا طرد بالظن أو بالغياب المؤقت
-      return 'none';
-    } catch (_) {
-      return 'none';
+    } catch (e) {
+      debugPrint('evictionKind roster probe warning ($deviceId): $e');
     }
+
+    // غياب السجل أو تأخره لا يعني أبداً الطرد — لا طرد بالظن أو بالغياب المؤقت
+    return 'none';
   }
 
   /// (العضو) تأكيد وجود الجهاز في سجل الأجهزة السحابي (roster)
@@ -5343,6 +5411,7 @@ class CloudJoin {
     required String deviceId,
     String workspaceId = 'default',
     String reason = 'expelled_by_manager',
+    bool keepLeaveApprovalSignal = false,
   }) async {
     final ourId = (repo.deviceId ?? '').trim();
     final isSelfLeave = ourId.isNotEmpty && deviceId.trim() == ourId;
@@ -5355,28 +5424,24 @@ class CloudJoin {
     final enc = Uri.encodeComponent(deviceId);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final nowIso = DateTime.fromMillisecondsSinceEpoch(nowMs).toIso8601String();
-    // 0) بث شاهدة الطرد الصريحة في /evictions ليراها العضو فوراً في دورة فحصه
-    try {
-      await _putJson('$root/evictions/$enc.json', {
-        'deviceId': deviceId,
-        'evictedAt': nowIso,
-        'evictedAtMs': nowMs,
-        'expelled_at': nowIso,
-        'revoked_at': nowIso,
-        'server_ts': {'.sv': 'timestamp'},
-        'reason': reason.trim().isEmpty ? 'expelled_by_manager' : reason.trim(),
-      }, timeout: const Duration(seconds: 15));
-    } catch (_) {}
+    final preserveLeaveSignal =
+        keepLeaveApprovalSignal || reason.trim() == 'leave_approved';
     final directIndexKeys = <String>{
       deviceId.replaceAll(RegExp(r'[.#$\[\]/]'), '_'),
     };
+    String targetUid = '';
     for (final nodeUrl in <String>[
       '$root/roster/$enc.json',
       '$root/devices/$enc.json',
+      requestPath(backendUrl, workspaceId, deviceId),
     ]) {
       try {
         final rec = await _getJson(nodeUrl);
         if (rec != null) {
+          final ru = '${rec['uid'] ?? ''}'.trim();
+          if (targetUid.isEmpty && ru.isNotEmpty && !ru.startsWith('email:')) {
+            targetUid = ru;
+          }
           for (final k in const [
             'fingerprint',
             'hw_fingerprint',
@@ -5389,15 +5454,32 @@ class CloudJoin {
         }
       } catch (_) {}
     }
+    // 0) بث شاهدة الطرد الصريحة في /evictions مع حفظ uid ليتمكن العضو من قراءتها حتى بعد إزالته من /members
+    try {
+      await _putJson('$root/evictions/$enc.json', {
+        'deviceId': deviceId,
+        if (targetUid.isNotEmpty) 'uid': targetUid,
+        'status': 'expelled',
+        'ack_by_member': false,
+        'evictedAt': nowIso,
+        'evictedAtMs': nowMs,
+        'expelled_at': nowIso,
+        'revoked_at': nowIso,
+        'server_ts': {'.sv': 'timestamp'},
+        'reason': reason.trim().isEmpty ? 'expelled_by_manager' : reason.trim(),
+      }, timeout: const Duration(seconds: 15));
+    } catch (_) {}
     // 1) حذف عقدة السجل (roster) نهائياً (مع بقاء الشاهدة في /evictions لمنع إعادة الرفع)
     try {
       await _delete('$root/roster/$enc.json');
     } catch (_) {}
-    // 2) طلبات الانضمام: بمفتاح الجهاز + مطابقة الحقل (دفاع مزدوج).
-    try {
-      await _delete(requestPath(backendUrl, workspaceId, deviceId));
-    } catch (_) {}
-    await _deleteMatching(root, 'joinRequests', deviceId);
+    // 2) طلبات الانضمام: نحفظ طلب المغادرة المعتمد حتى يقرأه العضو ويؤكد استهلاكه (ACK).
+    if (!preserveLeaveSignal) {
+      try {
+        await _delete(requestPath(backendUrl, workspaceId, deviceId));
+      } catch (_) {}
+      await _deleteMatching(root, 'joinRequests', deviceId);
+    }
     // 3) عضوية المستخدم المرتبطة بهذا الجهاز.
     await _deleteMatching(root, 'members', deviceId);
     // 4) فهرس الأجهزة (بصمة العتاد) — حذف مباشر بالبصمة/المعرّف + مسح احتياطي للمشرفين.
@@ -5679,6 +5761,10 @@ class CloudJoin {
       }
     }
 
+    Map<String, dynamic>? evictionsMap;
+    try {
+      evictionsMap = await _getJson('$root/evictions.json');
+    } catch (_) {}
     for (final r in rows) {
       final id = '${r['id']}';
       if (id.isEmpty) continue;
@@ -5717,12 +5803,20 @@ class CloudJoin {
         continue;
       }
       final explicitRemoteRevoke = entry is Map && !active(entry);
+      final hasEvictionWitness = evictionsMap != null &&
+          evictionsMap[id] is Map &&
+          evictionsMap[id] != null;
+      // لا نخفي أو نطرد أي عضو محلياً لمجرد غيابه المؤقت عن استجابة شبكة واحدة؛
+      // لا يُفصل الجهاز إلا بوسم صريح في /roster أو شاهدة فعلية في /evictions.
+      if (!explicitRemoteRevoke && !hasEvictionWitness) {
+        continue;
+      }
       if ('${r['expelled_at'] ?? ''}'.isEmpty ||
           (r['is_paired'] as int? ?? 0) == 1) {
         final isExp = explicitRemoteRevoke
             ? ('${entry['expelled_at'] ?? ''}'.isNotEmpty ||
                 '${entry['status'] ?? ''}' == 'expelled')
-            : true;
+            : hasEvictionWitness;
         await db.update(
           'devices',
           {

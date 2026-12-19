@@ -781,9 +781,9 @@ class _DevicesTabState extends ConsumerState<_DevicesTab> {
                           );
                           if (ok == true) {
                             try {
-                              await repo.revokeDevice(d['id'] as String);
-                              // (دفعة 54) الحظر يبث شاهدة الإقصاء: الجهاز
-                              // المحظور يُقصى فور اتصاله وتُحذف بيانات المجموعة منه.
+                              // توحيد الدلالة بين الحوار والسحابة والمحلي: الحظر هنا ينهي الارتباط
+                              // ويحذف بيانات المجموعة عند اتصال العضو (expelDevice + شاهدة طرد).
+                              await repo.expelDevice(d['id'] as String);
                               try {
                                 await engine.broadcastEviction(
                                   d['id'] as String,
@@ -1317,18 +1317,15 @@ Future<void> showLeaveApprovalDialog(
     await engine.broadcastEviction(deviceId, reason: 'leave_approved');
   } catch (_) {}
 
-  // 3) إبادة وحذف سجل الجهاز نهائياً من السحابة (roster + devices + device_index)
+  // 3) إنهاء العضوية مع إبقاء شاهدة /evictions وطلب المغادرة المعتمد مقروءين حتى يستهلكهما العضو (ACK)
   try {
     await CloudJoin.expelMemberCompletely(
       repo,
       backendUrl: backendUrl,
       deviceId: deviceId,
       workspaceId: ws,
-    );
-    await CloudJoin.purgeDeviceRecordFromCloud(
-      backendUrl: backendUrl,
-      deviceId: deviceId,
-      workspaceId: ws,
+      reason: 'leave_approved',
+      keepLeaveApprovalSignal: true,
     );
   } catch (_) {}
 
@@ -1345,14 +1342,6 @@ Future<void> showLeaveApprovalDialog(
 
   if (context.mounted) {
     bump(ref);
-    showSnack(context, '✅ تمت الموافقة على المغادرة وحذف العضو نهائياً من المجموعة.');
+    showSnack(context, '✅ تمت الموافقة على المغادرة وإرسال إشارة الخروج لجهاز العضو.');
   }
-
-  // 6) تنظيف الطلب بعد 15 ثانية لضمان التقاط العضو للاعتماد
-  Future.delayed(const Duration(seconds: 15), () async {
-    try {
-      await CloudJoin.deleteJoinRequest(
-          backendUrl: backendUrl, workspaceId: ws, deviceId: deviceId);
-    } catch (_) {}
-  });
 }

@@ -26,6 +26,7 @@ import 'conflict_resolver.dart';
 import 'device_id.dart';
 import 'firebase_auth_service.dart';
 import 'google_auth_service.dart';
+import 'logout_requests.dart';
 import 'operation.dart';
 import 'recorder.dart';
 import 'subscription_guard.dart';
@@ -143,7 +144,8 @@ class SyncEngine {
         : switch (role) {
             'admin' || 'manager' => 'المدير',
             'agent' => 'الشريك / الوكيل',
-            'accountant' || 'cashier' => 'الكاشير',
+            'accountant' => 'المحاسب',
+            'cashier' => 'الكاشير',
             'dataentry' => 'مدخل البيانات',
             _ => '',
           };
@@ -656,6 +658,28 @@ class SyncEngine {
             joinedAtMs: int.tryParse(st['sync.joinedAtMs'] ?? ''),
           );
         }
+        // استطلاع طلب الخروج المعلق في الخلفية حتى لو أغلق العضو نافذة الانتظار
+        final pendingLogoutReqId = (st['logout.requestId'] ?? '').trim();
+        if (kind == 'none' &&
+            pendingLogoutReqId.isNotEmpty &&
+            url.isNotEmpty &&
+            wsToCheck.isNotEmpty) {
+          try {
+            final lrStatus = await LogoutRequests.statusOf(
+              backendUrl: url,
+              workspaceId: wsToCheck,
+              id: pendingLogoutReqId,
+              repo: repo,
+            );
+            if (lrStatus == 'approved') {
+              kind = 'expelled';
+            } else if (lrStatus == 'rejected') {
+              await repo.setSetting('logout.requestId', '');
+            }
+          } catch (e) {
+            debugPrint('_checkMemberPermissions logout status warning: $e');
+          }
+        }
         if (kind == 'revoked') {
           SyncDiagnostics.instance.recordPushError(
             'تم إيقاف مزامنة هذا الجهاز مؤقتاً من قِبل المدير (حظر دون طرد). بياناتك المحلية محفوظة، وستُستأنف المزامنة تلقائياً عند إعادة السماح.',
@@ -674,6 +698,7 @@ class SyncEngine {
                   '${url.replaceAll(RegExp(r'/+$'), '')}/workspaces/${Uri.encodeComponent(wsToCheck)}';
               final encOur = Uri.encodeComponent(ourId);
               await CloudJoin.deleteNode('$root/evictions/$encOur.json');
+              await CloudJoin.deleteNode('$root/joinRequests/$encOur.json');
               await CloudJoin.deleteNode('$root/roster/$encOur.json');
             } catch (_) {}
           }

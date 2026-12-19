@@ -13,6 +13,7 @@ import '../../core/ids.dart';
 import '../../core/item_conflict.dart';
 import '../../core/media_paths.dart';
 import '../../core/models.dart';
+import '../../core/rbac.dart';
 import '../repository.dart';
 import 'chat_hooks.dart';
 import 'conflict_resolver.dart';
@@ -1773,28 +1774,48 @@ extension ApplyRemoteOp on Repo {
             final rawEm = '${row['email'] ?? existing.firstOrNull?['email'] ?? ''}'.trim().toLowerCase();
             if (uid != null && roleStr.isNotEmpty) {
               final effectiveEm = rawEm.isNotEmpty ? rawEm : 'user_$uid@local';
-              final isAdv = roleStr == 'admin' || roleStr == 'manager' || roleStr == 'agent' || roleStr == 'accountant';
-              await txn.delete(
+              final incomingMs = op.serverTimeMs > 0
+                  ? op.serverTimeMs
+                  : (safeParseNullableDateTime(
+                              row['updated_at'] ?? op.timestamp)
+                          ?.millisecondsSinceEpoch ??
+                      0);
+              final curPermRows = await txn.query(
                 'user_permissions',
-                where: 'user_id = ? AND user_email != ?',
-                whereArgs: [uid, effectiveEm],
+                columns: const ['updated_at'],
+                where: 'user_email = ? OR user_id = ?',
+                whereArgs: [effectiveEm, uid],
+                limit: 1,
               );
-              await txn.insert(
-                'user_permissions',
-                {
-                  'user_email': effectiveEm,
-                  'store_id': op.workspaceId,
-                  'role': roleStr,
-                  'user_id': uid,
-                  'can_discount': (isAdv || permStr.contains('discount') || permStr.contains('edit_tx')) ? 1 : 0,
-                  'can_delete_tx': (isAdv || permStr.contains('delete_tx')) ? 1 : 0,
-                  'can_view_reports': (isAdv || permStr.contains('view_reports')) ? 1 : 0,
-                  'can_manage_items': (isAdv || permStr.contains('manage_items') || permStr.contains('items')) ? 1 : 0,
-                  'is_active': 1,
-                  'updated_at': DateTime.now().millisecondsSinceEpoch,
-                },
-                conflictAlgorithm: ConflictAlgorithm.replace,
-              );
+              final curPermMs = curPermRows.isEmpty
+                  ? 0
+                  : ((curPermRows.first['updated_at'] as num?)?.toInt() ?? 0);
+              if (curPermMs == 0 || incomingMs == 0 || incomingMs >= curPermMs) {
+                final eff = deriveFromRolePerms(effectiveEm, roleStr, permStr);
+                await txn.delete(
+                  'user_permissions',
+                  where: 'user_id = ? AND user_email != ?',
+                  whereArgs: [uid, effectiveEm],
+                );
+                await txn.insert(
+                  'user_permissions',
+                  {
+                    'user_email': effectiveEm,
+                    'store_id': op.workspaceId,
+                    'role': eff.role,
+                    'user_id': uid,
+                    'can_discount': (eff.canDiscount || permStr.contains('edit_tx')) ? 1 : 0,
+                    'can_delete_tx': eff.canDeleteTx ? 1 : 0,
+                    'can_view_reports': eff.canViewReports ? 1 : 0,
+                    'can_manage_items': (eff.canManageItems || permStr.contains('items') || permStr.contains('edit_tx')) ? 1 : 0,
+                    'is_active': 1,
+                    'updated_at': incomingMs > 0
+                        ? incomingMs
+                        : DateTime.now().millisecondsSinceEpoch,
+                  },
+                  conflictAlgorithm: ConflictAlgorithm.replace,
+                );
+              }
             }
           } catch (_) {}
         }
