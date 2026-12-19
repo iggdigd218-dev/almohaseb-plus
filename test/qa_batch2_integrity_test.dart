@@ -636,7 +636,7 @@ void main() {
           PeriodUnit.month,
           defaultCurrency: 'SAR',
         );
-        // المبيعات: 20 SAR - 30 SAR (مرتجع originalTxId) + (140 YER / 140 = 1 SAR) => -9 (بدون clamp)
+        // المبيعات: 20 SAR - 30 SAR (مرتجع originalTxId) + (140 YER / 140 = 1 SAR) => 0 (clamped)
         // لكن بدون المرتجع الأعلى أو مع التحقق من P&L: الإيراد = 140 YER = 1.0 SAR فقط
         final plSar = buildReport(
           ReportTab.pl,
@@ -646,7 +646,7 @@ void main() {
           defaultCurrency: 'SAR',
         );
         expect(plSar.summary[1], ('الإيرادات', Fmt.money(1.0)));
-        expect(sarReport.summary[0], ('إجمالي المبيعات', Fmt.money(-9.0)));
+        expect(sarReport.summary[0], ('إجمالي المبيعات', Fmt.money(0.0)));
 
         // التحقق من summaryProvider (توحيد totalSales/inflow/outflow على defaultCurrency واستبعاد sale_payment)
         final container = ProviderContainer(
