@@ -13,6 +13,7 @@ import '../../core/database.dart';
 import '../../core/device_names.dart';
 import '../../core/token_cipher.dart';
 import '../../core/platform_info.dart';
+import 'firebase_auth_service.dart';
 
 class GoogleUser {
   final String id; // Google sub (subject) ثابت لكل حساب
@@ -353,6 +354,8 @@ class GoogleAuthService {
       }
     } catch (_) {}
     if (!keepDatabaseOpen) {
+      // [SES-H1] مسح كافة مفاتيح الجلسة من SharedPreferences قبل إغلاق قاعدة البيانات
+      await FirebaseAuthRest.purgeAllSessionPrefs();
       await AppDatabase.instance.closeAndResetWorkspace();
     }
   }

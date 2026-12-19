@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
@@ -976,82 +977,115 @@ class AppDatabase {
   static Future<void> ensureFullSchema(Database db) async {
     try {
       await _ensureCoreSyncTables(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (_ensureCoreSyncTables): $e');
+    }
     try {
       // ينشئ جداول الأعمال الناقصة (idempotent) ويتجاوز تعارض الجداول.
       await createSchema(db);
-    } catch (_) {
+    } catch (e) {
       // حتى لو فشل السكربت متعدد الجُمل، لا تنهار الباقي.
+      debugPrint('DB migration warning (createSchema): $e');
     }
     try {
       // (دفعة 57) قواعد قديمة فُتحت بلا onUpgrade (نفس الرقم) لكن ناقصة
       // أعمدة v21 — الهجرة idempotent فتصلح أي نقص عند كل فتح.
       await migrateToV21(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (migrateToV21): $e');
+    }
     try {
       // (دفعة 58) اجتثاث بقايا LAN عند كل فتح — idempotent بالكامل.
       await migrateToV22(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (migrateToV22): $e');
+    }
     try {
       // (2026-09-22) عمود الأب لشجرة الفئات — idempotent: قواعد قديمة
       // أُنشئ جدولها قبل إضافة parent_id تُرقّى عند كل فتح.
       await migrateToV23(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (migrateToV23): $e');
+    }
     try {
       // (2026-09-22) عمود القسم — مُرقّى هنا أيضاً احتياطاً بعد إصلاح
       // سلسلة onUpgrade أعلاه (قاعدة فُتحت بلا هجرة تبقى عاملة).
       await migrateToV24(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (migrateToV24): $e');
+    }
     try {
       // (2026-09-24) ترميم ذاتي صريح: إن تعذّرت الهجرتان لأي سبب (قاعدة
       // مستوردة، هجرة فاشلة سابقاً، PRAGMA غير متاح) نضيف العمودين بـ ALTER
       // مباشر داخل try/catch — لا انهيار عند الفتح، ولا استثناء في الواجهة.
       await ensureItemCategoryColumns(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (ensureItemCategoryColumns): $e');
+    }
     try {
       // (2026-09-24) أعمدة هوية الأقسام — نفس المنطق: ترميم مباشر إن
       // تعذّرت الهجرة لأي سبب.
       await ensureSectionColumns(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (ensureSectionColumns): $e');
+    }
     try {
       // (2026-09-24) عمود الترقيم السريع (PLU): ترميم ذاتي عند كل فتح —
       // قاعدة مستوردة أو هجرة فاشلة تبقى عاملة، ويُرقّم ما بلا رقم فقط.
       await migrateToV26(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (migrateToV26): $e');
+    }
     try {
       // (R3) ترحيل الأرصدة القديمة: ترقية فواتير البيع الآجل أو الجزئي المسجلة
       // تاريخياً بنوع revenue ولديها account_id إلى نوع debit.
       await migrateToV27(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (migrateToV27): $e');
+    }
     try {
       // (M3 - v29) عمود original_tx_id المفهرس لربط مرتجعات المبيعات بالفاتورة الأصلية.
       await migrateToV29(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (migrateToV29): $e');
+    }
     try {
       // (3.98.39 / D1-D2) عمود exclude_from_shortages + فهرس الأصناف
       // + فهرس الفئات المركّب — idempotent تماماً.
       await migrateToV30(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (migrateToV30): $e');
+    }
     try {
       // (3.98.63 / v31) تعليق الآجل + الصلاحية + المشتريات + تكلفة الفواتير + التذكيرات.
       await migrateToV31(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (migrateToV31): $e');
+    }
     try {
       // (v32) فهارس مركّبة لجدول stock_moves لتسريع سجل حركات الصنف.
       await migrateToV32(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (migrateToV32): $e');
+    }
     try {
       // (v33) الوحدات المتعددة ومعامل التحويل: units_json + unit_factor.
       await migrateToV33(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (migrateToV33): $e');
+    }
     try {
       // (v34) تعدد المستخدمين لكل جهاز + الورديات + إشعارات الدوام.
       await migrateToV34(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (migrateToV34): $e');
+    }
     try {
       // (v35) عزل إجمالي الجهاز + الصناديق + المصروفات + تعدد المخازن + الموظفين.
       await migrateToV35(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (migrateToV35): $e');
+    }
     try {
       // (2026-09-26) أعمدة حالة الحذف والنشاط للأصناف (is_deleted, is_active)
       await _addColumn(db, 'items', 'is_deleted', 'INTEGER NOT NULL DEFAULT 0');
@@ -1074,7 +1108,9 @@ class AppDatabase {
         await db.execute(
           'UPDATE operations SET is_synced = synced WHERE is_synced = 0 AND synced = 1',
         );
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('DB migration warning (operations.is_synced backfill): $e');
+      }
       await _tryCreateIndex(
         db,
         'idx_ops_is_synced',
@@ -1103,7 +1139,9 @@ class AppDatabase {
             WHERE deleted_at IS NULL OR deleted_at = ''
           )
       ''');
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (ensureFullSchema tail): $e');
+    }
   }
 
   /// ══ (2026-09-28) ترميم سيادي لرتبة واسم مدير النظام للمالك ══
@@ -2959,6 +2997,37 @@ class AppDatabase {
       'idx_ops_type_op_entity',
       'CREATE INDEX IF NOT EXISTS idx_ops_type_op_entity ON operations(entity_type, op_type, entity_id)',
     );
+    // [PRF-C1] فهارس الأداء الحرجة لمنع Full Table Scan عند 10,000+ عملية وصنف
+    await _tryCreateIndex(
+      db,
+      'idx_cashbox_moves_tx',
+      'CREATE INDEX IF NOT EXISTS idx_cashbox_moves_tx ON cashbox_moves(tx_id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_cashbox_moves_voucher',
+      'CREATE INDEX IF NOT EXISTS idx_cashbox_moves_voucher ON cashbox_moves(voucher_id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_tx_items_item',
+      'CREATE INDEX IF NOT EXISTS idx_tx_items_item ON transaction_items(item_id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_stock_moves_wh_date',
+      'CREATE INDEX IF NOT EXISTS idx_stock_moves_wh_date ON stock_moves(warehouse_id, date)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_stock_moves_acc',
+      'CREATE INDEX IF NOT EXISTS idx_stock_moves_acc ON stock_moves(account_id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_tx_ws_del_date',
+      'CREATE INDEX IF NOT EXISTS idx_tx_ws_del_date ON transactions(workspace_id, deleted_at, date)',
+    );
 
     // Seed idempotent defaults (Main Cashbox, Expense Categories, Main Warehouse + Stock Backfill)
     final now = DateTime.now().toIso8601String();
@@ -3085,7 +3154,9 @@ class AppDatabase {
         {'key': 'schema_ensured_v', 'value': '35'},
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (schema_ensured_v=35): $e');
+    }
   }
 
   /// (3.98.39) شبكة أمان دائمة تُستدعى عند **كل فتح** خارج بوابة
@@ -3094,22 +3165,34 @@ class AppDatabase {
   static Future<void> ensureLatestColumns(Database db) async {
     try {
       await migrateToV30(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (ensureLatestColumns/v30): $e');
+    }
     try {
       await migrateToV31(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (ensureLatestColumns/v31): $e');
+    }
     try {
       await migrateToV32(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (ensureLatestColumns/v32): $e');
+    }
     try {
       await migrateToV33(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (ensureLatestColumns/v33): $e');
+    }
     try {
       await migrateToV34(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (ensureLatestColumns/v34): $e');
+    }
     try {
       await migrateToV35(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (ensureLatestColumns/v35): $e');
+    }
     await _addColumn(
       db,
       'operations',
@@ -3119,7 +3202,9 @@ class AppDatabase {
     await _healCatalogDates(db);
     try {
       await ApplyRemoteOp.healCorruptedItemCatalog(db);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DB migration warning (healCorruptedItemCatalog): $e');
+    }
   }
 
   /// ترميم أي قيم `created_at` أو `updated_at` فارغة أو غير صالحة في جدولي

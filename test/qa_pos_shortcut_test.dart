@@ -114,6 +114,7 @@ void main() {
             () => Future<void>.delayed(const Duration(milliseconds: 80)));
         await tester.pump(const Duration(milliseconds: 80));
       }
+      await tester.pump(const Duration(seconds: 11));
       engine.stop();
       container.dispose();
       await tester.runAsync(() async {

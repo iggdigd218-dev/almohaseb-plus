@@ -216,10 +216,12 @@ class LogoutRequests {
       }
     } catch (_) {}
 
+    final authUid = FirebaseAuthRest.currentUid.trim();
     await _putJson(
       '${_root(backendUrl, workspaceId)}/logout_requests/${Uri.encodeComponent(id)}.json',
       {
         'id': id,
+        if (authUid.isNotEmpty && !authUid.startsWith('email:')) 'uid': authUid,
         'email': em,
         'name': name,
         'deviceId': devId,

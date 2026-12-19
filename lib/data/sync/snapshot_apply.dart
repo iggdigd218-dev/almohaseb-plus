@@ -243,32 +243,33 @@ class SnapshotApply {
           '${snapAllowRaw ?? ''}'.trim() == '1';
       // 1) مسح جداول الكيانات المحلية (مع حظر مسح جدول operations نهائياً لمنع إعادة تشغيل التاريخ).
       // نُبقي أيضاً devices/workspaces/sync_meta جزئياً.
+      // ترتيب المسح يحترم قيود المفاتيح الأجنبية (الأبناء أولاً ثم الآباء).
       const clearTables = [
-        'sections',
-        'templates',
-        'notifications',
-        'accounts',
-        'transactions',
         'transaction_items',
-        'vouchers',
-        'currencies',
-        'categories',
-        'item_categories',
-        'items',
-        'stock_moves',
-        'conversations',
-        'messages',
         'cashbox_moves',
+        'warehouse_transfer_items',
+        'warehouse_stocks',
+        'employee_ledger',
+        'stock_moves',
+        'messages',
+        'conversations',
+        'vouchers',
+        'work_shifts',
+        'transactions',
+        'warehouse_transfers',
         'cashboxes',
         'expense_categories',
-        'warehouse_transfer_items',
-        'warehouse_transfers',
-        'warehouse_stocks',
         'warehouses',
-        'employee_ledger',
         'employees',
+        'items',
+        'item_categories',
+        'categories',
+        'sections',
+        'accounts',
+        'currencies',
         'users',
-        'work_shifts',
+        'notifications',
+        'templates',
         'trash',
         'activity',
         'sync_queue',
@@ -582,6 +583,16 @@ class SnapshotApply {
               'stock_moves',
               'devices',
               'users',
+              // جداول ERP التسعة (v35): أي فشل فيها يوقف الاستعادة الذرية لمنع ضياع الأرصدة بصمت.
+              'cashboxes',
+              'expense_categories',
+              'cashbox_moves',
+              'warehouses',
+              'warehouse_stocks',
+              'warehouse_transfers',
+              'warehouse_transfer_items',
+              'employees',
+              'employee_ledger',
             };
             if (criticalTables.contains(table)) {
               rethrow;
@@ -621,12 +632,17 @@ class SnapshotApply {
       } catch (e) {
         debugPrint('SnapshotApply cleanup extra workspaces error: $e');
       }
-      // ترتيب محكم يحترم قيود المفاتيح الأجنبية: الأقسام والفئات أولاً ثم الأصناف والحسابات ثم الفواتير
+      // ترتيب محكم يحترم قيود المفاتيح الأجنبية: الأقسام/الفئات/الصناديق/المصروفات/المخازن/الموظفين أولاً ثم الأصناف والحسابات ثم الفواتير والحركات
       await insertAll('sections');
       await insertAll('categories');
       await insertAll('item_categories');
       await insertAll('users');
       await insertAll('devices');
+      await insertAll('currencies');
+      await insertAll('cashboxes');
+      await insertAll('expense_categories');
+      await insertAll('warehouses');
+      await insertAll('employees');
       await insertAll('accounts');
       await insertAll('items');
       await insertAll('transactions');
@@ -661,15 +677,10 @@ class SnapshotApply {
       await insertAll('vouchers');
       await insertAll('work_shifts');
       await insertAll('stock_moves');
-      await insertAll('currencies');
-      await insertAll('cashboxes');
-      await insertAll('expense_categories');
       await insertAll('cashbox_moves');
-      await insertAll('warehouses');
       await insertAll('warehouse_stocks');
       await insertAll('warehouse_transfers');
       await insertAll('warehouse_transfer_items');
-      await insertAll('employees');
       await insertAll('employee_ledger');
       await insertAll('conversations');
       await insertAll('messages');

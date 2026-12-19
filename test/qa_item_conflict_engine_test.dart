@@ -373,6 +373,7 @@ void main() {
         final resolvedConflict = (await repo.itemConflictByKey(
           'item_conflict:30_31',
         ))!;
+        final tResolved = DateTime.now().add(const Duration(seconds: 1)).toIso8601String();
         await repo.applyRemoteOperation(
           db,
           SyncOperation(
@@ -387,8 +388,8 @@ void main() {
               'key': 'item_conflict:30_31',
               'value': resolvedConflict.toJson(),
             },
-            timestamp: t4,
-            deviceTime: t4,
+            timestamp: tResolved,
+            deviceTime: tResolved,
             version: 4,
             parentOpId: '',
           ),

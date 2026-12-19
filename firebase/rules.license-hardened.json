@@ -173,11 +173,21 @@
           ".indexOn": [
             "status",
             "createdAt"
-          ]
+          ],
+          "$reqId": {
+            ".read": "auth != null && data.exists() && data.child('uid').val() === auth.uid"
+          }
         },
         "evictions": {
           ".read": "auth != null && ((auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || (root.child('workspaces/' + $ws + '/meta/owner_uid').val() === auth.uid || root.child('workspaces/' + $ws + '/subscription/owner_uid').val() === auth.uid || root.child('workspaces/' + $ws + '/members/' + auth.uid + '/role').val() === 'owner' || (auth.token.email != null && (root.child('workspaces/' + $ws + '/meta/owner_email').val() === auth.token.email || root.child('workspaces/' + $ws + '/subscription/owner_email').val() === auth.token.email))) || root.child('workspaces/' + $ws + '/members/' + auth.uid).exists())",
-          ".write": "auth != null && ((auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || (root.child('workspaces/' + $ws + '/meta/owner_uid').val() === auth.uid || root.child('workspaces/' + $ws + '/subscription/owner_uid').val() === auth.uid || root.child('workspaces/' + $ws + '/members/' + auth.uid + '/role').val() === 'owner' || (auth.token.email != null && (root.child('workspaces/' + $ws + '/meta/owner_email').val() === auth.token.email || root.child('workspaces/' + $ws + '/subscription/owner_email').val() === auth.token.email))) || root.child('workspaces/' + $ws + '/members/' + auth.uid).exists())"
+          ".write": "auth != null && ((auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || (root.child('workspaces/' + $ws + '/meta/owner_uid').val() === auth.uid || root.child('workspaces/' + $ws + '/subscription/owner_uid').val() === auth.uid || root.child('workspaces/' + $ws + '/members/' + auth.uid + '/role').val() === 'owner' || (auth.token.email != null && (root.child('workspaces/' + $ws + '/meta/owner_email').val() === auth.token.email || root.child('workspaces/' + $ws + '/subscription/owner_email').val() === auth.token.email))) || root.child('workspaces/' + $ws + '/members/' + auth.uid).exists())",
+          "$devId": {
+            ".read": "auth != null && data.exists() && data.child('uid').val() === auth.uid"
+          },
+          ".indexOn": [
+            "evictedAtMs",
+            "server_ts"
+          ]
         },
         "revoked_devices": {
           ".read": "auth != null && ((auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || (root.child('workspaces/' + $ws + '/meta/owner_uid').val() === auth.uid || root.child('workspaces/' + $ws + '/subscription/owner_uid').val() === auth.uid || root.child('workspaces/' + $ws + '/members/' + auth.uid + '/role').val() === 'owner' || (auth.token.email != null && (root.child('workspaces/' + $ws + '/meta/owner_email').val() === auth.token.email || root.child('workspaces/' + $ws + '/subscription/owner_email').val() === auth.token.email))) || root.child('workspaces/' + $ws + '/members/' + auth.uid).exists())",
@@ -194,6 +204,14 @@
         "$other": {
           ".read": "auth != null && ((auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || (root.child('workspaces/' + $ws + '/meta/owner_uid').val() === auth.uid || root.child('workspaces/' + $ws + '/subscription/owner_uid').val() === auth.uid || root.child('workspaces/' + $ws + '/members/' + auth.uid + '/role').val() === 'owner' || (auth.token.email != null && (root.child('workspaces/' + $ws + '/meta/owner_email').val() === auth.token.email || root.child('workspaces/' + $ws + '/subscription/owner_email').val() === auth.token.email))) || root.child('workspaces/' + $ws + '/members/' + auth.uid).exists())",
           ".write": "auth != null && ((auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || (root.child('workspaces/' + $ws + '/meta/owner_uid').val() === auth.uid || root.child('workspaces/' + $ws + '/subscription/owner_uid').val() === auth.uid || root.child('workspaces/' + $ws + '/members/' + auth.uid + '/role').val() === 'owner' || (auth.token.email != null && (root.child('workspaces/' + $ws + '/meta/owner_email').val() === auth.token.email || root.child('workspaces/' + $ws + '/subscription/owner_email').val() === auth.token.email))) || root.child('workspaces/' + $ws + '/members/' + auth.uid).exists())"
+        },
+        "deleted_items": {
+          ".read": "auth != null && ((auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || (root.child('workspaces/' + $ws + '/meta/owner_uid').val() === auth.uid || root.child('workspaces/' + $ws + '/subscription/owner_uid').val() === auth.uid || root.child('workspaces/' + $ws + '/members/' + auth.uid + '/role').val() === 'owner' || (auth.token.email != null && (root.child('workspaces/' + $ws + '/meta/owner_email').val() === auth.token.email || root.child('workspaces/' + $ws + '/subscription/owner_email').val() === auth.token.email))) || root.child('workspaces/' + $ws + '/members/' + auth.uid).exists())",
+          ".write": "auth != null && ((auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || (root.child('workspaces/' + $ws + '/meta/owner_uid').val() === auth.uid || root.child('workspaces/' + $ws + '/subscription/owner_uid').val() === auth.uid || root.child('workspaces/' + $ws + '/members/' + auth.uid + '/role').val() === 'owner' || (auth.token.email != null && (root.child('workspaces/' + $ws + '/meta/owner_email').val() === auth.token.email || root.child('workspaces/' + $ws + '/subscription/owner_email').val() === auth.token.email))) || root.child('workspaces/' + $ws + '/members/' + auth.uid).exists())",
+          ".indexOn": [
+            "server_time",
+            "server_ts"
+          ]
         }
       },
       "_registry": {

@@ -22,6 +22,10 @@ class SyncQuarantineStore {
   static const String kReasonMemberItemCollision =
       'member_item_collision_owner_authority';
   static const String kReasonWorkspaceMismatch = 'workspace_mismatch';
+  /// [SYN-H1] الحالة النهائية بعد تجاوز الحد الأقصى لمحاولات إعادة التشغيل.
+  static const String kStatusFailedManual = 'failed_manual';
+  /// [SYN-H1] الحد الأقصى لمحاولات إعادة التشغيل التلقائي قبل التحويل للمراجعة اليدوية.
+  static const int kMaxReplayAttempts = 10;
 
   static Future<void> ensureTable(DatabaseExecutor ex) async {
     await ex.execute('''
@@ -194,6 +198,36 @@ class SyncQuarantineStore {
 
   /// إعادة تشغيل العمليات المعزولة بسبب نقص السجل الأب (`missing_parent_fk`)
   /// تلقائياً بمجرد وصول السجل الأب الحقيقي إلى SQLite.
+  static final RegExp _safeTableNameRe = RegExp(r'^[a-zA-Z_][a-zA-Z0-9_]*$');
+
+  static Future<void> _recordReplayFailure(
+    DatabaseExecutor ex,
+    String opId,
+    int currentAttempts,
+    String error, {
+    bool increment = true,
+  }) async {
+    final now = DateTime.now().toIso8601String();
+    final nextAttempts = increment ? currentAttempts + 1 : currentAttempts;
+    final exceeded = nextAttempts >= kMaxReplayAttempts;
+    final detail = error.trim().length > 400
+        ? '${error.trim().substring(0, 400)}...'
+        : error.trim();
+    try {
+      await ex.update(
+        kTable,
+        {
+          'attempts': nextAttempts,
+          'details': detail,
+          'updated_at': now,
+          if (exceeded) 'status': kStatusFailedManual,
+        },
+        where: 'op_id = ?',
+        whereArgs: [opId],
+      );
+    } catch (_) {}
+  }
+
   static Future<int> autoReplayResolvedQuarantine(
     Repo repo, {
     String? workspaceId,
@@ -209,19 +243,42 @@ class SyncQuarantineStore {
 
     var replayed = 0;
     final resolver = ConflictResolver();
+    final hasDeletedAtCache = <String, bool>{};
     for (final qRow in pending) {
       final opId = '${qRow['op_id'] ?? ''}'.trim();
       final missingTable = '${qRow['missing_parent_table'] ?? ''}'.trim();
       final missingId = '${qRow['missing_parent_id'] ?? ''}'.trim();
       final opJsonRaw = '${qRow['op_json'] ?? ''}'.trim();
+      final curAttempts = (qRow['attempts'] as num?)?.toInt() ?? 0;
       if (opId.isEmpty || opJsonRaw.isEmpty) continue;
+      if (curAttempts >= kMaxReplayAttempts) {
+        await _recordReplayFailure(
+          db,
+          opId,
+          curAttempts,
+          'Exceeded max replay attempts ($kMaxReplayAttempts)',
+          increment: false,
+        );
+        continue;
+      }
 
-      if (missingTable.isNotEmpty && missingId.isNotEmpty) {
+      if (missingTable.isNotEmpty &&
+          missingId.isNotEmpty &&
+          _safeTableNameRe.hasMatch(missingTable)) {
         try {
+          var hasDeletedAt = hasDeletedAtCache[missingTable];
+          if (hasDeletedAt == null) {
+            final cols = await db.rawQuery('PRAGMA table_info($missingTable)');
+            hasDeletedAt = cols.any((c) => c['name'] == 'deleted_at');
+            hasDeletedAtCache[missingTable] = hasDeletedAt;
+          }
+          // [SYN-H1] التأكد أن السجل الأب موجود ونشط (غير محذوف ناعماً)
           final parentExists = await db.query(
             missingTable,
             columns: ['id'],
-            where: 'id = ?',
+            where: hasDeletedAt
+                ? "id = ? AND COALESCE(TRIM(deleted_at), '') = ''"
+                : 'id = ?',
             whereArgs: [int.tryParse(missingId) ?? missingId],
             limit: 1,
           );
@@ -238,10 +295,12 @@ class SyncQuarantineStore {
         op = SyncOperation.fromJson(opJsonRaw);
       } catch (e) {
         debugPrint('SyncQuarantineStore decode error for $opId: $e');
+        await _recordReplayFailure(db, opId, curAttempts, 'decode_error: $e');
         continue;
       }
 
       try {
+        var alreadyExisted = false;
         final applied = await db.transaction((txn) async {
           final already = await txn.query(
             'operations',
@@ -251,6 +310,7 @@ class SyncQuarantineStore {
             limit: 1,
           );
           if (already.isNotEmpty) {
+            alreadyExisted = true;
             await markResolved(txn, op.id);
             return false;
           }
@@ -260,9 +320,36 @@ class SyncQuarantineStore {
           }
           return ok;
         });
-        if (applied) replayed++;
+        if (applied) {
+          replayed++;
+        } else if (!alreadyExisted) {
+          // قد يكون applyRemoteOperation قد أعاد العزل وزاد attempts وحدّث details تلقائياً
+          final refreshed = await db.query(
+            kTable,
+            columns: ['attempts', 'details'],
+            where: 'op_id = ?',
+            whereArgs: [opId],
+            limit: 1,
+          );
+          final latestAttempts =
+              (refreshed.firstOrNull?['attempts'] as num?)?.toInt() ??
+                  curAttempts;
+          final existingDetails =
+              '${refreshed.firstOrNull?['details'] ?? ''}'.trim();
+          final alreadyBumped = latestAttempts > curAttempts;
+          await _recordReplayFailure(
+            db,
+            opId,
+            latestAttempts,
+            alreadyBumped && existingDetails.isNotEmpty
+                ? existingDetails
+                : 'replay_returned_false',
+            increment: !alreadyBumped,
+          );
+        }
       } catch (e) {
         debugPrint('SyncQuarantineStore replay error for $opId: $e');
+        await _recordReplayFailure(db, opId, curAttempts, 'replay_error: $e');
       }
     }
     return replayed;

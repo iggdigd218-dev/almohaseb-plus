@@ -164,7 +164,16 @@ class CatalogSyncGuard {
   static int _lastSnapshotPublishMs = 0;
 
   /// أدنى فاصل زمني بين رفعين متتاليين للقطة (خنق إرسال).
-  static const int _snapshotPublishGapMs = 120000;
+  /// فصل اللقطات لتقليص الباندويث مع الحفاظ التام على سلامة المحاسبة:
+  /// 1) `/catalog_snapshot.json`: كتالوج خفيف فقط (كل 30 دقيقة عند التغيير) لترميم العناصر المؤقتة.
+  /// 2) `/snapshot.json`: لقطة محاسبية كاملة شاملة جداول ERP (كل 6 ساعات عند التغيير فقط)
+  ///    وتُستعمل للانضمام الاحتياطي ولإتاحة ضغط `/operations` بأمان دون فقدان أي فاتورة أو قيد.
+  static String? _lastCatalogSnapshotHash;
+  static int _lastCatalogSnapshotPublishMs = 0;
+  static const int _catalogSnapshotPublishGapMs = 30 * 60 * 1000;
+  static const int _fullSnapshotPublishGapMs = 6 * 60 * 60 * 1000;
+  static final Map<String, int> _lastHealCheckMsByWs = {};
+  static const int _healIdleCooldownMs = 10 * 60 * 1000;
 
   /// التحقق السحابي الشامل ونشر البصمة ومطابقة الأجهزة الأخرى.
   static Future<void> verifyAndPublish({
@@ -240,13 +249,52 @@ class CatalogSyncGuard {
           // معاً، والبصمة (على «بيانات» اللقطة لا غلافها) تمنع الرفع
           // العبثي عند غياب التغيير الفعلي.
           final nowMs = DateTime.now().millisecondsSinceEpoch;
-          if (nowMs - _lastSnapshotPublishMs >= _snapshotPublishGapMs) {
-            final snap = await CloudJoin.buildWorkspaceSnapshot(repo);
+          // 1) لقطة الكتالوج الخفيفة (/catalog_snapshot.json) — كل 30 دقيقة عند تغيير الكتالوج فقط.
+          if (nowMs - _lastCatalogSnapshotPublishMs >=
+              _catalogSnapshotPublishGapMs) {
+            final catSnap = await CloudJoin.buildCatalogSnapshot(repo);
+            final catHash =
+                sha256.convert(utf8.encode(jsonEncode(catSnap))).toString();
+            if (catHash != _lastCatalogSnapshotHash) {
+              final catPayload = {
+                'schemaVersion': AppDatabase.schemaVersion,
+                'kind': 'catalog_only',
+                'createdAt': DateTime.now().toIso8601String(),
+                'hostDeviceId': ourId,
+                'serverWatermarkMs': {'.sv': 'timestamp'},
+                'checksum': SnapshotApply.computeSnapshotChecksum(catSnap),
+                'counts': SnapshotApply.computeTableCounts(catSnap),
+                'data': catSnap,
+              };
+              final catRes = await http
+                  .put(
+                    Uri.parse('$root/catalog_snapshot.json').replace(
+                        queryParameters:
+                            token != null ? {'auth': token} : null),
+                    body: jsonEncode(catPayload),
+                    headers: {'Content-Type': 'application/json'},
+                  )
+                  .timeout(const Duration(seconds: 10));
+              if (catRes.statusCode >= 200 && catRes.statusCode < 300) {
+                _lastCatalogSnapshotHash = catHash;
+              }
+            }
+            _lastCatalogSnapshotPublishMs = nowMs;
+          }
+          // 2) اللقطة المحاسبية الكاملة (/snapshot.json) — كل 6 ساعات عند التغيير فقط،
+          //    وعند نجاح رفعها يُحدَّث snapshotThroughTs بأمان لضغط العمليات القديمة لاحقاً.
+          if (nowMs - _lastSnapshotPublishMs >= _fullSnapshotPublishGapMs) {
+            final snap = await CloudJoin.buildWorkspaceSnapshot(
+              repo,
+              includeMediaThumbs: false,
+              includeChatHistory: false,
+            );
             final snapHash =
                 sha256.convert(utf8.encode(jsonEncode(snap))).toString();
             if (snapHash != _lastSnapshotHash) {
               final snapPayload = {
                 'schemaVersion': AppDatabase.schemaVersion,
+                'kind': 'full_accounting',
                 'createdAt': DateTime.now().toIso8601String(),
                 'hostDeviceId': ourId,
                 'compacted_through_ts': nowMs,
@@ -255,18 +303,38 @@ class CatalogSyncGuard {
                 'counts': SnapshotApply.computeTableCounts(snap),
                 'data': snap,
               };
-              await http
+              final fullRes = await http
                   .put(
                     Uri.parse('$root/snapshot.json').replace(queryParameters:
                         token != null ? {'auth': token} : null),
                     body: jsonEncode(snapPayload),
                     headers: {'Content-Type': 'application/json'},
                   )
-                  .timeout(const Duration(seconds: 10));
-              _lastSnapshotHash = snapHash;
+                  .timeout(const Duration(seconds: 25));
+              if (fullRes.statusCode >= 200 && fullRes.statusCode < 300) {
+                _lastSnapshotHash = snapHash;
+                int verifiedWatermarkMs = nowMs;
+                try {
+                  final decoded = jsonDecode(fullRes.body);
+                  if (decoded is Map) {
+                    final wm =
+                        CloudJoin.parseSyncMs(decoded['serverWatermarkMs']);
+                    if (wm > 0) verifiedWatermarkMs = wm;
+                  }
+                } catch (_) {}
+                try {
+                  final db = await repo.database;
+                  await db.insert(
+                    'sync_meta',
+                    {
+                      'key': 'snapshotThroughTs:$ws',
+                      'value': '$verifiedWatermarkMs',
+                    },
+                    conflictAlgorithm: ConflictAlgorithm.replace,
+                  );
+                } catch (_) {}
+              }
             }
-            // تثبيت وقت الفحص يمنع إعادة بناء اللقطة كل دورة حتى لو لم
-            // يتغير شيء — فالفحص القادم لا يحدث قبل انقضاء الفاصل مجدداً.
             _lastSnapshotPublishMs = nowMs;
           }
         } catch (_) {}
@@ -499,28 +567,47 @@ class CatalogSyncGuard {
 
     final effectiveCursor = math.max(localCursor, barrierMs);
 
+    final hasStubs = stubAccounts.isNotEmpty ||
+        stubItems.isNotEmpty ||
+        stubSections.isNotEmpty ||
+        stubCategories.isNotEmpty;
     if (!forceCatalogCheck &&
-        stubAccounts.isEmpty &&
-        stubItems.isEmpty &&
-        stubSections.isEmpty &&
-        stubCategories.isEmpty &&
+        !hasStubs &&
         totalAccounts > 1 &&
         lastCheckedCompactedTs > 0) {
       return 0;
     }
-
+    // تبريد لمنع تنزيل اللقطات كل 20 ثانية عند عدم وجود stubs فعلية (مثل عضو جديد أو حساب وحيد).
+    final healNowMs = DateTime.now().millisecondsSinceEpoch;
+    final lastHealAttempt = _lastHealCheckMsByWs[workspaceId] ?? 0;
+    if (!forceCatalogCheck &&
+        !hasStubs &&
+        healNowMs - lastHealAttempt < _healIdleCooldownMs) {
+      return 0;
+    }
+    _lastHealCheckMsByWs[workspaceId] = healNowMs;
     final root =
         '${backendUrl.replaceAll(RegExp(r'/+$'), '')}/workspaces/${Uri.encodeComponent(workspaceId)}';
-
+    // عند ترميم stubs فقط دون طلب فحص كامل، نفضّل `/catalog_snapshot.json` الخفيفة أولاً.
     Map<String, dynamic>? joinRec;
     Map<String, dynamic>? liveRec;
-    try {
-      joinRec = await CloudJoin.getJson('$root/joinSnapshot.json');
-    } catch (_) {}
-    try {
-      liveRec = await CloudJoin.getJson('$root/snapshot.json');
-    } catch (_) {}
-
+    if (hasStubs && !forceCatalogCheck) {
+      try {
+        final catRec = await CloudJoin.getJson('$root/catalog_snapshot.json');
+        final catData = _extractSnapMap(catRec);
+        if (catData != null && catData.isNotEmpty) {
+          liveRec = catRec;
+        }
+      } catch (_) {}
+    }
+    if (liveRec == null) {
+      try {
+        joinRec = await CloudJoin.getJson('$root/joinSnapshot.json');
+      } catch (_) {}
+      try {
+        liveRec = await CloudJoin.getJson('$root/snapshot.json');
+      } catch (_) {}
+    }
     final joinData = _extractSnapMap(joinRec);
     final liveData = _extractSnapMap(liveRec);
 

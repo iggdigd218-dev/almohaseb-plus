@@ -144,7 +144,7 @@ class SyncQueueOps {
         rows.isEmpty ? 1 : max(1, (rows.first['attempts'] as int?) ?? 0);
     // Backoff متزايد لكنه مقيّد بسقف دقيقتين كحد أقصى، فتستمر المحاولات
     // للأبد (كل دقيقتين) حتى في حالات انقطاع الشبكة الطويلة.
-    final next = now.add(_backoffFor(attempts));
+    final next = now.add(_backoffFor(attempts, error: error));
     await db.update(
       'sync_queue',
       {
@@ -394,16 +394,47 @@ class SyncQueueOps {
 
   /// Backoff متزايد لكنه يصل إلى سقف دقيقتين ثم يثبت عليه، فلا تتوقف
   /// المحاولات أبدًا (إعادة كل دقيقتين حتى تُستأنف الشبكة وتنجح العملية).
-  static Duration _backoffFor(int attempt) {
+  /// كشف الأخطاء غير المؤقتة (باستثناء 401/408/429 وأخطاء الشبكة/5xx).
+  static bool _isLikelyNonTransientError(Object? error) {
+    if (error == null) return false;
+    final msg = '$error'.toLowerCase();
+    if (msg.contains('socketexception') ||
+        msg.contains('timeout') ||
+        msg.contains('handshakeexception') ||
+        msg.contains('cloud-http-408') ||
+        msg.contains('cloud-http-429') ||
+        msg.contains('cloud-http-5') ||
+        msg.contains('401')) {
+      return false;
+    }
+    return msg.contains('cloud-http-400') ||
+        msg.contains('cloud-http-403') ||
+        msg.contains('cloud-http-413') ||
+        msg.contains('cloud-http-422') ||
+        msg.contains('formatexception') ||
+        msg.contains('invalid payload');
+  }
+
+  /// Backoff متصاعد: أخطاء الشبكة المؤقتة تصل إلى سقف 15 دقيقة،
+  /// والأخطاء الدائمة تتباعد 30-60 دقيقة لتقليص استنزاف الإنترنت والبطارية دون إسقاط أي قيد مالي.
+  static Duration _backoffFor(int attempt, {Object? error}) {
+    if (_isLikelyNonTransientError(error)) {
+      return attempt <= 2
+          ? const Duration(minutes: 30)
+          : const Duration(minutes: 60);
+    }
     const table = [
       Duration(seconds: 5),
       Duration(seconds: 10),
       Duration(seconds: 20),
       Duration(seconds: 45),
       Duration(minutes: 1),
+      Duration(minutes: 2),
+      Duration(minutes: 5),
+      Duration(minutes: 10),
     ];
     if (attempt - 1 < table.length) return table[attempt - 1];
-    return const Duration(minutes: 2);
+    return const Duration(minutes: 15);
   }
 
   /// فحص متقدم لطابع زمن المزامنة الأخير ومقارنته بين الخادم والجهاز المحلي.

@@ -396,6 +396,12 @@ void main() {
         {'is_paired': 0, 'expelled_at': '2026-09-01T00:00:00.000'},
         where: 'id = ?',
         whereArgs: ['DEVICE-LIVE']);
+    // [GHOST-C1]: الشبح ذو شاهدة طرد صريحة يُفصل، بينما الغائب مؤقتاً بلا شاهدة يبقى ظاهراً.
+    c.put('$_root/evictions/DEVICE-GHOST-A.json', {
+      'deviceId': 'DEVICE-GHOST-A',
+      'status': 'expelled',
+      'expelled_at': '2026-09-02T00:00:00.000',
+    });
     await addDevice('DEVICE-GHOST-A');
     await addDevice('DEVICE-GHOST-B');
     await addDevice('DEVICE-OWNER2', owner: 1); // مالك: لا يُمسّ
@@ -405,18 +411,19 @@ void main() {
           backendUrl: _url, workspaceId: _ws),
       c.client,
     );
-    expect(fixed, 3, reason: 'إحياء العضو الفعّال + فصل الشبحين');
+    expect(fixed, 2, reason: 'إحياء العضو الفعّال + فصل المطرود بشاهدة فقط');
 
     Future<Map<String, Object?>> row(String id) async =>
         (await db.query('devices', where: 'id = ?', whereArgs: [id])).single;
     final live = await row('DEVICE-LIVE');
     expect(live['is_paired'], 1, reason: 'العضو الفعّال أُعيد مقترناً');
     expect('${live['expelled_at']}', isEmpty);
-    for (final g in const ['DEVICE-GHOST-A', 'DEVICE-GHOST-B']) {
-      final r = await row(g);
-      expect(r['is_paired'], 0, reason: '$g شبح مفصول');
-      expect('${r['expelled_at']}', isNotEmpty);
-    }
+    final ghostA = await row('DEVICE-GHOST-A');
+    expect(ghostA['is_paired'], 0, reason: 'DEVICE-GHOST-A له شاهدة طرد فيُفصل');
+    expect('${ghostA['expelled_at']}', isNotEmpty);
+    final ghostB = await row('DEVICE-GHOST-B');
+    expect(ghostB['is_paired'], 1, reason: 'DEVICE-GHOST-B بلا شاهدة فلا يُخفى بصمت');
+    expect('${ghostB['expelled_at']}', isEmpty);
     final own = await row('DEVICE-OWNER2');
     expect(own['is_paired'], 1, reason: 'المالك لا يُمسّ');
     expect('${own['expelled_at']}', isEmpty);

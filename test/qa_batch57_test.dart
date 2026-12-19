@@ -37,9 +37,32 @@ class FakeCloudStore {
           store[key] = jsonDecode(req.body);
           return _utf8Json(req.body, 200);
         }
+        if (req.method == 'PATCH') {
+          final decoded = jsonDecode(req.body);
+          if (decoded is Map) {
+            final base = key.replaceAll('.json', '');
+            for (final e in decoded.entries) {
+              final childKey = '$base/${Uri.encodeComponent('${e.key}')}.json';
+              if (e.value == null) {
+                store.remove(childKey);
+              } else {
+                store[childKey] = e.value;
+              }
+            }
+          }
+          return _utf8Json(req.body, 200);
+        }
         if (req.method == 'DELETE') {
           store.remove(key);
           return _utf8Json('null', 200);
+        }
+        if (req.url.queryParameters['shallow'] == 'true') {
+          if (store.containsKey(key) && store[key] != null) {
+            return _utf8Json('true', 200);
+          }
+          final prefix = key.replaceAll('.json', '');
+          final hasChild = store.keys.any((k) => k.startsWith('$prefix/'));
+          return _utf8Json(hasChild ? 'true' : 'null', 200);
         }
         final v = store[key];
         if (v != null) return _utf8Json(jsonEncode(v), 200);

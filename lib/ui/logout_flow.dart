@@ -724,10 +724,9 @@ Future<void> _employeeLogout(
       name: effectiveName,
     );
   } catch (e) {
-    if (reqId.isEmpty) {
-      // إذا نجح طلب CloudJoin.requestLeave نكمل الانتظار عبر معرّف الجهاز
-      reqId = devId;
-    }
+    // لا نزوّر reqId = devId لأن مسار logout_requests/$devId غير موجود أصلاً؛
+    // سيتابع _PendingLogoutDialog الاستطلاع عبر CloudJoin.checkLeaveOrEvicted.
+    debugPrint('LogoutRequests.create warning: $e');
   }
   final c2 = rootNavigatorKey.currentContext;
   if (c2 == null || !c2.mounted) return;
@@ -792,6 +791,7 @@ class _PendingLogoutDialogState extends State<_PendingLogoutDialog> {
           return;
         }
       }
+      if (widget.requestId.isEmpty) return;
       final s = await LogoutRequests.statusOf(
         backendUrl: widget.backendUrl,
         workspaceId: widget.workspaceId,
@@ -1016,15 +1016,11 @@ class _LogoutRequestsSheetState extends State<_LogoutRequestsSheet> {
               backendUrl: widget.backendUrl,
               workspaceId: widget.workspaceId,
               deviceId: targetDevId,
+              reason: 'leave_approved',
+              keepLeaveApprovalSignal: true,
             );
           } catch (_) {}
-          try {
-            await CloudJoin.purgeDeviceRecordFromCloud(
-              backendUrl: widget.backendUrl,
-              workspaceId: widget.workspaceId,
-              deviceId: targetDevId,
-            );
-          } catch (_) {}
+          // لا نحذف شاهدة /evictions أو طلب /joinRequests لحظة الاعتماد حتى يقرأها العضو ويخرج بأمان.
           try {
             await widget.repo.expelDevice(targetDevId);
           } catch (_) {}

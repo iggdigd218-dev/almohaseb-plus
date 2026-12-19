@@ -955,6 +955,8 @@ const kPerms = <Perm>[
   Perm('manage_users', 'إدارة المستخدمين'),
   Perm('approve_vouchers', 'اعتماد/إلغاء السندات'),
   Perm('manage_currencies', 'إدارة العملات'),
+  Perm('manage_employees', 'إدارة الموظفين'),
+  Perm('manage_payroll', 'صرف الرواتب والسلف'),
 ];
 
 /// الصلاحيات الافتراضية لكل دور — منقولة حرفيًا من `defaultPerms`.
@@ -979,6 +981,8 @@ Map<String, bool> defaultPerms(UserRole role) {
         'manage_currencies': true,
         'manage_backup': false,
         'manage_users': false,
+        'manage_employees': false,
+        'manage_payroll': false,
       };
     case UserRole.cashier:
       return {
@@ -992,6 +996,8 @@ Map<String, bool> defaultPerms(UserRole role) {
         'manage_currencies': false,
         'manage_backup': false,
         'manage_users': false,
+        'manage_employees': false,
+        'manage_payroll': false,
       };
     case UserRole.dataentry:
       return {
@@ -1005,6 +1011,8 @@ Map<String, bool> defaultPerms(UserRole role) {
         'manage_currencies': false,
         'manage_backup': false,
         'manage_users': false,
+        'manage_employees': false,
+        'manage_payroll': false,
       };
     case UserRole.viewer:
       return {
@@ -1018,6 +1026,8 @@ Map<String, bool> defaultPerms(UserRole role) {
         'manage_currencies': false,
         'manage_backup': false,
         'manage_users': false,
+        'manage_employees': false,
+        'manage_payroll': false,
       };
   }
 }
