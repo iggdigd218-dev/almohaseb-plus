@@ -129,11 +129,31 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
             ref.read(accountTxProvider(accountId)).valueOrNull ??
             [];
 
+        String? effectiveTxCur(Tx t) {
+          final raw = t.currency.trim();
+          final rawUp = raw.toUpperCase();
+          final accCurUp = a.currency.trim().toUpperCase();
+          final sameCur = rawUp.isEmpty || accCurUp.isEmpty || rawUp == accCurUp;
+          if (t.type != OpType.transfer) {
+            return sameCur ? a.currency : (raw.isEmpty ? a.currency : raw);
+          }
+          if (t.fromId == accountId && t.toId != accountId) {
+            return sameCur ? a.currency : (raw.isEmpty ? a.currency : raw);
+          }
+          if (t.toId == accountId) {
+            if (sameCur) return a.currency;
+            return t.rate > 0 ? a.currency : null;
+          }
+          return sameCur ? a.currency : (raw.isEmpty ? a.currency : raw);
+        }
+
         final balByCur = <String, double>{a.currency: a.openingBalance};
         for (final t in allTxs) {
+          final cur = effectiveTxCur(t);
+          if (cur == null) continue;
           final e = t.effectOn(accountId);
           if (e == null) continue;
-          balByCur[t.currency] = (balByCur[t.currency] ?? 0.0) + e;
+          balByCur[cur] = (balByCur[cur] ?? 0.0) + e;
         }
         final curCodes = balByCur.keys.toList()
           ..sort((x, y) {
@@ -152,7 +172,9 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
         final c = defOf(activeCur);
         final curFilteredTxs = _capsuleCur == null
             ? allTxs
-            : allTxs.where((t) => t.currency == _capsuleCur).toList();
+            : allTxs
+                .where((t) => effectiveTxCur(t) == _capsuleCur)
+                .toList();
         final range = _dateRange;
         final txs = range == null
             ? curFilteredTxs
@@ -180,7 +202,10 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
         var totalSales = 0.0;
         var hasSalesReturns = false;
         for (final t in txs) {
-          if (t.currency != activeCur) continue;
+          final tCur = effectiveTxCur(t);
+          if (tCur == null || tCur.toUpperCase() != activeCur.toUpperCase()) {
+            continue;
+          }
           final isRet = t.description.trim().startsWith('مرتجع ') ||
               t.category == 'مرتجع مبيعات' ||
               t.notes.contains('[ORIG_TX:') ||
@@ -218,7 +243,8 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
         };
         final txRunningBalance = <Tx, double>{};
         for (final t in allTxs.reversed) {
-          final cur = t.currency;
+          final cur = effectiveTxCur(t);
+          if (cur == null) continue;
           final prev = runningBalByCur[cur] ??
               (cur == a.currency ? a.openingBalance : 0.0);
           final eff = t.effectOn(accountId) ?? 0.0;
@@ -687,7 +713,9 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                                     tx: txs[i],
                                     account: a,
                                     accountId: accountId,
-                                    currency: defOf(txs[i].currency),
+                                    currency: defOf(
+                                      effectiveTxCur(txs[i]) ?? txs[i].currency,
+                                    ),
                                     runningBalance:
                                         txRunningBalance[txs[i]] ?? 0.0,
                                     itemsSummary: txs[i].id != null
@@ -994,7 +1022,14 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
               rows: [
                 for (final t in txs)
                   () {
-                    final txCur = defOf(t.currency);
+                    final effCurCode = (t.type == OpType.transfer &&
+                            t.toId == accountId &&
+                            t.currency.trim().toUpperCase() !=
+                                account.currency.trim().toUpperCase() &&
+                            t.rate > 0)
+                        ? account.currency
+                        : t.currency;
+                    final txCur = defOf(effCurCode);
                     final isCashSale = t.type == OpType.revenue;
                     final eff = t.effectOn(accountId) ?? 0;
                     final isDebitOp = !isCashSale && eff > 0;
@@ -1758,8 +1793,9 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
         final desc = _formatStatementDesc(t, itemsText);
         final runBal = txRunningBalance[t] ?? 0.0;
         final runDir = runBal > 0 ? 'عليه' : (runBal < 0 ? 'له' : '0');
+        final dispAmt = t.type == OpType.revenue ? t.amount : eff.abs();
         sb.writeln(
-          '• ${Fmt.date(t.date)} | $desc: ${Fmt.money(t.amount, currency.decimal)} ($dir) ⬅ الرصيد: ${Fmt.money(runBal.abs(), currency.decimal)} ($runDir)',
+          '• ${Fmt.date(t.date)} | $desc: ${Fmt.money(dispAmt, currency.decimal)} ($dir) ⬅ الرصيد: ${Fmt.money(runBal.abs(), currency.decimal)} ($runDir)',
         );
       }
     }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -336,7 +337,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       // لكل ما يمسكها. بدلها: تصفير سلة البيع المسحوبة من بيانات ما قبل
       // الاستعادة، وتصفير كاش الاشتراك ليعاد فحصه على البيانات الجديدة،
       // ثم تحديث عام للمزودات.
-      ref.read(posDraftProvider.notifier).clear();
+      unawaited(ref.read(posDraftProvider.notifier).resetForWorkspaceChange());
       SubscriptionGuard.debugReset();
       bump(ref);
 

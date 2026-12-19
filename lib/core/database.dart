@@ -593,7 +593,16 @@ class AppDatabase {
       final targetFile = File(targetPath);
       await targetFile.parent.create(recursive: true);
       await sourceDbFile.copy(targetPath);
-      return await database;
+      final reopened = await database;
+      // [LED-H2] تنظيف طابور المزامنة المعلق ومؤشرات السحب السحابي الموروثة من النسخة المستعادة
+      try {
+        await reopened.delete('sync_queue',
+            where: 'status IN (?, ?)', whereArgs: ['pending', 'syncing']);
+        await reopened.delete('sync_meta',
+            where:
+                "key LIKE 'last_synced_cursor%' OR key LIKE 'lastCloudTs:%' OR key LIKE 'lastRosterPush:%'");
+      } catch (_) {}
+      return reopened;
     } catch (_) {
       try {
         await database;

@@ -374,7 +374,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     try {
       final repo = ref.read(repoProvider);
       final cfg = await DailyHarvestService.loadConfig(repo);
-      final me = await repo.currentUser();
+      final me = await repo.activeShiftOperatorUser();
       final now = DateTime.now();
       DateTime? earliest;
 

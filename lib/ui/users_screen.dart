@@ -13,6 +13,7 @@ import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/daily_harvest_service.dart';
 import '../data/providers.dart';
+import '../data/repository.dart' show RepoErpExtension;
 import '../data/shift_service.dart';
 import 'widgets.dart';
 
@@ -1067,48 +1068,102 @@ class _ShiftsHistoryTab extends ConsumerWidget {
       return;
     }
     if (shift.id == null) return;
+    final repo = ref.read(repoProvider);
+    final db = await repo.database;
+    final currencies =
+        ref.read(currenciesProvider).valueOrNull ?? kDefaultCurrencies;
+    final st = ref.read(settingsProvider).valueOrNull ?? const <String, String>{};
+    final defCode = (st['defaultCurrency'] ?? 'YER').trim();
+    final cur = currencies.isNotEmpty
+        ? currencies.firstWhere(
+            (c) => c.code == defCode,
+            orElse: () => currencies.first,
+          )
+        : kDefaultCurrencies.first;
+    final cashboxes = await repo.cashboxes().catchError((_) => const <Cashbox>[]);
+    int? selectedCashboxId = cashboxes.isNotEmpty ? cashboxes.first.id : null;
+    var metrics = await ShiftService.computeShiftMetrics(
+      db,
+      shift,
+      cashboxId: selectedCashboxId,
+      currencies: currencies,
+      defaultCurrency: defCode,
+    );
+    if (!context.mounted) return;
+
     var notes = '';
+    final actualCtrl = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('إغلاق الوردية المعلّقة (${shift.userName})'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'سيتم احتساب صافي المبيعات الفعلي لهذه الوردية وإغلاقها نهائياً.',
-              style: TextStyle(fontSize: 13, height: 1.45),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: Text('إغلاق الوردية المعلّقة (${shift.userName})'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'سيتم احتساب صافي المبيعات الفعلي لهذه الوردية وإغلاقها نهائياً.',
+                  style: TextStyle(fontSize: 13, height: 1.45),
+                ),
+                const SizedBox(height: 10),
+                _ShiftZReportReconciliationBox(
+                  metrics: metrics,
+                  cur: cur,
+                  cashboxes: cashboxes,
+                  selectedCashboxId: selectedCashboxId,
+                  actualCashCtrl: actualCtrl,
+                  onCashboxChanged: (cid) async {
+                    selectedCashboxId = cid;
+                    final nextM = await ShiftService.computeShiftMetrics(
+                      db,
+                      shift,
+                      cashboxId: cid,
+                      currencies: currencies,
+                      defaultCurrency: defCode,
+                    );
+                    if (ctx.mounted) setS(() => metrics = nextM);
+                  },
+                  onActualChanged: () => setS(() {}),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  onChanged: (v) => notes = v.trim(),
+                  decoration: const InputDecoration(
+                    labelText: 'ملاحظات الإغلاق (اختياري)',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 10),
-            TextField(
-              onChanged: (v) => notes = v.trim(),
-              decoration: const InputDecoration(
-                labelText: 'ملاحظات الإغلاق (اختياري)',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('إغلاق الوردية'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('إغلاق الوردية'),
-          ),
-        ],
       ),
     );
+    final actualRaw = actualCtrl.text.trim();
+    actualCtrl.dispose();
     if (confirmed != true || !context.mounted) return;
+    final actualCash =
+        actualRaw.isEmpty ? null : Fmt.parseAmount(actualRaw);
     try {
-      final repo = ref.read(repoProvider);
       final res = await ShiftService.closeShiftById(
         repo,
         shift.id!,
         notes: notes,
+        cashboxId: selectedCashboxId,
+        actualCash: actualCash,
       );
       ref.invalidate(activeShiftProvider);
       ref.invalidate(shiftsHistoryProvider);
@@ -1677,74 +1732,119 @@ Future<bool> _performUserSwitchFlow(
         )
       : kDefaultCurrencies.first;
 
-  if (!context.mounted) return false;
+  final cashboxes =
+      openPrev != null ? await repo.cashboxes().catchError((_) => const <Cashbox>[]) : const <Cashbox>[];
+  int? selectedCashboxId = cashboxes.isNotEmpty ? cashboxes.first.id : null;
+  if (openPrev != null && selectedCashboxId != null) {
+    prevMetrics = await ShiftService.computeShiftMetrics(
+      db,
+      openPrev,
+      cashboxId: selectedCashboxId,
+      currencies: currencies,
+      defaultCurrency: defCode,
+    );
+  }
+  final actualCtrl = TextEditingController();
+
+  if (!context.mounted) {
+    actualCtrl.dispose();
+    return false;
+  }
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text('تسليم وإغلاق الوردية ← ${target.name}'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (activeOp != null && openPrev != null)
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppColors.surface2Of(ctx),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'إغلاق وردية ${activeOp.name} وبدء دوام جديد لـ ${target.name}',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w800, fontSize: 12.5),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'الصافي: ${Fmt.money(prevMetrics?.netSales ?? 0, cur.decimal)} ${cur.symbol} • ${prevMetrics?.invoiceCount ?? 0} عملية',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.primaryOf(ctx),
-                        fontWeight: FontWeight.w700,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setS) => AlertDialog(
+        title: Text('تسليم وإغلاق الوردية ← ${target.name}'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (activeOp != null && openPrev != null)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface2Of(ctx),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'إغلاق وردية ${activeOp.name} وبدء دوام جديد لـ ${target.name}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 12.5),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 3),
+                      Text(
+                        'الصافي: ${Fmt.money(prevMetrics?.netSales ?? 0, cur.decimal)} ${cur.symbol} • ${prevMetrics?.invoiceCount ?? 0} عملية',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.primaryOf(ctx),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (openPrev != null && prevMetrics != null) ...[
+                _ShiftZReportReconciliationBox(
+                  metrics: prevMetrics!,
+                  cur: cur,
+                  cashboxes: cashboxes,
+                  selectedCashboxId: selectedCashboxId,
+                  actualCashCtrl: actualCtrl,
+                  onCashboxChanged: (cid) async {
+                    selectedCashboxId = cid;
+                    final nextM = await ShiftService.computeShiftMetrics(
+                      db,
+                      openPrev!,
+                      cashboxId: cid,
+                      currencies: currencies,
+                      defaultCurrency: defCode,
+                    );
+                    if (ctx.mounted) setS(() => prevMetrics = nextM);
+                  },
+                  onActualChanged: () => setS(() {}),
+                ),
+                const SizedBox(height: 10),
+              ],
+              const Text(
+                'سيتم إغلاق الوردية الحالية نهائياً واعتمادها ثم فتح وردية جديدة نظيفة للمستخدم القادم.',
+                style: TextStyle(fontSize: 12.5, height: 1.45),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                onChanged: (v) => notes = v.trim(),
+                decoration: const InputDecoration(
+                  labelText: 'ملاحظات التسليم (اختياري)',
+                  isDense: true,
+                  border: OutlineInputBorder(),
                 ),
               ),
-            const Text(
-              'سيتم إغلاق الوردية الحالية نهائياً واعتمادها ثم فتح وردية جديدة نظيفة للمستخدم القادم.',
-              style: TextStyle(fontSize: 12.5, height: 1.45),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              onChanged: (v) => notes = v.trim(),
-              decoration: const InputDecoration(
-                labelText: 'ملاحظات التسليم (اختياري)',
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('إغلاق والانتقال الآن'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(ctx, true),
-          child: const Text('إغلاق والانتقال الآن'),
-        ),
-      ],
     ),
   );
+  final actualRaw = actualCtrl.text.trim();
+  actualCtrl.dispose();
   if (confirmed != true) return false;
+  final actualCash =
+      actualRaw.isEmpty ? null : Fmt.parseAmount(actualRaw);
 
   try {
     final res = await ShiftService.switchUserWithHandover(
@@ -1752,6 +1852,8 @@ Future<bool> _performUserSwitchFlow(
       targetUser: target,
       closePreviousShift: true,
       notes: notes,
+      cashboxId: selectedCashboxId,
+      actualCash: actualCash,
     );
     await DailyHarvestService.syncNativeSchedule(repo);
     ref.invalidate(isVisitModeProvider);
@@ -1791,45 +1893,108 @@ Future<void> _closeCurrentShiftDialog(
     showSnack(context, 'وضع الزيارة للمعاينة فقط — أنهِ الزيارة لإغلاق الوردية', error: true);
     return;
   }
+  final repo = ref.read(repoProvider);
+  final db = await repo.database;
+  final me = await repo.activeShiftOperatorUser();
+  final openShift = me == null
+      ? null
+      : await ShiftService.getOpenShift(
+          db,
+          workspaceId: repo.requireWorkspaceId,
+          deviceId: repo.deviceId ?? '',
+          userId: me.id,
+        );
+  final cashboxes =
+      openShift != null ? await repo.cashboxes().catchError((_) => const <Cashbox>[]) : const <Cashbox>[];
+  int? selectedCashboxId = cashboxes.isNotEmpty ? cashboxes.first.id : null;
+  final currencies =
+      ref.read(currenciesProvider).valueOrNull ?? kDefaultCurrencies;
+  ShiftMetrics? metrics = openShift == null
+      ? null
+      : await ShiftService.computeShiftMetrics(
+          db,
+          openShift,
+          cashboxId: selectedCashboxId,
+          currencies: currencies,
+          defaultCurrency: cur.code,
+        );
+  if (!context.mounted) return;
+
   var notes = '';
+  final actualCtrl = TextEditingController();
   final ok = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('إغلاق الوردية الحالية'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text(
-            'سيتم احتساب صافي مبيعات هذه الوردية وإصدار إشعار ملخصها ثم فتح وردية جديدة نظيفة.',
-            style: TextStyle(fontSize: 13, height: 1.5),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setS) => AlertDialog(
+        title: const Text('إغلاق الوردية الحالية'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'سيتم احتساب صافي مبيعات هذه الوردية وإصدار إشعار ملخصها ثم فتح وردية جديدة نظيفة.',
+                style: TextStyle(fontSize: 13, height: 1.5),
+              ),
+              if (openShift != null && metrics != null) ...[
+                const SizedBox(height: 10),
+                _ShiftZReportReconciliationBox(
+                  metrics: metrics!,
+                  cur: cur,
+                  cashboxes: cashboxes,
+                  selectedCashboxId: selectedCashboxId,
+                  actualCashCtrl: actualCtrl,
+                  onCashboxChanged: (cid) async {
+                    selectedCashboxId = cid;
+                    final nextM = await ShiftService.computeShiftMetrics(
+                      db,
+                      openShift,
+                      cashboxId: cid,
+                      currencies: currencies,
+                      defaultCurrency: cur.code,
+                    );
+                    if (ctx.mounted) setS(() => metrics = nextM);
+                  },
+                  onActualChanged: () => setS(() {}),
+                ),
+              ],
+              const SizedBox(height: 10),
+              TextField(
+                onChanged: (v) => notes = v.trim(),
+                decoration: const InputDecoration(
+                  labelText: 'ملاحظات الإغلاق (اختياري)',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
-          TextField(
-            onChanged: (v) => notes = v.trim(),
-            decoration: const InputDecoration(
-              labelText: 'ملاحظات الإغلاق (اختياري)',
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('إغلاق وإصدار الملخص'),
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(ctx, true),
-          child: const Text('إغلاق وإصدار الملخص'),
-        ),
-      ],
     ),
   );
+  final actualRaw = actualCtrl.text.trim();
+  actualCtrl.dispose();
   if (ok != true) return;
+  final actualCash =
+      actualRaw.isEmpty ? null : Fmt.parseAmount(actualRaw);
 
-  final repo = ref.read(repoProvider);
-  final res = await ShiftService.closeCurrentShiftAndNotify(repo, notes: notes);
+  final res = await ShiftService.closeCurrentShiftAndNotify(
+    repo,
+    notes: notes,
+    cashboxId: selectedCashboxId,
+    actualCash: actualCash,
+  );
   ref.invalidate(activeShiftProvider);
   ref.invalidate(shiftsHistoryProvider);
   bump(ref);
@@ -1840,6 +2005,154 @@ Future<void> _closeCurrentShiftDialog(
       res != null && res.notificationTitle.isNotEmpty
           ? '${res.notificationTitle}: ${res.notificationBody}'
           : 'تم إغلاق الوردية وفتح وردية جديدة ✅',
+    );
+  }
+}
+
+class _ShiftZReportReconciliationBox extends StatelessWidget {
+  final ShiftMetrics metrics;
+  final CurrencyDef cur;
+  final List<Cashbox> cashboxes;
+  final int? selectedCashboxId;
+  final TextEditingController actualCashCtrl;
+  final ValueChanged<int?> onCashboxChanged;
+  final VoidCallback onActualChanged;
+
+  const _ShiftZReportReconciliationBox({
+    required this.metrics,
+    required this.cur,
+    required this.cashboxes,
+    required this.selectedCashboxId,
+    required this.actualCashCtrl,
+    required this.onCashboxChanged,
+    required this.onActualChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final parsedActual = actualCashCtrl.text.trim().isEmpty
+        ? null
+        : Fmt.parseAmount(actualCashCtrl.text.trim());
+    final variance =
+        parsedActual != null ? (parsedActual - metrics.expectedCash) : null;
+
+    Widget row(String label, double val, {Color? color}) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 1.5),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label,
+                style: TextStyle(fontSize: 11.5, color: AppColors.text2Of(context))),
+            Text(
+              '${Fmt.money(val, cur.decimal)} ${cur.symbol}',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.surface2Of(context),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: AppColors.primaryOf(context).withValues(alpha: 0.2),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'ملخص الإقفال (Z-Report)',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 4),
+          row('المبيعات النقدية', metrics.cashSales),
+          if (metrics.electronicSales > 0)
+            row('الدفع الإلكتروني', metrics.electronicSales),
+          if (metrics.creditSales > 0) row('المبيعات الآجلة', metrics.creditSales),
+          if (metrics.expensesTotal + metrics.paymentsTotal > 0)
+            row(
+              'المصروفات والسندات',
+              -(metrics.expensesTotal + metrics.paymentsTotal),
+              color: AppColors.dangerOf(context),
+            ),
+          if (metrics.transfersOut > 0)
+            row('توريد للخزينة', -metrics.transfersOut),
+          if (metrics.transfersIn > 0) row('تغذية واردة', metrics.transfersIn),
+          const Divider(height: 10),
+          row(
+            'النقد المتوقع بالدرج',
+            metrics.expectedCash,
+            color: AppColors.primaryOf(context),
+          ),
+          if (cashboxes.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            DropdownButtonFormField<int?>(
+              initialValue:
+                  cashboxes.any((c) => c.id == selectedCashboxId)
+                      ? selectedCashboxId
+                      : null,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'الصندوق / الدرج (اختياري)',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                const DropdownMenuItem<int?>(
+                  value: null,
+                  child: Text('كافة الصناديق (إجمالي)'),
+                ),
+                for (final cb in cashboxes)
+                  DropdownMenuItem<int?>(
+                    value: cb.id,
+                    child: Text('${cb.name} (${cb.currency})'),
+                  ),
+              ],
+              onChanged: onCashboxChanged,
+            ),
+          ],
+          const SizedBox(height: 8),
+          TextField(
+            controller: actualCashCtrl,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'النقد الفعلي المعدود (اختياري)',
+              hintText: 'يُطابق المتوقع عند تركه فارغاً',
+              isDense: true,
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (_) => onActualChanged(),
+          ),
+          if (variance != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              variance.abs() < 0.01
+                  ? 'الجرد متطابق تماماً ✅'
+                  : (variance > 0
+                      ? 'فائض نقدي: +${Fmt.money(variance, cur.decimal)} ${cur.symbol}'
+                      : 'عجز نقدي: -${Fmt.money(variance.abs(), cur.decimal)} ${cur.symbol}'),
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                color: variance.abs() < 0.01
+                    ? AppColors.greenOf(context)
+                    : (variance > 0
+                        ? AppColors.primaryOf(context)
+                        : AppColors.dangerOf(context)),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

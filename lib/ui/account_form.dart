@@ -76,6 +76,7 @@ class _State extends ConsumerState<AccountFormScreen> {
   late String _notifyChannel;
 
   bool _saving = false;
+  bool _hasTransactions = false;
 
   bool get _isEdit => widget.existing != null;
 
@@ -118,6 +119,20 @@ class _State extends ConsumerState<AccountFormScreen> {
       _ => 'none',
     };
     _initialSnapshot = _formSnapshot();
+    if (a?.id != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _checkHasTransactions(a!.id!);
+      });
+    }
+  }
+
+  Future<void> _checkHasTransactions(int accountId) async {
+    try {
+      final txs = await ref.read(repoProvider).transactions(accountId: accountId);
+      if (mounted && txs.isNotEmpty) {
+        setState(() => _hasTransactions = true);
+      }
+    } catch (_) {}
   }
 
   /// بصمة قيم النموذج — لاكتشاف التغييرات غير المحفوظة عند الرجوع.
@@ -184,8 +199,21 @@ class _State extends ConsumerState<AccountFormScreen> {
       final limit = Fmt.parseAmount(_limit.text);
       final now = DateTime.now();
 
+      final base = widget.existing;
+      if (base != null && (finalOpening - base.openingBalance).abs() > 1e-6) {
+        final ok = await confirmDialog(
+          context,
+          title: 'تعديل الرصيد الافتتاحي',
+          message:
+              'تغيير الرصيد الافتتاحي للحساب سيعدل رصيده النهائي مباشرة. هل تريد المتابعة؟',
+          confirmText: 'متابعة وحفظ',
+          danger: true,
+        );
+        if (!ok) return;
+      }
+
       final acc = Account(
-        id: widget.existing?.id,
+        id: base?.id,
         name: _name.text.trim(),
         kind: _kind,
         openingBalance: finalOpening,
@@ -202,8 +230,13 @@ class _State extends ConsumerState<AccountFormScreen> {
             .where((e) => e.isNotEmpty)
             .toList(),
         archived: _archived,
+        image: base?.image ?? '',
         notifyChannel: _notifyChannel,
-        createdAt: widget.existing?.createdAt ?? now,
+        isSuspended: base?.isSuspended ?? false,
+        suspendedAt: base?.suspendedAt ?? '',
+        suspendedReason: base?.suspendedReason ?? '',
+        suspendedBy: base?.suspendedBy,
+        createdAt: base?.createdAt ?? now,
         updatedAt: now,
       );
 
@@ -507,10 +540,13 @@ class _State extends ConsumerState<AccountFormScreen> {
                     initialValue:
                         curs.any((c) => c.code == _currency) ? _currency : null,
                     isExpanded: true,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'العملة',
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
+                      helperText: (_isEdit && _hasTransactions)
+                          ? 'مقفل لوجود عمليات مسجلة'
+                          : null,
+                      contentPadding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 9,
                       ),
@@ -527,7 +563,9 @@ class _State extends ConsumerState<AccountFormScreen> {
                           ),
                         )
                         .toList(),
-                    onChanged: (v) => setState(() => _currency = v ?? 'YER'),
+                    onChanged: (_isEdit && _hasTransactions)
+                        ? null
+                        : (v) => setState(() => _currency = v ?? 'YER'),
                   ),
                 ),
               ],

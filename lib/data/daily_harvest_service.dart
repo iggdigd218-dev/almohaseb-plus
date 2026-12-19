@@ -75,10 +75,9 @@ class DailyHarvestSummary {
     required this.message,
   });
 
-  /// شرط الظهور الصارم: لا يظهر الإشعار إطلاقاً إذا لم تكن هناك أصناف
-  /// أو كانت مبيعات اليوم تساوي صفراً (`totalSales <= 0`).
-  bool get shouldShow =>
-      itemsCount > 0 && totalSales > 0 && invoiceCount > 0;
+  /// شرط الظهور الصارم: لا يظهر الإشعار إطلاقاً إذا كانت مبيعات اليوم تساوي
+  /// صفراً (`totalSales <= 0`) أو لم تُسجَّل فواتير.
+  bool get shouldShow => totalSales > 0 && invoiceCount > 0;
 }
 
 /// خدمة إشعار ملخص المبيعات اليومية (داخلي + خارجي + جدولة منتصف الليل المحلية).
@@ -362,22 +361,6 @@ class DailyHarvestService {
       debugPrint('DailyHarvestService.evaluate currency error: $e');
     }
 
-    if (itemsCount <= 0) {
-      return DailyHarvestSummary(
-        dateKey: dateKey,
-        isManager: isManager,
-        itemsCount: 0,
-        totalSales: 0,
-        previousDaySales: 0,
-        invoiceCount: 0,
-        currencySymbol: defaultCur.symbol,
-        currencyDecimals: defaultCur.decimal,
-        level: DailyHarvestLevel.calm,
-        title: '',
-        message: '',
-      );
-    }
-
     List<Tx> allTxs = const [];
     Map<int, String> txOpDeviceMap = const {};
     int? myUserId;
@@ -398,10 +381,14 @@ class DailyHarvestService {
 
       if (!isManager) {
         final db = await repo.database;
+        final wsId = repo.requireWorkspaceId.trim();
         final opRows = await db.query(
           'operations',
           columns: ['entity_id', 'device_id'],
-          where: "entity_type = 'tx' AND op_type = 'create'",
+          where: wsId.isNotEmpty
+              ? "workspace_id = ? AND entity_type = 'tx' AND op_type = 'create'"
+              : "entity_type = 'tx' AND op_type = 'create'",
+          whereArgs: wsId.isNotEmpty ? [wsId] : null,
         );
         final map = <int, String>{};
         for (final r in opRows) {
@@ -610,9 +597,12 @@ class DailyHarvestService {
     );
     if (!summary.shouldShow) return null;
 
+    final wsId = repo.requireWorkspaceId.trim().isEmpty
+        ? 'default'
+        : repo.requireWorkspaceId.trim();
     final roleKey = summary.isManager ? 'manager' : 'member';
     final settingKey = 'daily_harvest.shown.${summary.dateKey}.$roleKey';
-    final prefsKey = '$kLastShownPrefsKey.$roleKey';
+    final prefsKey = '$kLastShownPrefsKey.$wsId.$roleKey';
 
     if (!force) {
       try {

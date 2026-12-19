@@ -36,6 +36,9 @@ import 'widgets.dart';
 void _invalidateAfterLogout(WidgetRef ref, ProviderContainer? container) {
   if (container != null) {
     try {
+      unawaited(container.read(posDraftProvider.notifier).resetForWorkspaceChange());
+    } catch (_) {}
+    try {
       container.invalidate(googleLinkedProvider);
       container.invalidate(currentUserProvider);
       container.invalidate(activeShiftOperatorProvider);
@@ -58,6 +61,7 @@ void _invalidateAfterLogout(WidgetRef ref, ProviderContainer? container) {
   }
   try {
     if (!ref.context.mounted) return;
+    unawaited(ref.read(posDraftProvider.notifier).resetForWorkspaceChange());
     ref.invalidate(googleLinkedProvider);
     ref.invalidate(currentUserProvider);
     ref.invalidate(activeShiftOperatorProvider);
