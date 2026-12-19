@@ -175,7 +175,8 @@ class SyncEngine {
         "FROM sync_queue q JOIN operations o ON o.id = q.operation_id "
         "WHERE q.status IN ('failed','pending','syncing') "
         "AND o.entity_type NOT IN ${SyncQueueOps.silentEntities} "
-        "ORDER BY CASE WHEN q.status = 'failed' THEN 0 ELSE 1 END, q.attempts DESC",
+        "ORDER BY CASE WHEN q.status = 'failed' THEN 0 ELSE 1 END, q.attempts DESC "
+        "LIMIT 100",
       );
       if (rows.isEmpty) {
         _clearDanger();

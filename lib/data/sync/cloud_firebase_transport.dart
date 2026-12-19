@@ -370,12 +370,18 @@ class CloudFirebaseTransport implements SyncTransport {
         } catch (_) {}
       }
     }
-    final localSanitizedPayload = sanitizeOperationPayload(
-      op.payload,
-      entityType: op.entityType,
-      entityId: op.entityId,
-      preserveChatAttachment: false,
+    final localSanitizedPayload = Map<String, Object?>.from(
+      sanitizeOperationPayload(
+        op.payload,
+        entityType: op.entityType,
+        entityId: op.entityId,
+        preserveChatAttachment: false,
+      ),
     );
+    if (localSanitizedPayload.containsKey('thumb_b64')) {
+      localSanitizedPayload.remove('thumb_b64');
+      localSanitizedPayload['thumb_pruned'] = 1;
+    }
     final rawMap = Map<String, Object?>.from(jsonDecode(op.toJson()) as Map)
       ..['payload'] = jsonEncode(cloudPayload)
       ..['server_time'] = kServerValueTimestamp
@@ -600,12 +606,18 @@ class CloudFirebaseTransport implements SyncTransport {
             } catch (_) {}
           }
         }
-        final localSanitizedPayload = sanitizeOperationPayload(
-          op.payload,
-          entityType: op.entityType,
-          entityId: op.entityId,
-          preserveChatAttachment: false,
+        final localSanitizedPayload = Map<String, Object?>.from(
+          sanitizeOperationPayload(
+            op.payload,
+            entityType: op.entityType,
+            entityId: op.entityId,
+            preserveChatAttachment: false,
+          ),
         );
+        if (localSanitizedPayload.containsKey('thumb_b64')) {
+          localSanitizedPayload.remove('thumb_b64');
+          localSanitizedPayload['thumb_pruned'] = 1;
+        }
         final rawMap = Map<String, Object?>.from(jsonDecode(op.toJson()) as Map)
           ..['payload'] = jsonEncode(cloudPayload)
           ..['server_time'] = kServerValueTimestamp

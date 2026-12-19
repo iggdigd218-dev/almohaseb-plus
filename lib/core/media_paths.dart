@@ -11,7 +11,29 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
+
+/// ضغط وتصغير الصورة إلى JPEG فعلي داخل Isolate لتفادي تجميد خيط الواجهة.
+Uint8List? _encodeThumbnailJpegIsolate(Map<String, Object> args) {
+  final input = args['bytes'] as Uint8List;
+  final maxDim = args['maxDim'] as int;
+  final quality = args['quality'] as int;
+  final decoded = img.decodeImage(input);
+  if (decoded == null) return null;
+  final img.Image resized;
+  if (decoded.width > maxDim || decoded.height > maxDim) {
+    if (decoded.width >= decoded.height) {
+      resized = img.copyResize(decoded, width: maxDim);
+    } else {
+      resized = img.copyResize(decoded, height: maxDim);
+    }
+  } else {
+    resized = decoded;
+  }
+  return Uint8List.fromList(img.encodeJpg(resized, quality: quality));
+}
 
 class MediaPaths {
   static String? _docsDir;
@@ -115,20 +137,47 @@ class MediaPaths {
       return input;
     }
     try {
+      final jpegBytes = await compute(_encodeThumbnailJpegIsolate, <String, Object>{
+        'bytes': input,
+        'maxDim': targetSize,
+        'quality': 78,
+      });
+      if (jpegBytes != null && jpegBytes.isNotEmpty) {
+        if (input.length <= maxBytes && input.length <= jpegBytes.length) {
+          return input;
+        }
+        if (jpegBytes.length <= maxBytes) {
+          return jpegBytes;
+        }
+        final fallbackDim = (targetSize * 0.75).round().clamp(160, 280);
+        final tighter = await compute(_encodeThumbnailJpegIsolate, <String, Object>{
+          'bytes': input,
+          'maxDim': fallbackDim,
+          'quality': 62,
+        });
+        if (tighter != null && tighter.isNotEmpty && tighter.length < jpegBytes.length) {
+          return (input.length <= maxBytes && input.length < tighter.length)
+              ? input
+              : tighter;
+        }
+        return (input.length < jpegBytes.length) ? input : jpegBytes;
+      }
+    } catch (_) {
+      // تراجع آمن إلى محرك dart:ui عند الحاجة أو الاحتفاظ بالأصل في بيئة الاختبار.
+    }
+    try {
       final resized = await _resizeAndQuantizePng(
         input,
         maxDimension: targetSize,
         quantMask: 0xFC,
       );
       if (resized != null && resized.isNotEmpty) {
-        // إذا كانت الصورة الأصلية مضغوطة مسبقاً (JPEG صغير) وأصغر من الـ PNG، نحتفظ بالأصغر
         if (input.length <= maxBytes && input.length <= resized.length) {
           return input;
         }
         if (resized.length <= maxBytes) {
           return resized;
         }
-        // جولة ضغط ثانية متوازنة عند تجاوز السقف المسموح مع الحفاظ على وضوح التفاصيل
         final fallbackDim = (targetSize * 0.75).round().clamp(160, 280);
         final ultra = await _resizeAndQuantizePng(
           input,

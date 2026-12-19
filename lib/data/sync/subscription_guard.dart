@@ -1112,8 +1112,13 @@ class SubscriptionGuard {
             '${_trialsRoot(backendUrl)}/$fp.json',
             if (fp != hwFp) '${_trialsRoot(backendUrl)}/$hwFp.json',
           ];
-          for (final alt in altPaths) {
-            final altRec = await _readJson(alt);
+          final altResults = await Future.wait<Map<String, dynamic>?>(
+            altPaths.map(
+              (alt) => _readJson(alt)
+                  .then<Map<String, dynamic>?>((v) => v, onError: (_) => null),
+            ),
+          );
+          for (final altRec in altResults) {
             if (altRec != null && '${altRec['status'] ?? ''}' == 'active') {
               final altWs =
                   '${altRec['workspace_id'] ?? altRec['workspaceId'] ?? ''}'
@@ -1538,12 +1543,28 @@ class SubscriptionGuard {
     return uri.replace(queryParameters: q);
   }
 
+  /// منع تجديد التوكن بلا جدوى عند رفض قواعد RTDB (403 أو 401 Permission denied)
+  /// مع وجود توكن حي في الذاكرة.
+  static bool _shouldRefreshTokenOnReject(int statusCode, String responseBody) {
+    if (statusCode != 401 && statusCode != 403) return false;
+    final lower = responseBody.toLowerCase();
+    final isRuleDenial = statusCode == 403 ||
+        (lower.contains('permission denied') &&
+            !lower.contains('expired') &&
+            !lower.contains('invalid') &&
+            !lower.contains('revoked'));
+    if (isRuleDenial && FirebaseAuthRest.cachedIdToken != null) {
+      return false;
+    }
+    return true;
+  }
+
   static Future<Map<String, dynamic>?> _readJson(String url) async {
     var token = await _ensureToken();
     var res = await http
         .get(_withAuth(url, token))
         .timeout(const Duration(seconds: 20));
-    if (res.statusCode == 401 || res.statusCode == 403) {
+    if (_shouldRefreshTokenOnReject(res.statusCode, res.body)) {
       final fresh = await FirebaseAuthRest.forceRefreshToken();
       if (fresh != null && fresh.isNotEmpty) {
         token = fresh;
@@ -1576,7 +1597,7 @@ class SubscriptionGuard {
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode(body))
         .timeout(const Duration(seconds: 20));
-    if (res.statusCode == 401 || res.statusCode == 403) {
+    if (_shouldRefreshTokenOnReject(res.statusCode, res.body)) {
       final fresh = await FirebaseAuthRest.forceRefreshToken();
       if (fresh != null && fresh.isNotEmpty) {
         token = fresh;

@@ -864,22 +864,25 @@ class CloudJoin {
     String key,
   ) async {
     CloudJoinException? primaryErr;
-    try {
-      final primary = await _getJson(_workspaceInviteIndexPath(base, key));
-      if (primary != null) return primary;
-    } on CloudJoinException catch (e) {
-      primaryErr = e;
-    }
-    try {
-      final legacy = await _getJson(
-        _inviteIndexPath(base, key),
-        refreshOnReject: primaryErr != null,
-      );
-      if (legacy != null) return legacy;
-    } catch (_) {
-      // الجذر /invite_index قد يكون محجوباً في القواعد المنشورة (401/403).
-    }
-    if (primaryErr != null) throw primaryErr;
+    final primaryFuture = _getJson(_workspaceInviteIndexPath(base, key))
+        .then<Map<String, dynamic>?>(
+          (v) => v,
+          onError: (Object e) {
+            if (e is CloudJoinException) primaryErr = e;
+            return null;
+          },
+        );
+    final legacyFuture = _getJson(
+      _inviteIndexPath(base, key),
+      refreshOnReject: false,
+    ).then<Map<String, dynamic>?>((v) => v, onError: (_) => null);
+    final results = await Future.wait<Map<String, dynamic>?>([
+      primaryFuture,
+      legacyFuture,
+    ]);
+    if (results[0] != null) return results[0];
+    if (results[1] != null) return results[1];
+    if (primaryErr != null) throw primaryErr!;
     return null;
   }
 
@@ -1930,21 +1933,25 @@ class CloudJoin {
 
     final root = _root(url, workspaceId);
     final invite = tok.isNotEmpty ? await _getJson('$root/invites/$tok.json') : null;
+    Map<String, Object?>? approvedReqRec;
     bool isApprovedInCloud = preApproved;
-    if (!isApprovedInCloud) {
-      try {
-        final ourIdCheck = await ensureDeviceId(repo);
-        final reqRec = await _getJson(requestPath(url, workspaceId, ourIdCheck));
-        if (reqRec != null && '${reqRec['status'] ?? ''}' == 'approved') {
+    try {
+      final ourIdCheck = await ensureDeviceId(repo);
+      final reqRec = await _getJson(requestPath(url, workspaceId, ourIdCheck));
+      if (reqRec != null && '${reqRec['status'] ?? ''}' == 'approved') {
+        approvedReqRec = reqRec;
+        isApprovedInCloud = true;
+      } else if (!isApprovedInCloud) {
+        final rosRec = await _getJson(
+            '$root/roster/${Uri.encodeComponent(ourIdCheck)}.json');
+        if (rosRec != null &&
+            (rosRec['is_paired'] as int? ?? 0) == 1 &&
+            '${rosRec['revoked_at'] ?? ''}'.isEmpty &&
+            '${rosRec['expelled_at'] ?? ''}'.isEmpty) {
           isApprovedInCloud = true;
-        } else {
-          final rosRec = await _getJson('$root/roster/${Uri.encodeComponent(ourIdCheck)}.json');
-          if (rosRec != null && (rosRec['is_paired'] as int? ?? 0) == 1 && '${rosRec['revoked_at'] ?? ''}'.isEmpty && '${rosRec['expelled_at'] ?? ''}'.isEmpty) {
-            isApprovedInCloud = true;
-          }
         }
-      } catch (_) {}
-    }
+      }
+    } catch (_) {}
 
     if (!isApprovedInCloud) {
       if (invite == null) {
@@ -1964,23 +1971,76 @@ class CloudJoin {
     var snapshotWatermarkMs = 0;
     var snapChecksum = '';
     Map<String, int>? snapCounts;
-    Map<String, Object?>? snapRec = await _getJson('$root/joinSnapshot.json');
+    final hintedSource = '${approvedReqRec?['snapshotSource'] ?? ''}'.trim();
+    final candidateNodes = <String>[
+      if (hintedSource == 'joinSnapshot_gz' ||
+          hintedSource == 'snapshot_gz' ||
+          hintedSource == 'joinSnapshot' ||
+          hintedSource == 'snapshot')
+        hintedSource,
+      'joinSnapshot_gz',
+      'joinSnapshot',
+      'snapshot_gz',
+      'snapshot',
+    ];
+    final orderedNodes = <String>[];
+    for (final node in candidateNodes) {
+      if (!orderedNodes.contains(node)) orderedNodes.add(node);
+    }
+
+    Map<String, Object?>? snapRec;
+    for (final node in orderedNodes) {
+      try {
+        final candidate = await _getJson('$root/$node.json');
+        final extracted = await SnapshotApply.extractSnapshotDataAsync(candidate);
+        if (extracted != null) {
+          snapRec = candidate;
+          snap = extracted;
+          break;
+        }
+      } catch (_) {}
+    }
+
     // انتظار ذكي لضمان اكتمال اللقطة الذرية قبل تطبيق أي سطر
-    if (snapRec?['data'] is! Map && isApprovedInCloud) {
-      for (var retry = 0; retry < 8; retry++) {
+    if (snap == null && isApprovedInCloud) {
+      final retryNodes = <String>[
+        if (hintedSource.isNotEmpty) hintedSource,
+        'joinSnapshot_gz',
+        'joinSnapshot',
+      ];
+      for (var retry = 0; retry < 8 && snap == null; retry++) {
         await Future<void>.delayed(const Duration(milliseconds: 350));
-        snapRec = await _getJson('$root/joinSnapshot.json');
-        if (snapRec?['data'] is Map) break;
+        for (final node in retryNodes.toSet()) {
+          try {
+            final candidate = await _getJson('$root/$node.json');
+            final extracted =
+                await SnapshotApply.extractSnapshotDataAsync(candidate);
+            if (extracted != null) {
+              snapRec = candidate;
+              snap = extracted;
+              break;
+            }
+          } catch (_) {}
+        }
       }
-      // تراجع تلقائي سلس إلى snapshot.json إن تأخرت أو حُذفت joinSnapshot.json
-      if (snapRec?['data'] is! Map) {
-        try {
-          snapRec = await _getJson('$root/snapshot.json');
-        } catch (_) {}
+      // تراجع تلقائي سلس إلى snapshot_gz.json ثم snapshot.json
+      if (snap == null) {
+        for (final node in const ['snapshot_gz', 'snapshot']) {
+          try {
+            final candidate = await _getJson('$root/$node.json');
+            final extracted =
+                await SnapshotApply.extractSnapshotDataAsync(candidate);
+            if (extracted != null) {
+              snapRec = candidate;
+              snap = extracted;
+              break;
+            }
+          } catch (_) {}
+        }
       }
     }
-    if (snapRec?['data'] is Map) {
-      snap = Map<String, Object?>.from(snapRec!['data'] as Map);
+
+    if (snap != null && snapRec != null) {
       snapshotWatermarkMs = extractSnapshotWatermarkMs(snapRec);
       snapChecksum = '${snapRec['checksum'] ?? ''}'.trim();
       if (snapRec['counts'] is Map) {
@@ -1989,12 +2049,6 @@ class CloudJoin {
             if (e.value is num) '${e.key}': (e.value as num).toInt(),
         };
       }
-    } else if (snapRec != null &&
-        (snapRec['accounts'] != null ||
-            snapRec['items'] != null ||
-            snapRec['transactions'] != null)) {
-      snap = Map<String, Object?>.from(snapRec);
-      snapshotWatermarkMs = extractSnapshotWatermarkMs(snapRec);
     }
 
     if (isApprovedInCloud) {
@@ -4395,6 +4449,7 @@ class CloudJoin {
       'platform': Platform.operatingSystem,
       'token': matchedToken,
       'uid': joinerUid,
+      'snap_encoding': SnapshotApply.kGzipEncoding,
       'status': 'pending',
       'requestedAt': DateTime.now().toIso8601String(),
     }, timeout: const Duration(seconds: 20));
@@ -5090,6 +5145,12 @@ class CloudJoin {
             .trim();
     final approvalNowMs = DateTime.now().millisecondsSinceEpoch;
 
+    final reqSupportsGzip =
+        '${existingReq?['snap_encoding'] ?? ''}'.trim() ==
+            SnapshotApply.kGzipEncoding;
+    var snapshotSource = reqSupportsGzip ? 'joinSnapshot_gz' : 'joinSnapshot';
+    var snapshotWatermarkMs = 0;
+
     Future<void> writeApprovedSignal() async {
       try {
         await _putJson(requestPath(backendUrl, workspaceId, deviceId), {
@@ -5097,6 +5158,9 @@ class CloudJoin {
           'kind': 'join',
           'status': 'approved',
           'role': roleCode,
+          'snapshotSource': snapshotSource,
+          if (snapshotWatermarkMs > 0)
+            'snapshotWatermarkMs': snapshotWatermarkMs,
           'approvedAtMs': approvalNowMs,
           'approvedAt': {'.sv': 'timestamp'},
           'deleteAfterMs': approvalNowMs + _approvedRequestTtl.inMilliseconds,
@@ -5113,8 +5177,54 @@ class CloudJoin {
 
     Future<void> uploadJoinSnapshotOnly() async {
       try {
+        // إعادة استخدام لقطة حديثة (< ساعتين) فقط عند تطابق مخطط القاعدة وعدم وجود
+        // عمليات معلقة محلياً غير مدفوعة (لضمان عدم ضياع صف المستخدم أو أي فاتورة).
+        final dbSnap = await repo.database;
+        var hasPendingOps = true;
+        try {
+          final pendingRows = await dbSnap.rawQuery(
+            "SELECT COUNT(*) c FROM sync_queue WHERE status IN ('pending','syncing')",
+          );
+          hasPendingOps = ((pendingRows.first['c'] as int?) ?? 0) > 0;
+        } catch (_) {}
+
+        if (!hasPendingOps) {
+          final reuseNode = reqSupportsGzip ? 'snapshot_gz' : 'snapshot';
+          try {
+            final existingSnap = await _getJson('$root/$reuseNode.json');
+            if (existingSnap != null) {
+              final sVer = (existingSnap['schemaVersion'] as num?)?.toInt() ??
+                  int.tryParse('${existingSnap['schemaVersion'] ?? ''}') ??
+                  0;
+              final wm = extractSnapshotWatermarkMs(existingSnap);
+              final ageMs = approvalNowMs - wm;
+              final hasValidData = reqSupportsGzip
+                  ? ('${existingSnap['encoding'] ?? ''}' ==
+                          SnapshotApply.kGzipEncoding &&
+                      existingSnap['data_gz'] is String &&
+                      (existingSnap['data_gz'] as String).isNotEmpty)
+                  : (existingSnap['data'] is Map);
+              if (hasValidData &&
+                  sVer == AppDatabase.schemaVersion &&
+                  wm > 0 &&
+                  ageMs >= 0 &&
+                  ageMs <= const Duration(hours: 2).inMilliseconds) {
+                if (!reqSupportsGzip) {
+                  // حذف أي joinSnapshot.json قديمة حتى لا يسحبها العضو القديم قبل snapshot.json.
+                  await _delete(
+                    '$root/joinSnapshot.json',
+                    refreshOnReject: false,
+                  );
+                }
+                snapshotSource = reuseNode;
+                snapshotWatermarkMs = wm;
+                return;
+              }
+            }
+          } catch (_) {}
+        }
+
         // بناء لقطة انضمام سريعة وخفيفة بدون تضمين صور الأصناف (تتزامن لاحقاً عبر العمليات)
-        // لتجنب تجاوز مهلة الرفع على شبكات الجوال البطيئة.
         final snap = await buildWorkspaceSnapshot(
           repo,
           hostDeviceId: ourOwnDeviceId,
@@ -5122,24 +5232,42 @@ class CloudJoin {
           skipCatalogHeal: true,
         );
         final snapTs = DateTime.now().millisecondsSinceEpoch;
-        final checksum = SnapshotApply.computeSnapshotChecksum(snap);
-        final counts = SnapshotApply.computeTableCounts(snap);
-        final snapPayload = {
-          'schemaVersion': AppDatabase.schemaVersion,
-          'createdAt': now,
-          'hostDeviceId': ourOwnDeviceId,
-          'compacted_through_ts': snapTs,
-          'serverWatermarkMs': {'.sv': 'timestamp'},
-          'checksum': checksum,
-          'counts': counts,
-          'data': snap,
-        };
-        await _putJson(
-          '$root/joinSnapshot.json',
-          snapPayload,
-          timeout: const Duration(seconds: 30),
-        );
-        final dbSnap = await repo.database;
+        if (reqSupportsGzip) {
+          final gzPayload = await SnapshotApply.buildGzipEnvelopeAsync(
+            snap,
+            schemaVersion: AppDatabase.schemaVersion,
+            hostDeviceId: ourOwnDeviceId,
+            compactedThroughTs: snapTs,
+            kind: 'join_snapshot',
+            createdAt: now,
+          );
+          await _putJson(
+            '$root/joinSnapshot_gz.json',
+            gzPayload,
+            timeout: const Duration(seconds: 30),
+          );
+          snapshotSource = 'joinSnapshot_gz';
+        } else {
+          final checksum = SnapshotApply.computeSnapshotChecksum(snap);
+          final counts = SnapshotApply.computeTableCounts(snap);
+          final snapPayload = {
+            'schemaVersion': AppDatabase.schemaVersion,
+            'createdAt': now,
+            'hostDeviceId': ourOwnDeviceId,
+            'compacted_through_ts': snapTs,
+            'serverWatermarkMs': {'.sv': 'timestamp'},
+            'checksum': checksum,
+            'counts': counts,
+            'data': snap,
+          };
+          await _putJson(
+            '$root/joinSnapshot.json',
+            snapPayload,
+            timeout: const Duration(seconds: 30),
+          );
+          snapshotSource = 'joinSnapshot';
+        }
+        snapshotWatermarkMs = snapTs;
         if (dbSnap.isOpen) {
           await dbSnap.insert(
             'sync_meta',

@@ -10641,21 +10641,13 @@ class Repo {
   /// (متطلب 10 — نظام الحذف التلقائي الدوري لرسائل المجموعات Auto-Purge & Retention Policy)
   /// يحذف تلقائياً وبشكل نهائي كافة الرسائل التي تجاوزت فترة البقاء المحددة (3، 7، 30 يوماً).
   Future<int> purgeOldChatMessages({int? retentionDays}) async {
-    final db = await _db;
     int days = retentionDays ?? 7;
     try {
       final st = await settings();
       final custom = int.tryParse(st['chat.retention_days'] ?? '');
       if (custom != null && custom > 0) days = custom;
     } catch (_) {}
-    final cutoff =
-        DateTime.now().subtract(Duration(days: days)).toIso8601String();
-    final count = await db.delete(
-      'messages',
-      where: 'created_at < ?',
-      whereArgs: [cutoff],
-    );
-    return count;
+    return purgeExpiredChatMessages(ttl: Duration(days: days));
   }
 
   /// (2026-09-24) تنظيف سجل [operations] في نمط الحساب الفردي.

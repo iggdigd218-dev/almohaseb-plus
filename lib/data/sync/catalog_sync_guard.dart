@@ -322,6 +322,28 @@ class CatalogSyncGuard {
                     if (wm > 0) verifiedWatermarkMs = wm;
                   }
                 } catch (_) {}
+                // رفع نسخة شقيقة مضغوطة بـ GZIP (/snapshot_gz.json) لتسريع انضمام الأجهزة المحدّثة
+                // مع إبقاء /snapshot.json القياسية كما هي لحماية أجهزة <= v417.
+                try {
+                  final gzPayload = await SnapshotApply.buildGzipEnvelopeAsync(
+                    snap,
+                    schemaVersion: AppDatabase.schemaVersion,
+                    hostDeviceId: ourId,
+                    compactedThroughTs: nowMs,
+                    createdAt: snapPayload['createdAt'] as String,
+                    serverWatermarkMs: verifiedWatermarkMs,
+                  );
+                  await http
+                      .put(
+                        Uri.parse('$root/snapshot_gz.json').replace(
+                          queryParameters:
+                              token != null ? {'auth': token} : null,
+                        ),
+                        body: jsonEncode(gzPayload),
+                        headers: {'Content-Type': 'application/json'},
+                      )
+                      .timeout(const Duration(seconds: 25));
+                } catch (_) {}
                 try {
                   final db = await repo.database;
                   await db.insert(
