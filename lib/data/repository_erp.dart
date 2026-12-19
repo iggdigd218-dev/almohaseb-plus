@@ -1867,12 +1867,16 @@ extension RepoErpExtension on Repo {
 
   // ==================== 3) الموظفون والرواتب والسلف ====================
 
-  Future<Map<int, double>> employeeOutstandingAdvances() async {
-    final db = await _db;
-    final out = <int, double>{};
+  /// أرصدة السلف القائمة مفصولة حسب الموظف والعملة لمنع خلط العملات.
+  Future<Map<int, Map<String, double>>> employeeOutstandingAdvancesByCurrency({
+    DatabaseExecutor? executor,
+  }) async {
+    final ex = executor ?? await _db;
+    final out = <int, Map<String, double>>{};
     try {
-      final rows = await db.rawQuery('''
+      final rows = await ex.rawQuery('''
         SELECT employee_id,
+               UPPER(TRIM(COALESCE(NULLIF(currency, ''), 'YER'))) AS cur,
                SUM(CASE
                  WHEN kind = 'advance' THEN amount
                  WHEN kind = 'repayment' THEN -amount
@@ -1880,16 +1884,72 @@ extension RepoErpExtension on Repo {
                END) AS balance
         FROM employee_ledger
         WHERE workspace_id = ? AND COALESCE(deleted_at,'') = ''
-        GROUP BY employee_id
+        GROUP BY employee_id, cur
       ''', [requireWorkspaceId]);
       for (final r in rows) {
         final eid = (r['employee_id'] as num?)?.toInt();
-        if (eid != null) {
-          final bal = ((r['balance'] as num?) ?? 0.0).toDouble();
-          out[eid] = bal > 0 ? bal : 0.0;
+        final cur = '${r['cur'] ?? 'YER'}'.trim().toUpperCase();
+        if (eid == null || cur.isEmpty) continue;
+        final bal = ((r['balance'] as num?) ?? 0.0).toDouble();
+        if (bal > 0) {
+          out.putIfAbsent(eid, () => <String, double>{})[cur] = bal;
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('employeeOutstandingAdvancesByCurrency error: $e');
+      rethrow;
+    }
+    return out;
+  }
+
+  Future<double> _employeeAdvanceBalanceInTxn(
+    DatabaseExecutor ex, {
+    required int employeeId,
+    required String currency,
+  }) async {
+    final cur = currency.trim().isEmpty ? 'YER' : currency.trim().toUpperCase();
+    final rows = await ex.rawQuery('''
+      SELECT SUM(CASE
+               WHEN kind = 'advance' THEN amount
+               WHEN kind = 'repayment' THEN -amount
+               ELSE 0
+             END) AS balance
+      FROM employee_ledger
+      WHERE workspace_id = ?
+        AND employee_id = ?
+        AND UPPER(TRIM(COALESCE(NULLIF(currency, ''), 'YER'))) = ?
+        AND COALESCE(deleted_at,'') = ''
+    ''', [requireWorkspaceId, employeeId, cur]);
+    if (rows.isEmpty) return 0.0;
+    final bal = ((rows.first['balance'] as num?) ?? 0.0).toDouble();
+    return bal > 0 ? bal : 0.0;
+  }
+
+  /// رصيد السلف القائم لكل موظف بعملته المعتمدة فقط (دون خلط عملات).
+  Future<Map<int, double>> employeeOutstandingAdvances() async {
+    final db = await _db;
+    final out = <int, double>{};
+    try {
+      final empRows = await db.query(
+        'employees',
+        columns: const ['id', 'currency'],
+        where: "workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+        whereArgs: [requireWorkspaceId],
+      );
+      final byCur = await employeeOutstandingAdvancesByCurrency(executor: db);
+      for (final er in empRows) {
+        final eid = (er['id'] as num?)?.toInt();
+        if (eid == null) continue;
+        final empCur =
+            '${er['currency'] ?? 'YER'}'.trim().isEmpty
+                ? 'YER'
+                : '${er['currency']}'.trim().toUpperCase();
+        out[eid] = byCur[eid]?[empCur] ?? 0.0;
+      }
+    } catch (e) {
+      debugPrint('employeeOutstandingAdvances error: $e');
+      rethrow;
+    }
     return out;
   }
 
@@ -1919,7 +1979,7 @@ extension RepoErpExtension on Repo {
     if (e.name.trim().isEmpty) {
       throw StateError('أدخل اسم الموظف.');
     }
-    await _ensureCan('edit_tx');
+    await _ensureCan('manage_employees');
     final db = await _db;
     final nowIso = DateTime.now().toIso8601String();
     late final int id;
@@ -1969,7 +2029,7 @@ extension RepoErpExtension on Repo {
 
   Future<void> deleteEmployee(int id) async {
     _ensureNotVisitMode();
-    await _ensureCan('delete_tx');
+    await _ensureCan('manage_employees');
     final db = await _db;
     final rows = await db.query(
       'employees',
@@ -2029,7 +2089,9 @@ extension RepoErpExtension on Repo {
         limit: 1,
       );
       if (rows.isNotEmpty) return (rows.first['id'] as num?)?.toInt();
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('_findPayrollExpenseCategoryId error: $e');
+    }
     return null;
   }
 
@@ -2048,7 +2110,7 @@ extension RepoErpExtension on Repo {
     if (!amount.isFinite || amount <= 0) {
       throw StateError('أدخل مبلغاً صحيحاً أكبر من صفر.');
     }
-    await _ensureCan('add_tx');
+    await _ensureCan('manage_payroll');
     final db = await _db;
     final empRows = await db.query(
       'employees',
@@ -2060,7 +2122,15 @@ extension RepoErpExtension on Repo {
       throw StateError('الموظف غير موجود.');
     }
     final emp = Employee.fromMap(empRows.first);
-    final effCur = currency.trim().isEmpty ? emp.currency : currency.trim();
+    final empCur =
+        emp.currency.trim().isEmpty ? 'YER' : emp.currency.trim().toUpperCase();
+    final effCur =
+        currency.trim().isEmpty ? empCur : currency.trim().toUpperCase();
+    if (effCur != empCur) {
+      throw StateError(
+        'عملة القيد ($effCur) لا تطابق عملة الموظف المعتمدة ($empCur).',
+      );
+    }
     String wsMode;
     try {
       wsMode = await workspaceMode().timeout(
@@ -2194,7 +2264,11 @@ extension RepoErpExtension on Repo {
     DateTime? date,
   }) async {
     _ensureNotVisitMode();
-    await _ensureCan('add_tx');
+    await _ensureCan('manage_payroll');
+    final normPeriod = periodMonth.trim();
+    if (normPeriod.isEmpty) {
+      throw StateError('حدد شهر الراتب.');
+    }
     final db = await _db;
     final empRows = await db.query(
       'employees',
@@ -2238,7 +2312,37 @@ extension RepoErpExtension on Repo {
     final nowIso = DateTime.now().toIso8601String();
     late final int salaryEntryId;
 
+    final empCur =
+        emp.currency.trim().isEmpty ? 'YER' : emp.currency.trim().toUpperCase();
     await db.transaction((txn) async {
+      final dupSalary = await txn.query(
+        'employee_ledger',
+        columns: const ['id'],
+        where:
+            "workspace_id = ? AND employee_id = ? AND kind = ? AND TRIM(COALESCE(period_month,'')) = ? AND COALESCE(deleted_at,'') = ''",
+        whereArgs: [
+          requireWorkspaceId,
+          employeeId,
+          EmployeeLedgerKind.salary.code,
+          normPeriod,
+        ],
+        limit: 1,
+      );
+      if (dupSalary.isNotEmpty) {
+        throw StateError('تم صرف راتب شهر $normPeriod لهذا الموظف مسبقاً.');
+      }
+      if (advanceDeduction > 0) {
+        final availAdvance = await _employeeAdvanceBalanceInTxn(
+          txn,
+          employeeId: employeeId,
+          currency: empCur,
+        );
+        if (advanceDeduction > availAdvance + Fmt.moneyEpsilon) {
+          throw StateError(
+            'استقطاع السلفة ($advanceDeduction $empCur) يتجاوز رصيد السلف الفعلي للموظف ($availAdvance $empCur).',
+          );
+        }
+      }
       final actorId = await _effectiveActorUserId(executor: txn);
       final rec = await newRecorder(txn);
       int? linkedTxId;
@@ -2375,4 +2479,158 @@ extension RepoErpExtension on Repo {
     });
     return (salaryEntryId: salaryEntryId, netPaid: netPaid);
   }
+
+  /// عكس وحذف قيد موظف (أو مسير راتب كامل مرتبط بنفس المعاملة المالية).
+  Future<int> deleteEmployeeLedgerEntry(int entryId) async {
+    _ensureNotVisitMode();
+    await _ensureCan('manage_payroll');
+    final db = await _db;
+    final nowIso = DateTime.now().toIso8601String();
+    var deletedCount = 0;
+
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'employee_ledger',
+        where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+        whereArgs: [entryId, requireWorkspaceId],
+        limit: 1,
+      );
+      if (rows.isEmpty) {
+        throw StateError('القيد غير موجود أو تم حذفه مسبقاً.');
+      }
+      final target = rows.first;
+      final linkedTxId = (target['tx_id'] as num?)?.toInt();
+      final isSalary = '${target['kind'] ?? ''}' == EmployeeLedgerKind.salary.code;
+      final actorId = await _effectiveActorUserId(executor: txn);
+      final rec = await newRecorder(txn);
+
+      List<Map<String, Object?>> batchRows;
+      if (linkedTxId != null) {
+        batchRows = await txn.query(
+          'employee_ledger',
+          where: "workspace_id = ? AND tx_id = ? AND COALESCE(deleted_at,'') = ''",
+          whereArgs: [requireWorkspaceId, linkedTxId],
+        );
+      } else if (isSalary) {
+        batchRows = await txn.query(
+          'employee_ledger',
+          where:
+              "workspace_id = ? AND employee_id = ? AND TRIM(COALESCE(period_month,'')) = ? AND tx_id IS NULL AND date = ? AND created_at = ? AND COALESCE(deleted_at,'') = ''",
+          whereArgs: [
+            requireWorkspaceId,
+            target['employee_id'],
+            '${target['period_month'] ?? ''}'.trim(),
+            target['date'],
+            target['created_at'],
+          ],
+        );
+      } else {
+        batchRows = [target];
+      }
+
+      for (final r in batchRows) {
+        final rid = (r['id'] as num?)?.toInt();
+        if (rid == null) continue;
+        await txn.update(
+          'employee_ledger',
+          {
+            'deleted_at': nowIso,
+            'deleted_by': actorId,
+            'updated_at': nowIso,
+          },
+          where: 'id = ? AND workspace_id = ?',
+          whereArgs: [rid, requireWorkspaceId],
+        );
+        await rec.record(
+          entityType: EntityKind.employeeLedger,
+          entityId: '$rid',
+          opType: OpKind.delete_,
+          payload: {
+            ...r,
+            'deleted_at': nowIso,
+            'deleted_by': actorId,
+            'updated_at': nowIso,
+          },
+        );
+        deletedCount++;
+      }
+
+      if (linkedTxId != null) {
+        final mvRows = await txn.query(
+          'cashbox_moves',
+          where: "workspace_id = ? AND tx_id = ? AND COALESCE(deleted_at,'') = ''",
+          whereArgs: [requireWorkspaceId, linkedTxId],
+        );
+        for (final mv in mvRows) {
+          final mid = (mv['id'] as num?)?.toInt();
+          if (mid == null) continue;
+          await txn.update(
+            'cashbox_moves',
+            {
+              'deleted_at': nowIso,
+              'deleted_by': actorId,
+              'updated_at': nowIso,
+            },
+            where: 'id = ? AND workspace_id = ?',
+            whereArgs: [mid, requireWorkspaceId],
+          );
+          await rec.record(
+            entityType: EntityKind.cashboxMove,
+            entityId: '$mid',
+            opType: OpKind.delete_,
+            payload: {
+              ...mv,
+              'deleted_at': nowIso,
+              'deleted_by': actorId,
+              'updated_at': nowIso,
+            },
+          );
+        }
+
+        final txRows = await txn.query(
+          'transactions',
+          where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+          whereArgs: [linkedTxId, requireWorkspaceId],
+          limit: 1,
+        );
+        if (txRows.isNotEmpty) {
+          await txn.update(
+            'transactions',
+            {
+              'deleted_at': nowIso,
+              'deleted_by': actorId,
+              'updated_at': nowIso,
+            },
+            where: 'id = ? AND workspace_id = ?',
+            whereArgs: [linkedTxId, requireWorkspaceId],
+          );
+          await rec.record(
+            entityType: EntityKind.tx,
+            entityId: '$linkedTxId',
+            opType: OpKind.delete_,
+            payload: {
+              ...txRows.first,
+              'deleted_at': nowIso,
+              'deleted_by': actorId,
+              'updated_at': nowIso,
+            },
+          );
+        }
+      }
+
+      await logActivityTx(
+        txn,
+        isSalary
+            ? 'عكس مسير راتب (${target['period_month'] ?? ''}) — $deletedCount قيود'
+            : 'عكس قيد موظف (#$entryId)',
+        'employee_ledger',
+        '$entryId',
+      );
+    });
+    return deletedCount;
+  }
+
+  /// اسم صريح لعكس مسير راتب شهري بالكامل (يلغي الراتب والمكافآت والخصومات والسداد وحركة الصندوق المرتبطة).
+  Future<int> reversePayroll(int salaryEntryId) =>
+      deleteEmployeeLedgerEntry(salaryEntryId);
 }
