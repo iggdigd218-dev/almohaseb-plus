@@ -444,7 +444,18 @@ class AppDatabase {
     return openDatabase(
       targetPath,
       version: _version,
-      onConfigure: (db) async => db.execute('PRAGMA foreign_keys = ON'),
+      onConfigure: (db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+        try {
+          await db.rawQuery('PRAGMA journal_mode = WAL');
+        } catch (_) {}
+        try {
+          await db.execute('PRAGMA synchronous = NORMAL');
+        } catch (_) {}
+        try {
+          await db.rawQuery('PRAGMA busy_timeout = 5000');
+        } catch (_) {}
+      },
       onCreate: (db, v) async {
         schemaJustMigrated = true;
         await createSchema(db);
@@ -1452,6 +1463,7 @@ class AppDatabase {
         is_pre_snapshot INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_ops_entity    ON operations(entity_type, entity_id);
+      CREATE INDEX IF NOT EXISTS idx_ops_entity_ver ON operations(entity_type, entity_id, version);
       CREATE INDEX IF NOT EXISTS idx_ops_time      ON operations(timestamp);
       CREATE INDEX IF NOT EXISTS idx_ops_sync      ON operations(synced, timestamp);
       CREATE INDEX IF NOT EXISTS idx_ops_is_synced ON operations(is_synced, timestamp);
@@ -1876,6 +1888,11 @@ class AppDatabase {
       'operations',
       'is_pre_snapshot',
       'INTEGER NOT NULL DEFAULT 0',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_ops_entity_ver',
+      'CREATE INDEX IF NOT EXISTS idx_ops_entity_ver ON operations(entity_type, entity_id, version)',
     );
     await _tryCreateTable(db, 'sync_queue', '''
         CREATE TABLE IF NOT EXISTS sync_queue (
@@ -3207,6 +3224,11 @@ class AppDatabase {
       'operations',
       'is_pre_snapshot',
       'INTEGER NOT NULL DEFAULT 0',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_ops_entity_ver',
+      'CREATE INDEX IF NOT EXISTS idx_ops_entity_ver ON operations(entity_type, entity_id, version)',
     );
     await _healCatalogDates(db);
     try {

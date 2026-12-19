@@ -1256,11 +1256,16 @@ class SubscriptionGuard {
           ? workspaceId.trim()
           : repo.requireWorkspaceId.trim();
       await repo.setSetting('subscription.status', st.status);
+      final prevMediaSync =
+          (await repo.getSetting('allow_cloud_media_sync')) == '1';
+      final nextMediaSync = st.features.allowCloudMediaSync;
       await repo.setSetting(
         'allow_cloud_media_sync',
-        st.features.allowCloudMediaSync ? '1' : '0',
+        nextMediaSync ? '1' : '0',
       );
-      unawaited(repo.backfillCloudMediaIfNeeded());
+      if (!prevMediaSync && nextMediaSync) {
+        unawaited(repo.backfillCloudMediaIfNeeded());
+      }
       await repo.setSetting(
           'subCachedState',
           jsonEncode({

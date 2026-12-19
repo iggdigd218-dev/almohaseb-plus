@@ -83,6 +83,8 @@ class CloudControlService {
   void stop() {
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    _isChecking = false;
+    _lastIdentityScanKey = '';
   }
 
   /// (PR-6) مزامنة اسم جهازنا من السحابة (المستمع اللحظي للعضو): يستمع لعقدة

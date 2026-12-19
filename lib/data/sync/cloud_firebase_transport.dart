@@ -567,7 +567,7 @@ class CloudFirebaseTransport implements SyncTransport {
             op.payload,
             entityType: op.entityType,
             entityId: op.entityId,
-            preserveChatAttachment: false,
+            preserveChatAttachment: allowMediaSync,
           ),
         );
         if (op.entityType == EntityKind.setting &&
