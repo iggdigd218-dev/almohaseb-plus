@@ -1354,9 +1354,11 @@ extension RepoErpExtension on Repo {
       FROM warehouse_stocks ws
       INNER JOIN warehouses w ON w.id = ws.warehouse_id
       WHERE ws.item_id = ?
+        AND ws.workspace_id = ?
+        AND w.workspace_id = ?
         AND COALESCE(TRIM(w.deleted_at),'') = ''
       ''',
-      [itemId],
+      [itemId, requireWorkspaceId, requireWorkspaceId],
     );
     final totalQty =
         ((sumRows.firstOrNull?['total_qty'] as num?) ?? nextWhQty).toDouble();

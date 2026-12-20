@@ -4344,7 +4344,7 @@ class Repo {
         'transactions',
         columns: const <String>['amount'],
         where:
-            "COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? AND (deleted_at IS NULL OR deleted_at = '') AND (original_tx_id = ? OR notes LIKE ?)",
+            "COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? AND (deleted_at IS NULL OR deleted_at = '') AND COALESCE(doc_kind, '') != 'sale_payment' AND (original_tx_id = ? OR notes LIKE ?)",
         whereArgs: [workspaceId, workspaceId, '$originalTxId', '%[ORIG_TX:$originalTxId]%'],
       );
       final prevRet = prevRetRows.fold<double>(

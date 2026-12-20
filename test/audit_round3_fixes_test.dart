@@ -10,6 +10,7 @@ import 'package:nexora_app/data/backup_engine.dart';
 import 'package:nexora_app/data/repository.dart';
 import 'package:nexora_app/data/shift_service.dart';
 import 'package:nexora_app/data/sync/apply_remote.dart';
+import 'package:nexora_app/data/sync/conflict_resolver.dart';
 import 'package:nexora_app/data/sync/operation.dart';
 import 'package:nexora_app/data/sync/recorder.dart';
 import 'package:nexora_app/data/sync/snapshot_apply.dart';
@@ -661,6 +662,237 @@ void main() {
         timestamp: DateTime(2026, 12, 19, 10, 30, 0),
       );
       expect(name, startsWith('Almohaseb_Auto_V2_'));
+    });
+
+    test('refundableCashRemainingForInvoice ignores sale_payment rows on revenue sale', () async {
+      final now = DateTime.now();
+      final ws = repo.requireWorkspaceId;
+      await db.insert('transactions', {
+        'id': 5001,
+        'workspace_id': ws,
+        'account_kind': 'customer',
+        'type': 'revenue',
+        'amount': 1000.0,
+        'currency': 'YER',
+        'doc_kind': 'sale',
+        'description': 'فاتورة نقدية',
+        'reference': '',
+        'notes': '',
+        'category': 'مبيعات',
+        'image': '',
+        'status': 'done',
+        'sync_state': 'synced',
+        'date': now.toIso8601String(),
+        'created_at': now.toIso8601String(),
+        'updated_at': now.toIso8601String(),
+      });
+      await db.insert('transactions', {
+        'id': 5002,
+        'workspace_id': ws,
+        'account_kind': 'customer',
+        'type': 'credit',
+        'amount': 600.0,
+        'currency': 'YER',
+        'doc_kind': 'sale_payment',
+        'original_tx_id': '5001',
+        'description': 'سداد فاتورة',
+        'reference': '',
+        'notes': '[ORIG_TX:5001]',
+        'category': '',
+        'image': '',
+        'status': 'done',
+        'sync_state': 'synced',
+        'date': now.toIso8601String(),
+        'created_at': now.toIso8601String(),
+        'updated_at': now.toIso8601String(),
+      });
+
+      expect(await repo.refundableCashRemainingForInvoice(5001), closeTo(1000.0, 0.001));
+
+      await db.insert('transactions', {
+        'id': 5003,
+        'workspace_id': ws,
+        'account_kind': 'customer',
+        'type': 'expense',
+        'amount': 250.0,
+        'currency': 'YER',
+        'doc_kind': 'sale_return',
+        'original_tx_id': '5001',
+        'description': 'مرتجع مبيعات',
+        'reference': '',
+        'notes': '[ORIG_TX:5001]',
+        'category': 'مرتجع مبيعات',
+        'image': '',
+        'status': 'done',
+        'sync_state': 'synced',
+        'date': now.toIso8601String(),
+        'created_at': now.toIso8601String(),
+        'updated_at': now.toIso8601String(),
+      });
+
+      expect(await repo.refundableCashRemainingForInvoice(5001), closeTo(750.0, 0.001));
+    });
+
+    test('sumRows and reconcileInventoryQuantities isolate warehouse_stocks by workspace_id', () async {
+      final now = DateTime.now();
+      final ws = repo.requireWorkspaceId;
+      final w1 = await repo.saveWarehouse(
+        Warehouse(
+          name: 'مخزن المنشأة 1',
+          isDefault: true,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      final w2 = await repo.saveWarehouse(
+        Warehouse(
+          name: 'مخزن المنشأة 2',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      final otherWhId = 987654;
+      await db.insert('warehouses', {
+        'id': otherWhId,
+        'workspace_id': 'OTHER-WS',
+        'name': 'مخزن منشأة أخرى',
+        'is_default': 0,
+        'created_at': now.toIso8601String(),
+        'updated_at': now.toIso8601String(),
+      });
+
+      final itemId = await repo.saveItem(
+        Item(
+          name: 'صنف عزل مخازن',
+          buyPrice: 20,
+          sellPrice: 30,
+          quantity: 10,
+          currency: 'YER',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+
+      await db.insert('warehouse_stocks', {
+        'workspace_id': ws,
+        'warehouse_id': w1,
+        'item_id': itemId,
+        'quantity': 4.0,
+        'updated_at': now.toIso8601String(),
+      });
+      await db.insert('warehouse_stocks', {
+        'workspace_id': ws,
+        'warehouse_id': w2,
+        'item_id': itemId,
+        'quantity': 6.0,
+        'updated_at': now.toIso8601String(),
+      });
+      await db.insert('warehouse_stocks', {
+        'workspace_id': 'OTHER-WS',
+        'warehouse_id': otherWhId,
+        'item_id': itemId,
+        'quantity': 50.0,
+        'updated_at': now.toIso8601String(),
+      });
+
+      await repo.addStockMove(
+        StockMove(
+          itemId: itemId,
+          warehouseId: w1,
+          kind: StockKind.purchase,
+          quantity: 2,
+          unitPrice: 20,
+          date: now,
+          createdAt: now,
+        ),
+      );
+      final afterMove = (await repo.items()).firstWhere((i) => i.id == itemId);
+      expect(afterMove.quantity, closeTo(12.0, 0.001));
+
+      await ApplyRemoteOp.reconcileInventoryQuantities(db);
+      final afterReconcile = (await repo.items()).firstWhere((i) => i.id == itemId);
+      expect(afterReconcile.quantity, closeTo(12.0, 0.001));
+    });
+
+    test('applyRemoteOperation preserves child rows and updates warehouse_stocks without replace', () async {
+      final now = DateTime.now();
+      final ws = repo.requireWorkspaceId;
+      final w1 = await repo.saveWarehouse(
+        Warehouse(
+          name: 'مخزن المزامنة',
+          isDefault: true,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      final itemId = await repo.saveItem(
+        Item(
+          name: 'صنف بدون حذف تتابعي',
+          buyPrice: 10,
+          sellPrice: 20,
+          quantity: 5,
+          currency: 'YER',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      await db.insert('warehouse_stocks', {
+        'id': 7701,
+        'workspace_id': ws,
+        'warehouse_id': w1,
+        'item_id': itemId,
+        'quantity': 5.0,
+        'updated_at': now.toIso8601String(),
+      });
+      await db.insert('stock_moves', {
+        'id': 8801,
+        'workspace_id': ws,
+        'item_id': itemId,
+        'warehouse_id': w1,
+        'kind': StockKind.purchase.code,
+        'quantity': 5.0,
+        'unit_price': 10.0,
+        'date': now.toIso8601String(),
+        'created_at': now.toIso8601String(),
+      });
+
+      final wsOp = SyncOperation(
+        id: 'op-ws-create-collide',
+        deviceId: 'DEVICE-REMOTE',
+        workspaceId: ws,
+        userId: null,
+        version: 1,
+        parentOpId: '',
+        timestamp: now.add(const Duration(seconds: 2)).toIso8601String(),
+        entityType: EntityKind.warehouseStock,
+        entityId: '9999',
+        opType: OpKind.create,
+        payload: {
+          'id': 9999,
+          'workspace_id': ws,
+          'warehouse_id': w1,
+          'item_id': itemId,
+          'quantity': 14.0,
+          'min_quantity': 0.0,
+          'updated_at': now.add(const Duration(seconds: 2)).toIso8601String(),
+        },
+        deviceTime: now.add(const Duration(seconds: 2)).toIso8601String(),
+      );
+      await db.transaction(
+        (txn) => repo.applyRemoteOperation(txn, wsOp, ConflictResolver()),
+      );
+
+      final wsRows = await db.query(
+        'warehouse_stocks',
+        where: 'warehouse_id = ? AND item_id = ?',
+        whereArgs: [w1, itemId],
+      );
+      expect(wsRows.length, 1);
+      expect(wsRows.first['id'], 7701);
+      expect((wsRows.first['quantity'] as num).toDouble(), closeTo(14.0, 0.001));
+
+      final movesAfter = await db.query('stock_moves', where: 'id = 8801');
+      expect(movesAfter.length, 1);
     });
   });
 }

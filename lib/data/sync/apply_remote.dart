@@ -1792,28 +1792,74 @@ extension ApplyRemoteOp on Repo {
                   : '',
             };
           }
-          if (table == 'warehouse_stocks' && insertRow[primaryKey] != null) {
-            final pkConflict = await txn.query(
+          var usedUpdate = false;
+          Object? targetInsertPk;
+          if (table == 'warehouse_stocks') {
+            final whId = insertRow['warehouse_id'];
+            final itId = insertRow['item_id'];
+            if (whId != null && itId != null) {
+              final existingWh = await txn.query(
+                table,
+                columns: [primaryKey],
+                where: 'warehouse_id = ? AND item_id = ?',
+                whereArgs: [whId, itId],
+                limit: 1,
+              );
+              if (existingWh.isNotEmpty) {
+                usedUpdate = true;
+                targetInsertPk = existingWh.first[primaryKey];
+              }
+            }
+            if (!usedUpdate && insertRow[primaryKey] != null) {
+              final pkConflict = await txn.query(
+                table,
+                columns: [primaryKey],
+                where: '$primaryKey = ?',
+                whereArgs: [insertRow[primaryKey]],
+                limit: 1,
+              );
+              if (pkConflict.isNotEmpty) {
+                insertRow[primaryKey] = newGlobalId();
+              }
+            }
+          } else if (insertRow[primaryKey] != null) {
+            final existingPk = await txn.query(
               table,
               columns: [primaryKey],
               where: '$primaryKey = ?',
               whereArgs: [insertRow[primaryKey]],
               limit: 1,
             );
-            if (pkConflict.isNotEmpty) {
-              insertRow[primaryKey] = newGlobalId();
+            if (existingPk.isNotEmpty) {
+              usedUpdate = true;
+              targetInsertPk = existingPk.first[primaryKey];
             }
           }
           try {
-            await txn.insert(
-              table,
-              insertRow,
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
+            if (usedUpdate && targetInsertPk != null) {
+              final updateMap = Map<String, Object?>.from(insertRow)
+                ..remove(primaryKey);
+              await txn.update(
+                table,
+                updateMap,
+                where: '$primaryKey = ?',
+                whereArgs: [targetInsertPk],
+              );
+            } else {
+              await txn.insert(table, insertRow);
+            }
           } catch (e) {
-            final sql =
-                'INSERT OR REPLACE INTO $table (${insertRow.keys.join(', ')}) VALUES (${insertRow.keys.map((_) => '?').join(', ')})';
-            final sqlArgs = insertRow.values.toList();
+            final sql = usedUpdate && targetInsertPk != null
+                ? 'UPDATE $table SET ${insertRow.keys.where((k) => k != primaryKey).map((k) => '$k = ?').join(', ')} WHERE $primaryKey = ?'
+                : 'INSERT INTO $table (${insertRow.keys.join(', ')}) VALUES (${insertRow.keys.map((_) => '?').join(', ')})';
+            final sqlArgs = usedUpdate && targetInsertPk != null
+                ? [
+                    ...insertRow.entries
+                        .where((entry) => entry.key != primaryKey)
+                        .map((entry) => entry.value),
+                    targetInsertPk,
+                  ]
+                : insertRow.values.toList();
             SyncDiagnostics.instance.recordLocalizedError(
               ErrorLocalizationMapper.map(e,
                   sqlQuery: sql, sqlArgs: sqlArgs),
@@ -4505,13 +4551,16 @@ extension ApplyRemoteOp on Repo {
         // حتى لا يمسح جرد مخزنٍ واحد أرصدة المخازن الأخرى.
         var handledMultiWh = false;
         try {
+          final effectiveItemWs = itemWs.isEmpty ? 'default' : itemWs;
           final whStockRows = await db.rawQuery('''
             SELECT ws.id, ws.warehouse_id, ws.quantity
             FROM warehouse_stocks ws
             INNER JOIN warehouses w ON w.id = ws.warehouse_id
             WHERE ws.item_id = ?
+              AND ws.workspace_id = ?
+              AND w.workspace_id = ?
               AND COALESCE(TRIM(w.deleted_at), '') = ''
-          ''', [itemId]);
+          ''', [itemId, effectiveItemWs, effectiveItemWs]);
           if (whStockRows.length > 1) {
             final whMoves = await db.query(
               'stock_moves',
