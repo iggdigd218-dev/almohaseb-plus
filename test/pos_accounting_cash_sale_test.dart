@@ -346,6 +346,7 @@ void main() {
     });
 
     test('3. Vouchers Ledger Impact: receipt & payment vouchers update customer/supplier balance on approval and reverse on cancel', () async {
+      await repo.setSetting('cashbox.allowNegative', '1');
       final now = DateTime.now();
       final custId = await repo.saveAccount(
         Account(

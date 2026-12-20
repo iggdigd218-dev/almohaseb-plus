@@ -67,6 +67,7 @@ void main() {
     });
 
     test('blocks same-warehouse transfer and duplicate item lines; preserves total on valid transfer', () async {
+      await repo.setSetting('cashbox.allowNegative', '1');
       final now = DateTime.now();
       final wh1 = await repo.saveWarehouse(
         Warehouse(name: 'الرئيسي', isDefault: true, createdAt: now, updatedAt: now),

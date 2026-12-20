@@ -264,6 +264,8 @@ void main() {
         payload: {'id': 999, 'name': 'ثاني'},
         explicitTime: t2,
       );
+      await q.enqueue(op1, target: SyncTarget.cloud);
+      await q.enqueue(op2, target: SyncTarget.cloud);
       final pending = await q.pickPending(limit: 10, target: SyncTarget.cloud);
       final ids = pending.map((r) => r['operation_id']).toList();
       expect(ids, contains(op1));

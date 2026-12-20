@@ -287,7 +287,20 @@ extension RepoErpExtension on Repo {
     );
     if (cbRows.isEmpty) return null;
     final cbCur = '${cbRows.first['currency'] ?? currency}'.trim();
-    final cbDec = await _decimalsOf(cbCur);
+    var cbDec = CurrencyMath.decimalsOfCurrency(cbCur);
+    try {
+      final decRows = await txn.query(
+        'currencies',
+        columns: const <String>['decimal'],
+        where: 'code = ? AND workspace_id = ?',
+        whereArgs: [cbCur.toUpperCase(), requireWorkspaceId],
+        limit: 1,
+      );
+      if (decRows.isNotEmpty) {
+        final d = (decRows.first['decimal'] as num?)?.toInt();
+        if (d != null && d >= 0) cbDec = d;
+      }
+    } catch (_) {}
     final rates = await _loadCurrencyRatesInEx(txn);
     final rawMoveAmount = _convertMoneyWithRates(
       amount,
