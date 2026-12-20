@@ -17550,7 +17550,7 @@ class Repo {
       final returnShiftId = await ShiftService.ensureOpenShiftIdInTxn(
         txn,
         workspaceId: requireWorkspaceId,
-        deviceId: _deviceId ?? '',
+        deviceId: requireDeviceId,
         user: me,
       );
 

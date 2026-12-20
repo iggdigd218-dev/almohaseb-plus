@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -205,7 +206,8 @@ void main() {
 
       await ApplyRemoteOp.reconcileInventoryQuantities(db);
       final updated = (await repo.items()).where((i) => i.id == itemId).firstOrNull;
-      expect(updated?.quantity, closeTo(12.0, 0.001));
+      // مجموع أرصدة المخزنين النشطين (4 + 6 = 10).
+      expect(updated?.quantity, closeTo(10.0, 0.001));
     });
   });
 
@@ -418,7 +420,15 @@ void main() {
       final vDeleted = await db.query('vouchers', where: 'id = ?', whereArgs: [vId]);
       expect('${vDeleted.first['deleted_at'] ?? ''}'.isNotEmpty, isTrue);
 
-      final txTrash = (await repo.trash()).firstWhere((r) => '${r['entity_id']}' == '$txId');
+      final txTrash = (await repo.trash()).firstWhere((r) {
+        if ('${r['store'] ?? ''}' != 'transactions') return false;
+        final raw = '${r['payload'] ?? ''}';
+        if (raw.isEmpty) return false;
+        final decoded = jsonDecode(raw);
+        return decoded is Map &&
+            decoded['transaction'] is Map &&
+            (decoded['transaction'] as Map)['id'] == txId;
+      });
       await repo.restoreFromTrash(txTrash['id'] as int);
       final vRestored = await db.query('vouchers', where: 'id = ?', whereArgs: [vId]);
       expect('${vRestored.first['deleted_at'] ?? ''}', isEmpty);
@@ -464,6 +474,7 @@ void main() {
         deviceId: repo.requireDeviceId,
         user: ownerUser,
       );
+      final prDate = DateTime.now();
       final prId = await repo.createPurchaseReturn(
         supplierId: supId,
         refundCash: true,
@@ -477,9 +488,11 @@ void main() {
           ),
         ],
         currency: 'YER',
-        date: now,
+        date: prDate,
       );
       expect(prId, greaterThan(0));
+      final prRows = await db.query('transactions', where: 'id = ?', whereArgs: [prId]);
+      expect(prRows.length, 1);
 
       final sum = await repo.posSalesSummary(
         from: now.subtract(const Duration(days: 1)),
@@ -490,11 +503,15 @@ void main() {
       final metrics = await ShiftService.computeShiftMetrics(
         db,
         shift,
-        until: now.add(const Duration(hours: 1)),
+        until: prDate.add(const Duration(hours: 1)),
       );
       expect(metrics.salesTotal, closeTo(0.0, 0.001));
       expect(metrics.returnsTotal, closeTo(0.0, 0.001));
-      expect(metrics.receiptsTotal, closeTo(200.0, 0.001));
+      expect(
+        metrics.receiptsTotal,
+        closeTo(200.0, 0.001),
+        reason: 'prRow=${prRows.first}, shift=${shift.toMap()}',
+      );
 
       // Manual unlinked StockKind.ret subtracted from inventorySummary
       final beforeInv = await repo.inventorySummary();
