@@ -377,7 +377,7 @@ void main() {
       );
 
       expect(await packageFile.exists(), isTrue);
-      expect(p.basename(packageFile.path), startsWith('MyAccounts_Auto_V2_'));
+      expect(p.basename(packageFile.path), startsWith('Almohaseb_Auto_V2_'));
       expect(p.basename(packageFile.path), endsWith('.nexora'));
 
       // فك ضغط Gzip + Tar والتحقق من وجود database.db و manifest.json

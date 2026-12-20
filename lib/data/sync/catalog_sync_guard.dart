@@ -1078,14 +1078,20 @@ class CatalogSyncGuard {
           'employee_ledger',
         ]) {
           if (safeSnapData[table] is List) {
+            final rows = (safeSnapData[table] as List).whereType<Map>();
+            List<Map<String, Object?>> tableInfo;
             try {
-              final rows = (safeSnapData[table] as List).whereType<Map>();
-              final tableInfo = await txn.rawQuery('PRAGMA table_info($table)');
-              final validCols = {
-                for (final col in tableInfo) col['name'] as String
-              };
-              final et = tableEntityKind[table];
-              for (final r in rows) {
+              tableInfo = await txn.rawQuery('PRAGMA table_info($table)');
+            } catch (_) {
+              continue;
+            }
+            final validCols = {
+              for (final col in tableInfo) col['name'] as String
+            };
+            final et = tableEntityKind[table];
+            for (final r in rows) {
+              // [R3-C07] معالجة كل صف داخل try/catch مستقل حتى لا يُسقط خطأ صف واحد بقية الجدول.
+              try {
                 final rMap = <String, Object?>{};
                 r.forEach((k, v) {
                   if (validCols.contains(k.toString())) {
@@ -1121,8 +1127,10 @@ class CatalogSyncGuard {
                   conflictAlgorithm: ConflictAlgorithm.ignore,
                 );
                 if (inserted > 0) healed++;
+              } catch (e) {
+                debugPrint('CatalogSyncGuard heal row error ($table): $e');
               }
-            } catch (_) {}
+            }
           }
         }
       }
@@ -1141,6 +1149,14 @@ class CatalogSyncGuard {
         } catch (_) {}
       }
     });
+
+    if (isCompactedGap && healed > 0) {
+      try {
+        await ApplyRemoteOp.reconcileInventoryQuantities(db);
+      } catch (e) {
+        debugPrint('CatalogSyncGuard reconcileInventoryQuantities error: $e');
+      }
+    }
 
     if (healed > 0) {
       try {

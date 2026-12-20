@@ -256,7 +256,6 @@ Future<void> _healCategoryNameConflict(
         {'name': '$cleanName (محذوف $suffix)'},
         where: 'id = ?',
         whereArgs: [dupId],
-        conflictAlgorithm: ConflictAlgorithm.replace,
       );
       continue;
     }
@@ -267,7 +266,6 @@ Future<void> _healCategoryNameConflict(
         {'category_id': newEntityId},
         where: 'category_id = ?',
         whereArgs: [dupId],
-        conflictAlgorithm: ConflictAlgorithm.replace,
       );
     } catch (_) {}
 
@@ -277,7 +275,6 @@ Future<void> _healCategoryNameConflict(
         {'parent_id': newEntityId},
         where: 'parent_id = ?',
         whereArgs: [dupId],
-        conflictAlgorithm: ConflictAlgorithm.replace,
       );
     } catch (_) {}
 
@@ -287,7 +284,6 @@ Future<void> _healCategoryNameConflict(
       {'name': '$cleanName (مؤرشف $dupId)'},
       where: 'id = ?',
       whereArgs: [dupId],
-      conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
 }
@@ -321,7 +317,6 @@ Future<void> _healSectionNameConflict(
         {'name': '$cleanName (محذوف $suffix)'},
         where: 'id = ?',
         whereArgs: [dupId],
-        conflictAlgorithm: ConflictAlgorithm.replace,
       );
       continue;
     }
@@ -332,7 +327,6 @@ Future<void> _healSectionNameConflict(
         {'section_id': newEntityId},
         where: 'section_id = ?',
         whereArgs: [dupId],
-        conflictAlgorithm: ConflictAlgorithm.replace,
       );
     } catch (_) {}
 
@@ -342,7 +336,6 @@ Future<void> _healSectionNameConflict(
         {'section_id': newEntityId},
         where: 'section_id = ?',
         whereArgs: [dupId],
-        conflictAlgorithm: ConflictAlgorithm.replace,
       );
     } catch (_) {}
 
@@ -351,7 +344,6 @@ Future<void> _healSectionNameConflict(
       {'name': '$cleanName (مؤرشف $dupId)'},
       where: 'id = ?',
       whereArgs: [dupId],
-      conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
 }
@@ -386,7 +378,6 @@ Future<void> _healAccountConflict(
         {'name': '$cleanName (محذوف $suffix)'},
         where: 'id = ?',
         whereArgs: [dupId],
-        conflictAlgorithm: ConflictAlgorithm.replace,
       );
       continue;
     }
@@ -396,7 +387,6 @@ Future<void> _healAccountConflict(
       {'name': '$cleanName (مستقل $dupId)'},
       where: 'id = ?',
       whereArgs: [dupId],
-      conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
 }
@@ -1491,8 +1481,7 @@ extension ApplyRemoteOp on Repo {
                   : op.entityId;
               await txn.update(table, row,
                   where: '$primaryKey = ?',
-                  whereArgs: [targetPk],
-                  conflictAlgorithm: ConflictAlgorithm.replace);
+                  whereArgs: [targetPk]);
             } catch (e) {
               final sql =
                   'UPDATE $table SET ${row.keys.map((k) => '$k = ?').join(', ')} WHERE $primaryKey = ?';
@@ -1963,24 +1952,39 @@ extension ApplyRemoteOp on Repo {
                   where: 'user_id = ? AND user_email != ?',
                   whereArgs: [uid, effectiveEm],
                 );
-                await txn.insert(
+                final permRow = <String, Object?>{
+                  'user_email': effectiveEm,
+                  'store_id': op.workspaceId,
+                  'role': eff.role,
+                  'user_id': uid,
+                  'can_discount': (eff.canDiscount || permStr.contains('edit_tx')) ? 1 : 0,
+                  'can_delete_tx': eff.canDeleteTx ? 1 : 0,
+                  'can_view_reports': eff.canViewReports ? 1 : 0,
+                  'can_manage_items': (eff.canManageItems || permStr.contains('items') || permStr.contains('edit_tx')) ? 1 : 0,
+                  'is_active': 1,
+                  'updated_at': incomingMs > 0
+                      ? incomingMs
+                      : DateTime.now().millisecondsSinceEpoch,
+                };
+                final existingPerm = await txn.query(
                   'user_permissions',
-                  {
-                    'user_email': effectiveEm,
-                    'store_id': op.workspaceId,
-                    'role': eff.role,
-                    'user_id': uid,
-                    'can_discount': (eff.canDiscount || permStr.contains('edit_tx')) ? 1 : 0,
-                    'can_delete_tx': eff.canDeleteTx ? 1 : 0,
-                    'can_view_reports': eff.canViewReports ? 1 : 0,
-                    'can_manage_items': (eff.canManageItems || permStr.contains('items') || permStr.contains('edit_tx')) ? 1 : 0,
-                    'is_active': 1,
-                    'updated_at': incomingMs > 0
-                        ? incomingMs
-                        : DateTime.now().millisecondsSinceEpoch,
-                  },
-                  conflictAlgorithm: ConflictAlgorithm.replace,
+                  columns: const ['user_email'],
+                  where: 'user_email = ?',
+                  whereArgs: [effectiveEm],
+                  limit: 1,
                 );
+                if (existingPerm.isNotEmpty) {
+                  final permUpdate = Map<String, Object?>.from(permRow)
+                    ..remove('user_email');
+                  await txn.update(
+                    'user_permissions',
+                    permUpdate,
+                    where: 'user_email = ?',
+                    whereArgs: [effectiveEm],
+                  );
+                } else {
+                  await txn.insert('user_permissions', permRow);
+                }
               }
             }
           } catch (_) {}
@@ -2314,11 +2318,44 @@ extension ApplyRemoteOp on Repo {
                   : '',
             };
           }
-          await txn.insert(
-            table,
-            insertRow,
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
+          final restorePk = insertRow[primaryKey];
+          List<Map<String, Object?>> existingRestore = const [];
+          if (restorePk != null) {
+            existingRestore = await txn.query(
+              table,
+              columns: [primaryKey],
+              where: '$primaryKey = ?',
+              whereArgs: [restorePk],
+              limit: 1,
+            );
+          }
+          if (existingRestore.isEmpty && table == 'warehouse_stocks') {
+            final whId = insertRow['warehouse_id'];
+            final itId = insertRow['item_id'];
+            final wsId = insertRow['workspace_id'] ?? op.workspaceId;
+            if (whId != null && itId != null) {
+              existingRestore = await txn.query(
+                table,
+                columns: [primaryKey],
+                where: 'workspace_id = ? AND warehouse_id = ? AND item_id = ?',
+                whereArgs: [wsId, whId, itId],
+                limit: 1,
+              );
+            }
+          }
+          if (existingRestore.isNotEmpty) {
+            final targetPk = existingRestore.first[primaryKey];
+            final updateMap = Map<String, Object?>.from(insertRow)
+              ..remove(primaryKey);
+            await txn.update(
+              table,
+              updateMap,
+              where: '$primaryKey = ?',
+              whereArgs: [targetPk],
+            );
+          } else {
+            await txn.insert(table, insertRow);
+          }
           if (op.entityType == EntityKind.stockMove) {
             restoredStockMoveApplied = true;
             restoredStockMoveRow = insertRow;
@@ -3745,8 +3782,22 @@ extension ApplyRemoteOp on Repo {
         final p = (row['unit_price'] as num?)?.toDouble() ?? 0.0;
         row['total'] = q * p;
       }
-      await txn.insert('transaction_items', row,
-          conflictAlgorithm: ConflictAlgorithm.replace);
+      if (row['id'] != null) {
+        final exLine = await txn.query(
+          'transaction_items',
+          columns: const ['id'],
+          where: 'id = ?',
+          whereArgs: [row['id']],
+          limit: 1,
+        );
+        if (exLine.isNotEmpty) {
+          final upd = Map<String, Object?>.from(row)..remove('id');
+          await txn.update('transaction_items', upd,
+              where: 'id = ?', whereArgs: [row['id']]);
+          continue;
+        }
+      }
+      await txn.insert('transaction_items', row);
     }
   }
 
@@ -3788,8 +3839,22 @@ extension ApplyRemoteOp on Repo {
         row['unit_factor'] =
             (!parsedFactor.isFinite || parsedFactor <= 0) ? 1.0 : parsedFactor;
       }
-      await txn.insert('warehouse_transfer_items', row,
-          conflictAlgorithm: ConflictAlgorithm.replace);
+      if (row['id'] != null) {
+        final exLine = await txn.query(
+          'warehouse_transfer_items',
+          columns: const ['id'],
+          where: 'id = ?',
+          whereArgs: [row['id']],
+          limit: 1,
+        );
+        if (exLine.isNotEmpty) {
+          final upd = Map<String, Object?>.from(row)..remove('id');
+          await txn.update('warehouse_transfer_items', upd,
+              where: 'id = ?', whereArgs: [row['id']]);
+          continue;
+        }
+      }
+      await txn.insert('warehouse_transfer_items', row);
     }
   }
 
@@ -3874,8 +3939,8 @@ extension ApplyRemoteOp on Repo {
       Future<void> adjustWh(int whId, double delta) async {
         final curRows = await txn.query(
           'warehouse_stocks',
-          where: 'warehouse_id = ? AND item_id = ?',
-          whereArgs: [whId, itemId],
+          where: 'workspace_id = ? AND warehouse_id = ? AND item_id = ?',
+          whereArgs: [op.workspaceId, whId, itemId],
           limit: 1,
         );
         if (curRows.isEmpty) {
@@ -3890,7 +3955,6 @@ extension ApplyRemoteOp on Repo {
               'min_quantity': 0.0,
               'updated_at': now,
             },
-            conflictAlgorithm: ConflictAlgorithm.replace,
           );
         } else {
           final curQty =
@@ -4065,8 +4129,8 @@ extension ApplyRemoteOp on Repo {
     final wsRows = await txn.query(
       'warehouse_stocks',
       columns: const <String>['id', 'quantity'],
-      where: 'warehouse_id = ? AND item_id = ?',
-      whereArgs: [warehouseId, itemId],
+      where: 'workspace_id = ? AND warehouse_id = ? AND item_id = ?',
+      whereArgs: [ws, warehouseId, itemId],
       limit: 1,
     );
     final curWhQty = wsRows.isNotEmpty
@@ -4092,7 +4156,6 @@ extension ApplyRemoteOp on Repo {
           'min_quantity': 0.0,
           'updated_at': now,
         },
-        conflictAlgorithm: ConflictAlgorithm.replace,
       );
     }
 
@@ -4436,6 +4499,84 @@ extension ApplyRemoteOp on Repo {
             }
           }
         } catch (_) {}
+
+        // [R3-C07] إذا كان الصنف موزعاً على صفوف warehouse_stocks نشطة،
+        // نحترم warehouse_id عند احتساب حركات المخزون (خصوصاً الجرد المطلق adjust)
+        // حتى لا يمسح جرد مخزنٍ واحد أرصدة المخازن الأخرى.
+        var handledMultiWh = false;
+        try {
+          final whStockRows = await db.rawQuery('''
+            SELECT ws.id, ws.warehouse_id, ws.quantity
+            FROM warehouse_stocks ws
+            INNER JOIN warehouses w ON w.id = ws.warehouse_id
+            WHERE ws.item_id = ?
+              AND COALESCE(TRIM(w.deleted_at), '') = ''
+          ''', [itemId]);
+          if (whStockRows.length > 1) {
+            final whMoves = await db.query(
+              'stock_moves',
+              columns: ['kind', 'quantity', 'warehouse_id', 'date', 'created_at'],
+              where:
+                  "item_id = ? AND (deleted_at IS NULL OR deleted_at = '')",
+              whereArgs: [itemId],
+              orderBy: 'date ASC, created_at ASC, id ASC',
+            );
+            var whSum = 0.0;
+            for (final wr in whStockRows) {
+              final whRowId = wr['id'];
+              final whId = (wr['warehouse_id'] as num?)?.toInt();
+              final curWhQty = (wr['quantity'] as num?)?.toDouble() ?? 0.0;
+              var nextWhQty = curWhQty;
+              if (whId != null) {
+                var whHasAdjust = false;
+                var whRunning = 0.0;
+                for (final wm in whMoves) {
+                  final mWhId = (wm['warehouse_id'] as num?)?.toInt();
+                  if (mWhId != whId) continue;
+                  final wk = '${wm['kind'] ?? 'sale'}'.trim();
+                  final wq = (wm['quantity'] as num?)?.toDouble() ?? 0.0;
+                  final wDt = safeParseNullableDateTime(wm['created_at']) ??
+                      safeParseNullableDateTime(wm['date']);
+                  final wMs =
+                      wDt?.millisecondsSinceEpoch ?? parseSyncMs(wm['created_at']);
+                  if (barrierMs > 0 && initialCreateQty == null && wMs <= barrierMs) {
+                    continue;
+                  }
+                  if (wk == 'adjust') {
+                    whRunning = wq;
+                    whHasAdjust = true;
+                  } else if (StockKind.signForCode(wk) > 0) {
+                    whRunning += wq;
+                  } else {
+                    whRunning -= wq;
+                  }
+                }
+                if (whHasAdjust && (curWhQty - whRunning).abs() > 0.0001) {
+                  nextWhQty = whRunning;
+                  await db.update(
+                    'warehouse_stocks',
+                    {'quantity': nextWhQty, 'updated_at': now},
+                    where: 'id = ?',
+                    whereArgs: [whRowId],
+                  );
+                }
+              }
+              whSum += nextWhQty;
+            }
+            if ((currentQty - whSum).abs() > 0.0001) {
+              await db.update(
+                'items',
+                {'quantity': whSum, 'updated_at': now},
+                where: 'id = ?',
+                whereArgs: [itemId],
+              );
+              onChanged?.call(itemId, currentQty, whSum);
+              fixed++;
+            }
+            handledMultiWh = true;
+          }
+        } catch (_) {}
+        if (handledMultiWh) continue;
 
         // 2. حركات المخزون الفعلية: طيّ زمني + مجموعا البيع والإرجاع للتغطية
         // إذا كان الجهاز يعمل انطلاقاً من لقطة ذرية (barrierMs > 0) ولم يُنشأ الصنف بعدها،

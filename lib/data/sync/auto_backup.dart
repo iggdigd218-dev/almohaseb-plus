@@ -272,7 +272,7 @@ class AutoBackupService {
   static Future<void> _pruneLocalBackups(Directory dir) async {
     try {
       const keepPerPattern = 5;
-      const patterns = ['backup_', 'MyAccounts_Auto_'];
+      const patterns = ['backup_', 'Almohaseb_Auto_', 'MyAccounts_Auto_'];
       final entities = await dir.list().toList();
       for (final pattern in patterns) {
         final files = <File>[];
@@ -340,13 +340,15 @@ class AutoBackupService {
   static Future<void> runScheduled(Repo repo) async {
     if (!await repo.canAccessBackupAndRestore()) return;
     final st = await repo.settings();
+    // [R3-M03] احترام إيقاف النسخ الاحتياطي التلقائي عند المدخل، وتجنب تكرار VACUUM INTO مرتين.
+    if ((st[kModeKey] ?? 'off') == 'off') return;
     final wsId = await repo.activeWorkspaceId();
     final storeName = (st['businessName'] ?? '').trim();
-    final file = await takeLocalSnapshot(repo);
     File? autoPkg;
     try {
       autoPkg = await BackupEngine.saveScopedLocalBackup(repo, isAuto: true);
     } catch (_) {}
+    final file = autoPkg ?? await takeLocalSnapshot(repo);
     if ((file != null || autoPkg != null) && (st[kDriveKey] ?? '1') == '1') {
       try {
         final svc = GoogleDriveService.instance;

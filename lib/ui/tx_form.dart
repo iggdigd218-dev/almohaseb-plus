@@ -1285,7 +1285,12 @@ class _TxFormState extends ConsumerState<TxForm> {
                   ),
                 )
                 .toList(),
-            onChanged: (_isTransfer || _isCompanionFinancialLocked)
+            onChanged: (_isTransfer ||
+                    _isCompanionFinancialLocked ||
+                    (_type != OpType.revenue &&
+                        _type != OpType.expense &&
+                        _account != null &&
+                        _account!.currency.trim().isNotEmpty))
                 ? null
                 : (v) async {
                     setState(() => _currency = v ?? _currency);

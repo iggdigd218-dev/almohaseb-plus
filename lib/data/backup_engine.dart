@@ -368,11 +368,16 @@ class BackupEngine {
       }
       // عدم الاعتماد على الرابط الافتراضي الساكن؛ يتطلب وجود رابط مهيأ فعلياً في الإعدادات
       final configuredUrl = (st['cloudBackendUrl'] ?? '').trim();
-      if (configuredUrl.isEmpty) {
+      final cloudEnabled = (st['cloudEnabled'] ?? '').trim().toLowerCase();
+      final cloudGroupId = (st['cloudGroupId'] ?? '').trim();
+      final explicitlyEnabled =
+          cloudEnabled == 'true' || cloudEnabled == '1' || cloudGroupId.isNotEmpty;
+      if (configuredUrl.isEmpty && !explicitlyEnabled) {
         return false;
       }
       return true;
-    } catch (_) {
+    } catch (e) {
+      debugPrint('BackupEngine isLiveCloudSyncActive warning: $e');
       return false;
     }
   }
@@ -406,7 +411,7 @@ class BackupEngine {
     final sep = forFileSystem ? '-' : ':';
     final timePart = '${two(dt.hour)}$sep${two(dt.minute)}$sep${two(dt.second)}';
     final kind = auto ? 'Auto' : 'Backup';
-    return 'MyAccounts_${kind}_V2_$day-$mon-$year $timePart.nexora';
+    return 'Almohaseb_${kind}_V2_$day-$mon-$year $timePart.nexora';
   }
 
   static String _safeWsFolder(String workspaceId) {
@@ -616,6 +621,7 @@ class BackupEngine {
           final lower = name.toLowerCase();
           if (!lower.endsWith('.nexora') && !lower.endsWith('.db')) continue;
           if (legacyOnly &&
+              !name.startsWith('Almohaseb_') &&
               !name.startsWith('MyAccounts_') &&
               !name.startsWith(kSafetySnapshotBaseName)) {
             continue;
@@ -760,46 +766,60 @@ class BackupEngine {
             columns: ['id'],
             where: "COALESCE(TRIM(deleted_at), '') <> '' AND LOWER(TRIM(deleted_at)) <> 'null'",
           );
+          // [R3-C03] عدم الحذف الصلب لأي حساب محذوف منطقياً له مراجع قائمة أو سجلات
+          // سلة المهملات أو حركات مخزون أو دفتر موظفين (حماية سلامة الاسترجاع والتدقيق).
+          final existingTables = (await vacDb.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type = 'table'",
+          ))
+              .map((r) => '${r['name'] ?? ''}')
+              .toSet();
           for (final ar in delAccRows) {
             final accId = (ar['id'] as num?)?.toInt();
             if (accId == null || accId <= 0) continue;
-            final activeTx = Sqflite.firstIntValue(await vacDb.rawQuery(
-                  "SELECT COUNT(*) FROM transactions WHERE (account_id = ? OR from_id = ? OR to_id = ?) AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')",
+            final anyTx = Sqflite.firstIntValue(await vacDb.rawQuery(
+                  'SELECT COUNT(*) FROM transactions WHERE account_id = ? OR from_id = ? OR to_id = ?',
                   [accId, accId, accId],
                 )) ??
                 0;
-            final activeVouchers = Sqflite.firstIntValue(await vacDb.rawQuery(
-                  "SELECT COUNT(*) FROM vouchers WHERE account_id = ? AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')",
+            final anyVouchers = Sqflite.firstIntValue(await vacDb.rawQuery(
+                  'SELECT COUNT(*) FROM vouchers WHERE account_id = ?',
                   [accId],
                 )) ??
                 0;
-            final activeStockMoves = Sqflite.firstIntValue(await vacDb.rawQuery(
-                  "SELECT COUNT(*) FROM stock_moves WHERE account_id = ? AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')",
+            final anyStockMoves = Sqflite.firstIntValue(await vacDb.rawQuery(
+                  'SELECT COUNT(*) FROM stock_moves WHERE account_id = ?',
                   [accId],
                 )) ??
                 0;
-            if (activeTx > 0 || activeVouchers > 0 || activeStockMoves > 0) continue;
-            await vacDb.update(
-              'stock_moves',
-              {'account_id': null},
-              where: 'account_id = ?',
-              whereArgs: [accId],
-            );
-            await vacDb.delete(
-              'transactions',
-              where: 'account_id = ? OR from_id = ? OR to_id = ?',
-              whereArgs: [accId, accId, accId],
-            );
-            await vacDb.delete(
-              'vouchers',
-              where: 'account_id = ?',
-              whereArgs: [accId],
-            );
-            await vacDb.delete(
-              'reminders',
-              where: 'account_id = ?',
-              whereArgs: [accId],
-            );
+            final anyReminders = existingTables.contains('reminders')
+                ? (Sqflite.firstIntValue(await vacDb.rawQuery(
+                      'SELECT COUNT(*) FROM reminders WHERE account_id = ?',
+                      [accId],
+                    )) ??
+                    0)
+                : 0;
+            final anyTrash = existingTables.contains('trash')
+                ? (Sqflite.firstIntValue(await vacDb.rawQuery(
+                      "SELECT COUNT(*) FROM trash WHERE entity = 'accounts' AND entity_id = ?",
+                      ['$accId'],
+                    )) ??
+                    0)
+                : 0;
+            final anyEmpLedger = existingTables.contains('employee_ledger')
+                ? (Sqflite.firstIntValue(await vacDb.rawQuery(
+                      'SELECT COUNT(*) FROM employee_ledger WHERE account_id = ?',
+                      [accId],
+                    )) ??
+                    0)
+                : 0;
+            if (anyTx > 0 ||
+                anyVouchers > 0 ||
+                anyStockMoves > 0 ||
+                anyReminders > 0 ||
+                anyTrash > 0 ||
+                anyEmpLedger > 0) {
+              continue;
+            }
             await vacDb.delete('accounts', where: 'id = ?', whereArgs: [accId]);
           }
           final itemOps = await vacDb.query(

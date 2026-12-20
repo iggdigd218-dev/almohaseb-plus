@@ -83,7 +83,8 @@ class SyncRecorder {
     }
   }
 
-  static int _lastRecordedMs = 0;
+  // [R3-M02] عزل الطابع الزمني الرتيب لكل منشأة وعدم رفعه بطابع تاريخي صريح.
+  static final Map<String, int> _lastRecordedMsByWs = <String, int>{};
 
   /// يسجّل عملية في جدول operations + صفوف في sync_queue.
   /// يُستدعى داخل Transaction.
@@ -98,11 +99,15 @@ class SyncRecorder {
     DateTime? explicitTime,
   }) async {
     final id = uuid();
+    final wsKey = workspaceId.trim().isEmpty ? '_default' : workspaceId.trim();
     var nowMs = (explicitTime ?? DateTime.now()).millisecondsSinceEpoch;
-    if (nowMs <= _lastRecordedMs) {
-      nowMs = _lastRecordedMs + 1;
+    if (explicitTime == null) {
+      final lastMs = _lastRecordedMsByWs[wsKey] ?? 0;
+      if (nowMs <= lastMs) {
+        nowMs = lastMs + 1;
+      }
+      _lastRecordedMsByWs[wsKey] = nowMs;
     }
-    _lastRecordedMs = nowMs;
     final now = DateTime.fromMillisecondsSinceEpoch(nowMs);
     final v = version ?? await nextVersion(entityType, entityId);
     // فحص صارم للحجم الخام قبل الإدراج: حمولة تتجاوز حد ناقل HTTP (8MB) لن

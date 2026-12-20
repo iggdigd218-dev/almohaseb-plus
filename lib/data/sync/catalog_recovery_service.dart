@@ -229,25 +229,36 @@ class CatalogRecoveryService {
           if (id == null || id <= 0 || name.isEmpty || deletedAt.isNotEmpty) {
             continue;
           }
-          await txn.insert(
-            'sections',
-            {
-              'id': id,
-              'workspace_id': wsId,
-              'name': name,
-              'icon': '${s['icon'] ?? ''}',
-              'icon_key': '${s['icon_key'] ?? ''}',
-              'color_hex': '${s['color_hex'] ?? ''}',
-              'image_path': '${s['image_path'] ?? ''}',
-              'sort_order': (s['sort_order'] as num?)?.toInt() ?? 0,
-              'deleted_at': '',
-              'created_at': '${s['created_at'] ?? nowIso}'.trim().isEmpty
-                  ? nowIso
-                  : '${s['created_at']}',
-              'updated_at': nowIso,
-            },
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
+          final secDup = await txn.rawQuery('''
+            SELECT id FROM sections
+            WHERE LOWER(name) = LOWER(?) AND id != ?
+          ''', [name, id]);
+          for (final dup in secDup) {
+            final dupId = (dup['id'] as num?)?.toInt();
+            if (dupId != null) {
+              await txn.update(
+                'sections',
+                {'name': '$name (مؤرشف $dupId)', 'updated_at': nowIso},
+                where: 'id = ?',
+                whereArgs: [dupId],
+              );
+            }
+          }
+          await _upsertRowById(txn, 'sections', {
+            'id': id,
+            'workspace_id': wsId,
+            'name': name,
+            'icon': '${s['icon'] ?? ''}',
+            'icon_key': '${s['icon_key'] ?? ''}',
+            'color_hex': '${s['color_hex'] ?? ''}',
+            'image_path': '${s['image_path'] ?? ''}',
+            'sort_order': (s['sort_order'] as num?)?.toInt() ?? 0,
+            'deleted_at': '',
+            'created_at': '${s['created_at'] ?? nowIso}'.trim().isEmpty
+                ? nowIso
+                : '${s['created_at']}',
+            'updated_at': nowIso,
+          });
           restoredSections++;
           touchedSectionIds.add(id);
         }
@@ -293,27 +304,23 @@ class CatalogRecoveryService {
             }
           }
 
-          await txn.insert(
-            'item_categories',
-            {
-              'id': id,
-              'workspace_id': wsId,
-              'name': name,
-              'parent_id': safeParentId,
-              'section_id': safeSecId,
-              'icon_key': '${c['icon_key'] ?? ''}',
-              'color_hex': '${c['color_hex'] ?? ''}',
-              'image_path': '${c['image_path'] ?? ''}',
-              'deleted_at': '',
-              'deleted_by': null,
-              'restore_op_id': '${c['restore_op_id'] ?? ''}',
-              'created_at': '${c['created_at'] ?? nowIso}'.trim().isEmpty
-                  ? nowIso
-                  : '${c['created_at']}',
-              'updated_at': nowIso,
-            },
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
+          await _upsertRowById(txn, 'item_categories', {
+            'id': id,
+            'workspace_id': wsId,
+            'name': name,
+            'parent_id': safeParentId,
+            'section_id': safeSecId,
+            'icon_key': '${c['icon_key'] ?? ''}',
+            'color_hex': '${c['color_hex'] ?? ''}',
+            'image_path': '${c['image_path'] ?? ''}',
+            'deleted_at': '',
+            'deleted_by': null,
+            'restore_op_id': '${c['restore_op_id'] ?? ''}',
+            'created_at': '${c['created_at'] ?? nowIso}'.trim().isEmpty
+                ? nowIso
+                : '${c['created_at']}',
+            'updated_at': nowIso,
+          });
           restoredCategories++;
           touchedCategoryIds.add(id);
         }
@@ -403,11 +410,7 @@ class CatalogRecoveryService {
             'updated_at': nowIso,
           };
 
-          await txn.insert(
-            'items',
-            row,
-            conflictAlgorithm: ConflictAlgorithm.replace,
-          );
+          await _upsertRowById(txn, 'items', row);
           restoredItems++;
           touchedItemIds.add(id);
         }
@@ -521,6 +524,32 @@ class CatalogRecoveryService {
     return rows.isNotEmpty ? secId : null;
   }
 
+  static Future<void> _upsertRowById(
+    DatabaseExecutor txn,
+    String table,
+    Map<String, Object?> row,
+  ) async {
+    final id = row['id'];
+    final existing = await txn.query(
+      table,
+      columns: const ['id'],
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (existing.isNotEmpty) {
+      final updateMap = Map<String, Object?>.from(row)..remove('id');
+      await txn.update(
+        table,
+        updateMap,
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    } else {
+      await txn.insert(table, row);
+    }
+  }
+
   static Future<void> _advanceLastPlu(DatabaseExecutor txn, String wsId) async {
     try {
       final maxRows = await txn.rawQuery(
@@ -539,11 +568,19 @@ class CatalogRecoveryService {
           ? (int.tryParse('${existing.first['value'] ?? '0'}') ?? 0)
           : 0;
       if (maxPlu > cur) {
-        await txn.insert(
-          'sync_meta',
-          {'key': 'last_plu:$wsId', 'value': '$maxPlu'},
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        if (existing.isNotEmpty) {
+          await txn.update(
+            'sync_meta',
+            {'value': '$maxPlu'},
+            where: 'key = ?',
+            whereArgs: ['last_plu:$wsId'],
+          );
+        } else {
+          await txn.insert(
+            'sync_meta',
+            {'key': 'last_plu:$wsId', 'value': '$maxPlu'},
+          );
+        }
       }
     } catch (_) {}
   }

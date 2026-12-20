@@ -60,18 +60,26 @@ Future<int?> openPurchaseReturnDialog(
     final origLines = await repo.transactionItems(linkedTx.id!);
     final usedBase =
         await repo.purchaseReturnUsedBaseQty(linkedTx.id!);
-    final usedSoFar = <int, double>{};
+    // [R3-C06] حساب الرصيد المتبقي القابل للإرجاع كمجمع واحد لكل صنف
+    // لمنع احتساب المرتجع السابق مرتين عند تكرار نفس الصنف في أكثر من سطر.
+    final totalPurchasedByItem = <int, double>{};
+    for (final l in origLines) {
+      if (l.itemId == null || l.itemId! <= 0) continue;
+      totalPurchasedByItem[l.itemId!] =
+          (totalPurchasedByItem[l.itemId!] ?? 0.0) + l.baseQuantity;
+    }
+    final remainingPool = <int, double>{
+      for (final e in totalPurchasedByItem.entries)
+        e.key: (e.value - (usedBase[e.key] ?? 0.0)).clamp(0.0, e.value),
+    };
     for (final l in origLines) {
       if (l.itemId == null || l.itemId! <= 0) continue;
       final factor = l.normalizedUnitFactor;
       final purchasedBase = l.baseQuantity;
-      final alreadyUsed = (usedBase[l.itemId!] ?? 0.0) +
-          (usedSoFar[l.itemId!] ?? 0.0);
-      final remainingBase = (purchasedBase - alreadyUsed)
-          .clamp(0.0, purchasedBase);
-      usedSoFar[l.itemId!] = (usedSoFar[l.itemId!] ?? 0.0) +
-          (purchasedBase - remainingBase);
-      final maxQtyInUnit = factor > 0 ? remainingBase / factor : remainingBase;
+      final pool = remainingPool[l.itemId!] ?? 0.0;
+      final rowAvailable = pool < purchasedBase ? pool : purchasedBase;
+      remainingPool[l.itemId!] = (pool - rowAvailable).clamp(0.0, pool);
+      final maxQtyInUnit = factor > 0 ? rowAvailable / factor : rowAvailable;
       linkedRows.add(_LinkedReturnRow(
         line: l,
         maxQty: maxQtyInUnit,

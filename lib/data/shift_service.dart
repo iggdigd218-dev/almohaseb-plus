@@ -160,10 +160,25 @@ class ShiftService {
   static double convertToDefaultCurrency({
     required double amount,
     required String txCurrency,
-    required double txRate,
+    double? txRate,
     required String defaultCurrencyCode,
     required Map<String, double> currencyRates,
   }) {
+    final fromCode = txCurrency.trim().toUpperCase();
+    final defCode = defaultCurrencyCode.trim().toUpperCase();
+    if (fromCode.isNotEmpty && defCode.isNotEmpty && fromCode != defCode) {
+      final resolvedRate = CurrencyMath.resolveBaseRate(
+        fromCode,
+        currencyRates,
+        txBaseRate: txRate,
+      );
+      if (resolvedRate == 1.0 && amount != 0) {
+        debugPrint(
+          '[R3-H05] تحذير سعر صرف غير مضبوط: تحويل $amount من $fromCode إلى '
+          '$defCode بسعر افتراضي 1.0.',
+        );
+      }
+    }
     return CurrencyMath.convertWithBaseRate(
       amount,
       fromCurrency: txCurrency,
@@ -502,7 +517,11 @@ class ShiftService {
       }
 
       if (isNonSalesDoc(tx)) {
-        if (tx.type == OpType.inflow && !isElec) {
+        if (tx.docKind == 'purchase_return' &&
+            tx.type == OpType.revenue &&
+            !isElec) {
+          receiptsTotal += converted;
+        } else if (tx.type == OpType.inflow && !isElec) {
           receiptsTotal += converted;
         } else if ((tx.type == OpType.outflow || tx.type == OpType.expense) &&
             !isElec) {
@@ -696,6 +715,7 @@ class ShiftService {
   static bool isNonSalesDoc(Tx tx) {
     if (tx.docKind == 'purchase' ||
         tx.docKind == 'purchase_payment' ||
+        tx.docKind == 'purchase_return' ||
         tx.docKind == 'sale_payment') {
       return true;
     }

@@ -268,10 +268,14 @@ class SyncQueueOps {
   }) async {
     final now = DateTime.now().toIso8601String();
     final targetSql = target != null ? ' AND q.target = ?' : '';
+    final subPrevTargetSql = target != null ? ' AND q_prev.target = ?' : '';
     final subTargetSql = target != null ? ' AND q2.target = ?' : '';
     final sqlArgs = <Object?>[
       SyncStatus.pending.name,
       now,
+      if (target != null) target,
+      SyncStatus.pending.name,
+      SyncStatus.syncing.name,
       if (target != null) target,
       SyncStatus.pending.name,
       if (target != null) target,
@@ -283,6 +287,16 @@ class SyncQueueOps {
         "WHERE q.status = ? AND (q.next_try_at = '' OR q.next_try_at <= ?)"
         '$targetSql '
         'AND COALESCE(o.is_synced, o.synced, 0) = 0 '
+        // [R3-H03] حجب أي عملية إذا وُجدت عملية أقدم غير مكتملة لنفس (entity_type, entity_id).
+        'AND NOT EXISTS (SELECT 1 FROM sync_queue q_prev '
+        'JOIN operations o_prev ON o_prev.id = q_prev.operation_id '
+        'WHERE q_prev.status IN (?, ?)$subPrevTargetSql '
+        'AND q_prev.id != q.id '
+        'AND COALESCE(o_prev.is_synced, o_prev.synced, 0) = 0 '
+        'AND o_prev.entity_type = o.entity_type AND o_prev.entity_id = o.entity_id '
+        'AND (COALESCE(o_prev.timestamp, q_prev.created_at) < COALESCE(o.timestamp, q.created_at) '
+        'OR (COALESCE(o_prev.timestamp, q_prev.created_at) = COALESCE(o.timestamp, q.created_at) '
+        'AND q_prev.id < q.id))) '
         'ORDER BY CASE WHEN COALESCE(q.attempts, 0) >= 4 '
         'OR EXISTS (SELECT 1 FROM sync_queue q2 '
         'JOIN operations o2 ON o2.id = q2.operation_id '

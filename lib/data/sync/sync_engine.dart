@@ -12,7 +12,6 @@ import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/database.dart';
-import '../../core/desktop_net.dart';
 import '../../core/token_cipher.dart';
 import 'account_workspace.dart';
 import 'auto_backup.dart';
@@ -51,20 +50,15 @@ class SyncEngine {
   Timer? _cloudPullTimer;
   bool _cloudPulling = false;
   bool _needsRepull = false;
+  bool _pendingDeepReconcile = false;
   int _generation = 0;
   bool _running = false;
+  bool _resyncRequested = false;
   bool _started = false;
   bool get hasStarted => _started;
-  bool get isCloudSyncActive {
-    if (!_started || _cloudTransport == null) return false;
-    final diag = SyncDiagnostics.instance.snapshot;
-    if (DesktopNet.netErrorNotifier.value != null ||
-        diag.lastPullFault == SyncFaultSource.network ||
-        diag.lastPushFault == SyncFaultSource.network) {
-      return false;
-    }
-    return true;
-  }
+  /// [R3-C03] يعكس الارتباط الفعلي للمنشأة بالسحابة وليس توفر الإنترنت لحظياً
+  /// حتى لا يُسمح باستعادة نسخة محلية قديمة فوق منشأة سحابية أثناء انقطاع عابر.
+  bool get isCloudSyncActive => _started && _cloudTransport != null;
 
   /// «نافذة الخطر»: تُستدعى عندما يكتشف المحرك عرقلة حقيقية تمنع المزامنة
   /// (مثل رفض الصلاحيات/القواعد أو تعارض البيانات أو خطأ برمجي/بنيوي)،
@@ -413,17 +407,20 @@ class SyncEngine {
         _needsRepull = true;
         return;
       }
+      // [R3-C04] حجز القفل متزامناً قبل جدولة الـ Future لمنع أي سباق مع _periodicCloudPull أو forceSyncNow.
+      _cloudPulling = true;
       Future(() async {
-        if (_cloudPulling) {
-          _needsRepull = true;
-          return;
-        }
-        _cloudPulling = true;
+        var runDeep = false;
         try {
+          runDeep = _pendingDeepReconcile;
+          _pendingDeepReconcile = false;
           // (3.71.0) تشخيص: دفعة SSE تُطلق دورة سحب مسجَّلة بدورها.
           SyncDiagnostics.instance.pullStarted();
-          final applied =
-              await _cloudTransport?.pull(resolver: ConflictResolver()) ?? 0;
+          final applied = await _cloudTransport?.pull(
+                resolver: ConflictResolver(),
+                forceFullSync: runDeep,
+              ) ??
+              0;
           SyncDiagnostics.instance.pullFinished(
             ok: true,
             applied: applied,
@@ -444,7 +441,7 @@ class SyncEngine {
         } finally {
           _cloudPulling = false;
           SyncDiagnostics.instance.pullIdle();
-          if (_needsRepull && _started) {
+          if ((_pendingDeepReconcile || _needsRepull) && _started) {
             _needsRepull = false;
             Future.delayed(
               const Duration(milliseconds: 120),
@@ -934,7 +931,10 @@ class SyncEngine {
       if (pullDiagnosticActive) {
         SyncDiagnostics.instance.pullIdle();
       }
-      if (_needsRepull && _started) {
+      if (_pendingDeepReconcile && _started && _cloudTransport != null) {
+        _needsRepull = false;
+        unawaited(forceSyncNow(deepReconcile: true));
+      } else if (_needsRepull && _started) {
         _needsRepull = false;
         unawaited(_periodicCloudPull());
       }
@@ -1120,7 +1120,8 @@ class SyncEngine {
           final st = await repo.settings();
           final url = effectiveBackendUrl(st['cloudBackendUrl']);
           if (url.isNotEmpty) {
-            final ws = _cloudTransport?.workspaceId ?? 'default';
+            final ws = (_cloudTransport?.workspaceId ?? await repo.activeWorkspaceId()).trim();
+            if (ws.isEmpty || ws == 'default') return;
             // (تنظيف مؤجل) طلبات الانضمام التي سُوّي أمرها وانقضت مهلتها
             // (10 دقائق) تُقلَّم هنا — بلا حذف فوري يُعلّق العضو.
             try {
@@ -1200,33 +1201,43 @@ class SyncEngine {
     final q = await _ensureQueue();
     await q.retryFailed();
     await processQueue();
-    if (deepReconcile && _cloudTransport != null && !_cloudPulling) {
-      _cloudPulling = true;
-      SyncDiagnostics.instance.pullStarted();
-      try {
-        final applied = await _cloudTransport!.pull(
-          resolver: ConflictResolver(),
-          forceFullSync: true,
-        );
-        SyncDiagnostics.instance.pullFinished(
-          ok: true,
-          applied: applied,
-          context: 'forceSyncNow → transport.pull',
-        );
-        if (applied > 0) {
-          try {
-            onSyncActivity?.call();
-          } catch (_) {}
+    if (deepReconcile && _cloudTransport != null) {
+      if (_cloudPulling) {
+        // [R3-C04] جدولة المصالحة العميقة فور انتهاء السحب الجاري.
+        _pendingDeepReconcile = true;
+      } else {
+        _pendingDeepReconcile = false;
+        _cloudPulling = true;
+        SyncDiagnostics.instance.pullStarted();
+        try {
+          final applied = await _cloudTransport!.pull(
+            resolver: ConflictResolver(),
+            forceFullSync: true,
+          );
+          SyncDiagnostics.instance.pullFinished(
+            ok: true,
+            applied: applied,
+            context: 'forceSyncNow → transport.pull',
+          );
+          if (applied > 0) {
+            try {
+              onSyncActivity?.call();
+            } catch (_) {}
+          }
+        } catch (e) {
+          SyncDiagnostics.instance.pullFinished(
+            ok: false,
+            error: e,
+            context: 'forceSyncNow → transport.pull',
+          );
+        } finally {
+          _cloudPulling = false;
+          SyncDiagnostics.instance.pullIdle();
+          if (_pendingDeepReconcile && _started) {
+            _pendingDeepReconcile = false;
+            unawaited(forceSyncNow(deepReconcile: true));
+          }
         }
-      } catch (e) {
-        SyncDiagnostics.instance.pullFinished(
-          ok: false,
-          error: e,
-          context: 'forceSyncNow → transport.pull',
-        );
-      } finally {
-        _cloudPulling = false;
-        SyncDiagnostics.instance.pullIdle();
       }
     }
     // (3.71.0) «إعادة المحاولة والفحص الآن» = دفع + سحب معاً: دورة سحب
@@ -1287,7 +1298,15 @@ class SyncEngine {
       final st = await repo.settings();
       final url = effectiveBackendUrl(st['cloudBackendUrl']);
       if (url.isNotEmpty) {
-        final ws = t?.workspaceId ?? 'default';
+        final ws = (t?.workspaceId ?? await repo.activeWorkspaceId()).trim();
+        if (ws.isEmpty || ws == 'default') {
+          return {
+            'sse': t?.isListening ?? false,
+            'workspace': wsName,
+            'pending': pending,
+            'latency_ms': latencyMs,
+          };
+        }
         final sw = Stopwatch()..start();
         // (F-1c) مسبار موثّق: roster للقراءة لأعضاء المساحة فقط —
         // الطلب العاري يُرفض 401 فتُظهر «السحابة بطيئة/غير متاحة»
@@ -1570,7 +1589,11 @@ class SyncEngine {
   }
 
   Future<void> processQueue() async {
-    if (_running) return;
+    if (_running) {
+      // [R3-H03] إعادة جدولة المعالجة فور انتهاء الدورة الجارية.
+      _resyncRequested = true;
+      return;
+    }
     _running = true;
     // (3.71.0) تشخيص: سهم الإرسال يومض أثناء الدفعة النشطة.
     SyncDiagnostics.instance.pushStarted();
@@ -1857,6 +1880,10 @@ class SyncEngine {
       }
     } finally {
       _running = false;
+      if (_resyncRequested && _started) {
+        _resyncRequested = false;
+        unawaited(processQueue());
+      }
       // (3.71.0) تشخيص: عدّادات صادقة من sync_queue ثم نتيجة الدفعة.
       try {
         await SyncDiagnostics.instance.refreshQueue(await _db);
