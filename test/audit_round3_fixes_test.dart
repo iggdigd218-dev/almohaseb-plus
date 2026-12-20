@@ -751,7 +751,7 @@ void main() {
           updatedAt: now,
         ),
       );
-      final otherWhId = 987654;
+      const otherWhId = 987654;
       await db.insert('warehouses', {
         'id': otherWhId,
         'workspace_id': 'OTHER-WS',
