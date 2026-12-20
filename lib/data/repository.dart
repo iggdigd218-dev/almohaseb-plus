@@ -5732,7 +5732,7 @@ class Repo {
     return list.where((c) {
       final code = c.code.trim().toUpperCase();
       if (code.isEmpty || code == defCode) return false;
-      return !c.baseRate.isFinite || c.baseRate <= 0 || c.baseRate == 1.0;
+      return !c.rate.isFinite || c.rate <= 0 || c.rate == 1.0;
     }).toList(growable: false);
   }
 

@@ -9,7 +9,6 @@ import 'package:nexora_app/data/backup_engine.dart';
 import 'package:nexora_app/data/repository.dart';
 import 'package:nexora_app/data/shift_service.dart';
 import 'package:nexora_app/data/sync/apply_remote.dart';
-import 'package:nexora_app/data/sync/cloud_firebase_transport.dart';
 import 'package:nexora_app/data/sync/operation.dart';
 import 'package:nexora_app/data/sync/recorder.dart';
 import 'package:nexora_app/data/sync/snapshot_apply.dart';
@@ -267,8 +266,8 @@ void main() {
       );
       final pending = await q.pickPending(limit: 10, target: SyncTarget.cloud);
       final ids = pending.map((r) => r['operation_id']).toList();
-      expect(ids, contains(op1.id));
-      expect(ids, isNot(contains(op2.id)));
+      expect(ids, contains(op1));
+      expect(ids, isNot(contains(op2)));
     });
 
     test('ownerRestore atomically marks admin user is_me = 1', () async {
