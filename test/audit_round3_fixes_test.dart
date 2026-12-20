@@ -773,6 +773,7 @@ void main() {
         ),
       );
 
+      await db.delete('warehouse_stocks', where: 'item_id = ?', whereArgs: [itemId]);
       await db.insert('warehouse_stocks', {
         'workspace_id': ws,
         'warehouse_id': w1,
@@ -825,6 +826,13 @@ void main() {
           updatedAt: now,
         ),
       );
+      final w2 = await repo.saveWarehouse(
+        Warehouse(
+          name: 'مخزن تصادم PK',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
       final itemId = await repo.saveItem(
         Item(
           name: 'صنف بدون حذف تتابعي',
@@ -836,6 +844,7 @@ void main() {
           updatedAt: now,
         ),
       );
+      await db.delete('warehouse_stocks', where: 'item_id = ?', whereArgs: [itemId]);
       await db.insert('warehouse_stocks', {
         'id': 7701,
         'workspace_id': ws,
@@ -890,6 +899,51 @@ void main() {
       expect(wsRows.length, 1);
       expect(wsRows.first['id'], 7701);
       expect((wsRows.first['quantity'] as num).toDouble(), closeTo(14.0, 0.001));
+
+      // تصادم PK في مسار الإدراج العام على مخزن مختلف (w2) باستخدام id = 7701:
+      // يجب إعادة تعيين PK جديد دون استبدال صف w1 أو كسر البيانات.
+      final wsOpPkCollide = SyncOperation(
+        id: 'op-ws-pk-collide-w2',
+        deviceId: 'DEVICE-REMOTE',
+        workspaceId: ws,
+        userId: null,
+        version: 1,
+        parentOpId: '',
+        timestamp: now.add(const Duration(seconds: 3)).toIso8601String(),
+        entityType: EntityKind.warehouseStock,
+        entityId: '7701',
+        opType: OpKind.create,
+        payload: {
+          'id': 7701,
+          'workspace_id': ws,
+          'warehouse_id': w2,
+          'item_id': itemId,
+          'quantity': 9.0,
+          'min_quantity': 0.0,
+          'updated_at': now.add(const Duration(seconds: 3)).toIso8601String(),
+        },
+        deviceTime: now.add(const Duration(seconds: 3)).toIso8601String(),
+      );
+      await db.transaction(
+        (txn) => repo.applyRemoteOperation(txn, wsOpPkCollide, ConflictResolver()),
+      );
+
+      final w1After = await db.query(
+        'warehouse_stocks',
+        where: 'warehouse_id = ? AND item_id = ?',
+        whereArgs: [w1, itemId],
+      );
+      final w2After = await db.query(
+        'warehouse_stocks',
+        where: 'warehouse_id = ? AND item_id = ?',
+        whereArgs: [w2, itemId],
+      );
+      expect(w1After.length, 1);
+      expect(w1After.first['id'], 7701);
+      expect((w1After.first['quantity'] as num).toDouble(), closeTo(14.0, 0.001));
+      expect(w2After.length, 1);
+      expect(w2After.first['id'], isNot(7701));
+      expect((w2After.first['quantity'] as num).toDouble(), closeTo(9.0, 0.001));
 
       final movesAfter = await db.query('stock_moves', where: 'id = 8801');
       expect(movesAfter.length, 1);
