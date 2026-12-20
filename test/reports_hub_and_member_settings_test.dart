@@ -362,7 +362,8 @@ void main() {
         defaultCurrency: 'YER',
       );
       expect(invTable.rows.single[0], 'شاي عدني');
-      expect(invTable.rows.single[6], 'متوفر');
+      expect(invTable.rows.single[6], isNotEmpty); // العملة
+      expect(invTable.rows.single[7], 'متوفر');
     });
 
     testWidgets(

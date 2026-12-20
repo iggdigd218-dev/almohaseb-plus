@@ -295,6 +295,7 @@ void main() {
         () async {
       final (repo, db, dir, engine) = await _openRepo('purchase_atomic');
       try {
+        await repo.setSetting('cashbox.allowNegative', '1');
         final now = DateTime.now();
         final supplierId = await repo.saveAccount(
           Account(

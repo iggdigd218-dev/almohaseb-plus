@@ -132,6 +132,7 @@ void main() {
         late ProviderContainer container;
         await tester.runAsync(() async {
           (repo, db, dir, engine) = await _openFreshRepo('req1_6_7a');
+          await repo.setSetting('cashbox.allowNegative', '1');
           final now = DateTime.now();
           await repo.saveTx(
             Tx(

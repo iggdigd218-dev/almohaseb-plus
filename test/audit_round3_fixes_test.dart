@@ -145,20 +145,28 @@ void main() {
           updatedAt: now,
         ),
       );
-      await db.insert('warehouse_stocks', {
-        'workspace_id': ws,
-        'warehouse_id': w1,
-        'item_id': itemId,
-        'quantity': 4.0,
-        'updated_at': now.toIso8601String(),
-      });
-      await db.insert('warehouse_stocks', {
-        'workspace_id': ws,
-        'warehouse_id': w2,
-        'item_id': itemId,
-        'quantity': 6.0,
-        'updated_at': now.toIso8601String(),
-      });
+      await db.insert(
+        'warehouse_stocks',
+        {
+          'workspace_id': ws,
+          'warehouse_id': w1,
+          'item_id': itemId,
+          'quantity': 4.0,
+          'updated_at': now.toIso8601String(),
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await db.insert(
+        'warehouse_stocks',
+        {
+          'workspace_id': ws,
+          'warehouse_id': w2,
+          'item_id': itemId,
+          'quantity': 6.0,
+          'updated_at': now.toIso8601String(),
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
 
       await expectLater(
         repo.addStockMove(
@@ -264,12 +272,17 @@ void main() {
         payload: {'id': 999, 'name': 'ثاني'},
         explicitTime: t2,
       );
-      await q.enqueue(op1, target: SyncTarget.cloud);
+      final q1 = await q.enqueue(op1, target: SyncTarget.cloud);
       await q.enqueue(op2, target: SyncTarget.cloud);
+      // حين تكون العملية الأقدم قيد المزامنة أو مؤجّلة (backoff)، تُحجب العملية الأحدث لنفس الكيان.
+      await q.markSyncing(q1);
+      final blocked = await q.pickPending(limit: 10, target: SyncTarget.cloud);
+      expect(blocked.map((r) => r['operation_id']).toList(), isNot(contains(op2)));
+      // وبعد إعادتها لحالة pending جاهزة، تظهر العمليتان بترتيبهما الزمني الصحيح.
+      await q.retryNow(id: q1);
       final pending = await q.pickPending(limit: 10, target: SyncTarget.cloud);
       final ids = pending.map((r) => r['operation_id']).toList();
-      expect(ids, contains(op1));
-      expect(ids, isNot(contains(op2)));
+      expect(ids, containsAllInOrder([op1, op2]));
     });
 
     test('ownerRestore atomically marks admin user is_me = 1', () async {
@@ -393,7 +406,7 @@ void main() {
             total: 20,
           ),
         ],
-        refundCash: true,
+        refundCash: false,
       );
       // Delete sale blocked while active return exists
       await expectLater(repo.deleteTx(txId), throwsA(isA<StateError>()));
@@ -435,6 +448,11 @@ void main() {
           updatedAt: now,
         ),
       );
+      final shift = await ShiftService.ensureOpenShift(
+        db,
+        workspaceId: repo.requireWorkspaceId,
+        deviceId: repo.requireDeviceId,
+      );
       final prId = await repo.createPurchaseReturn(
         supplierId: supId,
         refundCash: true,
@@ -458,13 +476,6 @@ void main() {
       );
       expect(sum['invoiceCount'], 0);
       expect(sum['returnCount'], 0);
-
-      final shift = WorkShift(
-        workspaceId: repo.requireWorkspaceId,
-        deviceId: repo.requireDeviceId,
-        openedAt: now.subtract(const Duration(hours: 1)),
-        updatedAt: now,
-      );
       final metrics = await ShiftService.computeShiftMetrics(
         db,
         shift,
@@ -530,7 +541,7 @@ void main() {
           Tx(
             accountId: accId,
             accountKind: AccountKind.customer,
-            type: OpType.credit,
+            type: OpType.debit,
             amount: 600,
             currency: 'YER',
             date: now,

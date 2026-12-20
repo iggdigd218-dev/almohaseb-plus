@@ -201,6 +201,7 @@ void main() {
   });
 
   test('[C3] editing sale warehouse returns old lines to previous warehouse and deducts from new warehouse', () async {
+    await repo.setSetting('cashbox.allowNegative', '1');
     final now = DateTime.now();
     final whA = await repo.saveWarehouse(
       Warehouse(name: 'مخزن أ', isDefault: true, createdAt: now, updatedAt: now),
@@ -266,6 +267,7 @@ void main() {
   });
 
   test('[C4] sale saved with deductStock=false does not fabricate stock on delete', () async {
+    await repo.setSetting('cashbox.allowNegative', '1');
     final now = DateTime.now();
     final wh = await repo.saveWarehouse(
       Warehouse(name: 'الرئيسي', isDefault: true, createdAt: now, updatedAt: now),
@@ -494,6 +496,7 @@ void main() {
   });
 
   test('[H4] unallocated legacy stock seeds canonical main warehouse instead of device preference', () async {
+    await repo.setSetting('cashbox.allowNegative', '1');
     final now = DateTime.now();
     final whMain = await repo.saveWarehouse(
       Warehouse(name: 'الرئيسي', isDefault: true, createdAt: now, updatedAt: now),

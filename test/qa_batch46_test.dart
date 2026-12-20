@@ -291,8 +291,29 @@ void main() {
         createdAt: now,
         updatedAt: now,
       ));
+      // [R3-C08] منع تسجيل عملية بعملة تخالف عملة الحساب حتى لا تختفي من رصيده.
+      await expectLater(
+        repo.saveTx(Tx(
+          accountId: accId,
+          amount: 150,
+          currency: 'USD',
+          type: OpType.debit,
+          date: now,
+          createdAt: now,
+          updatedAt: now,
+        )),
+        throwsA(isA<StateError>()),
+      );
+      final usdAccId = await repo.saveAccount(Account(
+        name: 'عميل متعدد العملات (USD)',
+        kind: AccountKind.customer,
+        currency: 'USD',
+        notifyChannel: 'none',
+        createdAt: now,
+        updatedAt: now,
+      ));
       await repo.saveTx(Tx(
-        accountId: accId,
+        accountId: usdAccId,
         amount: 150,
         currency: 'USD',
         type: OpType.debit,
@@ -300,18 +321,11 @@ void main() {
         createdAt: now,
         updatedAt: now,
       ));
-      // نفس منطق كشف الحساب: أرصدة مفصولة لكل عملة.
       final acc = (await repo.account(accId))!;
-      final txs = await repo.transactions(accountId: accId);
-      final balByCur = <String, double>{acc.currency: acc.openingBalance};
-      for (final t in txs) {
-        final e = t.effectOn(accId);
-        if (e == null) continue;
-        balByCur[t.currency] = (balByCur[t.currency] ?? 0.0) + e;
-      }
-      expect(balByCur['YER'], 6000,
+      final usdAcc = (await repo.account(usdAccId))!;
+      expect(await repo.balanceOf(acc), 6000,
           reason: 'افتتاحي 1000 + دين 5000 بالريال فقط');
-      expect(balByCur['USD'], 150, reason: 'الدولار معزول تماماً');
+      expect(await repo.balanceOf(usdAcc), 150, reason: 'الدولار معزول تماماً');
       expect(balByCur.length, 2, reason: 'لا قيمة ثالثة مدموجة');
     });
   });

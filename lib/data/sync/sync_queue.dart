@@ -274,8 +274,9 @@ class SyncQueueOps {
       SyncStatus.pending.name,
       now,
       if (target != null) target,
-      SyncStatus.pending.name,
       SyncStatus.syncing.name,
+      SyncStatus.pending.name,
+      now,
       if (target != null) target,
       SyncStatus.pending.name,
       if (target != null) target,
@@ -290,7 +291,7 @@ class SyncQueueOps {
         // [R3-H03] حجب أي عملية إذا وُجدت عملية أقدم غير مكتملة لنفس (entity_type, entity_id).
         'AND NOT EXISTS (SELECT 1 FROM sync_queue q_prev '
         'JOIN operations o_prev ON o_prev.id = q_prev.operation_id '
-        'WHERE q_prev.status IN (?, ?)$subPrevTargetSql '
+        "WHERE (q_prev.status = ? OR (q_prev.status = ? AND q_prev.next_try_at != '' AND q_prev.next_try_at > ?))$subPrevTargetSql "
         'AND q_prev.id != q.id '
         'AND COALESCE(o_prev.is_synced, o_prev.synced, 0) = 0 '
         'AND o_prev.entity_type = o.entity_type AND o_prev.entity_id = o.entity_id '
