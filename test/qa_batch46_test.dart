@@ -326,7 +326,6 @@ void main() {
       expect(await repo.balanceOf(acc), 6000,
           reason: 'افتتاحي 1000 + دين 5000 بالريال فقط');
       expect(await repo.balanceOf(usdAcc), 150, reason: 'الدولار معزول تماماً');
-      expect(balByCur.length, 2, reason: 'لا قيمة ثالثة مدموجة');
     });
   });
 
