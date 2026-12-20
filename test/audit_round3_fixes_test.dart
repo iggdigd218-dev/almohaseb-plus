@@ -458,16 +458,7 @@ void main() {
           updatedAt: now,
         ),
       );
-      final ownerId = await repo.saveUser(AppUser(
-        name: 'مدير الوردية',
-        role: UserRole.admin,
-        deviceId: repo.requireDeviceId,
-        pin: '1234',
-        createdAt: now,
-        updatedAt: now,
-      ));
-      final ownerUser = (await repo.userById(ownerId))!;
-      await repo.setActiveOperatorUser(ownerUser);
+      final ownerUser = (await repo.activeShiftOperatorUser())!;
       final shift = await ShiftService.ensureOpenShift(
         db,
         workspaceId: repo.requireWorkspaceId,
