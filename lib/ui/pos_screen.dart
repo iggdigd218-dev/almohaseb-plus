@@ -16,6 +16,7 @@ import '../core/format.dart';
 import '../core/item_search.dart';
 import '../core/icon_catalog.dart';
 import '../core/l10n.dart';
+import '../core/currency_math.dart';
 import '../core/models.dart';
 import '../core/sales_return_math.dart';
 import '../core/thermal_invoice_doc.dart';
@@ -5554,15 +5555,37 @@ class _PosScreenState extends ConsumerState<PosScreen>
       if (acc == null || acc.creditLimit == null || acc.creditLimit! <= 0) {
         return null;
       }
+      final curs = await repo.currencies();
+      final posCur = _resolveDefaultCurrency(curs);
+      final baseRates = <String, double>{
+        for (final c in kDefaultCurrencies)
+          c.code.trim().toUpperCase():
+              (c.rate.isFinite && c.rate > 0) ? c.rate : 1.0,
+        for (final c in curs)
+          c.code.trim().toUpperCase():
+              (c.rate.isFinite && c.rate > 0) ? c.rate : 1.0,
+      };
       final balance = await repo.balanceOf(acc);
-      // الرصيد الموجب = دين على العميل. الجزئي يضيف المتبقي فقط.
+      // الرصيد الموجب = دين على العميل. الجزئي يضيف المتبقي فقط، مع توحيد العملة.
       final debt = balance > 0 ? balance : 0.0;
-      var added = _netTotal;
+      var addedInPosCur = _netTotal;
       if (_payment == _PosPayment.partial) {
         final paid =
             Fmt.parseAmount(ThousandsFormatter.strip(_paidCtrl.text)) ?? 0.0;
-        added = (_netTotal - paid).clamp(0.0, double.infinity);
+        addedInPosCur = (_netTotal - paid).clamp(0.0, double.infinity);
       }
+      final accCurCode = acc.currency.trim().toUpperCase();
+      final posCurCode = posCur.code.trim().toUpperCase();
+      final added = (accCurCode.isNotEmpty &&
+              posCurCode.isNotEmpty &&
+              accCurCode != posCurCode)
+          ? CurrencyMath.convertWithBaseRate(
+              addedInPosCur,
+              fromCurrency: posCurCode,
+              toCurrency: accCurCode,
+              baseRates: baseRates,
+            )
+          : addedInPosCur;
       final limit = acc.creditLimit!;
       return _CreditCheck(
         limit: limit,
@@ -5631,6 +5654,23 @@ class _PosScreenState extends ConsumerState<PosScreen>
         showSnack(
           context,
           'يجب اختيار أو تسجيل حساب عميل لتسجيل المديونية/المتبقي الآجل',
+          error: true,
+          silent: true,
+        );
+        return;
+      }
+      // [R3-C08] منع ترحيل فاتورة آجلة أو جزئية بعملة تخالف عملة حساب العميل.
+      final accCurCode = acc.currency.trim().toUpperCase();
+      final posCurCode = cur.code.trim().toUpperCase();
+      if (accCurCode.isNotEmpty &&
+          posCurCode.isNotEmpty &&
+          accCurCode != posCurCode) {
+        Sfx.reject();
+        if (!mounted) return;
+        showSnack(
+          context,
+          'عملة نقطة البيع ($posCurCode) لا تطابق عملة حساب العميل «${acc.name}» ($accCurCode). '
+          'لا يمكن ترحيل فاتورة آجلة بعملة مختلفة.',
           error: true,
           silent: true,
         );

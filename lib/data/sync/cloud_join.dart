@@ -5774,8 +5774,15 @@ class CloudJoin {
       } catch (_) {}
     }
     try {
-      final idx = await _getJson(
-          '$base/workspaces/_registry/device_index.json');
+      final devIdxUrl = '$base/workspaces/_registry/device_index.json';
+      Map<String, dynamic>? idx;
+      try {
+        final q = Uri.encodeQueryComponent('"$deviceId"');
+        idx = await _getJson(
+            '$devIdxUrl?orderBy=%22device_id%22&equalTo=$q');
+      } catch (_) {
+        idx = await _getJson(devIdxUrl);
+      }
       if (idx != null) {
         for (final e in idx.entries) {
           final v = e.value;
@@ -6155,8 +6162,15 @@ class CloudJoin {
     }
     // أي فهرس جهاز ما زال يشير لهذه المساحة (عدا بصمة المدير نفسه).
     try {
-      final idx = await _getJson(
-          '$base/workspaces/_registry/device_index.json');
+      final devIdxUrl = '$base/workspaces/_registry/device_index.json';
+      Map<String, dynamic>? idx;
+      try {
+        final q = Uri.encodeQueryComponent('"$workspaceId"');
+        idx = await _getJson(
+            '$devIdxUrl?orderBy=%22workspaceId%22&equalTo=$q');
+      } catch (_) {
+        idx = await _getJson(devIdxUrl);
+      }
       if (idx != null) {
         for (final e in idx.entries) {
           final v = e.value;
@@ -6752,7 +6766,7 @@ class CloudJoin {
     final root = _root(backendUrl, workspaceId);
     Map<String, dynamic>? all;
     try {
-      all = await _getJson('$root/joinRequests.json');
+      all = await _getJson('$root/joinRequests.json?orderBy=%22requestedAt%22&limitToFirst=100');
     } catch (_) {
       return 0;
     }
@@ -6865,7 +6879,7 @@ class CloudJoin {
         _getJson('$root/roster/$enc.json').catchError((_) => null),
         _getJson('$root/joinRequests/$enc.json').catchError((_) => null),
         _getJson('$root/evictions/$enc.json').catchError((_) => null),
-        _getJson('$root/logout_requests.json').catchError((_) => null),
+        _getJson('$root/logout_requests.json?orderBy=%22deviceId%22&equalTo=${Uri.encodeQueryComponent('"$targetDevId"')}').catchError((_) => _getJson('$root/logout_requests.json').catchError((_) => null)),
       ]);
 
       final rosterEntry = checks[0];

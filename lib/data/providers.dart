@@ -354,7 +354,7 @@ final summaryProvider = FutureProvider<Summary>((ref) async {
     final converted = ShiftService.convertToDefaultCurrency(
       amount: t.amount,
       txCurrency: t.currency,
-      txRate: t.rate,
+      txRate: t.type == OpType.transfer ? null : t.rate,
       defaultCurrencyCode: defCurrency,
       currencyRates: curRates,
     );
@@ -364,6 +364,7 @@ final summaryProvider = FutureProvider<Summary>((ref) async {
 
     if (t.docKind == 'purchase' ||
         t.docKind == 'purchase_payment' ||
+        t.docKind == 'purchase_return' ||
         t.docKind == 'sale_payment') {
       continue;
     }

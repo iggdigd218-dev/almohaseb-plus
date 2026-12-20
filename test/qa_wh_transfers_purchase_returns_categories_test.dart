@@ -67,6 +67,7 @@ void main() {
     });
 
     test('blocks same-warehouse transfer and duplicate item lines; preserves total on valid transfer', () async {
+      await repo.setSetting('cashbox.allowNegative', '1');
       final now = DateTime.now();
       final wh1 = await repo.saveWarehouse(
         Warehouse(name: 'الرئيسي', isDefault: true, createdAt: now, updatedAt: now),
@@ -126,6 +127,7 @@ void main() {
     });
 
     test('reverseWarehouseTransfer creates reversal doc, restores stock, and blocks double reversal', () async {
+      await repo.setSetting('cashbox.allowNegative', '1');
       final now = DateTime.now();
       final wh1 = await repo.saveWarehouse(
         Warehouse(name: 'الرئيسي', isDefault: true, createdAt: now, updatedAt: now),
@@ -168,6 +170,7 @@ void main() {
     });
 
     test('unallocated item stock seeds to enterprise primary warehouse (is_default=1), not device preferred warehouse', () async {
+      await repo.setSetting('cashbox.allowNegative', '1');
       final now = DateTime.now();
       final primaryWh = await repo.saveWarehouse(
         Warehouse(name: 'المخزن الرئيسي', isDefault: true, createdAt: now, updatedAt: now),

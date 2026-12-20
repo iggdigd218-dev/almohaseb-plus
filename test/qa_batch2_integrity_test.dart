@@ -74,6 +74,7 @@ void main() {
     test('المشتريات: ربط الدفعة الجزئية بالوردية، حماية عملة المورد، وتحديث التكلفة بمتوسط مرجح وعبر العملات', () async {
       final (db, repo, engine, tmp) = await openTestRepo('purchases_b2');
       try {
+        await repo.setSetting('cashbox.allowNegative', '1');
         final now = DateTime(2026, 12, 12, 10, 0);
         await repo.saveCurrency(
           const CurrencyDef('USD', 'الدولار الأمريكي', '\$', 2, 500),
@@ -478,6 +479,7 @@ void main() {
     test('التقارير وتحليلات نقطة البيع: استبعاد دفعات السداد، originalTxId، الأرباح عبر العملات، وصافي سالب موقّع، وتطبيع defaultCurrency', () async {
       final (db, repo, engine, tmp) = await openTestRepo('reports_analytics_b2');
       try {
+        await repo.setSetting('cashbox.allowNegative', '1');
         final now = DateTime(2026, 12, 12, 13, 0);
         await repo.saveCurrency(
           const CurrencyDef('USD', 'الدولار الأمريكي', '\$', 2, 530),

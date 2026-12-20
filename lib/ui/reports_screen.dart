@@ -866,6 +866,7 @@ ReportTable buildCardDetailTable(
       final salesTxs = d.txs.where((t) {
         if (t.docKind == 'purchase' ||
             t.docKind == 'purchase_payment' ||
+            t.docKind == 'purchase_return' ||
             t.docKind == 'sale_payment' ||
             t.description.trim().startsWith('دفعة مقدمة من فاتورة')) {
           return false;
@@ -1004,6 +1005,7 @@ ReportTable buildReport(
   bool isNonSalesDoc(Tx t) =>
       t.docKind == 'purchase' ||
       t.docKind == 'purchase_payment' ||
+      t.docKind == 'purchase_return' ||
       t.docKind == 'sale_payment' ||
       t.description.trim().startsWith('دفعة مقدمة من فاتورة');
 
@@ -1067,7 +1069,7 @@ ReportTable buildReport(
                 (t.type == OpType.debit &&
                     t.accountKind != AccountKind.supplier));
         final amt =
-            convertSales ? t.amount * rateOf(t.currency, t.rate) : t.amount;
+            convertSales ? t.amount * rateOf(t.currency, t.type == OpType.transfer ? null : t.rate) : t.amount;
         if (isSale) {
           tSales += amt;
         } else if (isRet) {
@@ -1184,7 +1186,7 @@ ReportTable buildReport(
         };
         final e = buckets.putIfAbsent(key, () => [0, 0]);
         final g = opGroup(t.type);
-        final amt = multiCurrencyTxs ? t.amount * rateOf(t.currency, t.rate) : t.amount;
+        final amt = multiCurrencyTxs ? t.amount * rateOf(t.currency, t.type == OpType.transfer ? null : t.rate) : t.amount;
         if (g == 'inflow') e[0] += amt;
         if (g == 'outflow') e[1] += amt;
       }
@@ -1264,7 +1266,7 @@ ReportTable buildReport(
           totalSales = 0.0;
       for (final t in d.txs) {
         final amt = txCurSet.length > 1
-            ? t.amount * rateOf(t.currency, t.rate)
+            ? t.amount * rateOf(t.currency, t.type == OpType.transfer ? null : t.rate)
             : t.amount;
         if (!isNonSalesDoc(t)) {
           final isRet = isReturnTx(t);
@@ -1295,6 +1297,25 @@ ReportTable buildReport(
             break;
         }
       }
+      // [R3-C09] فصل ذمم العملاء عن التزامات الموردين باستخدام الأرصدة الفعلية بعد السداد.
+      var customerReceivable = 0.0;
+      var supplierPayable = 0.0;
+      if (d.accounts.isNotEmpty) {
+        for (final a in d.accounts) {
+          final b = d.balances[a.id] ?? 0.0;
+          final convB = txCurSet.length > 1 || multiCurrencyAccounts
+              ? b * rateOf(a.currency)
+              : b;
+          if (a.kind == AccountKind.supplier) {
+            if (convB < 0) supplierPayable += convB.abs();
+          } else {
+            if (convB > 0) customerReceivable += convB;
+          }
+        }
+      } else {
+        customerReceivable = receivable;
+        supplierPayable = payable;
+      }
       final profit = revenue - expense;
       return ReportTable(
         headers: const ['البند', 'المبلغ'],
@@ -1305,6 +1326,8 @@ ReportTable buildReport(
           ['الصافي التشغيلي / النقدي (دون COGS)', Fmt.money(profit)],
           ['التحصيلات النقدية (قبض)', Fmt.money(collections)],
           ['المدفوعات النقدية (صرف)', Fmt.money(disbursements)],
+          ['ذمم العملاء المستحقة لنا (رصيد فعلي)', Fmt.money(customerReceivable)],
+          ['التزامات الموردين المستحقة علينا (رصيد فعلي)', Fmt.money(supplierPayable)],
           [
             'طبيعة الاحتساب',
             'صافي تشغيلي/نقدي (الإيرادات − المصروفات) دون تكلفة البضاعة المباعة COGS',
@@ -1315,8 +1338,8 @@ ReportTable buildReport(
           ('الإيرادات', Fmt.money(revenue)),
           ('المصروفات', Fmt.money(expense)),
           ('صافي الربح/الخسارة', Fmt.money(profit)),
-          ('ذمم مستحقة لنا', Fmt.money(receivable)),
-          ('ذمم مستحقة علينا', Fmt.money(payable)),
+          ('ذمم العملاء لنا', Fmt.money(customerReceivable)),
+          ('ذمم الموردين علينا', Fmt.money(supplierPayable)),
           ('نطاق الصافي', 'تشغيلي/نقدي دون COGS'),
         ],
       );
@@ -1436,7 +1459,7 @@ ReportTable buildReport(
         if (!isSale && !isRet) continue;
 
         final amt =
-            convertDevs ? t.amount * rateOf(t.currency, t.rate) : t.amount;
+            convertDevs ? t.amount * rateOf(t.currency, t.type == OpType.transfer ? null : t.rate) : t.amount;
         final isCash =
             t.type == OpType.revenue || t.type == OpType.outflow || t.accountId == null;
 
@@ -1692,7 +1715,7 @@ ReportTable buildReport(
                     t.accountKind != AccountKind.supplier));
         if (!isSale && !isRet) continue;
         final amt =
-            convertProfits ? t.amount * rateOf(t.currency, t.rate) : t.amount;
+            convertProfits ? t.amount * rateOf(t.currency, t.type == OpType.transfer ? null : t.rate) : t.amount;
         if (isSale) {
           salesRevenue += amt;
           salesCount++;
@@ -1733,6 +1756,8 @@ ReportTable buildReport(
       if (hasPosSummary) {
         final costMap = (d.salesSummary['costByCurrency'] as Map?)?.cast<String, double>() ?? const {};
         final profitMap = (d.salesSummary['profitByCurrency'] as Map?)?.cast<String, double>() ?? const {};
+        final grossMap = (d.salesSummary['grossByCurrency'] as Map?)?.cast<String, double>() ?? const {};
+        final retMap = (d.salesSummary['returnsByCurrency'] as Map?)?.cast<String, double>() ?? const {};
         if (costMap.isNotEmpty || profitMap.isNotEmpty) {
           hasCostData = true;
           for (final e in costMap.entries) {
@@ -1740,6 +1765,18 @@ ReportTable buildReport(
           }
           for (final e in profitMap.entries) {
             realizedProfit += toDisplayCurrency(e.value, e.key);
+          }
+          if (grossMap.isNotEmpty || retMap.isNotEmpty) {
+            var unifiedSales = 0.0;
+            var unifiedReturns = 0.0;
+            for (final e in grossMap.entries) {
+              unifiedSales += toDisplayCurrency(e.value, e.key);
+            }
+            for (final e in retMap.entries) {
+              unifiedReturns += toDisplayCurrency(e.value, e.key);
+            }
+            salesRevenue = unifiedSales;
+            returnsAmount = unifiedReturns;
           }
         }
       }
@@ -1764,10 +1801,12 @@ ReportTable buildReport(
         ['متوسط قيمة الفاتورة', Fmt.money(salesCount > 0 ? netSales / salesCount : 0), '$salesCount فاتورة', defSym],
       ];
 
+      final summaryCur = rawDefCode.isNotEmpty ? rawDefCode : defCode;
       for (final itemRow in byItem.take(25)) {
         final name = '${itemRow['name'] ?? 'صنف'}';
         final qty = ((itemRow['qty'] as num?) ?? 0).toDouble();
-        final amount = ((itemRow['amount'] as num?) ?? 0).toDouble();
+        final rawAmt = ((itemRow['amount'] as num?) ?? 0).toDouble();
+        final amount = toDisplayCurrency(rawAmt, summaryCur);
         final pct = ((itemRow['percent'] as num?) ?? 0).toDouble();
         rows.add([
           'صنف: $name',
@@ -1828,6 +1867,7 @@ ReportTable buildReport(
               Fmt.money(it.stockCost),
               Fmt.money(it.sellPrice),
               Fmt.money(it.stockValue),
+              sym(it.currency),
               it.out ? 'نفد' : (it.low ? 'منخفض' : 'متوفر'),
             ],
         ];
@@ -1839,6 +1879,7 @@ ReportTable buildReport(
             'تكلفة المخزون',
             'سعر البيع',
             'قيمة البيع',
+            'العملة',
             'الحالة',
           ],
           rows: rows,

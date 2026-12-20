@@ -213,6 +213,7 @@ void main() {
 
   group('3) سلامة المخزون ومعامل التحويل التاريخي والسلة والمشتريات والمرتجعات', () {
     test('تعديل معامل التحويل مستقبلاً لا يغيّر السجلات التاريخية ولا الجرد ولا المرتجع السابق', () async {
+      await repo.setSetting('cashbox.allowNegative', '1');
       final now = DateTime.now();
       final itemId = await repo.saveItem(
         Item(

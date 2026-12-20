@@ -98,6 +98,7 @@ class GoogleDriveService {
 
   static const String backupFileName = 'nexora-backup-latest.nexora';
   static const List<String> appBackupPrefixes = <String>[
+    'Almohaseb_',
     'MyAccounts_',
     'nexora-',
     'Nexora_',
@@ -156,7 +157,7 @@ class GoogleDriveService {
     final year = dt.year;
     final time = '${two(dt.hour)}:${two(dt.minute)}:${two(dt.second)}';
     final kind = auto ? 'Auto' : 'Backup';
-    return 'MyAccounts_${kind}_V2_$day-$mon-$year $time.nexora';
+    return 'Almohaseb_${kind}_V2_$day-$mon-$year $time.nexora';
   }
 
   // (SSO) لا مثال GoogleSignIn خاص بهذه الخدمة ولا معرّف عميل منفصل:
@@ -460,7 +461,7 @@ class GoogleDriveService {
   }) async {
     final byId = <String, _DriveFile>{};
     const query =
-        "(name contains 'MyAccounts_' or name contains 'nexora' or name contains 'Nexora' or name contains 'backup_') and trashed = false";
+        "(name contains 'Almohaseb_' or name contains 'MyAccounts_' or name contains 'nexora' or name contains 'Nexora' or name contains 'backup_') and trashed = false";
 
     var query1Succeeded = false;
     GoogleDriveException? query1Err;

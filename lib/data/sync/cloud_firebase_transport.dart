@@ -773,15 +773,6 @@ class CloudFirebaseTransport implements SyncTransport {
   // لو حُذفت عقدته نهائياً (وليس فقط عند وسمها revoked/expelled).
 
   /// يُستدعى عند اكتشاف أن هذا الجهاز طُرد/حُذف من سجل المجموعة.
-  /// تبديل فحص المفاتيح الأجنبية (خارج المعاملات فقط — PRAGMA داخل
-  /// معاملة لا أثر له في SQLite).
-  Future<void> _setForeignKeys(bool enabled) async {
-    try {
-      await (await _db)
-          .execute('PRAGMA foreign_keys = ${enabled ? 'ON' : 'OFF'}');
-    } catch (_) {}
-  }
-
   Future<int> pull({
     ConflictResolver? resolver,
     bool forceFullSync = false,
@@ -1024,8 +1015,7 @@ class CloudFirebaseTransport implements SyncTransport {
       final preverifiedTakeoverIdentities =
           await _preverifyTakeoverIdentities(entries);
 
-      await _setForeignKeys(false);
-      try {
+      {
         const microBatchSize = 40;
         for (var i = 0; i < entries.length; i += microBatchSize) {
           final end = (i + microBatchSize < entries.length)
@@ -1139,8 +1129,6 @@ class CloudFirebaseTransport implements SyncTransport {
             await Future<void>.delayed(Duration.zero);
           }
         }
-      } finally {
-        await _setForeignKeys(true);
       }
 
       if (pendingSelfRevokeOps.isNotEmpty) {

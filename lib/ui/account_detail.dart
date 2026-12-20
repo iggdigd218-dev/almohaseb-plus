@@ -206,11 +206,21 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
           if (tCur == null || tCur.toUpperCase() != activeCur.toUpperCase()) {
             continue;
           }
-          final isRet = t.description.trim().startsWith('مرتجع ') ||
-              t.category == 'مرتجع مبيعات' ||
-              t.notes.contains('[ORIG_TX:') ||
-              (t.originalTxId != null && t.originalTxId!.trim().isNotEmpty);
-          final isSale = !isRet &&
+          final isNonSales = t.docKind == 'purchase_return' ||
+              t.docKind == 'purchase' ||
+              t.docKind == 'purchase_payment' ||
+              t.docKind == 'sale_payment' ||
+              t.accountKind == AccountKind.supplier ||
+              a.kind == AccountKind.supplier;
+          final isRet = !isNonSales &&
+              (t.docKind == 'sale_return' ||
+                  t.description.trim().startsWith('مرتجع ') ||
+                  t.category == 'مرتجع مبيعات' ||
+                  t.notes.contains('[ORIG_TX:') ||
+                  (t.originalTxId != null &&
+                      t.originalTxId!.trim().isNotEmpty));
+          final isSale = !isNonSales &&
+              !isRet &&
               (t.type == OpType.revenue ||
                   (t.type == OpType.debit &&
                       t.accountKind != AccountKind.supplier));

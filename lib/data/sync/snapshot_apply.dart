@@ -958,6 +958,33 @@ class SnapshotApply {
           where: 'id = ?',
           whereArgs: [ourDeviceId],
         );
+        // [R3-H04] تثبيت هوية المالك (users.is_me = 1) ذرياً داخل نفس المعاملة.
+        if (mode == SnapshotApplyMode.ownerRestore) {
+          final existingMe = await txn.query(
+            'users',
+            columns: const ['id'],
+            where: "is_me = 1 AND COALESCE(deleted_at, '') = ''",
+            limit: 1,
+          );
+          if (existingMe.isEmpty) {
+            final adminRows = await txn.query(
+              'users',
+              columns: const ['id'],
+              where: "role = 'admin' AND COALESCE(deleted_at, '') = ''",
+              orderBy: 'id ASC',
+              limit: 1,
+            );
+            if (adminRows.isNotEmpty) {
+              await txn.update('users', {'is_me': 0});
+              await txn.update(
+                'users',
+                {'is_me': 1, 'updated_at': nowIso},
+                where: 'id = ?',
+                whereArgs: [adminRows.first['id']],
+              );
+            }
+          }
+        }
         await txn.insert(
             'sync_meta',
             {

@@ -99,6 +99,7 @@ void main() {
     test('Repo.saveTx يرفض تعديل المبلغ/العملة/الحساب للفاتورة أو الدفعة المرافقة ويحافظ على الوسوم الداخلية', () async {
       final (db, repo, engine, tmp) = await openTestRepo('companion_guard');
       try {
+        await repo.setSetting('cashbox.allowNegative', '1');
         final now = DateTime(2026, 12, 12, 10, 0);
         await repo.saveCurrency(
           const CurrencyDef('SAR', 'ريال سعودي', 'ر.س', 2, 140),

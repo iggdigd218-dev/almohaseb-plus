@@ -340,6 +340,7 @@ void main() {
     });
 
     test('التصفية بالنوع تعيد ذلك النوع فقط', () async {
+      await repo.setSetting('cashbox.allowNegative', '1');
       final id = await repo.saveAccount(_acc());
       await repo.saveTx(_tx(accountId: id, type: OpType.revenue, amount: 10));
       await repo.saveTx(_tx(accountId: id, type: OpType.expense, amount: 20));

@@ -287,14 +287,29 @@ extension RepoErpExtension on Repo {
     );
     if (cbRows.isEmpty) return null;
     final cbCur = '${cbRows.first['currency'] ?? currency}'.trim();
+    var cbDec = CurrencyMath.decimalsOfCurrency(cbCur);
+    try {
+      final decRows = await txn.query(
+        'currencies',
+        columns: const <String>['decimal'],
+        where: 'code = ? AND workspace_id = ?',
+        whereArgs: [cbCur.toUpperCase(), requireWorkspaceId],
+        limit: 1,
+      );
+      if (decRows.isNotEmpty) {
+        final d = (decRows.first['decimal'] as num?)?.toInt();
+        if (d != null && d >= 0) cbDec = d;
+      }
+    } catch (_) {}
     final rates = await _loadCurrencyRatesInEx(txn);
-    final moveAmount = _convertMoneyWithRates(
+    final rawMoveAmount = _convertMoneyWithRates(
       amount,
       fromCurrency: currency,
       toCurrency: cbCur,
       fromBaseRateOverride: rate,
       rates: rates,
     );
+    final moveAmount = Fmt.roundMoney(rawMoveAmount, cbDec);
     if (!moveAmount.isFinite || moveAmount <= 0) {
       debugPrint(
         'cashbox sync skipped for tx#$txId ($currency -> $cbCur): invalid converted amount $moveAmount.',
@@ -309,6 +324,25 @@ extension RepoErpExtension on Repo {
       whereArgs: [requireWorkspaceId, txId],
       orderBy: 'id ASC',
     );
+    // [R3-H02] منع الرصيد السالب في الصندوق عند الصرف (مع استبعاد أثر الحركة السابقة لنفس العملية عند التعديل).
+    if (direction == 'out' && !await _allowNegativeCashbox(txn)) {
+      final cbName = '${cbRows.first['name'] ?? '#$targetCbId'}'.trim();
+      var avail = await _cashboxCurrentBalanceInTxn(txn, targetCbId);
+      for (final em in existingMoves) {
+        if ((em['cashbox_id'] as num?)?.toInt() == targetCbId) {
+          final emAmt = ((em['amount'] as num?) ?? 0).toDouble();
+          final emDir = '${em['direction'] ?? 'in'}'.trim();
+          avail -= emDir == 'in' ? emAmt : -emAmt;
+        }
+      }
+      if (Fmt.moneyGt(moveAmount, avail)) {
+        throw StateError(
+          'رصيد الصندوق «$cbName» غير كافٍ. '
+          'المتاح: ${Fmt.money(avail, cbDec)} $cbCur، '
+          'المطلوب: ${Fmt.money(moveAmount, cbDec)} $cbCur.',
+        );
+      }
+    }
     if (existingMoves.isNotEmpty) {
       final firstId = (existingMoves.first['id'] as num).toInt();
       // تنظيف أي تكرار زائد إن وجد
@@ -1193,8 +1227,8 @@ extension RepoErpExtension on Repo {
     // إذا لم يكن للصنف أي صف في warehouse_stocks بعد، نرحّل رصيده الحالي للمخزن الرئيسي أولاً
     final anyRows = await txn.query(
       'warehouse_stocks',
-      where: 'item_id = ?',
-      whereArgs: [itemId],
+      where: 'workspace_id = ? AND item_id = ?',
+      whereArgs: [requireWorkspaceId, itemId],
     );
     if (anyRows.isEmpty) {
       final itemRows = await txn.query(
@@ -1221,11 +1255,24 @@ extension RepoErpExtension on Repo {
             'min_quantity': curMin,
             'updated_at': nowIso,
           };
-          await txn.insert(
+          final existingSeed = await txn.query(
             'warehouse_stocks',
-            seedRow,
-            conflictAlgorithm: ConflictAlgorithm.replace,
+            columns: const ['id'],
+            where: 'workspace_id = ? AND warehouse_id = ? AND item_id = ?',
+            whereArgs: [requireWorkspaceId, mainWhId, itemId],
+            limit: 1,
           );
+          if (existingSeed.isNotEmpty) {
+            final seedUpdate = Map<String, Object?>.from(seedRow)..remove('id');
+            await txn.update(
+              'warehouse_stocks',
+              seedUpdate,
+              where: 'id = ?',
+              whereArgs: [existingSeed.first['id']],
+            );
+          } else {
+            await txn.insert('warehouse_stocks', seedRow);
+          }
           if (emitStockSync && mainWhId != warehouseId) {
             await rec.record(
               entityType: EntityKind.warehouseStock,
@@ -1240,8 +1287,8 @@ extension RepoErpExtension on Repo {
 
     final whRows = await txn.query(
       'warehouse_stocks',
-      where: 'warehouse_id = ? AND item_id = ?',
-      whereArgs: [warehouseId, itemId],
+      where: 'workspace_id = ? AND warehouse_id = ? AND item_id = ?',
+      whereArgs: [requireWorkspaceId, warehouseId, itemId],
       limit: 1,
     );
     final currentWhQty = whRows.isNotEmpty
@@ -1307,9 +1354,11 @@ extension RepoErpExtension on Repo {
       FROM warehouse_stocks ws
       INNER JOIN warehouses w ON w.id = ws.warehouse_id
       WHERE ws.item_id = ?
+        AND ws.workspace_id = ?
+        AND w.workspace_id = ?
         AND COALESCE(TRIM(w.deleted_at),'') = ''
       ''',
-      [itemId],
+      [itemId, requireWorkspaceId, requireWorkspaceId],
     );
     final totalQty =
         ((sumRows.firstOrNull?['total_qty'] as num?) ?? nextWhQty).toDouble();
@@ -1752,8 +1801,8 @@ extension RepoErpExtension on Repo {
 
         final toStockRows = await txn.query(
           'warehouse_stocks',
-          where: 'warehouse_id = ? AND item_id = ?',
-          whereArgs: [toWhId, itemId],
+          where: 'workspace_id = ? AND warehouse_id = ? AND item_id = ?',
+          whereArgs: [requireWorkspaceId, toWhId, itemId],
           limit: 1,
         );
         final currentToQty = toStockRows.isNotEmpty
@@ -2178,6 +2227,41 @@ extension RepoErpExtension on Repo {
     late final int entryId;
 
     await db.transaction((txn) async {
+      // [R3-H01] منع سداد سلفة بأكثر من رصيد السلفة القائم للموظف.
+      if (kind == EmployeeLedgerKind.repayment) {
+        final availAdvance = await _employeeAdvanceBalanceInTxn(
+          txn,
+          employeeId: employeeId,
+          currency: empCur,
+        );
+        if (amount > availAdvance + Fmt.moneyEpsilon) {
+          throw StateError(
+            'مبلغ سداد السلفة ($amount $empCur) يتجاوز رصيد السلف الفعلي للموظف ($availAdvance $empCur).',
+          );
+        }
+      }
+      // [R3-H01] التحقق من مطابقة نوع وعملة الحساب المرتبط بالموظف (إن وجد).
+      AccountKind resolvedEmpAccKind = AccountKind.general;
+      if (emp.accountId != null) {
+        final empAccRows = await txn.query(
+          'accounts',
+          columns: const ['kind', 'currency', 'name'],
+          where: 'id = ?',
+          whereArgs: [emp.accountId!],
+          limit: 1,
+        );
+        if (empAccRows.isNotEmpty) {
+          final accKindRaw = '${empAccRows.first['kind'] ?? 'general'}'.trim();
+          resolvedEmpAccKind = AccountKind.fromCode(accKindRaw);
+          final accCur =
+              '${empAccRows.first['currency'] ?? ''}'.trim().toUpperCase();
+          if (accCur.isNotEmpty && accCur != effCur) {
+            throw StateError(
+              'عملة قيد الموظف ($effCur) لا تطابق عملة الحساب المرتبط «${empAccRows.first['name'] ?? ''}» ($accCur).',
+            );
+          }
+        }
+      }
       final actorId = await _effectiveActorUserId(executor: txn);
       final rec = await newRecorder(txn);
       int? linkedTxId;
@@ -2200,7 +2284,7 @@ extension RepoErpExtension on Repo {
           'id': linkedTxId,
           'workspace_id': requireWorkspaceId,
           'account_id': emp.accountId,
-          'account_kind': AccountKind.general.code,
+          'account_kind': resolvedEmpAccKind.code,
           'type': opType.code,
           'amount': amount,
           'currency': effCur,

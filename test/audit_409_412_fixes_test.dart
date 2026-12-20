@@ -535,6 +535,7 @@ void main() {
 
   group('Audit #5, #8, #10: الرواتب الصفرية والطابور وتحديد الفاعل', () {
     test('تسوية راتب بصافي صفر (netPaid == 0) لا تسجل cashbox_id وترفض القيم السالبة', () async {
+      await repo.setSetting('cashbox.allowNegative', '1');
       final now = DateTime.now();
       final mainBox = (await repo.cashboxes(respectScope: false))
           .firstWhere((c) => c.isMain);
