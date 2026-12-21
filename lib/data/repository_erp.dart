@@ -1291,10 +1291,14 @@ extension RepoErpExtension on Repo {
       whereArgs: [requireWorkspaceId, warehouseId, itemId],
       limit: 1,
     );
-    final currentWhQty = whRows.isNotEmpty
-        ? (((whRows.first['quantity'] as num?) ?? 0).toDouble())
-        : 0.0;
-    final nextWhQty = setExact ? (exactQuantity ?? currentWhQty) : (currentWhQty + delta);
+    final currentWhQty = StockLedgerMath.roundQty(
+      whRows.isNotEmpty
+          ? (((whRows.first['quantity'] as num?) ?? 0).toDouble())
+          : 0.0,
+    );
+    final nextWhQty = StockLedgerMath.roundQty(
+      setExact ? (exactQuantity ?? currentWhQty) : (currentWhQty + delta),
+    );
     if (!allowNegative && Fmt.moneyGt(0, nextWhQty)) {
       throw StateError(
         'الكمية المطلوبة من «$itemName» غير متوفرة في هذا المخزن. '
@@ -1338,7 +1342,7 @@ extension RepoErpExtension on Repo {
         opType: isNewWsRow ? OpKind.create : OpKind.update,
         payload: {
           ...wsRow,
-          if (!setExact) '__wh_stock_delta': delta,
+          if (!setExact) '__wh_stock_delta': StockLedgerMath.roundQty(delta),
           if (fromStockMoveId != null) '__from_stock_move': fromStockMoveId,
           if (fromStockMoveDeleteId != null)
             '__from_stock_move_delete': fromStockMoveDeleteId,
@@ -1360,8 +1364,9 @@ extension RepoErpExtension on Repo {
       ''',
       [itemId, requireWorkspaceId, requireWorkspaceId],
     );
-    final totalQty =
-        ((sumRows.firstOrNull?['total_qty'] as num?) ?? nextWhQty).toDouble();
+    final totalQty = StockLedgerMath.roundQty(
+      ((sumRows.firstOrNull?['total_qty'] as num?) ?? nextWhQty).toDouble(),
+    );
     return totalQty;
   }
 

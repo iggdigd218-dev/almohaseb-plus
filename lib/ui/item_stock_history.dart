@@ -492,18 +492,22 @@ class _MovementRow extends StatelessWidget {
 
     final kind = entry.kind;
     final kindColor = switch (kind) {
+      StockKind.opening => AppColors.primaryOf(context),
       StockKind.purchase => AppColors.greenOf(context),
       StockKind.sale => AppColors.dangerOf(context),
       StockKind.adjust => AppColors.accentOf(context),
       StockKind.ret => AppColors.primaryOf(context),
       StockKind.purchaseReturn => const Color(0xFFD97706),
+      StockKind.reversal => const Color(0xFF7C3AED),
     };
     final kindIcon = switch (kind) {
+      StockKind.opening => Icons.flag_outlined,
       StockKind.purchase => Icons.add_shopping_cart_rounded,
       StockKind.sale => Icons.point_of_sale_rounded,
       StockKind.adjust => Icons.tune_rounded,
       StockKind.ret => Icons.keyboard_return_rounded,
       StockKind.purchaseReturn => Icons.assignment_return_outlined,
+      StockKind.reversal => Icons.undo_rounded,
     };
     final isIncrease = entry.delta >= 0;
 

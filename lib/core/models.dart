@@ -1256,11 +1256,13 @@ class ChatMessage {
 
 /// نوع حركة المخزون.
 enum StockKind {
+  opening('opening', 'رصيد افتتاحي'),
   purchase('purchase', 'شراء'),
   sale('sale', 'بيع'),
   adjust('adjust', 'تسوية'),
   ret('return', 'مرتجع مبيعات'),
-  purchaseReturn('purchase_return', 'مرتجع مشتريات');
+  purchaseReturn('purchase_return', 'مرتجع مشتريات'),
+  reversal('reversal', 'قيد عكس');
 
   final String code;
   final String label;
@@ -1280,21 +1282,26 @@ enum StockKind {
 
   /// إشارة تأثير الحركة على الكمية المتبقية.
   int get qtySign => switch (this) {
+        StockKind.opening => 1,
         StockKind.purchase => 1,
         StockKind.ret => 1,
         StockKind.sale => -1,
         StockKind.adjust => 1,
         StockKind.purchaseReturn => -1,
+        StockKind.reversal => 1,
       };
 
   /// إشارة الحركة الكمية من رمزها النصي في قاعدة البيانات والمزامنة (مصدر موحد):
-  /// purchase / return / returnIn => +1، وما عداها (sale أو purchase_return أو غير معروف) => -1.
+  /// opening / purchase / return / returnIn / reversal => +1 (reversal تخزن الإشارة في quantity)،
+  /// وما عداها (sale أو purchase_return أو غير معروف) => -1.
   /// ملاحظة: حركة adjust (الجرد المطلق) تُفحص صراحةً قبل استدعاء هذه الدالة.
   static int signForCode(String code) {
     final normalized = code.trim();
-    if (normalized == purchase.code ||
+    if (normalized == opening.code ||
+        normalized == purchase.code ||
         normalized == ret.code ||
-        normalized == 'returnIn') {
+        normalized == 'returnIn' ||
+        normalized == reversal.code) {
       return 1;
     }
     return -1;
@@ -2066,7 +2073,7 @@ class Item {
   }
 }
 
-/// حركة مخزنية (شراء/بيع/تسوية/مرتجع).
+/// حركة مخزنية (تأسيس/شراء/بيع/تسوية/مرتجع/عكس).
 class StockMove {
   final int? id;
   final int itemId;
@@ -2075,6 +2082,11 @@ class StockMove {
   final double unitPrice;
   final int? accountId;
   final int? warehouseId;
+  final int? reversesMoveId;
+  final double unitCost;
+  final double wacAfter;
+  final double? qtyAfter;
+  final String moveUid;
   final String notes;
   final DateTime date;
   final DateTime createdAt;
@@ -2087,6 +2099,11 @@ class StockMove {
     this.unitPrice = 0,
     this.accountId,
     this.warehouseId,
+    this.reversesMoveId,
+    this.unitCost = 0,
+    this.wacAfter = 0,
+    this.qtyAfter,
+    this.moveUid = '',
     this.notes = '',
     required this.date,
     required this.createdAt,
@@ -2106,6 +2123,11 @@ class StockMove {
         'unit_price': unitPrice,
         'account_id': accountId,
         if (warehouseId != null) 'warehouse_id': warehouseId,
+        if (reversesMoveId != null) 'reverses_move_id': reversesMoveId,
+        if (unitCost != 0) 'unit_cost': unitCost,
+        if (wacAfter != 0) 'wac_after': wacAfter,
+        if (qtyAfter != null) 'qty_after': qtyAfter,
+        if (moveUid.isNotEmpty) 'move_uid': moveUid,
         'notes': notes,
         'date': date.toIso8601String(),
         'created_at': createdAt.toIso8601String(),
@@ -2121,6 +2143,11 @@ class StockMove {
       unitPrice: ((m['unit_price'] ?? 0) as num).toDouble(),
       accountId: (m['account_id'] as num?)?.toInt(),
       warehouseId: (m['warehouse_id'] as num?)?.toInt(),
+      reversesMoveId: (m['reverses_move_id'] as num?)?.toInt(),
+      unitCost: ((m['unit_cost'] ?? 0) as num).toDouble(),
+      wacAfter: ((m['wac_after'] ?? 0) as num).toDouble(),
+      qtyAfter: (m['qty_after'] as num?)?.toDouble(),
+      moveUid: '${m['move_uid'] ?? ''}'.trim(),
       notes: '${m['notes'] ?? ''}',
       date: d,
       createdAt: safeParseDateTime(m['created_at'], fallback: d),

@@ -24,9 +24,13 @@ void main() {
     await AppDatabase.migrateToV24(db); // عمود parent_id + فهرسه
     // القاعدة في الذاكرة تُشارَك بين الاختبارات في العملية نفسها — نبدأ
     // كل اختبار من صفحة بيضاء لئلا تتسرب بيانات اختبار إلى آخر.
-    await db.delete('item_categories');
-    await db.delete('items');
-    await db.delete('operations');
+    await AppDatabase.runWithStockMoveResetAllowed(db, () async {
+      await db.delete('stock_moves');
+      await db.delete('item_valuations');
+      await db.delete('item_categories');
+      await db.delete('items');
+      await db.delete('operations');
+    });
     repo = Repo(databaseProvider: () async => db);
     await repo.initSyncInfra();
   });

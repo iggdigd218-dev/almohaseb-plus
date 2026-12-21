@@ -27,10 +27,63 @@ class AppDatabase {
   static Future<Database>? _opening;
   static String _activeWorkspaceId = defaultWorkspaceIdConst;
   static bool _isTestOverride = false;
-  static const int _version = 35;
+  static const int _version = 36;
 
   /// مفتاح التخزين الدائم للمنشأة النشطة في SharedPreferences
   static const String kPrefActiveWorkspaceId = 'nexora_active_workspace_id';
+
+  /// مفتاح داخلي مؤقت في `sync_meta` يُسمح عبره حصرياً بمسح أو استعادة أو ترميم جدول `stock_moves`.
+  static const String kAllowStockMoveResetMetaKey =
+      '__allow_stock_move_system_reset';
+
+  /// تنفيذ عملية مسح/استعادة نظامية مسموح لها مؤقتاً بتجاوز قيد عدم التعديل على `stock_moves`.
+  static Future<T> runWithStockMoveResetAllowed<T>(
+    DatabaseExecutor db,
+    Future<T> Function() action,
+  ) async {
+    String? prevValue;
+    var hadSyncMeta = true;
+    try {
+      final rows = await db.query(
+        'sync_meta',
+        columns: const ['value'],
+        where: 'key = ?',
+        whereArgs: const [kAllowStockMoveResetMetaKey],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        prevValue = '${rows.first['value'] ?? ''}';
+      }
+      await db.insert(
+        'sync_meta',
+        {'key': kAllowStockMoveResetMetaKey, 'value': '1'},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } catch (_) {
+      hadSyncMeta = false;
+    }
+    try {
+      return await action();
+    } finally {
+      if (hadSyncMeta) {
+        try {
+          if (prevValue != null) {
+            await db.insert(
+              'sync_meta',
+              {'key': kAllowStockMoveResetMetaKey, 'value': prevValue},
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          } else {
+            await db.delete(
+              'sync_meta',
+              where: 'key = ?',
+              whereArgs: const [kAllowStockMoveResetMetaKey],
+            );
+          }
+        } catch (_) {}
+      }
+    }
+  }
 
   static int get schemaVersion => _version;
   static bool get hasOpenDatabase => _db != null && _db!.isOpen;
@@ -986,6 +1039,7 @@ class AppDatabase {
     await _addColumn(db, 'users', 'email', "TEXT DEFAULT ''");
 
     await migrateToV35(db);
+    await migrateToV36(db);
     await _seed(db);
   }
 
@@ -1105,6 +1159,12 @@ class AppDatabase {
       await migrateToV35(db);
     } catch (e) {
       debugPrint('DB migration warning (migrateToV35): $e');
+    }
+    try {
+      // (v36 / المرحلة 2) دفتر أستاذ المخزون غير القابل للتعديل + طبقة WAC المنفصلة.
+      await migrateToV36(db);
+    } catch (e) {
+      debugPrint('DB migration warning (migrateToV36): $e');
     }
     try {
       // (2026-09-26) أعمدة حالة الحذف والنشاط للأصناف (is_deleted, is_active)
@@ -1598,19 +1658,40 @@ class AppDatabase {
 
   static const createStockSql = '''
       CREATE TABLE IF NOT EXISTS stock_moves (
-        id          INTEGER PRIMARY KEY AUTOINCREMENT,
-        workspace_id TEXT NOT NULL DEFAULT 'default',
-        item_id     INTEGER NOT NULL,
-        kind        TEXT NOT NULL,
-        quantity    REAL NOT NULL DEFAULT 0,
-        unit_price  REAL NOT NULL DEFAULT 0,
-        account_id  INTEGER,
-        notes       TEXT DEFAULT '',
-        date        TEXT NOT NULL,
-        deleted_at  TEXT DEFAULT '',
-        deleted_by  INTEGER,
-        restore_op_id TEXT DEFAULT '',
-        created_at  TEXT NOT NULL,
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id     TEXT NOT NULL DEFAULT 'default',
+        item_id          INTEGER NOT NULL,
+        kind             TEXT NOT NULL,
+        quantity         REAL NOT NULL DEFAULT 0,
+        unit_price       REAL NOT NULL DEFAULT 0,
+        account_id       INTEGER,
+        warehouse_id     INTEGER,
+        reverses_move_id INTEGER,
+        unit_cost        REAL NOT NULL DEFAULT 0,
+        wac_after        REAL NOT NULL DEFAULT 0,
+        qty_after        REAL,
+        move_uid         TEXT DEFAULT '',
+        notes            TEXT DEFAULT '',
+        date             TEXT NOT NULL,
+        deleted_at       TEXT DEFAULT '',
+        deleted_by       INTEGER,
+        restore_op_id    TEXT DEFAULT '',
+        created_at       TEXT NOT NULL,
+        FOREIGN KEY (item_id) REFERENCES items (id) ON DELETE CASCADE
+      )''';
+
+  static const createItemValuationsSql = '''
+      CREATE TABLE IF NOT EXISTS item_valuations (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id  TEXT NOT NULL DEFAULT 'default',
+        item_id       INTEGER NOT NULL,
+        currency      TEXT NOT NULL DEFAULT 'YER',
+        wac_cost      REAL NOT NULL DEFAULT 0,
+        valuation_qty REAL NOT NULL DEFAULT 0,
+        total_value   REAL NOT NULL DEFAULT 0,
+        last_move_id  INTEGER,
+        updated_at    TEXT NOT NULL,
+        UNIQUE(workspace_id, item_id),
         FOREIGN KEY (item_id) REFERENCES items (id) ON DELETE CASCADE
       )''';
 
@@ -2395,6 +2476,10 @@ class AppDatabase {
     // ====== v35: عزل إجمالي الجهاز + الصناديق + المصروفات + المخازن + الموظفون ======
     if (from < 35) {
       await migrateToV35(db);
+    }
+    // ====== v36: دفتر أستاذ المخزون غير القابل للتعديل + طبقة WAC المنفصلة ======
+    if (from < 36) {
+      await migrateToV36(db);
     }
     // ====== v17: ضمان المخطط الكامل عند كل فتح (إصلاح قواعد ويندوز الناقصة) ======
     // أي جدول ناقص من بناء سابق يُنشأ، والبذرة idempotent. هذا يغلق نهائيًا
@@ -3185,6 +3270,111 @@ class AppDatabase {
     }
   }
 
+  /// (v36 — المرحلة 2) دفتر أستاذ المخزون الموحد غير القابل للتعديل + طبقة WAC المنفصلة:
+  ///  - أعمدة `stock_moves` الاختيارية المتوافقة عكسياً:
+  ///    `reverses_move_id`, `unit_cost`, `wac_after`, `qty_after`, `move_uid`
+  ///  - جدول `item_valuations` لعزل متوسط التكلفة المرجح (WAC) عن الكمية الفعلية
+  ///  - قيود triggers على مستوى SQLite تمنع `UPDATE`/`DELETE` على `stock_moves`
+  ///    باستثناء عمليات النظام المحمية عبر [runWithStockMoveResetAllowed]
+  /// idempotent بالكامل.
+  static Future<void> migrateToV36(
+    DatabaseExecutor db, {
+    String? workspaceId,
+  }) async {
+    await _addColumn(db, 'stock_moves', 'warehouse_id', 'INTEGER');
+    await _addColumn(db, 'stock_moves', 'reverses_move_id', 'INTEGER');
+    await _addColumn(db, 'stock_moves', 'unit_cost', 'REAL NOT NULL DEFAULT 0');
+    await _addColumn(db, 'stock_moves', 'wac_after', 'REAL NOT NULL DEFAULT 0');
+    await _addColumn(db, 'stock_moves', 'qty_after', 'REAL');
+    await _addColumn(db, 'stock_moves', 'move_uid', "TEXT DEFAULT ''");
+
+    await db.execute(createItemValuationsSql);
+    await _tryCreateIndex(
+      db,
+      'idx_item_valuations_ws_item',
+      'CREATE INDEX IF NOT EXISTS idx_item_valuations_ws_item ON item_valuations(workspace_id, item_id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_stock_moves_item_wh_date',
+      'CREATE INDEX IF NOT EXISTS idx_stock_moves_item_wh_date ON stock_moves(item_id, warehouse_id, date, created_at, id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_stock_moves_reverses',
+      'CREATE INDEX IF NOT EXISTS idx_stock_moves_reverses ON stock_moves(reverses_move_id)',
+    );
+    await _tryCreateIndex(
+      db,
+      'idx_stock_moves_uid',
+      'CREATE INDEX IF NOT EXISTS idx_stock_moves_uid ON stock_moves(move_uid)',
+    );
+
+    final now = DateTime.now().toIso8601String();
+    final explicitWs = (workspaceId ?? '').trim();
+    final ws = explicitWs.isNotEmpty
+        ? explicitWs
+        : (_activeWorkspaceId.trim().isEmpty
+            ? defaultWorkspaceIdConst
+            : _activeWorkspaceId.trim());
+
+    try {
+      await db.rawInsert(
+        '''
+        INSERT OR IGNORE INTO item_valuations
+          (workspace_id, item_id, currency, wac_cost, valuation_qty, total_value, updated_at)
+        SELECT
+          COALESCE(NULLIF(TRIM(workspace_id), ''), ?),
+          id,
+          COALESCE(NULLIF(TRIM(UPPER(currency)), ''), 'YER'),
+          CASE WHEN buy_price > 0 THEN ROUND(buy_price, 6) ELSE 0.0 END,
+          CASE WHEN quantity > 0 THEN ROUND(quantity, 6) ELSE 0.0 END,
+          CASE WHEN quantity > 0 AND buy_price > 0 THEN ROUND(quantity * buy_price, 6) ELSE 0.0 END,
+          ?
+        FROM items
+        WHERE COALESCE(deleted_at, '') = ''
+          AND COALESCE(is_deleted, 0) = 0
+        ''',
+        [ws, now],
+      );
+    } catch (_) {}
+
+    try {
+      await db.execute('''
+        CREATE TRIGGER IF NOT EXISTS trg_stock_moves_no_update
+        BEFORE UPDATE ON stock_moves
+        WHEN COALESCE((SELECT value FROM sync_meta WHERE key = '$kAllowStockMoveResetMetaKey' LIMIT 1), '0') != '1'
+        BEGIN
+          SELECT RAISE(ABORT, 'STOCK_MOVES_IMMUTABLE_UPDATE_FORBIDDEN');
+        END
+      ''');
+    } catch (e) {
+      debugPrint('DB migration warning (trg_stock_moves_no_update): $e');
+    }
+    try {
+      await db.execute('''
+        CREATE TRIGGER IF NOT EXISTS trg_stock_moves_no_delete
+        BEFORE DELETE ON stock_moves
+        WHEN COALESCE((SELECT value FROM sync_meta WHERE key = '$kAllowStockMoveResetMetaKey' LIMIT 1), '0') != '1'
+        BEGIN
+          SELECT RAISE(ABORT, 'STOCK_MOVES_IMMUTABLE_DELETE_FORBIDDEN');
+        END
+      ''');
+    } catch (e) {
+      debugPrint('DB migration warning (trg_stock_moves_no_delete): $e');
+    }
+
+    try {
+      await db.insert(
+        'sync_meta',
+        {'key': 'schema_ensured_v', 'value': '36'},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } catch (e) {
+      debugPrint('DB migration warning (schema_ensured_v=36): $e');
+    }
+  }
+
   /// (3.98.39) شبكة أمان دائمة تُستدعى عند **كل فتح** خارج بوابة
   /// `schema_ensured_v`: تضيف أي عمود حرج أُضيف للمخطط بعد إصدار قاعدة
   /// المستخدم، فلا يبقى جهاز مُرقّى عاجزاً عن الحفظ أو عن استقبال المزامنة.
@@ -3218,6 +3408,11 @@ class AppDatabase {
       await migrateToV35(db);
     } catch (e) {
       debugPrint('DB migration warning (ensureLatestColumns/v35): $e');
+    }
+    try {
+      await migrateToV36(db);
+    } catch (e) {
+      debugPrint('DB migration warning (ensureLatestColumns/v36): $e');
     }
     await _addColumn(
       db,

@@ -266,7 +266,10 @@ void main() {
       final itemId = await makeItem(80);
       await insertLegacySaleTx(itemId, 25);
 
-      final fixed = await repo.reconcileInventory(pushToCloud: true);
+      final fixed = await repo.reconcileInventory(
+        pushToCloud: true,
+        managerApproved: true,
+      );
       expect(fixed, 1);
       expect(await qtyOf(itemId), 55); // 80 − 25
 
