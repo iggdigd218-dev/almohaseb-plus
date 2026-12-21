@@ -1515,20 +1515,9 @@ extension ApplyRemoteOp on Repo {
                             .trim();
                     final oldQty =
                         (oldMove['quantity'] as num?)?.toDouble() ?? 0.0;
-                    final newQty = row.containsKey('quantity')
-                        ? ((row['quantity'] as num?)?.toDouble() ?? 0.0)
-                        : oldQty;
 
                     double signedEffect(String k, double q) =>
                         k == 'reversal' ? q : StockKind.signForCode(k) * q;
-
-                    final oldWhId = (oldMove['warehouse_id'] as num?)?.toInt();
-                    final newWhId = ((row.containsKey('warehouse_id')
-                            ? row['warehouse_id']
-                            : oldWhId) as num?)
-                        ?.toInt();
-                    final wsMove =
-                        '${oldMove['workspace_id'] ?? (op.workspaceId.trim().isEmpty ? 'default' : op.workspaceId.trim())}';
 
                     var priorUpdDelta = 0.0;
                     var isCancelledByReversal = false;
@@ -1549,6 +1538,23 @@ extension ApplyRemoteOp on Repo {
                         );
                       }
                     }
+
+                    final effectiveOldSigned = StockLedgerMath.roundQty(
+                      signedEffect(oldKind, oldQty) + priorUpdDelta,
+                    );
+                    final newQty = row.containsKey('quantity')
+                        ? ((row['quantity'] as num?)?.toDouble() ?? 0.0)
+                        : (oldKind == 'reversal'
+                            ? effectiveOldSigned
+                            : effectiveOldSigned.abs());
+
+                    final oldWhId = (oldMove['warehouse_id'] as num?)?.toInt();
+                    final newWhId = ((row.containsKey('warehouse_id')
+                            ? row['warehouse_id']
+                            : oldWhId) as num?)
+                        ?.toInt();
+                    final wsMove =
+                        '${oldMove['workspace_id'] ?? (op.workspaceId.trim().isEmpty ? 'default' : op.workspaceId.trim())}';
 
                     if (newKind == 'adjust') {
                       if (!newDeleted &&
