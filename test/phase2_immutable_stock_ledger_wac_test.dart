@@ -124,7 +124,7 @@ void main() {
 
     // إدراج فاتورة بيع قديمة غير مغطاة بحركة لصناعة فرق = 30
     final nowIso = now.toIso8601String();
-    final txId = 55001;
+    const txId = 55001;
     await db.insert('transactions', {
       'id': txId,
       'workspace_id': 'default',
@@ -194,7 +194,7 @@ void main() {
     expect(legacyOpeningOps, isEmpty);
 
     // بيع 3 حبات
-    await repo.applyStockMove(StockMove(
+    await repo.addStockMove(StockMove(
       itemId: itemLegacyId,
       quantity: 3,
       kind: StockKind.sale,
@@ -209,9 +209,11 @@ void main() {
 
     // التاريخ الكامل يُرجع فتح رصيد = 12 ثم بيع 3 => 9
     final history = await repo.stockMoveHistory(itemLegacyId);
-    expect(history.openingQty, 12.0);
-    expect(history.currentQty, 9.0);
-    expect(history.entries, hasLength(1));
+    expect(history, hasLength(2));
+    expect(history.first.isOpening, isTrue);
+    expect(history.first.runningQty, 12.0);
+    expect(history.last.kind, StockKind.sale);
+    expect(history.last.runningQty, 9.0);
 
     // وعند تفعيل علم البروتوكول v2_immutable لهذه المنشأة تُسجّل عملية opening للسحابة
     await db.insert(
@@ -380,7 +382,8 @@ void main() {
     ));
 
     // بيع 5 بالسالب (أوفلاين): الرصيد يصبح -5، لكن طبقة التقييم تبقى عند 0 مع بقاء wac_cost = 100
-    await repo.applyStockMove(
+    await repo.setSetting('allowNegativeStock', '1');
+    await repo.addStockMove(
       StockMove(
         itemId: itemId,
         quantity: 5,
@@ -389,7 +392,6 @@ void main() {
         date: now,
         createdAt: now.add(const Duration(minutes: 1)),
       ),
-      allowNegativeOverride: true,
     );
     expect(await qtyOf(itemId), -5.0);
 
@@ -440,10 +442,10 @@ void main() {
       'created_at': now.toIso8601String(),
       'updated_at': now.toIso8601String(),
     });
-    await repo.transferWarehouseStock(
+    await repo.createWarehouseTransfer(
       fromWarehouseId: whMain,
       toWarehouseId: 2002,
-      lines: [WarehouseTransferLine(itemId: itemId, quantity: 2, name: 'كابل طاقة')],
+      items: [WarehouseTransferItem(itemId: itemId, qty: 2, itemName: 'كابل طاقة')],
       date: now.add(const Duration(minutes: 3)),
     );
     expect(await buyPriceOf(itemId), 200.0);
@@ -470,7 +472,7 @@ void main() {
       createdAt: now,
       updatedAt: now,
     ));
-    await repo.applyStockMove(StockMove(
+    await repo.addStockMove(StockMove(
       itemId: itemId,
       quantity: 0.2,
       kind: StockKind.purchase,

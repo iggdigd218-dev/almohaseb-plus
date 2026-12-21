@@ -2,8 +2,8 @@ import 'dart:math' as math;
 
 import 'package:sqflite/sqflite.dart';
 
-import '../core/format.dart';
-import '../core/models.dart';
+import '../../core/format.dart';
+import '../../core/models.dart';
 
 /// الثوابت الحسابية لدفتر أستاذ المخزون الموحد وطبقات التكلفة المرجحة (WAC).
 class StockLedgerMath {

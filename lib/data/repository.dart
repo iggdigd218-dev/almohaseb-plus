@@ -14229,7 +14229,6 @@ class Repo {
           openingMoveId = newGlobalId();
           final openingMoveMap = StockMove(
             id: openingMoveId,
-            workspaceId: requireWorkspaceId,
             itemId: id,
             kind: StockKind.opening,
             quantity: openingQty,
@@ -14241,7 +14240,8 @@ class Repo {
             notes: 'رصيد افتتاحي عند إنشاء الصنف',
             date: itemToSave.createdAt,
             createdAt: itemToSave.createdAt,
-          ).toMap();
+          ).toMap()
+            ..['workspace_id'] = requireWorkspaceId;
           await txn.insert('stock_moves', openingMoveMap);
           if (await _isV2ImmutableLedgerProtocol(txn)) {
             await rec.record(
@@ -15301,11 +15301,23 @@ class Repo {
       limit: 1,
     );
     ({int itemId, String name, double qty, double minQty})? lowStock;
-    final moveMap = (m.copyWith(
+    final moveMap = StockMove(
       id: moveId,
-      warehouseId: effectiveWhId,
+      itemId: m.itemId,
+      kind: m.kind,
       quantity: safeQty,
-    )).toMap();
+      unitPrice: m.unitPrice,
+      accountId: m.accountId,
+      warehouseId: effectiveWhId,
+      reversesMoveId: m.reversesMoveId,
+      unitCost: m.unitCost,
+      wacAfter: m.wacAfter,
+      qtyAfter: m.qtyAfter,
+      moveUid: m.moveUid,
+      notes: m.notes,
+      date: m.date,
+      createdAt: m.createdAt,
+    ).toMap();
 
     if (r.isNotEmpty) {
       final it = Item.fromMap(r.first);
@@ -15685,7 +15697,6 @@ class Repo {
     final reversalId = newGlobalId();
     final reversalMove = StockMove(
       id: reversalId,
-      workspaceId: requireWorkspaceId,
       itemId: m.itemId,
       kind: StockKind.reversal,
       quantity: signedDelta,
@@ -15704,8 +15715,10 @@ class Repo {
     );
     final reversalMap = reversalMove.toMap()
       ..['id'] = reversalId
-      ..['workspace_id'] = requireWorkspaceId
-      ..if (effectiveWhId != null) 'warehouse_id': effectiveWhId;
+      ..['workspace_id'] = requireWorkspaceId;
+    if (effectiveWhId != null) {
+      reversalMap['warehouse_id'] = effectiveWhId;
+    }
     await txn.insert('stock_moves', reversalMap);
 
     if (m.kind == StockKind.purchase ||
