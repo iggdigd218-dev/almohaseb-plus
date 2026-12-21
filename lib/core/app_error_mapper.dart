@@ -264,17 +264,11 @@ class AppErrorMapper {
       return 'قاعدة البيانات مشغولة بعملية أخرى الآن. انتظر ثانيتين وأعد المحاولة.';
     }
     if (lower.contains('unique constraint')) {
-      if (lower.contains('items.sku')) {
+      if (lower.contains('items.sku') || lower.contains('items.sku')) {
         return 'الباركود مستخدم مسبقاً لصنف آخر. استخدم باركوداً مختلفاً.';
       }
       if (lower.contains('item_categories')) {
         return 'توجد فئة بهذا الاسم مسبقاً في نفس المستوى. اختر اسماً آخر.';
-      }
-      if (lower.contains('warehouse_stocks')) {
-        return 'تعارض داخلي في سجل رصيد المخزن لنفس الصنف. أعد تشغيل التطبيق أو نفّذ مصالحة المخزون ثم أعد المحاولة.';
-      }
-      if (lower.contains('sync_queue') || lower.contains('operations')) {
-        return 'هذه العملية مسجّلة مسبقاً في طابور المزامنة. انتظر لحظة ثم أعد المحاولة.';
       }
       return 'هذه القيمة مسجّلة مسبقاً ولا يمكن تكرارها. عدّل القيمة ثم أعد المحاولة.';
     }

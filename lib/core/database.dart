@@ -23,22 +23,6 @@ class AppDatabase {
   AppDatabase._();
   static final AppDatabase instance = AppDatabase._();
 
-  /// يُولّد معرّفاً حتمياً (Deterministic) للمخزن الرئيسي لكل منشأة في النطاق الآمن
-  /// `[900_000_000_000_000 .. 999_999_999_999_998]` لمنع إنشاء مخازن رئيسية مكررة
-  /// عبر الأجهزة المختلفة مع بقائه خارج نطاق معرّفات AUTOINCREMENT الصغيرة ومعرّفات Snowflake.
-  static int canonicalMainWarehouseIdForWorkspace(String workspaceId) {
-    final ws = workspaceId.trim().isEmpty ? defaultWorkspaceIdConst : workspaceId.trim();
-    var hash = BigInt.parse('14695981039346656037');
-    final prime = BigInt.parse('1099511628211');
-    final mask64 = BigInt.parse('FFFFFFFFFFFFFFFF', radix: 16);
-    for (final unit in ws.codeUnits) {
-      hash = ((hash ^ BigInt.from(unit)) * prime) & mask64;
-    }
-    const base = 900000000000000;
-    const span = 99999999999999;
-    return base + (hash % BigInt.from(span)).toInt();
-  }
-
   static Database? _db;
   static Future<Database>? _opening;
   static String _activeWorkspaceId = defaultWorkspaceIdConst;
@@ -3159,32 +3143,15 @@ class AppDatabase {
         limit: 1,
       );
       if (whRows.isEmpty) {
-        final canonWhId = canonicalMainWarehouseIdForWorkspace(ws);
-        await db.insert(
-          'warehouses',
-          {
-            'id': canonWhId,
-            'workspace_id': ws,
-            'name': 'المخزن الرئيسي',
-            'code': 'MAIN',
-            'is_default': 1,
-            'active': 1,
-            'created_at': now,
-            'updated_at': now,
-          },
-          conflictAlgorithm: ConflictAlgorithm.ignore,
-        );
-        final afterInsertRows = await db.query(
-          'warehouses',
-          columns: ['id'],
-          where: "workspace_id = ? AND COALESCE(deleted_at, '') = ''",
-          whereArgs: [ws],
-          orderBy: 'is_default DESC, id ASC',
-          limit: 1,
-        );
-        defWhId = afterInsertRows.isNotEmpty
-            ? (afterInsertRows.first['id'] as num?)?.toInt()
-            : null;
+        defWhId = await db.insert('warehouses', {
+          'workspace_id': ws,
+          'name': 'المخزن الرئيسي',
+          'code': 'MAIN',
+          'is_default': 1,
+          'active': 1,
+          'created_at': now,
+          'updated_at': now,
+        });
       } else {
         defWhId = (whRows.first['id'] as num?)?.toInt();
       }

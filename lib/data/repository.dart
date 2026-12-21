@@ -11301,14 +11301,15 @@ class Repo {
       }
     }
     if (existing.isEmpty && table == 'warehouse_stocks') {
+      final wsId = row['workspace_id'];
       final whId = row['warehouse_id'];
       final itId = row['item_id'];
-      if (whId != null && itId != null) {
+      if (wsId != null && whId != null && itId != null) {
         existing = await txn.query(
           table,
           columns: [pkCol],
-          where: 'warehouse_id = ? AND item_id = ?',
-          whereArgs: [whId, itId],
+          where: 'workspace_id = ? AND warehouse_id = ? AND item_id = ?',
+          whereArgs: [wsId, whId, itId],
           limit: 1,
         );
       }
@@ -14120,19 +14121,9 @@ class Repo {
         // وليس إلى مخزن الجهاز المحلي المفضل لضمان اتساق الأرصدة عبر كل الأجهزة.
         final defWhId = await _resolveCanonicalMainWarehouseIdInTxn(txn);
         if (defWhId != null) {
-          final existingWs = await txn.query(
-            'warehouse_stocks',
-            columns: const ['id'],
-            where: 'warehouse_id = ? AND item_id = ?',
-            whereArgs: [defWhId, id],
-            limit: 1,
-          );
-          final bool isNewWs = existingWs.isEmpty;
-          final int actualWsRowId = isNewWs
-              ? newGlobalId()
-              : (existingWs.first['id'] as num).toInt();
+          final wsRowId = newGlobalId();
           final wsRow = <String, Object?>{
-            'id': actualWsRowId,
+            'id': wsRowId,
             'workspace_id': requireWorkspaceId,
             'warehouse_id': defWhId,
             'item_id': id,
@@ -14140,21 +14131,28 @@ class Repo {
             'min_quantity': itemToSave.minQuantity,
             'updated_at': DateTime.now().toIso8601String(),
           };
-          if (!isNewWs) {
+          final existingWs = await txn.query(
+            'warehouse_stocks',
+            columns: const ['id'],
+            where: 'workspace_id = ? AND warehouse_id = ? AND item_id = ?',
+            whereArgs: [requireWorkspaceId, defWhId, id],
+            limit: 1,
+          );
+          if (existingWs.isNotEmpty) {
             final wsUpdate = Map<String, Object?>.from(wsRow)..remove('id');
             await txn.update(
               'warehouse_stocks',
               wsUpdate,
               where: 'id = ?',
-              whereArgs: [actualWsRowId],
+              whereArgs: [existingWs.first['id']],
             );
           } else {
             await txn.insert('warehouse_stocks', wsRow);
           }
           await rec.record(
             entityType: EntityKind.warehouseStock,
-            entityId: '$actualWsRowId',
-            opType: isNewWs ? OpKind.create : OpKind.update,
+            entityId: '$wsRowId',
+            opType: OpKind.create,
             payload: wsRow,
           );
         }
@@ -15164,7 +15162,7 @@ class Repo {
     bool? allowNegativeOverride,
   }) async {
     final effectiveWhId =
-        m.warehouseId ?? await _resolveCanonicalMainWarehouseIdInTxn(txn);
+        m.warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn);
     final moveMap = m.toMap()
       ..['id'] = newGlobalId()
       ..['warehouse_id'] = effectiveWhId;
@@ -15456,42 +15454,15 @@ class Repo {
     await _ensureCan('manage_backup');
     final db = await _db;
     final changes = <Map<String, Object?>>[];
-    final wsChanges = <Map<String, Object?>>[];
     var fixed = 0;
     await db.transaction((txn) async {
       fixed = await ApplyRemoteOp.reconcileInventoryQuantities(
         txn,
         onChanged: (itemId, prevQty, newQty) =>
             changes.add({'id': itemId, 'prev': prevQty, 'new': newQty}),
-        onWarehouseStockChanged: (wsRowId, itemId, whId, prevQty, newQty) =>
-            wsChanges.add({
-          'ws_row_id': wsRowId,
-          'item_id': itemId,
-          'warehouse_id': whId,
-          'prev': prevQty,
-          'new': newQty,
-        }),
       );
-      if (pushToCloud && (changes.isNotEmpty || wsChanges.isNotEmpty)) {
+      if (pushToCloud && changes.isNotEmpty) {
         final rec = await newRecorder(txn);
-        for (final wc in wsChanges) {
-          final wsRow = await txn.query(
-            'warehouse_stocks',
-            where: 'id = ?',
-            whereArgs: [wc['ws_row_id']],
-            limit: 1,
-          );
-          if (wsRow.isEmpty) continue;
-          final payload = Map<String, Object?>.from(wsRow.first)
-            ..['id'] = wc['ws_row_id']
-            ..['quantity'] = wc['new'];
-          await rec.record(
-            entityType: EntityKind.warehouseStock,
-            entityId: '${wc['ws_row_id']}',
-            opType: OpKind.update,
-            payload: payload,
-          );
-        }
         for (final c in changes) {
           final row = await txn.query(
             'items',
@@ -16917,7 +16888,7 @@ class Repo {
 
       txId = newGlobalId();
       final purchaseWhId =
-          warehouseId ?? await _resolveCanonicalMainWarehouseIdInTxn(txn);
+          warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn);
       final purchaseShiftId = await ShiftService.ensureOpenShiftIdInTxn(
         txn,
         workspaceId: requireWorkspaceId,
@@ -16972,7 +16943,7 @@ class Repo {
         refKind: 'purchase',
         actorUserId: me?.id,
       );
-      map['cashbox_id'] = resolvedCbId;
+      if (resolvedCbId != null) map['cashbox_id'] = resolvedCbId;
 
       for (final l in resolvedLines) {
         final factor = l.normalizedUnitFactor;
@@ -17574,7 +17545,7 @@ class Repo {
 
       final returnWhId = warehouseId ??
           originalPurchaseTx?.warehouseId ??
-          await _resolveCanonicalMainWarehouseIdInTxn(txn);
+          await _resolveDefaultWarehouseIdInTxn(txn);
       final ref = await _nextSequence(txn, 'counter_tx', table: 'transactions');
       final returnShiftId = await ShiftService.ensureOpenShiftIdInTxn(
         txn,
