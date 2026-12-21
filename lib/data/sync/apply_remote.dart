@@ -4364,8 +4364,8 @@ extension ApplyRemoteOp on Repo {
     final wsRows = await txn.query(
       'warehouse_stocks',
       columns: const <String>['id', 'quantity'],
-      where: 'workspace_id = ? AND warehouse_id = ? AND item_id = ?',
-      whereArgs: [ws, warehouseId, itemId],
+      where: 'warehouse_id = ? AND item_id = ?',
+      whereArgs: [warehouseId, itemId],
       limit: 1,
     );
     final curWhQty = wsRows.isNotEmpty
@@ -4375,7 +4375,7 @@ extension ApplyRemoteOp on Repo {
     if (wsRows.isNotEmpty) {
       await txn.update(
         'warehouse_stocks',
-        {'quantity': nextWhQty, 'updated_at': now},
+        {'workspace_id': ws, 'quantity': nextWhQty, 'updated_at': now},
         where: 'id = ?',
         whereArgs: [wsRows.first['id']],
       );
@@ -5543,8 +5543,32 @@ extension ApplyRemoteOp on Repo {
     return mergedCount;
   }
 
+  /// تصحيح ذاتي سريع لصفوف warehouse_stocks التي تحمل workspace_id قديماً أو فارغاً
+  /// لا يطابق workspace_id المخزن الأب (مما يسبب خطأ UNIQUE(warehouse_id, item_id)
+  /// أو اختفاء الرصيد من حسابات SUM المفلترة بـ workspace_id).
+  static Future<int> healWarehouseStockWorkspaces(DatabaseExecutor db) async {
+    try {
+      return await db.rawUpdate(
+        '''
+        UPDATE warehouse_stocks
+        SET workspace_id = (
+          SELECT w.workspace_id FROM warehouses w WHERE w.id = warehouse_stocks.warehouse_id
+        )
+        WHERE warehouse_id IN (SELECT id FROM warehouses)
+          AND COALESCE(TRIM(workspace_id), '') != (
+            SELECT COALESCE(TRIM(w.workspace_id), '') FROM warehouses w WHERE w.id = warehouse_stocks.warehouse_id
+          )
+        ''',
+      );
+    } catch (e) {
+      debugPrint('healWarehouseStockWorkspaces error: $e');
+      return 0;
+    }
+  }
+
   static Future<int> _healCorruptedItemCatalogImpl(DatabaseExecutor db) async {
-    var fixed = await healDuplicateMainWarehouses(db);
+    var fixed = await healWarehouseStockWorkspaces(db);
+    fixed += await healDuplicateMainWarehouses(db);
     const explicitSplitToOrig = <int, int>{
       1881848145177768498: 1881329839308291072,
       1881848145177768572: 1880690538498209024,
