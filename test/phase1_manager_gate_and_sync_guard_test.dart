@@ -26,7 +26,7 @@ void main() {
   late Directory tmp;
   late Database db;
   late Repo repo;
-  final now = DateTime(2026, 12, 20, 12, 0, 0);
+  final now = DateTime.now();
 
   setUp(() async {
     tmp = await Directory.systemTemp.createTemp('phase1_guard_');
