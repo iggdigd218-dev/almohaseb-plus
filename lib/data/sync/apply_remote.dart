@@ -19,6 +19,7 @@ import '../repository.dart';
 import 'chat_hooks.dart';
 import 'conflict_resolver.dart';
 import 'error_localization_mapper.dart';
+import 'inventory_reconcile_guard.dart';
 import 'operation.dart';
 import 'subscription_guard.dart';
 import 'sync_activity.dart';
@@ -900,7 +901,9 @@ extension ApplyRemoteOp on Repo {
     } catch (_) {}
 
     var senderAuthorizedOwner = false;
-    if (SovereignAuthorityGuard.isSovereignMutation(op)) {
+    final isBulkReconcileOp =
+        table == 'items' && op.payload['__reconciled'] == true;
+    if (SovereignAuthorityGuard.isSovereignMutation(op) || isBulkReconcileOp) {
       senderAuthorizedOwner =
           await SovereignAuthorityGuard.isSenderAuthorizedOwner(
         txn,
@@ -912,8 +915,9 @@ extension ApplyRemoteOp on Repo {
           txn,
           op: op,
           reason: SyncQuarantineStore.kReasonSovereignViolation,
-          details:
-              'Blocked non-owner device ${op.deviceId} from mutating ${op.entityType.name}:${op.entityId}',
+          details: isBulkReconcileOp
+              ? 'Blocked non-owner device ${op.deviceId} from broadcasting bulk stock reconciliation on item:${op.entityId}'
+              : 'Blocked non-owner device ${op.deviceId} from mutating ${op.entityType.name}:${op.entityId}',
         );
         return false;
       }
@@ -993,20 +997,19 @@ extension ApplyRemoteOp on Repo {
               'entity_type = ? AND entity_id = ? AND COALESCE(is_pre_snapshot, 0) = 0',
           whereArgs: [op.entityType.name, op.entityId],
           orderBy: 'version DESC, timestamp DESC',
-          limit: 1);
+          limit: 25);
     } on DatabaseException catch (e) {
       if ('$e'.contains('is_pre_snapshot')) {
         latest = await txn.query('operations',
             where: 'entity_type = ? AND entity_id = ?',
             whereArgs: [op.entityType.name, op.entityId],
             orderBy: 'version DESC, timestamp DESC',
-            limit: 1);
+            limit: 25);
       } else {
         rethrow;
       }
     }
-    final localLatest =
-        latest.isEmpty ? null : SyncOperation.fromMap(latest.first);
+    final localLatest = _selectLatestOperation(latest);
 
     // ══ القاعدة الصارمة (In-Place Upsert): تطابق معرّف الصنف (ID) يعني نفس الصنف 100% ══
     // يُمنع الفصل التلقائي أو توليد أرقام أصناف جديدة كلياً؛ يُحسم التحديث في مكانه
@@ -1035,9 +1038,10 @@ extension ApplyRemoteOp on Repo {
       final isStubRow = existingName.isEmpty ||
           existingName == 'صنف' ||
           existingName.startsWith('صنف مؤقت');
+      // (__reconciled أُزيل عمداً من الاستثناء حتى لا تتجاوز رسالة مصالحة
+      // قديمة متأخرة فحص حداثة الوقت وتطمس رصيداً أحدث).
       final isControlOp = op.payload['__from_stock_move'] != null ||
           op.payload['__from_stock_move_delete'] != null ||
-          op.payload['__reconciled'] == true ||
           op.payload['__conflict_resolved'] == true;
       if (!isStubRow && !isControlOp) {
         final payloadItemMs =
@@ -1318,15 +1322,18 @@ extension ApplyRemoteOp on Repo {
 
             if (table == 'items') {
               final isResyncOrRestore = op.payload['__from_resync'] == 1 ||
-                  op.payload['__from_backup_restore'] == 1;
+                  op.payload['__from_backup_restore'] == 1 ||
+                  op.payload['__reconciled'] == true;
               if (isResyncOrRestore && existing.isNotEmpty) {
                 final localUpdMs = safeParseNullableDateTime(
                       existing.first['updated_at'],
                     )?.millisecondsSinceEpoch ??
                     0;
                 if (localUpdMs > opMs) {
-                  row.remove('buy_price');
-                  row.remove('sell_price');
+                  if (op.payload['__reconciled'] != true) {
+                    row.remove('buy_price');
+                    row.remove('sell_price');
+                  }
                   row.remove('quantity');
                 }
               }
@@ -4432,11 +4439,103 @@ extension ApplyRemoteOp on Repo {
   ///   تسوية/تعديل يدوي) يترك حركة، فغياب الحركات يعني أن الكمية لم
   ///   تتغير يداً منذ الإنشاء.
   /// - [onChanged] يُستدعى لكل صنف يُصحَّح (للرفع السحابي من الزر اليدوي).
+  /// اختيار أحدث عملية محلية فعلياً بالاعتماد على وقت الخادم (server_time)
+  /// والتسلسل المنطقي (version) بدل الاعتماد الأعمى على ساعة الجوال أو الترتيب النصي.
+  static SyncOperation? _selectLatestOperation(
+    List<Map<String, Object?>> rows,
+  ) {
+    if (rows.isEmpty) return null;
+    var best = SyncOperation.fromMap(rows.first);
+    for (var i = 1; i < rows.length; i++) {
+      final cand = SyncOperation.fromMap(rows[i]);
+      final cSrv = cand.serverTimeMs;
+      final bSrv = best.serverTimeMs;
+      bool candWins;
+      if (cSrv > 0 && bSrv > 0) {
+        if (cSrv != bSrv) {
+          candWins = cSrv > bSrv;
+        } else if (cand.version != best.version) {
+          candWins = cand.version > best.version;
+        } else {
+          candWins = cand.deviceId.compareTo(best.deviceId) <= 0;
+        }
+      } else if (cand.deviceId.isNotEmpty &&
+          cand.deviceId == best.deviceId &&
+          cand.version != best.version) {
+        candWins = cand.version > best.version;
+      } else {
+        final cMs = cSrv > 0
+            ? cSrv
+            : (DateTime.tryParse(cand.timestamp)?.millisecondsSinceEpoch ??
+                DateTime.tryParse(cand.deviceTime)?.millisecondsSinceEpoch ??
+                0);
+        final bMs = bSrv > 0
+            ? bSrv
+            : (DateTime.tryParse(best.timestamp)?.millisecondsSinceEpoch ??
+                DateTime.tryParse(best.deviceTime)?.millisecondsSinceEpoch ??
+                0);
+        if (cMs != bMs) {
+          candWins = cMs > bMs;
+        } else {
+          candWins = cand.version > best.version;
+        }
+      }
+      if (candWins) best = cand;
+    }
+    return best;
+  }
+
+  /// (المرحلة 1 — معاينة فقط بلا أي كتابة) إرجاع جدول الفروقات المقترحة لأرصدة
+  /// المخزون (`الاسم | الحالي | المقترح | الفرق | السبب`) دون أي تعديل على SQLite.
+  static Future<List<InventoryReconcilePreviewItem>>
+      previewInventoryReconciliation(DatabaseExecutor db) {
+    return _computeInventoryReconciliation(db, applyWrites: false);
+  }
+
+  /// إعادة مطابقة أرصدة المخزون من السجل التاريخي:
+  /// - عند [automatic] = true و[managerApproved] = false، يُفعَّل قاطع الدائرة
+  ///   (StockCircuitBreaker) تلقائياً ويُمنع أي تعديل جماعي أو تحويل من موجب إلى
+  ///   صفر/سالب بدون موافقة صريحة من المدير.
+  /// - [onChanged] يُستدعى لكل صنف يُصحَّح (للرفع السحابي من الزر اليدوي للمالك).
   static Future<int> reconcileInventoryQuantities(
     DatabaseExecutor db, {
     void Function(int itemId, double prevQty, double newQty)? onChanged,
+    bool automatic = false,
+    bool managerApproved = false,
+    int maxAutoItems = StockCircuitBreaker.defaultMaxAutoItems,
   }) async {
-    var fixed = 0;
+    if (automatic && !managerApproved) {
+      final preview = await _computeInventoryReconciliation(
+        db,
+        applyWrites: false,
+      );
+      if (preview.isEmpty) return 0;
+      final verdict = StockCircuitBreaker.evaluate(
+        preview,
+        managerApproved: false,
+        maxAutoItems: maxAutoItems,
+      );
+      if (!verdict.allowed) {
+        debugPrint(verdict.blockReason ??
+            'StockCircuitBreaker blocked automatic inventory reconciliation');
+        return 0;
+      }
+    }
+    final changes = await _computeInventoryReconciliation(
+      db,
+      applyWrites: true,
+      onChanged: onChanged,
+    );
+    return changes.length;
+  }
+
+  static Future<List<InventoryReconcilePreviewItem>>
+      _computeInventoryReconciliation(
+    DatabaseExecutor db, {
+    required bool applyWrites,
+    void Function(int itemId, double prevQty, double newQty)? onChanged,
+  }) async {
+    final results = <InventoryReconcilePreviewItem>[];
     try {
       int parseSyncMs(Object? v) {
         if (v is int && v > 0) return v;
@@ -4476,16 +4575,18 @@ extension ApplyRemoteOp on Repo {
 
       final itemRows = await db.query(
         'items',
-        columns: ['id', 'workspace_id', 'quantity', 'updated_at'],
+        columns: ['id', 'name', 'unit', 'workspace_id', 'quantity', 'updated_at'],
         where:
             "(is_deleted = 0 OR is_deleted IS NULL) AND (deleted_at IS NULL OR deleted_at = '')",
       );
-      if (itemRows.isEmpty) return 0;
+      if (itemRows.isEmpty) return results;
 
       final now = DateTime.now().toIso8601String();
       for (final itemRow in itemRows) {
         final itemId = itemRow['id'] as int?;
         if (itemId == null) continue;
+        final itemName = '${itemRow['name'] ?? 'صنف #$itemId'}'.trim();
+        final itemUnit = '${itemRow['unit'] ?? ''}'.trim();
         final currentQty = (itemRow['quantity'] as num?)?.toDouble() ?? 0.0;
         final itemWs = '${itemRow['workspace_id'] ?? 'default'}'.trim();
         final barrierMs = barrierByWs[itemWs] ??
@@ -4571,6 +4672,7 @@ extension ApplyRemoteOp on Repo {
               orderBy: 'date ASC, created_at ASC, id ASC',
             );
             var whSum = 0.0;
+            var whAdjusted = false;
             for (final wr in whStockRows) {
               final whRowId = wr['id'];
               final whId = (wr['warehouse_id'] as num?)?.toInt();
@@ -4602,25 +4704,39 @@ extension ApplyRemoteOp on Repo {
                 }
                 if (whHasAdjust && (curWhQty - whRunning).abs() > 0.0001) {
                   nextWhQty = whRunning;
-                  await db.update(
-                    'warehouse_stocks',
-                    {'quantity': nextWhQty, 'updated_at': now},
-                    where: 'id = ?',
-                    whereArgs: [whRowId],
-                  );
+                  whAdjusted = true;
+                  if (applyWrites) {
+                    await db.update(
+                      'warehouse_stocks',
+                      {'quantity': nextWhQty, 'updated_at': now},
+                      where: 'id = ?',
+                      whereArgs: [whRowId],
+                    );
+                  }
                 }
               }
               whSum += nextWhQty;
             }
             if ((currentQty - whSum).abs() > 0.0001) {
-              await db.update(
-                'items',
-                {'quantity': whSum, 'updated_at': now},
-                where: 'id = ?',
-                whereArgs: [itemId],
-              );
-              onChanged?.call(itemId, currentQty, whSum);
-              fixed++;
+              if (applyWrites) {
+                await db.update(
+                  'items',
+                  {'quantity': whSum, 'updated_at': now},
+                  where: 'id = ?',
+                  whereArgs: [itemId],
+                );
+                onChanged?.call(itemId, currentQty, whSum);
+              }
+              results.add(InventoryReconcilePreviewItem(
+                itemId: itemId,
+                itemName: itemName.isEmpty ? 'صنف #$itemId' : itemName,
+                unit: itemUnit,
+                currentQty: currentQty,
+                proposedQty: whSum,
+                reason: whAdjusted
+                    ? 'مطابقة حركات الجرد مع مجموع المخازن'
+                    : 'مجموع أرصدة المخازن المتعددة',
+              ));
             }
             handledMultiWh = true;
           }
@@ -4628,8 +4744,6 @@ extension ApplyRemoteOp on Repo {
         if (handledMultiWh) continue;
 
         // 2. حركات المخزون الفعلية: طيّ زمني + مجموعا البيع والإرجاع للتغطية
-        // إذا كان الجهاز يعمل انطلاقاً من لقطة ذرية (barrierMs > 0) ولم يُنشأ الصنف بعدها،
-        // تُستبعد الحركات السابقة للحاجز لأن رصيد اللقطة يشملها أصلاً.
         final moves = await db.query(
           'stock_moves',
           columns: ['kind', 'quantity', 'date', 'created_at'],
@@ -4658,7 +4772,6 @@ extension ApplyRemoteOp on Repo {
           if (k == 'adjust') {
             running = mq;
             hasAdjust = true;
-            // الجرد المطلق (adjust) يطوي كل ما سبقه؛ نحتسب فقط المبيعات والمرتجعات اللاحقة له
             moveSalesSum = 0.0;
             moveReturnsSum = 0.0;
             if (moveMs > lastAdjustMs) {
@@ -4675,8 +4788,7 @@ extension ApplyRemoteOp on Repo {
           }
         }
 
-        // 3. صافي المبيعات والمرتجعات من سطور الفواتير (غير المحذوفة
-        //    وغير الملغاة) — مصدر الحقيقة للبيانات القديمة الخالية من الحركات
+        // 3. صافي المبيعات والمرتجعات من سطور الفواتير (غير المحذوفة وغير الملغاة)
         double txSold = 0.0;
         double txReturned = 0.0;
         try {
@@ -4702,7 +4814,6 @@ extension ApplyRemoteOp on Repo {
             if (docKind == 'purchase' ||
                 docKind == 'purchase_return' ||
                 accKind == 'supplier') {
-              // فواتير المشتريات ومرتجع المشتريات للموردين تُعالج عبر stock_moves ولا تُحتسب كمبيعات للعملاء
               continue;
             }
             final rawQty = (tl['qty'] as num?)?.toDouble() ?? 0.0;
@@ -4714,7 +4825,6 @@ extension ApplyRemoteOp on Repo {
               final txDt = safeParseNullableDateTime(tl['tx_created_at']) ??
                   safeParseNullableDateTime(tl['tx_date']);
               if (txDt != null && txDt.millisecondsSinceEpoch <= lastAdjustMs) {
-                // فاتورة سابقة للجرد المطلق الأخير — مشمولة مسبقاً في رصيد الجرد
                 continue;
               }
             }
@@ -4735,27 +4845,31 @@ extension ApplyRemoteOp on Repo {
           }
         } catch (_) {}
 
-        // مبيعات/مرتجعات لم تغطها حركات (سجل قديم) — تُخصم/تُضاف مرة واحدة
         final missingSold =
             (txSold - moveSalesSum) > 0 ? (txSold - moveSalesSum) : 0.0;
         final missingReturned =
             (txReturned - moveReturnsSum) > 0 ? (txReturned - moveReturnsSum) : 0.0;
 
         double? reconciledQty;
+        var reason = '';
         if (moves.isNotEmpty) {
           if (initialCreateQty != null || hasAdjust) {
             final target = running - missingSold + missingReturned;
             if ((currentQty - target).abs() > 0.0001) {
               reconciledQty = target;
+              reason = (missingSold > 0.0001 || missingReturned > 0.0001)
+                  ? 'طيّ حركات المخزون مع فواتير غير مغطاة'
+                  : (hasAdjust
+                      ? 'طيّ حركات المخزون من آخر جرد مطلق'
+                      : 'الافتتاحية + حركات المخزون');
             }
           }
         } else if (initialCreateQty != null &&
             (txSold + txReturned) > 0.0001) {
-          // لا حركات إطلاقاً رغم وجود فواتير: صيغة المالك الحرفية —
-          // الافتتاحية − المبيعات + المرتجعات (تشغيلها متكرر آمن).
           final target = initialCreateQty - txSold + txReturned;
           if ((currentQty - target).abs() > 0.0001) {
             reconciledQty = target;
+            reason = 'الافتتاحية − المبيعات + المرتجعات';
           }
         } else if (barrierMs == 0 &&
             initialCreateQty == null &&
@@ -4763,22 +4877,32 @@ extension ApplyRemoteOp on Repo {
             (txSold + txReturned) <= 0.0001 &&
             (currentQty - latestExplicitQty).abs() > 0.0001) {
           reconciledQty = latestExplicitQty;
+          reason = 'آخر كمية صريحة في سجل العمليات';
         }
 
         if (reconciledQty != null &&
             (currentQty - reconciledQty).abs() > 0.0001) {
-          await db.update(
-            'items',
-            {'quantity': reconciledQty, 'updated_at': now},
-            where: 'id = ?',
-            whereArgs: [itemId],
-          );
-          onChanged?.call(itemId, currentQty, reconciledQty);
-          fixed++;
+          if (applyWrites) {
+            await db.update(
+              'items',
+              {'quantity': reconciledQty, 'updated_at': now},
+              where: 'id = ?',
+              whereArgs: [itemId],
+            );
+            onChanged?.call(itemId, currentQty, reconciledQty);
+          }
+          results.add(InventoryReconcilePreviewItem(
+            itemId: itemId,
+            itemName: itemName.isEmpty ? 'صنف #$itemId' : itemName,
+            unit: itemUnit,
+            currentQty: currentQty,
+            proposedQty: reconciledQty,
+            reason: reason,
+          ));
         }
       }
     } catch (_) {}
-    return fixed;
+    return results;
   }
 
   /// (PR-3+) تشغيل الشفاء الذاتي للأصناف العالقة بدون قسم برمجياً أو في الاختبارات
@@ -5231,9 +5355,13 @@ extension ApplyRemoteOp on Repo {
       }
     }
 
-    // 6) إعادة مصالحة كميات المخزون بعد استرداد الحركات للأصناف الأصلية
+    // 6) إيقاف أي تعديل تلقائي صامت لأرصدة المخزون بدون موافقة المدير (قاطع الدائرة)
     if (fixed > 0 || !alreadyHealedV2) {
-      await reconcileInventoryQuantities(db);
+      await reconcileInventoryQuantities(
+        db,
+        automatic: true,
+        maxAutoItems: 0,
+      );
     }
     return fixed;
   }

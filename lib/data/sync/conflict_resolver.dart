@@ -80,6 +80,13 @@ class ConflictResolver {
     }
 
     // مسار عدم اكتمال server_time في أحد الطرفين:
+    // حماية صارمة: لا يُسمح لرسالة مصالحة جماعية (__reconciled) بلا وقت خادم
+    // موثق أو بساعة جوال فقط أن تطمس رصيداً محلياً موثقاً بوقت خادم (server_time).
+    if (locServerMs > 0 &&
+        inServerMs == 0 &&
+        incoming.payload['__reconciled'] == true) {
+      return false;
+    }
     // نقارن الطابع الزمني أولاً حتى لا يتفوق version مستقل لجهاز قديم على تعديل أحدث،
     // وعند التساوي التام في نفس الملي ثانية نعتمد الحذف أولاً ثم version كفاصل تعادل.
     if (tIn != tLocal) {

@@ -1152,7 +1152,11 @@ class CatalogSyncGuard {
 
     if (isCompactedGap && healed > 0) {
       try {
-        await ApplyRemoteOp.reconcileInventoryQuantities(db);
+        await ApplyRemoteOp.reconcileInventoryQuantities(
+          db,
+          automatic: true,
+          maxAutoItems: 0,
+        );
       } catch (e) {
         debugPrint('CatalogSyncGuard reconcileInventoryQuantities error: $e');
       }
