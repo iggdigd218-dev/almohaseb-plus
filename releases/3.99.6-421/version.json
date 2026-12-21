@@ -1,0 +1,37 @@
+{
+  "version": "3.99.6+421",
+  "minSupported": "3.13.0",
+  "sha256": "c7f31b50e918fa87ff7bec1864770e51cd4bd70f50b0b24ac280c0dbd2335165",
+  "sha256Variants": {
+    "arm64": "c7f31b50e918fa87ff7bec1864770e51cd4bd70f50b0b24ac280c0dbd2335165",
+    "armv7": "d8f3812a8908270167eb526998baad9300cdbfcae6c334173a1d5a903bff4645"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.6-421/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.6-421/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.6-421/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.6-421/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-21T10:39:00Z",
+  "notes": "• إصلاح رفض حفظ فواتير المشتريات الناتج عن قيد UNIQUE(warehouse_id, item_id) في warehouse_stocks عند اختلاف workspace_id مع تصحيح ذاتي آمن.\n• تصحيح مطابقة معرّفات عمليات warehouse_stocks عند التحديث ومنع تسرب cashbox_id في حمولة مزامنة المشتريات الآجلة وتوضيح رسائل أخطاء القيود.\n• تحسين واجهة المخازن بإخفاء شارة الجهاز الزائدة عند وجود مخزن واحد وترتيب الشارات أسفل الاسم لمنع قص «المخزن الرئيسي»."
+}
