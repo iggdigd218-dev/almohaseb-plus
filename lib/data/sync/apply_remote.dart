@@ -2668,7 +2668,7 @@ extension ApplyRemoteOp on Repo {
         final rawWhId = '${op.payload['value'] ?? ''}'.trim();
         final canonWhId = int.tryParse(rawWhId);
         if (canonWhId != null && canonWhId > 0) {
-          final isAuth = await SyncQuarantineStore.isSenderAuthorizedOwner(
+          final isAuth = await SovereignAuthorityGuard.isSenderAuthorizedOwner(
             txn,
             op,
           );
