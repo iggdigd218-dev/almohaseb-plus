@@ -15162,7 +15162,7 @@ class Repo {
     bool? allowNegativeOverride,
   }) async {
     final effectiveWhId =
-        m.warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn);
+        m.warehouseId ?? await _resolveCanonicalMainWarehouseIdInTxn(txn);
     final moveMap = m.toMap()
       ..['id'] = newGlobalId()
       ..['warehouse_id'] = effectiveWhId;
@@ -15454,15 +15454,42 @@ class Repo {
     await _ensureCan('manage_backup');
     final db = await _db;
     final changes = <Map<String, Object?>>[];
+    final wsChanges = <Map<String, Object?>>[];
     var fixed = 0;
     await db.transaction((txn) async {
       fixed = await ApplyRemoteOp.reconcileInventoryQuantities(
         txn,
         onChanged: (itemId, prevQty, newQty) =>
             changes.add({'id': itemId, 'prev': prevQty, 'new': newQty}),
+        onWarehouseStockChanged: (wsRowId, itemId, whId, prevQty, newQty) =>
+            wsChanges.add({
+          'ws_row_id': wsRowId,
+          'item_id': itemId,
+          'warehouse_id': whId,
+          'prev': prevQty,
+          'new': newQty,
+        }),
       );
-      if (pushToCloud && changes.isNotEmpty) {
+      if (pushToCloud && (changes.isNotEmpty || wsChanges.isNotEmpty)) {
         final rec = await newRecorder(txn);
+        for (final wc in wsChanges) {
+          final wsRow = await txn.query(
+            'warehouse_stocks',
+            where: 'id = ?',
+            whereArgs: [wc['ws_row_id']],
+            limit: 1,
+          );
+          if (wsRow.isEmpty) continue;
+          final payload = Map<String, Object?>.from(wsRow.first)
+            ..['id'] = wc['ws_row_id']
+            ..['quantity'] = wc['new'];
+          await rec.record(
+            entityType: EntityKind.warehouseStock,
+            entityId: '${wc['ws_row_id']}',
+            opType: OpKind.update,
+            payload: payload,
+          );
+        }
         for (final c in changes) {
           final row = await txn.query(
             'items',
@@ -16888,7 +16915,7 @@ class Repo {
 
       txId = newGlobalId();
       final purchaseWhId =
-          warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn);
+          warehouseId ?? await _resolveCanonicalMainWarehouseIdInTxn(txn);
       final purchaseShiftId = await ShiftService.ensureOpenShiftIdInTxn(
         txn,
         workspaceId: requireWorkspaceId,
@@ -17545,7 +17572,7 @@ class Repo {
 
       final returnWhId = warehouseId ??
           originalPurchaseTx?.warehouseId ??
-          await _resolveDefaultWarehouseIdInTxn(txn);
+          await _resolveCanonicalMainWarehouseIdInTxn(txn);
       final ref = await _nextSequence(txn, 'counter_tx', table: 'transactions');
       final returnShiftId = await ShiftService.ensureOpenShiftIdInTxn(
         txn,

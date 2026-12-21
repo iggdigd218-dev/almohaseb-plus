@@ -1157,21 +1157,51 @@ extension RepoErpExtension on Repo {
     );
     if (rows.isNotEmpty) return (rows.first['id'] as num?)?.toInt();
 
-    // 3. إنشاء المخزن الرئيسي تلقائياً إذا غاب لأي سبب (Auto-Heal)
+    // 3. إنشاء المخزن الرئيسي بمعرّف حتمي موحّد للمنشأة إذا غاب لأي سبب (Auto-Heal)
     final nowIso = DateTime.now().toIso8601String();
-    final whId = newGlobalId();
-    await txn.insert('warehouses', {
-      'id': whId,
+    final canonWhId =
+        AppDatabase.canonicalMainWarehouseIdForWorkspace(requireWorkspaceId);
+    final whMap = <String, Object?>{
+      'id': canonWhId,
       'workspace_id': requireWorkspaceId,
       'name': 'المخزن الرئيسي',
-      'code': 'WH-01',
+      'code': 'MAIN',
       'is_default': 1,
       'active': 1,
       'deleted_at': '',
       'created_at': nowIso,
       'updated_at': nowIso,
-    });
-    return whId;
+    };
+    final inserted = await txn.insert(
+      'warehouses',
+      whMap,
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+    if (inserted > 0 && txn is Transaction) {
+      try {
+        final rec = await newRecorder(txn);
+        await rec.record(
+          entityType: EntityKind.warehouse,
+          entityId: '$canonWhId',
+          opType: OpKind.create,
+          payload: whMap,
+        );
+      } catch (_) {}
+      return canonWhId;
+    }
+    final checkRows = await txn.query(
+      'warehouses',
+      columns: ['id'],
+      where:
+          "workspace_id = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
+      whereArgs: [requireWorkspaceId],
+      orderBy: 'is_default DESC, id ASC',
+      limit: 1,
+    );
+    if (checkRows.isNotEmpty) {
+      return (checkRows.first['id'] as num?)?.toInt();
+    }
+    return canonWhId;
   }
 
   /// [H4] يُرجع المخزن الرئيسي للمنشأة (is_default = 1) بشكل موحّد عبر كل الأجهزة
@@ -1273,7 +1303,7 @@ extension RepoErpExtension on Repo {
           } else {
             await txn.insert('warehouse_stocks', seedRow);
           }
-          if (emitStockSync && mainWhId != warehouseId) {
+          if (emitStockSync && mainWhId != warehouseId && curTotal != 0) {
             await rec.record(
               entityType: EntityKind.warehouseStock,
               entityId: '$seedId',
@@ -1387,6 +1417,180 @@ extension RepoErpExtension on Repo {
     await setSetting('warehouse.defaultId', '$warehouseId');
   }
 
+  /// يتحقق سريعاً مما إذا كانت المنشأة تحتوي على مخازن رئيسية مكررة («المخزن الرئيسي» / MAIN / WH-01).
+  Future<bool> hasDuplicateMainWarehouses() async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+      '''
+      SELECT COUNT(*) AS cnt
+      FROM warehouses
+      WHERE workspace_id = ?
+        AND COALESCE(TRIM(deleted_at), '') = ''
+        AND TRIM(name) = 'المخزن الرئيسي'
+        AND UPPER(TRIM(COALESCE(code, ''))) IN ('MAIN', 'WH-01', '')
+      ''',
+      [requireWorkspaceId],
+    );
+    return ((rows.firstOrNull?['cnt'] as num?)?.toInt() ?? 0) > 1;
+  }
+
+  /// دمج آمن للمخازن الرئيسية المكررة في المنشأة الحالية مع بث عمليات الحذف/التحديث للسحابة.
+  Future<int> autoHealDuplicateMainWarehouses() async {
+    final db = await _db;
+    final merged = <({int dupId, int canonId})>[];
+    final changedItems = <({int itemId, double newQty})>[];
+    final changedWs = <({int wsRowId, int itemId, int whId, double newQty})>[];
+    var count = 0;
+    await db.transaction((txn) async {
+      count = await ApplyRemoteOp.healDuplicateMainWarehouses(
+        txn,
+        workspaceId: requireWorkspaceId,
+        onMerged: (dupId, canonId) =>
+            merged.add((dupId: dupId, canonId: canonId)),
+        onItemChanged: (itemId, prevQty, newQty) =>
+            changedItems.add((itemId: itemId, newQty: newQty)),
+        onWarehouseStockChanged: (wsRowId, itemId, whId, prevQty, newQty) =>
+            changedWs.add((
+          wsRowId: wsRowId,
+          itemId: itemId,
+          whId: whId,
+          newQty: newQty,
+        )),
+      );
+      if (merged.isNotEmpty || changedItems.isNotEmpty || changedWs.isNotEmpty) {
+        final rec = await newRecorder(txn);
+        final nowIso = DateTime.now().toIso8601String();
+        for (final m in merged) {
+          await rec.record(
+            entityType: EntityKind.warehouse,
+            entityId: '${m.dupId}',
+            opType: OpKind.delete_,
+            payload: {
+              'id': m.dupId,
+              'workspace_id': requireWorkspaceId,
+              'active': 0,
+              'is_default': 0,
+              'deleted_at': nowIso,
+              'updated_at': nowIso,
+              '__merged_into_warehouse_id': m.canonId,
+            },
+          );
+        }
+        for (final w in changedWs) {
+          final row = await txn.query(
+            'warehouse_stocks',
+            where: 'id = ?',
+            whereArgs: [w.wsRowId],
+            limit: 1,
+          );
+          if (row.isEmpty) continue;
+          final payload = Map<String, Object?>.from(row.first)
+            ..['id'] = w.wsRowId
+            ..['quantity'] = w.newQty;
+          await rec.record(
+            entityType: EntityKind.warehouseStock,
+            entityId: '${w.wsRowId}',
+            opType: OpKind.update,
+            payload: payload,
+          );
+        }
+        for (final c in changedItems) {
+          final row = await txn.query(
+            'items',
+            where: 'id = ?',
+            whereArgs: [c.itemId],
+            limit: 1,
+          );
+          if (row.isEmpty) continue;
+          final payload = Map<String, Object?>.from(row.first)
+            ..['id'] = c.itemId
+            ..['quantity'] = c.newQty
+            ..['__qty_changed'] = 1
+            ..['__reconciled'] = true;
+          await rec.record(
+            entityType: EntityKind.item,
+            entityId: '${c.itemId}',
+            opType: OpKind.update,
+            payload: payload,
+          );
+        }
+      }
+    });
+    return count;
+  }
+
+  /// توحيد المخزن الافتراضي الرئيسي على مستوى المنشأة والأعضاء (للمالك/المدير فقط).
+  Future<void> setCanonicalWorkspaceWarehouse(int warehouseId) async {
+    _ensureNotVisitMode();
+    await _ensureCan('manage_backup');
+    final owner = await isWorkspaceOwner();
+    if (!owner) {
+      throw StateError('توحيد المخزن الرئيسي للمنشأة متاح للمالك أو المدير فقط.');
+    }
+    final db = await _db;
+    final nowIso = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      final targetRows = await txn.query(
+        'warehouses',
+        where:
+            "id = ? AND workspace_id = ? AND COALESCE(TRIM(deleted_at), '') = '' AND COALESCE(active, 1) = 1",
+        whereArgs: [warehouseId, requireWorkspaceId],
+        limit: 1,
+      );
+      if (targetRows.isEmpty) {
+        throw StateError('المخزن المحدد غير موجود أو غير نشط.');
+      }
+      final rec = await newRecorder(txn);
+      final targetPayload = Map<String, Object?>.from(targetRows.first)
+        ..['is_default'] = 1
+        ..['updated_at'] = nowIso;
+      await txn.update(
+        'warehouses',
+        {'is_default': 1, 'updated_at': nowIso},
+        where: 'id = ? AND workspace_id = ?',
+        whereArgs: [warehouseId, requireWorkspaceId],
+      );
+      await rec.record(
+        entityType: EntityKind.warehouse,
+        entityId: '$warehouseId',
+        opType: OpKind.update,
+        payload: targetPayload,
+      );
+      final others = await txn.query(
+        'warehouses',
+        where: 'workspace_id = ? AND id != ? AND COALESCE(is_default, 0) != 0',
+        whereArgs: [requireWorkspaceId, warehouseId],
+      );
+      for (final other in others) {
+        final otherId = (other['id'] as num?)?.toInt();
+        if (otherId == null) continue;
+        final otherPayload = Map<String, Object?>.from(other)
+          ..['is_default'] = 0
+          ..['updated_at'] = nowIso;
+        await txn.update(
+          'warehouses',
+          {'is_default': 0, 'updated_at': nowIso},
+          where: 'id = ? AND workspace_id = ?',
+          whereArgs: [otherId, requireWorkspaceId],
+        );
+        await rec.record(
+          entityType: EntityKind.warehouse,
+          entityId: '$otherId',
+          opType: OpKind.update,
+          payload: otherPayload,
+        );
+      }
+      await logActivityTx(
+        txn,
+        'توحيد المخزن الرئيسي للمنشأة: ${targetRows.first['name'] ?? warehouseId}',
+        'warehouse',
+        '$warehouseId',
+      );
+    });
+    await setSyncedSetting('warehouse.canonicalDefaultId', '$warehouseId');
+    await setSetting('warehouse.defaultId', '$warehouseId');
+  }
+
   Future<int> saveWarehouse(Warehouse w) async {
     _ensureNotVisitMode();
     if (w.name.trim().isEmpty) {
@@ -1431,12 +1635,30 @@ extension RepoErpExtension on Repo {
         );
       }
       if (w.isDefault) {
-        await txn.update(
+        final others = await txn.query(
           'warehouses',
-          {'is_default': 0, 'updated_at': nowIso},
-          where: 'workspace_id = ? AND id != ?',
+          where: 'workspace_id = ? AND id != ? AND COALESCE(is_default, 0) != 0',
           whereArgs: [requireWorkspaceId, id],
         );
+        for (final other in others) {
+          final otherId = (other['id'] as num?)?.toInt();
+          if (otherId == null) continue;
+          final otherPayload = Map<String, Object?>.from(other)
+            ..['is_default'] = 0
+            ..['updated_at'] = nowIso;
+          await txn.update(
+            'warehouses',
+            {'is_default': 0, 'updated_at': nowIso},
+            where: 'id = ? AND workspace_id = ?',
+            whereArgs: [otherId, requireWorkspaceId],
+          );
+          await rec.record(
+            entityType: EntityKind.warehouse,
+            entityId: '$otherId',
+            opType: OpKind.update,
+            payload: otherPayload,
+          );
+        }
       }
       await logActivityTx(
         txn,

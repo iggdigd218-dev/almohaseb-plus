@@ -6,6 +6,7 @@ import '../core/format.dart';
 import '../core/models.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
+import '../data/backup_engine.dart';
 import '../data/providers.dart';
 import '../data/repository.dart' show RepoErpExtension;
 import 'desktop_widgets.dart';
@@ -21,6 +22,7 @@ class WarehousesScreen extends ConsumerStatefulWidget {
 
 class _WarehousesScreenState extends ConsumerState<WarehousesScreen>
     with SingleTickerProviderStateMixin {
+  static final Set<String> _healedWorkspaces = <String>{};
   late TabController _tabs;
   int _desktopTab = 0;
 
@@ -28,6 +30,32 @@ class _WarehousesScreenState extends ConsumerState<WarehousesScreen>
   void initState() {
     super.initState();
     _tabs = TabController(length: 2, vsync: this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _autoHealDuplicateMainWarehousesOnce();
+    });
+  }
+
+  Future<void> _autoHealDuplicateMainWarehousesOnce() async {
+    if (!mounted) return;
+    final repo = ref.read(repoProvider);
+    final ws = repo.requireWorkspaceId;
+    if (_healedWorkspaces.contains(ws)) return;
+    _healedWorkspaces.add(ws);
+    try {
+      final hasDup = await repo.hasDuplicateMainWarehouses();
+      if (!hasDup) return;
+      try {
+        await BackupEngine.createSafetySnapshotBeforeRestore(repo);
+      } catch (_) {}
+      final merged = await repo.autoHealDuplicateMainWarehouses();
+      if (merged > 0 && mounted) {
+        bump(ref);
+        showSnack(
+          context,
+          'تم دمج $merged مخزن رئيسي مكرر بأمان ومصالحة الأرصدة.',
+        );
+      }
+    } catch (_) {}
   }
 
   @override
@@ -129,6 +157,7 @@ class _WarehousesTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final whAsync = ref.watch(warehousesProvider);
     final defId = ref.watch(defaultWarehouseIdProvider).valueOrNull;
+    final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? false;
     final stocksAsync = ref.watch(warehouseStocksProvider(null));
     final items = ref.watch(itemsProvider).valueOrNull ?? const <Item>[];
     final isDesktop = isDesktopLayout(context);
@@ -293,7 +322,7 @@ class _WarehousesTab extends ConsumerWidget {
                                             ),
                                           if (w.id == defId)
                                             DesktopStatusBadge(
-                                              label: 'افتراضي',
+                                              label: 'افتراضي لهذا الجهاز فقط',
                                               color:
                                                   AppColors.greenOf(context),
                                             ),
@@ -348,7 +377,7 @@ class _WarehousesTab extends ConsumerWidget {
                                     ),
                                     if (w.id != null && w.id != defId)
                                       IconButton(
-                                        tooltip: 'تعيين افتراضي للجهاز',
+                                        tooltip: 'تعيين افتراضي لهذا الجهاز فقط',
                                         visualDensity: VisualDensity.compact,
                                         icon: Icon(
                                           Icons.check_circle_outline,
@@ -362,7 +391,35 @@ class _WarehousesTab extends ConsumerWidget {
                                           bump(ref);
                                           if (context.mounted) {
                                             showSnack(context,
-                                                'تم تعيين ${w.name} افتراضياً');
+                                                'تم تعيين ${w.name} افتراضياً لهذا الجهاز فقط (لا يؤثر على الأجهزة الأخرى)');
+                                          }
+                                        },
+                                      ),
+                                    if (isOwner && w.id != null && !w.isDefault)
+                                      IconButton(
+                                        tooltip: 'توحيد للمنشأة والأعضاء',
+                                        visualDensity: VisualDensity.compact,
+                                        icon: Icon(
+                                          Icons.sync_lock_rounded,
+                                          size: 17,
+                                          color: AppColors.primaryOf(context),
+                                        ),
+                                        onPressed: () async {
+                                          try {
+                                            await ref
+                                                .read(repoProvider)
+                                                .setCanonicalWorkspaceWarehouse(
+                                                    w.id!);
+                                            bump(ref);
+                                            if (context.mounted) {
+                                              showSnack(context,
+                                                  'تم توحيد ${w.name} كمخزن رئيسي لجميع أجهزة المنشأة');
+                                            }
+                                          } catch (e) {
+                                            if (context.mounted) {
+                                              showSnack(context, '$e',
+                                                  error: true);
+                                            }
                                           }
                                         },
                                       ),
@@ -500,7 +557,7 @@ class _WarehousesTab extends ConsumerWidget {
                                         if (w.id == defId) ...[
                                           const SizedBox(width: 6),
                                           Pill(
-                                            'افتراضي للجهاز',
+                                            'افتراضي لهذا الجهاز فقط',
                                             color: AppColors.greenOf(context),
                                           ),
                                         ],
@@ -558,15 +615,38 @@ class _WarehousesTab extends ConsumerWidget {
                                   avatar: const Icon(
                                       Icons.check_circle_outline,
                                       size: 16),
-                                  label: const Text('تعيين افتراضي للجهاز'),
+                                  label: const Text('تعيين افتراضي لهذا الجهاز فقط'),
                                   onPressed: () async {
                                     await ref
                                         .read(repoProvider)
                                         .setDefaultWarehouseId(w.id!);
                                     bump(ref);
                                     if (context.mounted) {
-                                      showSnack(
-                                          context, 'تم تعيين ${w.name} افتراضياً');
+                                      showSnack(context,
+                                          'تم تعيين ${w.name} افتراضياً لهذا الجهاز فقط (لا يؤثر على الأجهزة الأخرى)');
+                                    }
+                                  },
+                                ),
+                              if (isOwner && w.id != null && !w.isDefault)
+                                ActionChip(
+                                  avatar: const Icon(
+                                      Icons.sync_lock_rounded,
+                                      size: 16),
+                                  label: const Text('توحيد للمنشأة والأعضاء'),
+                                  onPressed: () async {
+                                    try {
+                                      await ref
+                                          .read(repoProvider)
+                                          .setCanonicalWorkspaceWarehouse(w.id!);
+                                      bump(ref);
+                                      if (context.mounted) {
+                                        showSnack(context,
+                                            'تم توحيد ${w.name} كمخزن رئيسي لجميع أجهزة المنشأة');
+                                      }
+                                    } catch (e) {
+                                      if (context.mounted) {
+                                        showSnack(context, '$e', error: true);
+                                      }
                                     }
                                   },
                                 ),
