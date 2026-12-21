@@ -32,6 +32,41 @@ class AppDatabase {
   /// مفتاح التخزين الدائم للمنشأة النشطة في SharedPreferences
   static const String kPrefActiveWorkspaceId = 'nexora_active_workspace_id';
 
+  /// معرّف حتمي موحّد للمخزن الرئيسي لكل منشأة (FNV-1a 52-bit آمن لـ JSON/JS/SQLite).
+  /// يضمن عدم اختلاف معرف المخزن الرئيسي بين أجهزة المالك والأعضاء مهما كان ترتيب الإنشاء.
+  static int canonicalMainWarehouseIdForWorkspace(String workspaceId) {
+    final ws = workspaceId.trim().isEmpty
+        ? defaultWorkspaceIdConst
+        : workspaceId.trim();
+    var h1 = 0x811c9dc5;
+    var h2 = 0x050c5d1f;
+    for (final unit in ws.codeUnits) {
+      h1 = ((h1 ^ unit) * 0x01000193) & 0x7fffffff;
+      h2 = ((h2 ^ (unit + 31)) * 0x01000193) & 0x001fffff;
+    }
+    // حصر النتيجة ضمن 52 بت موجبة >= 1,000,000 لتفادي أي تصادم مع AUTOINCREMENT أو JS safe int.
+    final masked = ((h2 << 31) | h1) & 0x000fffffffffffff;
+    return masked < 1000000 ? masked + 1000000 : masked;
+  }
+
+  /// يتحقق داخل قاعدة البيانات هل يعمل الجهاز حالياً كعضو (`workspaceMode == 'member'`).
+  /// يُستخدم لمنع أجهزة الأعضاء من إنشاء أي مخزن رئيسي محلي عشوائي.
+  static Future<bool> isMemberWorkspace(DatabaseExecutor db) async {
+    try {
+      final rows = await db.query(
+        'sync_meta',
+        columns: const ['value'],
+        where: "key = 'workspaceMode'",
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        final mode = '${rows.first['value'] ?? ''}'.trim().toLowerCase();
+        return mode == 'member';
+      }
+    } catch (_) {}
+    return false;
+  }
+
   /// مفتاح داخلي مؤقت في `sync_meta` يُسمح عبره حصرياً بمسح أو استعادة أو ترميم جدول `stock_moves`.
   static const String kAllowStockMoveResetMetaKey =
       '__allow_stock_move_system_reset';
@@ -3047,6 +3082,7 @@ class AppDatabase {
   static Future<void> migrateToV35(
     DatabaseExecutor db, {
     String? workspaceId,
+    bool allowCreateMainWarehouse = true,
   }) async {
     await _addColumn(db, 'transactions', 'device_id', "TEXT DEFAULT ''");
     await _addColumn(db, 'transactions', 'cashbox_id', 'INTEGER');
@@ -3228,15 +3264,37 @@ class AppDatabase {
         limit: 1,
       );
       if (whRows.isEmpty) {
-        defWhId = await db.insert('warehouses', {
-          'workspace_id': ws,
-          'name': 'المخزن الرئيسي',
-          'code': 'MAIN',
-          'is_default': 1,
-          'active': 1,
-          'created_at': now,
-          'updated_at': now,
-        });
+        // [Phase 3] ممنوع على أجهزة الأعضاء إنشاء مخزن رئيسي محلي عشوائي.
+        final isMember = await isMemberWorkspace(db);
+        if (allowCreateMainWarehouse && !isMember) {
+          final canonicalId = canonicalMainWarehouseIdForWorkspace(ws);
+          await db.insert(
+            'warehouses',
+            {
+              'id': canonicalId,
+              'workspace_id': ws,
+              'name': 'المخزن الرئيسي',
+              'code': 'MAIN',
+              'is_default': 1,
+              'active': 1,
+              'deleted_at': '',
+              'created_at': now,
+              'updated_at': now,
+            },
+            conflictAlgorithm: ConflictAlgorithm.ignore,
+          );
+          final checkRows = await db.query(
+            'warehouses',
+            columns: const ['id'],
+            where: "workspace_id = ? AND COALESCE(deleted_at, '') = ''",
+            whereArgs: [ws],
+            orderBy: 'is_default DESC, id ASC',
+            limit: 1,
+          );
+          defWhId = checkRows.isNotEmpty
+              ? (checkRows.first['id'] as num?)?.toInt()
+              : canonicalId;
+        }
       } else {
         defWhId = (whRows.first['id'] as num?)?.toInt();
       }

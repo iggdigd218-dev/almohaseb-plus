@@ -807,7 +807,7 @@ class SnapshotApply {
       await insertAll('templates');
       // ضمان البذر التلقائي لأرصدة المخازن والمصروفات وطبقة WAC إذا كانت اللقطة من إصدار سابق.
       try {
-        await AppDatabase.migrateToV35(txn, workspaceId: wsId);
+        await AppDatabase.migrateToV35(txn, workspaceId: wsId, allowCreateMainWarehouse: false);
       } catch (_) {}
       try {
         await AppDatabase.migrateToV36(txn, workspaceId: wsId);
