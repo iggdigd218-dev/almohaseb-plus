@@ -6,7 +6,6 @@ import '../core/format.dart';
 import '../core/models.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
-import '../data/backup_engine.dart';
 import '../data/providers.dart';
 import '../data/repository.dart' show RepoErpExtension;
 import 'desktop_widgets.dart';
@@ -22,7 +21,6 @@ class WarehousesScreen extends ConsumerStatefulWidget {
 
 class _WarehousesScreenState extends ConsumerState<WarehousesScreen>
     with SingleTickerProviderStateMixin {
-  static final Set<String> _healedWorkspaces = <String>{};
   late TabController _tabs;
   int _desktopTab = 0;
 
@@ -30,42 +28,6 @@ class _WarehousesScreenState extends ConsumerState<WarehousesScreen>
   void initState() {
     super.initState();
     _tabs = TabController(length: 2, vsync: this);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _autoHealDuplicateMainWarehousesOnce();
-    });
-  }
-
-  Future<void> _autoHealDuplicateMainWarehousesOnce() async {
-    if (!mounted) return;
-    final repo = ref.read(repoProvider);
-    final ws = repo.requireWorkspaceId;
-    if (_healedWorkspaces.contains(ws)) return;
-    _healedWorkspaces.add(ws);
-    try {
-      final hasDup = await repo.hasDuplicateMainWarehouses();
-      if (!hasDup) {
-        final healed = await repo.autoHealDroppedOpeningStock();
-        if (healed > 0 && mounted) {
-          bump(ref);
-          showSnack(
-            context,
-            'تم استرجاع أرصدة $healed صنف سقطت كميتها الافتتاحية ومزامنتها.',
-          );
-        }
-        return;
-      }
-      try {
-        await BackupEngine.createSafetySnapshotBeforeRestore(repo);
-      } catch (_) {}
-      final merged = await repo.autoHealDuplicateMainWarehouses();
-      if (merged > 0 && mounted) {
-        bump(ref);
-        showSnack(
-          context,
-          'تم دمج $merged مخزن رئيسي مكرر بأمان ومصالحة الأرصدة.',
-        );
-      }
-    } catch (_) {}
   }
 
   @override
@@ -167,7 +129,6 @@ class _WarehousesTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final whAsync = ref.watch(warehousesProvider);
     final defId = ref.watch(defaultWarehouseIdProvider).valueOrNull;
-    final isOwner = ref.watch(isOwnerProvider).valueOrNull ?? false;
     final stocksAsync = ref.watch(warehouseStocksProvider(null));
     final items = ref.watch(itemsProvider).valueOrNull ?? const <Item>[];
     final isDesktop = isDesktopLayout(context);
@@ -330,11 +291,9 @@ class _WarehousesTab extends ConsumerWidget {
                                               color:
                                                   AppColors.primaryOf(context),
                                             ),
-                                          if (whs.length > 1 &&
-                                              !w.isDefault &&
-                                              w.id == defId)
+                                          if (w.id == defId)
                                             DesktopStatusBadge(
-                                              label: 'فرع البيع لهذا الجهاز',
+                                              label: 'افتراضي',
                                               color:
                                                   AppColors.greenOf(context),
                                             ),
@@ -387,11 +346,9 @@ class _WarehousesTab extends ConsumerWidget {
                                       label: const Text('جرد',
                                           style: TextStyle(fontSize: 11.5)),
                                     ),
-                                    if (whs.length > 1 &&
-                                        w.id != null &&
-                                        w.id != defId)
+                                    if (w.id != null && w.id != defId)
                                       IconButton(
-                                        tooltip: 'تعيين فرع بيع لهذا الجهاز',
+                                        tooltip: 'تعيين افتراضي للجهاز',
                                         visualDensity: VisualDensity.compact,
                                         icon: Icon(
                                           Icons.check_circle_outline,
@@ -405,35 +362,7 @@ class _WarehousesTab extends ConsumerWidget {
                                           bump(ref);
                                           if (context.mounted) {
                                             showSnack(context,
-                                                'تم تعيين ${w.name} كفرع بيع لهذا الجهاز فقط (لا يؤثر على الأجهزة الأخرى)');
-                                          }
-                                        },
-                                      ),
-                                    if (isOwner && w.id != null && !w.isDefault)
-                                      IconButton(
-                                        tooltip: 'توحيد للمنشأة والأعضاء',
-                                        visualDensity: VisualDensity.compact,
-                                        icon: Icon(
-                                          Icons.sync_lock_rounded,
-                                          size: 17,
-                                          color: AppColors.primaryOf(context),
-                                        ),
-                                        onPressed: () async {
-                                          try {
-                                            await ref
-                                                .read(repoProvider)
-                                                .setCanonicalWorkspaceWarehouse(
-                                                    w.id!);
-                                            bump(ref);
-                                            if (context.mounted) {
-                                              showSnack(context,
-                                                  'تم توحيد ${w.name} كمخزن رئيسي لجميع أجهزة المنشأة');
-                                            }
-                                          } catch (e) {
-                                            if (context.mounted) {
-                                              showSnack(context, '$e',
-                                                  error: true);
-                                            }
+                                                'تم تعيين ${w.name} افتراضياً');
                                           }
                                         },
                                       ),
@@ -549,40 +478,34 @@ class _WarehousesTab extends ConsumerWidget {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      w.name,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                    if (w.isDefault ||
-                                        (whs.length > 1 &&
-                                            !w.isDefault &&
-                                            w.id == defId)) ...[
-                                      const SizedBox(height: 4),
-                                      Wrap(
-                                        spacing: 6,
-                                        runSpacing: 4,
-                                        children: [
-                                          if (w.isDefault)
-                                            Pill(
-                                              'رئيسي',
-                                              color:
-                                                  AppColors.primaryOf(context),
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            w.name,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w800,
                                             ),
-                                          if (whs.length > 1 &&
-                                              !w.isDefault &&
-                                              w.id == defId)
-                                            Pill(
-                                              'فرع البيع لهذا الجهاز',
-                                              color: AppColors.greenOf(context),
-                                            ),
+                                          ),
+                                        ),
+                                        if (w.isDefault) ...[
+                                          const SizedBox(width: 6),
+                                          Pill(
+                                            'رئيسي',
+                                            color: AppColors.primaryOf(context),
+                                          ),
                                         ],
-                                      ),
-                                    ],
+                                        if (w.id == defId) ...[
+                                          const SizedBox(width: 6),
+                                          Pill(
+                                            'افتراضي للجهاز',
+                                            color: AppColors.greenOf(context),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
                                     const SizedBox(height: 2),
                                     Text(
                                       [
@@ -630,45 +553,20 @@ class _WarehousesTab extends ConsumerWidget {
                                 onPressed: () =>
                                     _openWarehouseStockSheet(context, ref, w),
                               ),
-                              if (whs.length > 1 &&
-                                  w.id != null &&
-                                  w.id != defId)
+                              if (w.id != null && w.id != defId)
                                 ActionChip(
                                   avatar: const Icon(
                                       Icons.check_circle_outline,
                                       size: 16),
-                                  label: const Text('تعيين فرع بيع لهذا الجهاز'),
+                                  label: const Text('تعيين افتراضي للجهاز'),
                                   onPressed: () async {
                                     await ref
                                         .read(repoProvider)
                                         .setDefaultWarehouseId(w.id!);
                                     bump(ref);
                                     if (context.mounted) {
-                                      showSnack(context,
-                                          'تم تعيين ${w.name} كفرع بيع لهذا الجهاز فقط (لا يؤثر على الأجهزة الأخرى)');
-                                    }
-                                  },
-                                ),
-                              if (isOwner && w.id != null && !w.isDefault)
-                                ActionChip(
-                                  avatar: const Icon(
-                                      Icons.sync_lock_rounded,
-                                      size: 16),
-                                  label: const Text('توحيد للمنشأة والأعضاء'),
-                                  onPressed: () async {
-                                    try {
-                                      await ref
-                                          .read(repoProvider)
-                                          .setCanonicalWorkspaceWarehouse(w.id!);
-                                      bump(ref);
-                                      if (context.mounted) {
-                                        showSnack(context,
-                                            'تم توحيد ${w.name} كمخزن رئيسي لجميع أجهزة المنشأة');
-                                      }
-                                    } catch (e) {
-                                      if (context.mounted) {
-                                        showSnack(context, '$e', error: true);
-                                      }
+                                      showSnack(
+                                          context, 'تم تعيين ${w.name} افتراضياً');
                                     }
                                   },
                                 ),

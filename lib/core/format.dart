@@ -231,7 +231,7 @@ class Fmt {
 
   /// تعبير موحد للوسوم النظامية الداخلية التي يجب إخفاؤها عند العرض والمشاركة والطباعة فقط.
   static final RegExp internalTagsRx = RegExp(
-    r'\[(?:#(?:sale_pay|sale|pur_pay|pur|ret)|PURCHASE_PAID|PURCHASE_MODE|ORIG_TX|PAY_CHANNEL|TRANSFER_TO|TRANSFER_RATE):[^\]]*\]',
+    r'\[(?:#(?:sale_pay|pur_pay|pur|ret)|PURCHASE_PAID|PURCHASE_MODE|ORIG_TX|PAY_CHANNEL|TRANSFER_TO|TRANSFER_RATE):[^\]]*\]',
   );
 
   /// يزيل كافة الوسوم الداخلية للعرض والطباعة والمشاركة دون تعديل السجل المخزّن.
