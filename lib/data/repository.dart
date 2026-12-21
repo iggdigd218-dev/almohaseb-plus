@@ -37,11 +37,13 @@ import 'sync/operation.dart';
 // (PR-2) استيراد دائري مقصود ومسموح في Dart: امتداد ApplyRemoteOp يوسّع
 // Repo من الطرف الآخر، ونحتاج هنا مصالحة المخزون الثابتة فيه.
 import 'sync/apply_remote.dart';
+import 'sync/inventory_reconcile_guard.dart';
 import 'sync/recorder.dart';
 import 'sync/snapshot_apply.dart';
 import 'sync/subscription_guard.dart';
 import 'sync/sync_diagnostics.dart';
 import 'sync/sync_queue.dart';
+import 'backup_engine.dart';
 import 'daily_harvest_service.dart';
 import 'shift_service.dart';
 import 'sync/workspace_service.dart';
@@ -15444,20 +15446,57 @@ class Repo {
     });
   }
 
-  /// (PR-2 — صيانة يدوية) إعادة مطابقة أرصدة المخزون من السجل التاريخي:
-  /// الكمية الافتتاحية عند إنشاء الصنف + حركات المخزون (شراء/تسوية) ± صافي
-  /// المبيعات والمرتجعات من سطور الفواتير غير المحذوفة وغير الملغاة.
-  /// يصحّح الأرصدة المحلية ويعيد عدد الأصناف المصحّحة، وعند [pushToCloud]
-  /// يرفع كل رصيد مصحّح إلى السحابة (عملية update للصنف بـ version+1)
-  /// فتتلقّاه بقية الأجهزة — بما فيها المثبّتة مسبقاً — لتصحيح التباعد الحالي.
-  Future<int> reconcileInventory({bool pushToCloud = true}) async {
+  /// (المرحلة 1 — الخطوة أ: معاينة فقط بلا أي كتابة) إرجاع جدول فروقات أرصدة
+  /// المخزون المقترحة لعرضه على المدير قبل الاعتماد والتطبيق.
+  Future<List<InventoryReconcilePreviewItem>>
+      previewInventoryReconciliation() async {
     await _ensureCan('manage_backup');
     final db = await _db;
+    return ApplyRemoteOp.previewInventoryReconciliation(db);
+  }
+
+  /// (المرحلة 1 — الخطوة ب: اعتماد وتطبيق للمدير فقط) إعادة مطابقة أرصدة المخزون
+  /// من السجل التاريخي مع:
+  /// - منع أي جهاز عضو من بث مصالحة جماعية (`__reconciled`) إلى السحابة.
+  /// - عدم تنفيذ أي تعديل إلا عند [managerApproved] == true.
+  /// - أخذ لقطة أمان مسبقة (`Safety_Snapshot_Before_Restore`) عند تفعيل [createSafetySnapshot]
+  ///   أو عبر [onBeforeApply] قبل بدء معاملة الكتابة.
+  Future<int> reconcileInventory({
+    bool pushToCloud = true,
+    bool managerApproved = true,
+    bool createSafetySnapshot = false,
+    Future<void> Function()? onBeforeApply,
+  }) async {
+    await _ensureCan('manage_backup');
+    if (pushToCloud) {
+      final isOwner = await isWorkspaceOwner();
+      if (!isOwner) {
+        throw StateError(
+          'بث إعادة مطابقة المخزون الجماعية إلى السحابة محصور بحساب المالك/المدير فقط.',
+        );
+      }
+    }
+    if (!managerApproved) {
+      return 0;
+    }
+
+    final db = await _db;
+    final preview = await ApplyRemoteOp.previewInventoryReconciliation(db);
+    if (preview.isEmpty) return 0;
+
+    // أخذ لقطة الأمان خارج معاملة SQLite لتجنب حجز قفل قاعدة البيانات أثناء الضغط والتصدير.
+    if (onBeforeApply != null) {
+      await onBeforeApply();
+    } else if (createSafetySnapshot) {
+      await BackupEngine.createSafetySnapshotBeforeRestore(this);
+    }
+
     final changes = <Map<String, Object?>>[];
     var fixed = 0;
     await db.transaction((txn) async {
       fixed = await ApplyRemoteOp.reconcileInventoryQuantities(
         txn,
+        managerApproved: true,
         onChanged: (itemId, prevQty, newQty) =>
             changes.add({'id': itemId, 'prev': prevQty, 'new': newQty}),
       );
@@ -15474,7 +15513,7 @@ class Repo {
           final payload = Map<String, Object?>.from(row.first);
           payload['id'] = c['id'];
           payload['quantity'] = c['new'];
-          // (PR-2) الكمية هي جوهر التصحيح: تُطبَّق كما هي على كل جهاز،
+          // (PR-2) الكمية هي جوهر التصحيح: تُطبَّق كما هي على كل جهاز (بعد فحص المالك والحداثة)،
           // والوسم التشخيصي يميز عمليات الصيانة في سجل العمليات.
           payload['__qty_changed'] = 1;
           payload['__reconciled'] = true;
