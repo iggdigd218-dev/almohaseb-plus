@@ -311,16 +311,19 @@ void main() {
       await AppDatabase.createSchema(db);
       await AppDatabase.migrateToV23(db);
       await AppDatabase.migrateToV24(db);
-      for (final t in <String>[
-        'items',
-        'item_categories',
-        'transactions',
-        'transaction_items',
-        'stock_moves',
-        'operations',
-      ]) {
-        await db.delete(t);
-      }
+      await AppDatabase.runWithStockMoveResetAllowed(db, () async {
+        for (final t in <String>[
+          'items',
+          'item_valuations',
+          'item_categories',
+          'transactions',
+          'transaction_items',
+          'stock_moves',
+          'operations',
+        ]) {
+          await db.delete(t);
+        }
+      });
       repo = Repo(databaseProvider: () async => db);
       await repo.initSyncInfra();
     });
@@ -369,10 +372,13 @@ void main() {
       final after = await repo.item(id);
       expect(after!.quantity, 7);
 
-      // 2) سُجّلت حركة مخزون بيع واحدة
+      // 2) سُجّلت حركة مخزون بيع واحدة (بخلاف قيد الافتتاحية الصريح)
       final db = await repo.database;
-      final moves =
-          await db.query('stock_moves', where: 'item_id = ?', whereArgs: [id]);
+      final moves = await db.query(
+        'stock_moves',
+        where: "item_id = ? AND kind != 'opening'",
+        whereArgs: [id],
+      );
       expect(moves.length, 1);
 
       // 3) قيد مبيعات نقدية بقيمة الإجمالي مع سطر فاتورة

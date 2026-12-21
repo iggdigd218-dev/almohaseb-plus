@@ -40,6 +40,7 @@ void main() {
 
     repo = Repo(databaseProvider: () async => db);
     await repo.setSetting('sync.deviceId', 'DEV-OWNER');
+    await repo.setSetting('cashbox.allowNegative', '1');
     await repo.initSyncInfra();
 
     final nowIso = now.toIso8601String();
@@ -267,7 +268,7 @@ void main() {
         isA<DatabaseException>().having(
           (e) => '$e',
           'message',
-          contains('UPDATE is prohibited'),
+          contains('STOCK_MOVES_IMMUTABLE_UPDATE_FORBIDDEN'),
         ),
       ),
     );
@@ -282,7 +283,7 @@ void main() {
         isA<DatabaseException>().having(
           (e) => '$e',
           'message',
-          contains('DELETE is prohibited'),
+          contains('STOCK_MOVES_IMMUTABLE_DELETE_FORBIDDEN'),
         ),
       ),
     );

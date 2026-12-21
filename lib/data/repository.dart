@@ -5224,7 +5224,6 @@ class Repo {
       //    (لا يُعكس مخزون فاتورة حُفظت صراحةً بـ [NO_STOCK_DEDUCT])
       final txNotesEarly = '${rows.first['notes'] ?? ''}';
       if (isSaleType && itemRows.isNotEmpty) {
-        final refLabel = '${rows.first['reference'] ?? ''}'.trim();
         final txWarehouseId = (rows.first['warehouse_id'] as num?)?.toInt() ??
             await _resolveDefaultWarehouseIdInTxn(txn);
         final taggedSaleMoves = await txn.query(
@@ -5235,26 +5234,7 @@ class Repo {
         );
         if (taggedSaleMoves.isNotEmpty) {
           for (final mv in taggedSaleMoves) {
-            final mvItemId = (mv['item_id'] as num?)?.toInt();
-            final mvQty = (mv['quantity'] as num?)?.toDouble() ?? 0.0;
-            if (mvItemId != null && mvQty > 0) {
-              await _applyStockMoveInTxn(
-                txn,
-                rec,
-                StockMove(
-                  itemId: mvItemId,
-                  quantity: mvQty,
-                  kind: StockKind.ret,
-                  unitPrice: (mv['unit_price'] as num?)?.toDouble() ?? 0.0,
-                  warehouseId:
-                      (mv['warehouse_id'] as num?)?.toInt() ?? txWarehouseId,
-                  date: nowDt,
-                  createdAt: nowDt,
-                  notes:
-                      'عكس حركة مخزون لحذف فاتورة #${refLabel.isEmpty ? id : refLabel}',
-                ),
-              );
-            }
+            await _deleteStockMoveRowInTxn(txn, rec, mv);
           }
         } else if (!txNotesEarly.contains('[NO_STOCK_DEDUCT]')) {
           // توافق خلفي للفواتير القديمة غير الموسومة بـ [#sale:<id>]
@@ -15584,7 +15564,7 @@ class Repo {
     final origIdInt = id is int ? id : int.tryParse('$id');
     if ('${moveRow['deleted_at'] ?? ''}'.trim().isNotEmpty) return;
     if (origIdInt != null &&
-        await StockLedgerStore.hasAnyReversalFor(txn, origIdInt)) {
+        (await StockLedgerStore.findActiveReversalFor(txn, origIdInt)) != null) {
       return;
     }
 
@@ -16018,6 +15998,7 @@ class Repo {
       "WHERE s.kind = 'sale' "
       "AND (s.deleted_at IS NULL OR s.deleted_at = '') "
       "AND COALESCE(s.notes, '') NOT LIKE '%[#sale:%' "
+      "AND NOT EXISTS (SELECT 1 FROM stock_moves r WHERE r.reverses_move_id = s.id AND COALESCE(TRIM(r.deleted_at), '') = '') "
       "AND (i.is_deleted = 0 OR i.is_deleted IS NULL) "
       "AND (i.deleted_at IS NULL OR TRIM(i.deleted_at) = '' OR TRIM(i.deleted_at) = 'null')",
     );
@@ -16038,6 +16019,7 @@ class Repo {
       "AND s.workspace_id = ? "
       "AND (s.deleted_at IS NULL OR s.deleted_at = '') "
       "AND COALESCE(s.notes, '') NOT LIKE '%[#ret:%' "
+      "AND NOT EXISTS (SELECT 1 FROM stock_moves r WHERE r.reverses_move_id = s.id AND COALESCE(TRIM(r.deleted_at), '') = '') "
       "AND (i.is_deleted = 0 OR i.is_deleted IS NULL) "
       "AND (i.deleted_at IS NULL OR TRIM(i.deleted_at) = '' OR TRIM(i.deleted_at) = 'null')",
       [requireWorkspaceId],
@@ -17482,7 +17464,7 @@ class Repo {
         var itemHasHistory = false;
         if (!sameCurrency && convertedNewBuy == null) {
           final priorMoveCnt = await txn.rawQuery(
-            "SELECT COUNT(*) AS c FROM stock_moves WHERE item_id = ? AND COALESCE(deleted_at,'') = '' AND notes NOT LIKE ?",
+            "SELECT COUNT(*) AS c FROM stock_moves WHERE item_id = ? AND COALESCE(deleted_at,'') = '' AND notes NOT LIKE ? AND NOT EXISTS (SELECT 1 FROM stock_moves r WHERE r.reverses_move_id = stock_moves.id AND COALESCE(TRIM(r.deleted_at), '') = '')",
             [l.itemId, '%[#pur:$txId]%'],
           );
           final priorLineCnt = await txn.rawQuery(

@@ -1572,7 +1572,6 @@ extension ApplyRemoteOp on Repo {
                               row['unit_cost'] ?? oldMove['unit_cost'] ?? 0.0,
                           'account_id':
                               row['account_id'] ?? oldMove['account_id'],
-                          'user_id': row['user_id'] ?? oldMove['user_id'],
                           'notes': 'تعديل جرد عن بعد [remote_upd:${op.id}]',
                           'date': '${row['date'] ?? oldMove['date'] ?? now}',
                           'sync_state': 'synced',
@@ -1643,7 +1642,6 @@ extension ApplyRemoteOp on Repo {
                                 row['unit_cost'] ?? oldMove['unit_cost'] ?? 0.0,
                             'account_id':
                                 row['account_id'] ?? oldMove['account_id'],
-                            'user_id': row['user_id'] ?? oldMove['user_id'],
                             if (isFullCancel) 'reverses_move_id': origMoveId,
                             'notes': isFullCancel
                                 ? 'عكس حركة مخزنية عن بعد [remote_upd:${op.id}]'
@@ -1736,7 +1734,6 @@ extension ApplyRemoteOp on Repo {
                             'unit_price': oldMove['unit_price'] ?? 0.0,
                             'unit_cost': oldMove['unit_cost'] ?? 0.0,
                             'account_id': oldMove['account_id'],
-                            'user_id': oldMove['user_id'],
                             if (origMoveId != null && !isCancelledByReversal)
                               'reverses_move_id': origMoveId,
                             'notes':
@@ -1802,7 +1799,6 @@ extension ApplyRemoteOp on Repo {
                                 row['unit_cost'] ?? oldMove['unit_cost'] ?? 0.0,
                             'account_id':
                                 row['account_id'] ?? oldMove['account_id'],
-                            'user_id': row['user_id'] ?? oldMove['user_id'],
                             'notes':
                                 'نقل قيد مخزني عن بعد (تطبيق الجديد) [remote_upd:${op.id}]',
                             'date': '${row['date'] ?? oldMove['date'] ?? now}',
@@ -2401,7 +2397,6 @@ extension ApplyRemoteOp on Repo {
                     'unit_price': oldMove['unit_price'] ?? 0.0,
                     'unit_cost': oldMove['unit_cost'] ?? 0.0,
                     'account_id': oldMove['account_id'],
-                    'user_id': oldMove['user_id'],
                     'reverses_move_id': origId,
                     'notes':
                         'عكس حركة محذوفة عن بعد (#$origId) [remote_del:${op.id}]',
@@ -2741,7 +2736,6 @@ extension ApplyRemoteOp on Repo {
                   'unit_price': oldMove['unit_price'] ?? 0.0,
                   'unit_cost': oldMove['unit_cost'] ?? 0.0,
                   'account_id': oldMove['account_id'],
-                  'user_id': oldMove['user_id'],
                   'reverses_move_id': activeRev['id'],
                   'notes':
                       'استعادة قيد مخزني عن بعد (#$origId) [remote_restore:${op.id}]',
@@ -2824,7 +2818,6 @@ extension ApplyRemoteOp on Repo {
                   'unit_price': oldMove['unit_price'] ?? 0.0,
                   'unit_cost': oldMove['unit_cost'] ?? 0.0,
                   'account_id': oldMove['account_id'],
-                  'user_id': oldMove['user_id'],
                   'notes':
                       '${oldMove['notes'] ?? ''} [remote_restore:${op.id}]'
                           .trim(),
@@ -5375,7 +5368,7 @@ extension ApplyRemoteOp on Repo {
                           ? barrierMs
                           : 0,
                 );
-                if ((fold.hasAdjust || fold.hasExplicitOpening) &&
+                if (fold.hasAdjust &&
                     (curWhQty - fold.balanceQty).abs() > 0.0001) {
                   nextWhQty = StockLedgerMath.roundQty(fold.balanceQty);
                   whAdjusted = true;

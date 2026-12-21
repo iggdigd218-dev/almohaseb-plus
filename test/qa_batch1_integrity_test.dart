@@ -459,7 +459,11 @@ void main() {
       });
 
       final movesBefore = await tester.runAsync(
-        () => db.query('stock_moves', where: 'item_id = ?', whereArgs: [itemId]),
+        () => db.query(
+          'stock_moves',
+          where: "item_id = ? AND kind != 'opening'",
+          whereArgs: [itemId],
+        ),
       );
       expect(movesBefore, hasLength(1));
 
@@ -539,7 +543,11 @@ void main() {
         final updated = await tester.runAsync(() => repo.transactionById(saleId));
         final linesAfter = await tester.runAsync(() => repo.transactionItems(saleId));
         final movesAfter = await tester.runAsync(
-          () => db.query('stock_moves', where: 'item_id = ?', whereArgs: [itemId]),
+          () => db.query(
+            'stock_moves',
+            where: "item_id = ? AND kind != 'opening'",
+            whereArgs: [itemId],
+          ),
         );
         final itemAfter = await tester.runAsync(() => repo.item(itemId));
 
