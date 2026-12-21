@@ -1,0 +1,37 @@
+{
+  "version": "3.99.10+425",
+  "minSupported": "3.13.0",
+  "sha256": "5a9bbd87e4fda0fa869fda55bbf98198036721f2cfb7a409f32aa730e33c4638",
+  "sha256Variants": {
+    "arm64": "5a9bbd87e4fda0fa869fda55bbf98198036721f2cfb7a409f32aa730e33c4638",
+    "armv7": "81868a7598489bc27b02af2358ca7e5409592f6149550ea9210f74228b37217d"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.10-425/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.10-425/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.10-425/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.10-425/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-21T20:59:25Z",
+  "notes": "• إغلاق أي تجاوز غير مقصود بتعيين managerApproved = false افتراضياً في دالة مطابقة المخزون.\n• توحيد دفتر أستاذ المخزون (opening وreversal وreverses_move_id) ومنع UPDATE/DELETE المباشر على stock_moves.\n• فصل طبقة متوسط التكلفة المرجح (WAC) عن الرصيد الفعلي لضمان عدم تلوث التكلفة بالبيع السالب أو التحويلات."
+}
