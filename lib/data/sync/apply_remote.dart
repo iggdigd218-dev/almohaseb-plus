@@ -1466,16 +1466,26 @@ extension ApplyRemoteOp on Repo {
                     !isStubRow &&
                     op.payload['__from_resync'] != 1 &&
                     op.payload['__from_backup_restore'] != 1) {
-                  final hasMoves = await txn.query(
+                  final moveRows = await txn.query(
                     'stock_moves',
-                    columns: const <String>['id'],
+                    columns: const <String>['created_at', 'date'],
                     where:
                         "item_id = ? AND (deleted_at IS NULL OR deleted_at = '')",
                     whereArgs: [op.entityId],
-                    limit: 1,
                   );
-                  if (hasMoves.isNotEmpty) {
-                    row.remove('quantity');
+                  if (moveRows.isNotEmpty) {
+                    var latestMoveMs = 0;
+                    for (final mr in moveRows) {
+                      final mDt = safeParseNullableDateTime(mr['created_at']) ??
+                          safeParseNullableDateTime(mr['date']);
+                      final mMs = mDt?.millisecondsSinceEpoch ?? 0;
+                      if (mMs > latestMoveMs) latestMoveMs = mMs;
+                    }
+                    // إذا كان التحديث بلا وسم كمي صريح وأقدم/متزامناً مع آخر حركة مخزون
+                    // (أو بدون طابع زمني)، نمنعه من طمس الرصيد الحي.
+                    if (opMs <= 0 || latestMoveMs >= opMs) {
+                      row.remove('quantity');
+                    }
                   }
                 }
               }

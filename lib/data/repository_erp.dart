@@ -1177,16 +1177,7 @@ extension RepoErpExtension on Repo {
       whMap,
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
-    if (inserted > 0 && txn is Transaction) {
-      try {
-        final rec = await newRecorder(txn);
-        await rec.record(
-          entityType: EntityKind.warehouse,
-          entityId: '$canonWhId',
-          opType: OpKind.create,
-          payload: whMap,
-        );
-      } catch (_) {}
+    if (inserted > 0) {
       return canonWhId;
     }
     final checkRows = await txn.query(

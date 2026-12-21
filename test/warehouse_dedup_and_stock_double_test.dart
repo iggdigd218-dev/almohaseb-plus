@@ -62,6 +62,7 @@ void main() {
     final now = DateTime.now().toIso8601String();
     final ws = repo.requireWorkspaceId;
 
+    await db.delete('warehouses');
     const winnerId = 1001;
     const dupId = 1002;
     const branchId = 1003;
@@ -226,6 +227,7 @@ void main() {
   test('remote duplicate MAIN warehouse creates alias and prevents missing_parent_fk quarantine', () async {
     final now = DateTime.now().toIso8601String();
     final ws = repo.requireWorkspaceId;
+    await db.delete('warehouses');
     const localMainId = 6001;
     const remoteDupId = 6002;
     const itemId = 6100;
@@ -326,6 +328,7 @@ void main() {
   test('remote purchase +23 does not double to 46 when item.create was 0 and items.quantity was prematurely 23', () async {
     final now = DateTime.now().toIso8601String();
     final ws = repo.requireWorkspaceId;
+    await db.delete('warehouses');
     const whId = 7001;
     const itemId = 7002;
 
@@ -408,6 +411,7 @@ void main() {
   test('__is_wh_seed and uncontrolled item update are blocked when active stock_moves exist', () async {
     final now = DateTime.now().toIso8601String();
     final ws = repo.requireWorkspaceId;
+    await db.delete('warehouses');
     const whId = 8001;
     const itemId = 8002;
 
@@ -511,6 +515,7 @@ void main() {
   test('reconcileInventory fixes both items.quantity and single warehouse_stocks.quantity and emits warehouseStock op', () async {
     final now = DateTime.now().toIso8601String();
     final ws = repo.requireWorkspaceId;
+    await db.delete('warehouses');
     const whId = 9001;
     const itemId = 9002;
     const wsRowId = 9003;
