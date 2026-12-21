@@ -1,5 +1,5 @@
 {
-  "version": "3.99.6+421",
+  "version": "3.99.7+422",
   "minSupported": "3.13.0",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.6-421/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.7-422/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.6-421/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.6-421/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.7-422/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.7-422/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.6-421/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.7-422/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -33,5 +33,5 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "publishedAt": "2026-12-19T14:43:00Z",
-  "notes": "• تعزيز سلامة المزامنة والنسخ الاحتياطي والرواتب (ERP) وعزل الصلاحيات وحماية أدوار الأعضاء عبر نبضات الأجهزة.\n• تأمين دورة المغادرة والطرد النهائي بآلية ACK واضحة ومنع فصل الأعضاء مؤقتي الغياب دون شاهدة طرد صريحة.\n• تقليص استهلاك الإنترنت ومساحة Firebase بفصل لقطة الكتالوج الخفيفة والدفع الدفعي PATCH وتقييد السحب الذكي."
+  "notes": "• إصلاح جذري لعيب إسقاط الكمية الافتتاحية وتحوّل الأصناف للسالب أثناء دمج المخزن الرئيسي المكرر.\n• إضافة تعافٍ ذاتي آمن (healDroppedOpeningStock) ومطابقة محمية لاسترجاع أرصدة الأصناف المتأثرة في جميع الأجهزة مع الحفاظ على عزل المنشآت وBARRIER-02.\n• تحسين شاشة تتبع حركات الصنف بإظهار تنبيه تفاوت الرصيد وتلوين الشارة السالبة بالأحمر وإخفاء الوسوم التقنية [#sale:...]."
 }

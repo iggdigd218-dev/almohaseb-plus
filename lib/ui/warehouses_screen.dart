@@ -43,7 +43,17 @@ class _WarehousesScreenState extends ConsumerState<WarehousesScreen>
     _healedWorkspaces.add(ws);
     try {
       final hasDup = await repo.hasDuplicateMainWarehouses();
-      if (!hasDup) return;
+      if (!hasDup) {
+        final healed = await repo.autoHealDroppedOpeningStock();
+        if (healed > 0 && mounted) {
+          bump(ref);
+          showSnack(
+            context,
+            'تم استرجاع أرصدة $healed صنف سقطت كميتها الافتتاحية ومزامنتها.',
+          );
+        }
+        return;
+      }
       try {
         await BackupEngine.createSafetySnapshotBeforeRestore(repo);
       } catch (_) {}
