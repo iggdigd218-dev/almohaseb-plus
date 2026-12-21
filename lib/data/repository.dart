@@ -11301,15 +11301,14 @@ class Repo {
       }
     }
     if (existing.isEmpty && table == 'warehouse_stocks') {
-      final wsId = row['workspace_id'];
       final whId = row['warehouse_id'];
       final itId = row['item_id'];
-      if (wsId != null && whId != null && itId != null) {
+      if (whId != null && itId != null) {
         existing = await txn.query(
           table,
           columns: [pkCol],
-          where: 'workspace_id = ? AND warehouse_id = ? AND item_id = ?',
-          whereArgs: [wsId, whId, itId],
+          where: 'warehouse_id = ? AND item_id = ?',
+          whereArgs: [whId, itId],
           limit: 1,
         );
       }
@@ -14121,9 +14120,19 @@ class Repo {
         // وليس إلى مخزن الجهاز المحلي المفضل لضمان اتساق الأرصدة عبر كل الأجهزة.
         final defWhId = await _resolveCanonicalMainWarehouseIdInTxn(txn);
         if (defWhId != null) {
-          final wsRowId = newGlobalId();
+          final existingWs = await txn.query(
+            'warehouse_stocks',
+            columns: const ['id'],
+            where: 'warehouse_id = ? AND item_id = ?',
+            whereArgs: [defWhId, id],
+            limit: 1,
+          );
+          final bool isNewWs = existingWs.isEmpty;
+          final int actualWsRowId = isNewWs
+              ? newGlobalId()
+              : (existingWs.first['id'] as num).toInt();
           final wsRow = <String, Object?>{
-            'id': wsRowId,
+            'id': actualWsRowId,
             'workspace_id': requireWorkspaceId,
             'warehouse_id': defWhId,
             'item_id': id,
@@ -14131,28 +14140,21 @@ class Repo {
             'min_quantity': itemToSave.minQuantity,
             'updated_at': DateTime.now().toIso8601String(),
           };
-          final existingWs = await txn.query(
-            'warehouse_stocks',
-            columns: const ['id'],
-            where: 'workspace_id = ? AND warehouse_id = ? AND item_id = ?',
-            whereArgs: [requireWorkspaceId, defWhId, id],
-            limit: 1,
-          );
-          if (existingWs.isNotEmpty) {
+          if (!isNewWs) {
             final wsUpdate = Map<String, Object?>.from(wsRow)..remove('id');
             await txn.update(
               'warehouse_stocks',
               wsUpdate,
               where: 'id = ?',
-              whereArgs: [existingWs.first['id']],
+              whereArgs: [actualWsRowId],
             );
           } else {
             await txn.insert('warehouse_stocks', wsRow);
           }
           await rec.record(
             entityType: EntityKind.warehouseStock,
-            entityId: '$wsRowId',
-            opType: OpKind.create,
+            entityId: '$actualWsRowId',
+            opType: isNewWs ? OpKind.create : OpKind.update,
             payload: wsRow,
           );
         }
@@ -16970,7 +16972,7 @@ class Repo {
         refKind: 'purchase',
         actorUserId: me?.id,
       );
-      if (resolvedCbId != null) map['cashbox_id'] = resolvedCbId;
+      map['cashbox_id'] = resolvedCbId;
 
       for (final l in resolvedLines) {
         final factor = l.normalizedUnitFactor;

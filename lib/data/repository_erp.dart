@@ -1245,6 +1245,37 @@ extension RepoErpExtension on Repo {
     int? fromTransferId,
   }) async {
     final nowIso = DateTime.now().toIso8601String();
+    // التحقق الصارم من ملكية المخزن للمنشأة الحالية (Multi-Tenant Isolation)
+    final targetWhCheck = await txn.query(
+      'warehouses',
+      columns: const <String>['id', 'workspace_id'],
+      where: 'id = ?',
+      whereArgs: [warehouseId],
+      limit: 1,
+    );
+    if (targetWhCheck.isEmpty) {
+      throw StateError('المخزن المحدد غير موجود.');
+    }
+    final targetWhWs = '${targetWhCheck.first['workspace_id'] ?? ''}'.trim();
+    if (targetWhWs.isNotEmpty && targetWhWs != requireWorkspaceId) {
+      throw StateError('لا يمكن تعديل رصيد مخزن تابع لمنشأة أخرى.');
+    }
+
+    // تصحيح صامت (Auto-Heal) لأي صف warehouse_stocks قديم مرتبط بنفس المخزن لكن
+    // بـ workspace_id فارغ أو قديم ('default') لمنع خطأ UNIQUE(warehouse_id, item_id).
+    await txn.rawUpdate(
+      '''
+      UPDATE warehouse_stocks
+      SET workspace_id = ?
+      WHERE item_id = ?
+        AND workspace_id != ?
+        AND warehouse_id IN (
+          SELECT id FROM warehouses WHERE workspace_id = ?
+        )
+      ''',
+      [requireWorkspaceId, itemId, requireWorkspaceId, requireWorkspaceId],
+    );
+
     // إذا لم يكن للصنف أي صف في warehouse_stocks بعد، نرحّل رصيده الحالي للمخزن الرئيسي أولاً
     final anyRows = await txn.query(
       'warehouse_stocks',
@@ -1266,9 +1297,20 @@ extension RepoErpExtension on Repo {
         // ترحيل الرصيد الافتتاحي حصراً للمخزن الرئيسي للمنشأة (is_default = 1) وليس لمخزن الجهاز المفضل
         final mainWhId = await _resolveCanonicalMainWarehouseIdInTxn(txn);
         if (mainWhId != null) {
-          final seedId = newGlobalId();
+          // البحث بمفتاح القيد الفريد الفعلي (warehouse_id, item_id) منعاً لتصادم UNIQUE
+          final existingSeed = await txn.query(
+            'warehouse_stocks',
+            columns: const ['id', 'workspace_id'],
+            where: 'warehouse_id = ? AND item_id = ?',
+            whereArgs: [mainWhId, itemId],
+            limit: 1,
+          );
+          final bool isNewSeed = existingSeed.isEmpty;
+          final int actualSeedId = isNewSeed
+              ? newGlobalId()
+              : (existingSeed.first['id'] as num).toInt();
           final seedRow = <String, Object?>{
-            'id': seedId,
+            'id': actualSeedId,
             'workspace_id': requireWorkspaceId,
             'warehouse_id': mainWhId,
             'item_id': itemId,
@@ -1276,20 +1318,13 @@ extension RepoErpExtension on Repo {
             'min_quantity': curMin,
             'updated_at': nowIso,
           };
-          final existingSeed = await txn.query(
-            'warehouse_stocks',
-            columns: const ['id'],
-            where: 'workspace_id = ? AND warehouse_id = ? AND item_id = ?',
-            whereArgs: [requireWorkspaceId, mainWhId, itemId],
-            limit: 1,
-          );
-          if (existingSeed.isNotEmpty) {
+          if (!isNewSeed) {
             final seedUpdate = Map<String, Object?>.from(seedRow)..remove('id');
             await txn.update(
               'warehouse_stocks',
               seedUpdate,
               where: 'id = ?',
-              whereArgs: [existingSeed.first['id']],
+              whereArgs: [actualSeedId],
             );
           } else {
             await txn.insert('warehouse_stocks', seedRow);
@@ -1297,8 +1332,8 @@ extension RepoErpExtension on Repo {
           if (emitStockSync && mainWhId != warehouseId && curTotal != 0) {
             await rec.record(
               entityType: EntityKind.warehouseStock,
-              entityId: '$seedId',
-              opType: OpKind.create,
+              entityId: '$actualSeedId',
+              opType: isNewSeed ? OpKind.create : OpKind.update,
               payload: {...seedRow, '__is_wh_seed': 1},
             );
           }
@@ -1306,10 +1341,11 @@ extension RepoErpExtension on Repo {
       }
     }
 
+    // البحث بمفتاح القيد الفريد الفعلي (warehouse_id, item_id) بعد التحقق من ملكية المخزن
     final whRows = await txn.query(
       'warehouse_stocks',
-      where: 'workspace_id = ? AND warehouse_id = ? AND item_id = ?',
-      whereArgs: [requireWorkspaceId, warehouseId, itemId],
+      where: 'warehouse_id = ? AND item_id = ?',
+      whereArgs: [warehouseId, itemId],
       limit: 1,
     );
     final currentWhQty = whRows.isNotEmpty
@@ -1330,12 +1366,17 @@ extension RepoErpExtension on Repo {
       wsRowId = (whRows.first['id'] as num).toInt();
       wsRow = {
         ...whRows.first,
+        'workspace_id': requireWorkspaceId,
         'quantity': nextWhQty,
         'updated_at': nowIso,
       };
       await txn.update(
         'warehouse_stocks',
-        {'quantity': nextWhQty, 'updated_at': nowIso},
+        {
+          'workspace_id': requireWorkspaceId,
+          'quantity': nextWhQty,
+          'updated_at': nowIso,
+        },
         where: 'id = ?',
         whereArgs: [wsRowId],
       );

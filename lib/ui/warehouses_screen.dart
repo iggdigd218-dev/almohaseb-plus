@@ -320,9 +320,11 @@ class _WarehousesTab extends ConsumerWidget {
                                               color:
                                                   AppColors.primaryOf(context),
                                             ),
-                                          if (w.id == defId)
+                                          if (whs.length > 1 &&
+                                              !w.isDefault &&
+                                              w.id == defId)
                                             DesktopStatusBadge(
-                                              label: 'افتراضي لهذا الجهاز فقط',
+                                              label: 'فرع البيع لهذا الجهاز',
                                               color:
                                                   AppColors.greenOf(context),
                                             ),
@@ -375,9 +377,11 @@ class _WarehousesTab extends ConsumerWidget {
                                       label: const Text('جرد',
                                           style: TextStyle(fontSize: 11.5)),
                                     ),
-                                    if (w.id != null && w.id != defId)
+                                    if (whs.length > 1 &&
+                                        w.id != null &&
+                                        w.id != defId)
                                       IconButton(
-                                        tooltip: 'تعيين افتراضي لهذا الجهاز فقط',
+                                        tooltip: 'تعيين فرع بيع لهذا الجهاز',
                                         visualDensity: VisualDensity.compact,
                                         icon: Icon(
                                           Icons.check_circle_outline,
@@ -391,7 +395,7 @@ class _WarehousesTab extends ConsumerWidget {
                                           bump(ref);
                                           if (context.mounted) {
                                             showSnack(context,
-                                                'تم تعيين ${w.name} افتراضياً لهذا الجهاز فقط (لا يؤثر على الأجهزة الأخرى)');
+                                                'تم تعيين ${w.name} كفرع بيع لهذا الجهاز فقط (لا يؤثر على الأجهزة الأخرى)');
                                           }
                                         },
                                       ),
@@ -535,34 +539,40 @@ class _WarehousesTab extends ConsumerWidget {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Row(
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            w.name,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                        ),
-                                        if (w.isDefault) ...[
-                                          const SizedBox(width: 6),
-                                          Pill(
-                                            'رئيسي',
-                                            color: AppColors.primaryOf(context),
-                                          ),
-                                        ],
-                                        if (w.id == defId) ...[
-                                          const SizedBox(width: 6),
-                                          Pill(
-                                            'افتراضي لهذا الجهاز فقط',
-                                            color: AppColors.greenOf(context),
-                                          ),
-                                        ],
-                                      ],
+                                    Text(
+                                      w.name,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                      ),
                                     ),
+                                    if (w.isDefault ||
+                                        (whs.length > 1 &&
+                                            !w.isDefault &&
+                                            w.id == defId)) ...[
+                                      const SizedBox(height: 4),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        children: [
+                                          if (w.isDefault)
+                                            Pill(
+                                              'رئيسي',
+                                              color:
+                                                  AppColors.primaryOf(context),
+                                            ),
+                                          if (whs.length > 1 &&
+                                              !w.isDefault &&
+                                              w.id == defId)
+                                            Pill(
+                                              'فرع البيع لهذا الجهاز',
+                                              color: AppColors.greenOf(context),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
                                     const SizedBox(height: 2),
                                     Text(
                                       [
@@ -610,12 +620,14 @@ class _WarehousesTab extends ConsumerWidget {
                                 onPressed: () =>
                                     _openWarehouseStockSheet(context, ref, w),
                               ),
-                              if (w.id != null && w.id != defId)
+                              if (whs.length > 1 &&
+                                  w.id != null &&
+                                  w.id != defId)
                                 ActionChip(
                                   avatar: const Icon(
                                       Icons.check_circle_outline,
                                       size: 16),
-                                  label: const Text('تعيين افتراضي لهذا الجهاز فقط'),
+                                  label: const Text('تعيين فرع بيع لهذا الجهاز'),
                                   onPressed: () async {
                                     await ref
                                         .read(repoProvider)
@@ -623,7 +635,7 @@ class _WarehousesTab extends ConsumerWidget {
                                     bump(ref);
                                     if (context.mounted) {
                                       showSnack(context,
-                                          'تم تعيين ${w.name} افتراضياً لهذا الجهاز فقط (لا يؤثر على الأجهزة الأخرى)');
+                                          'تم تعيين ${w.name} كفرع بيع لهذا الجهاز فقط (لا يؤثر على الأجهزة الأخرى)');
                                     }
                                   },
                                 ),
