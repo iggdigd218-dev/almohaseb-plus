@@ -5224,6 +5224,7 @@ class Repo {
       //    (لا يُعكس مخزون فاتورة حُفظت صراحةً بـ [NO_STOCK_DEDUCT])
       final txNotesEarly = '${rows.first['notes'] ?? ''}';
       if (isSaleType && itemRows.isNotEmpty) {
+        final refLabel = '${rows.first['reference'] ?? ''}'.trim();
         final txWarehouseId = (rows.first['warehouse_id'] as num?)?.toInt() ??
             await _resolveDefaultWarehouseIdInTxn(txn);
         final taggedSaleMoves = await txn.query(
