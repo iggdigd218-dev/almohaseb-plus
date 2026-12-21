@@ -259,7 +259,7 @@ void main() {
     );
 
     await expectLater(
-      repo.reconcileInventory(pushToCloud: true),
+      repo.reconcileInventory(pushToCloud: true, managerApproved: true),
       throwsA(isA<StateError>()),
     );
 

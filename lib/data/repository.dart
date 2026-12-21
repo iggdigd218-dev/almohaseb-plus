@@ -40,6 +40,7 @@ import 'sync/apply_remote.dart';
 import 'sync/inventory_reconcile_guard.dart';
 import 'sync/recorder.dart';
 import 'sync/snapshot_apply.dart';
+import 'sync/stock_ledger_engine.dart';
 import 'sync/subscription_guard.dart';
 import 'sync/sync_diagnostics.dart';
 import 'sync/sync_queue.dart';
@@ -1456,6 +1457,7 @@ class Repo {
         'item_categories',
         'sections',
         'items',
+        'item_valuations',
         'stock_moves',
         'cashbox_moves',
         'cashboxes',
@@ -1481,11 +1483,13 @@ class Repo {
         'devices',
         'workspaces',
       ];
-      for (final t in tables) {
-        try {
-          await txn.delete(t);
-        } catch (_) {}
-      }
+      await AppDatabase.runWithStockMoveResetAllowed(txn, () async {
+        for (final t in tables) {
+          try {
+            await txn.delete(t);
+          } catch (_) {}
+        }
+      });
       final now = DateTime.now().toIso8601String();
       try {
         await txn.insert('workspaces', {
@@ -1568,6 +1572,9 @@ class Repo {
       try {
         await AppDatabase.migrateToV35(txn, workspaceId: freshWs);
       } catch (_) {}
+      try {
+        await AppDatabase.migrateToV36(txn, workspaceId: freshWs);
+      } catch (_) {}
     });
 
     _workspaceId = freshWs;
@@ -1628,6 +1635,7 @@ class Repo {
         'item_categories',
         'sections',
         'items',
+        'item_valuations',
         'stock_moves',
         'cashbox_moves',
         'cashboxes',
@@ -1650,11 +1658,13 @@ class Repo {
         'operations',
         'sync_queue',
       ];
-      for (final t in entityTables) {
-        try {
-          await txn.delete(t);
-        } catch (_) {}
-      }
+      await AppDatabase.runWithStockMoveResetAllowed(txn, () async {
+        for (final t in entityTables) {
+          try {
+            await txn.delete(t);
+          } catch (_) {}
+        }
+      });
       // لا نحذف devices (يبقى سجلنا وسجل المضيف)، ولا نحذف workspace ولا sync_meta.
       // جهازي لم يعد مالكاً.
       if (_deviceId != null) {
@@ -5225,26 +5235,7 @@ class Repo {
         );
         if (taggedSaleMoves.isNotEmpty) {
           for (final mv in taggedSaleMoves) {
-            final mvItemId = (mv['item_id'] as num?)?.toInt();
-            final mvQty = (mv['quantity'] as num?)?.toDouble() ?? 0.0;
-            if (mvItemId != null && mvQty > 0) {
-              await _applyStockMoveInTxn(
-                txn,
-                rec,
-                StockMove(
-                  itemId: mvItemId,
-                  quantity: mvQty,
-                  kind: StockKind.ret,
-                  unitPrice: (mv['unit_price'] as num?)?.toDouble() ?? 0.0,
-                  warehouseId:
-                      (mv['warehouse_id'] as num?)?.toInt() ?? txWarehouseId,
-                  date: nowDt,
-                  createdAt: nowDt,
-                  notes:
-                      'عكس حركة مخزون لحذف فاتورة #${refLabel.isEmpty ? id : refLabel}',
-                ),
-              );
-            }
+            await _deleteStockMoveRowInTxn(txn, rec, mv);
           }
         } else if (!txNotesEarly.contains('[NO_STOCK_DEDUCT]')) {
           // توافق خلفي للفواتير القديمة غير الموسومة بـ [#sale:<id>]
@@ -11122,8 +11113,8 @@ class Repo {
 
   /// يعيد سجلًا محذوفًا إلى جدوله الأصلي.
   /// يدعم السجلات القديمة (hard delete مع payload محفوظ) والسجلات الجديدة التي تحمل entity_id.
-  /// [R3-C06] دالة موحّدة لإعادة احتساب متوسط التكلفة المرجح (WAC) للأصناف المتأثرة
-  /// عبر تتبع حركات الشراء ومرتجع المشتريات بالترتيب الزمني وبأسعار الصرف التاريخية.
+  /// [R3-C06 / Phase 2] دالة موحّدة لإعادة احتساب متوسط التكلفة المرجح (WAC) للأصناف المتأثرة
+  /// باستخدام طبقة التقييم المنفصلة [WacState] وطيّ حركات الدفتر باستبعاد القيود المعكوسة (`reverses_move_id`).
   Future<void> _recalculateWacForItemsInTxn(
     DatabaseExecutor txn,
     SyncRecorder rec,
@@ -11200,75 +11191,112 @@ class Repo {
       if (itemRows.isEmpty) continue;
       final itemCur =
           '${itemRows.first['currency'] ?? ''}'.trim().toUpperCase();
+      final currentBuyPrice =
+          ((itemRows.first['buy_price'] as num?) ?? 0).toDouble();
       final itemDec = curDecs[itemCur] ?? 2;
-      final costDec = itemDec < 4 ? 4 : itemDec;
       final moves = await txn.query(
         'stock_moves',
-        where:
-            "item_id = ? AND kind IN ('purchase', 'purchase_return') AND COALESCE(deleted_at, '') = ''",
+        where: "item_id = ? AND COALESCE(deleted_at, '') = ''",
         whereArgs: [itemId],
         orderBy: 'date ASC, created_at ASC, id ASC',
       );
       if (moves.isEmpty) continue;
-      var totalQty = 0.0;
-      var totalWeightedCost = 0.0;
-      for (final rm in moves) {
-        final q = ((rm['quantity'] as num?) ?? 0).toDouble();
-        var p = ((rm['unit_price'] as num?) ?? 0).toDouble();
-        if (!q.isFinite || q <= 0) continue;
-        final kind = '${rm['kind'] ?? ''}'.trim();
-        final isReturn = kind == 'purchase_return';
-        final rmNotes = '${rm['notes'] ?? ''}';
+
+      double? fallbackWacFromCreateOp;
+      try {
+        final createOpRows = await txn.query(
+          'operations',
+          columns: const ['payload'],
+          where:
+              "entity_type = 'item' AND entity_id = ? AND op_type = 'create'",
+          whereArgs: ['$itemId'],
+          orderBy: 'version ASC, timestamp ASC',
+          limit: 1,
+        );
+        if (createOpRows.isNotEmpty) {
+          final decPayload = jsonDecode('${createOpRows.first['payload'] ?? ''}');
+          if (decPayload is Map && decPayload['buy_price'] is num) {
+            final bp = (decPayload['buy_price'] as num).toDouble();
+            if (bp.isFinite && bp > 0) fallbackWacFromCreateOp = bp;
+          }
+        }
+      } catch (_) {}
+
+      final records = moves.map(StockLedgerMoveRecord.fromMap).toList();
+      final convertedUnitCostById = <int, double>{};
+      for (var i = 0; i < records.length; i++) {
+        final recMove = records[i];
+        if (recMove.kind == StockKind.opening) {
+          final c = recMove.unitCost > 0 ? recMove.unitCost : recMove.unitPrice;
+          if (c > 0) convertedUnitCostById[recMove.id ?? -(i + 1)] = c;
+          continue;
+        }
+        if (recMove.kind != StockKind.purchase &&
+            recMove.kind != StockKind.purchaseReturn) {
+          continue;
+        }
+        var p = recMove.unitPrice > 0 ? recMove.unitPrice : recMove.unitCost;
         if (p.isFinite && p > 0) {
           p = await convertMovePrice(
             price: p,
-            notes: rmNotes,
+            notes: recMove.notes,
             itemCur: itemCur,
-            isReturn: isReturn,
+            isReturn: recMove.kind == StockKind.purchaseReturn,
           );
-        } else {
-          p = totalQty > 0 && totalWeightedCost > 0
-              ? (totalWeightedCost / totalQty)
-              : 0.0;
-        }
-        if (p <= 0 || !p.isFinite) continue;
-        if (isReturn) {
-          totalQty -= q;
-          totalWeightedCost -= q * p;
-          if (totalQty <= 1e-9 || totalWeightedCost <= 0) {
-            totalQty = 0.0;
-            totalWeightedCost = 0.0;
-          }
-        } else {
-          totalQty += q;
-          totalWeightedCost += q * p;
+          convertedUnitCostById[recMove.id ?? -(i + 1)] = p;
         }
       }
-      if (totalQty > 1e-9 && totalWeightedCost > 0) {
-        final recalcBuy = Fmt.roundMoney(totalWeightedCost / totalQty, costDec);
-        if (recalcBuy.isFinite && recalcBuy >= 0) {
-          await txn.update(
-            'items',
-            {'buy_price': recalcBuy, 'updated_at': now},
-            where: 'id = ?',
-            whereArgs: [itemId],
-          );
-          final updatedItemRows = await txn.query(
-            'items',
-            where: 'id = ?',
-            whereArgs: [itemId],
-            limit: 1,
-          );
-          if (updatedItemRows.isNotEmpty) {
-            await rec.record(
-              entityType: EntityKind.item,
-              entityId: '$itemId',
-              opType: OpKind.update,
-              payload: Map<String, Object?>.from(updatedItemRows.first)
-                ..['id'] = itemId
-                ..['__qty_changed'] = 0,
-            );
+
+      final recalcState = WacState.recomputeFromMoves(
+        records,
+        fallbackWac: fallbackWacFromCreateOp ?? currentBuyPrice,
+        currencyDecimals: itemDec,
+        unitPriceConverter: (mv) {
+          if (mv.id != null && convertedUnitCostById.containsKey(mv.id)) {
+            return convertedUnitCostById[mv.id!]!;
           }
+          return mv.kind == StockKind.opening
+              ? (mv.unitCost > 0 ? mv.unitCost : mv.unitPrice)
+              : (mv.unitPrice > 0 ? mv.unitPrice : mv.unitCost);
+        },
+      );
+
+      final lastActiveMoveId = records.isNotEmpty ? records.last.id : null;
+      await StockLedgerStore.saveItemValuation(
+        txn,
+        workspaceId: requireWorkspaceId,
+        itemId: itemId,
+        currency: itemCur.isEmpty ? 'YER' : itemCur,
+        state: recalcState,
+        lastMoveId: lastActiveMoveId,
+        nowIso: now,
+      );
+
+      if (recalcState.wacCost >= 0 &&
+          recalcState.wacCost.isFinite &&
+          (recalcState.wacCost > 0 || fallbackWacFromCreateOp != null) &&
+          (recalcState.wacCost - currentBuyPrice).abs() > 1e-9) {
+        await txn.update(
+          'items',
+          {'buy_price': recalcState.wacCost, 'updated_at': now},
+          where: 'id = ?',
+          whereArgs: [itemId],
+        );
+        final updatedItemRows = await txn.query(
+          'items',
+          where: 'id = ?',
+          whereArgs: [itemId],
+          limit: 1,
+        );
+        if (updatedItemRows.isNotEmpty) {
+          await rec.record(
+            entityType: EntityKind.item,
+            entityId: '$itemId',
+            opType: OpKind.update,
+            payload: Map<String, Object?>.from(updatedItemRows.first)
+              ..['id'] = itemId
+              ..['__qty_changed'] = 0,
+          );
         }
       }
     }
@@ -12016,18 +12044,12 @@ class Repo {
             [accId],
           )) ??
           0;
-      final activeStockMoves = Sqflite.firstIntValue(await ex.rawQuery(
-            "SELECT COUNT(*) FROM stock_moves WHERE account_id = ? AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')",
+      final anyStockMoves = Sqflite.firstIntValue(await ex.rawQuery(
+            'SELECT COUNT(*) FROM stock_moves WHERE account_id = ?',
             [accId],
           )) ??
           0;
-      if (activeTx > 0 || activeVouchers > 0 || activeStockMoves > 0) continue;
-      await ex.update(
-        'stock_moves',
-        {'account_id': null},
-        where: 'account_id = ?',
-        whereArgs: [accId],
-      );
+      if (activeTx > 0 || activeVouchers > 0 || anyStockMoves > 0) continue;
       await ex.delete(
         'transactions',
         where: 'account_id = ? OR from_id = ? OR to_id = ?',
@@ -12449,44 +12471,47 @@ class Repo {
       final isNexora = backup['app'] == 'nexora';
 
       return await db.transaction((txn) async {
-        for (final table in [
-          'messages',
-          'conversations',
-          'activity',
-          'stock_moves',
-          'warehouse_transfer_items',
-          'warehouse_transfers',
-          'warehouse_stocks',
-          'warehouses',
-          'cashbox_moves',
-          'cashboxes',
-          'expense_categories',
-          'employee_ledger',
-          'employees',
-          'transaction_items',
-          'items',
-          'vouchers',
-          'reminders',
-          'work_shifts',
-          'transactions',
-          'accounts',
-          'categories',
-          'item_categories',
-          'user_permissions',
-          'users',
-          'currencies',
-          'settings',
-          'templates',
-          'trash',
-          'notifications',
-          'sections',
-        ]) {
-          try {
-            await txn.delete(table);
-          } catch (_) {
-            if (table != 'user_permissions') rethrow;
+        await AppDatabase.runWithStockMoveResetAllowed(txn, () async {
+          for (final table in [
+            'messages',
+            'conversations',
+            'activity',
+            'stock_moves',
+            'item_valuations',
+            'warehouse_transfer_items',
+            'warehouse_transfers',
+            'warehouse_stocks',
+            'warehouses',
+            'cashbox_moves',
+            'cashboxes',
+            'expense_categories',
+            'employee_ledger',
+            'employees',
+            'transaction_items',
+            'items',
+            'vouchers',
+            'reminders',
+            'work_shifts',
+            'transactions',
+            'accounts',
+            'categories',
+            'item_categories',
+            'user_permissions',
+            'users',
+            'currencies',
+            'settings',
+            'templates',
+            'trash',
+            'notifications',
+            'sections',
+          ]) {
+            try {
+              await txn.delete(table);
+            } catch (_) {
+              if (table != 'user_permissions') rethrow;
+            }
           }
-        }
+        });
         // استعادة نظيفة: صفوف الطابور المعلقة تشير لعمليات ما قبل الاستعادة
         // وقد تتضارب مع الحالة المستعادة — تُلغى، وresyncAllToGroup يعيد
         // جدولة كل البيانات المستعادة كعمليات جديدة. مؤشر السحب السحابي
@@ -12591,6 +12616,12 @@ class Repo {
         await _validateOptionalReferences(txn);
         try {
           await AppDatabase.migrateToV35(
+            txn,
+            workspaceId: requireWorkspaceId,
+          );
+        } catch (_) {}
+        try {
+          await AppDatabase.migrateToV36(
             txn,
             workspaceId: requireWorkspaceId,
           );
@@ -14105,6 +14136,10 @@ class Repo {
       } catch (_) {}
       if (isCreate) {
         final newId = newGlobalId();
+        final openingQty = StockLedgerMath.roundQty(itemToSave.quantity);
+        if (openingQty != itemToSave.quantity) {
+          itemToSave = itemToSave.copyWith(quantity: openingQty);
+        }
         id = await txn.insert(
             'items', itemToSave.toMap()..['id'] = newId);
         if (itemToSave.plu != null) {
@@ -14122,6 +14157,7 @@ class Repo {
         // [H4] ترحيل الرصيد الافتتاحي للصنف الجديد إلى المخزن الرئيسي للمنشأة (is_default=1)
         // وليس إلى مخزن الجهاز المحلي المفضل لضمان اتساق الأرصدة عبر كل الأجهزة.
         final defWhId = await _resolveCanonicalMainWarehouseIdInTxn(txn);
+        final nowIso = DateTime.now().toIso8601String();
         if (defWhId != null) {
           final wsRowId = newGlobalId();
           final wsRow = <String, Object?>{
@@ -14129,9 +14165,9 @@ class Repo {
             'workspace_id': requireWorkspaceId,
             'warehouse_id': defWhId,
             'item_id': id,
-            'quantity': itemToSave.quantity,
+            'quantity': openingQty,
             'min_quantity': itemToSave.minQuantity,
-            'updated_at': DateTime.now().toIso8601String(),
+            'updated_at': nowIso,
           };
           final existingWs = await txn.query(
             'warehouse_stocks',
@@ -14158,6 +14194,59 @@ class Repo {
             payload: wsRow,
           );
         }
+
+        // [Phase 2] تأسيس طبقة WAC المنفصلة وقيد الرصيد الافتتاحي `opening` غير القابل للتعديل
+        final itemCur = itemToSave.currency.trim().isEmpty
+            ? 'YER'
+            : itemToSave.currency.trim().toUpperCase();
+        final curDec = await _currencyDecimalInTxn(txn, itemCur);
+        final wacState = WacState.initial(
+          wacCost: itemToSave.buyPrice,
+          valuationQty: openingQty > 0 ? openingQty : 0.0,
+          currencyDecimals: curDec,
+        );
+        int? openingMoveId;
+        if (openingQty.abs() > StockLedgerMath.kQtyEpsilon) {
+          openingMoveId = newGlobalId();
+          final openingMoveMap = StockMove(
+            id: openingMoveId,
+            itemId: id,
+            kind: StockKind.opening,
+            quantity: openingQty,
+            unitPrice: wacState.wacCost,
+            unitCost: wacState.wacCost,
+            wacAfter: wacState.wacCost,
+            qtyAfter: openingQty,
+            warehouseId: defWhId,
+            notes: 'رصيد افتتاحي عند إنشاء الصنف',
+            date: itemToSave.createdAt,
+            createdAt: itemToSave.createdAt,
+          ).toMap()
+            ..['workspace_id'] = requireWorkspaceId;
+          await txn.insert('stock_moves', openingMoveMap);
+          if (await _isV2ImmutableLedgerProtocol(txn)) {
+            await rec.record(
+              entityType: EntityKind.stockMove,
+              entityId: '$openingMoveId',
+              opType: OpKind.create,
+              payload: <String, Object?>{
+                ...openingMoveMap,
+                'id': openingMoveId,
+                if (creatorName.isNotEmpty) 'device_name': creatorName,
+              },
+            );
+          }
+        }
+        await StockLedgerStore.saveItemValuation(
+          txn,
+          workspaceId: requireWorkspaceId,
+          itemId: id,
+          currency: itemCur,
+          state: wacState,
+          lastMoveId: openingMoveId,
+          nowIso: nowIso,
+        );
+
         final payload = itemToSave.toMap()..['id'] = id;
         if (thumbB64.isNotEmpty) payload['thumb_b64'] = thumbB64;
         if (creatorName.isNotEmpty) payload['created_by_name'] = creatorName;
@@ -14657,58 +14746,10 @@ class Repo {
       final dropQty = dropRows.isEmpty
           ? 0.0
           : ((dropRows.first['quantity'] as num?) ?? 0).toDouble();
-      final mergedQty = keepQty + dropQty;
+      final mergedQty = StockLedgerMath.roundQty(keepQty + dropQty);
 
-      // فحص الحركات المسجلة على الصنف المدمج قبل ترحيلها (بما فيها المبيعات السالبة والتسويات)
-      double recordedInMoves = 0.0;
-      if (dropRows.isNotEmpty) {
-        try {
-          final dropMoves = await txn.query(
-            'stock_moves',
-            columns: ['id', 'kind', 'quantity'],
-            where:
-                "item_id = ? AND (deleted_at IS NULL OR deleted_at = '')",
-            whereArgs: [dropId],
-            orderBy: 'date ASC, created_at ASC, id ASC',
-          );
-          for (final m in dropMoves) {
-            final k = '${m['kind'] ?? ''}'.trim();
-            final q = ((m['quantity'] as num?) ?? 0).toDouble();
-            if (k == 'adjust') {
-              // تحويل التسوية المطلقة للصنف المدمج إلى فرق نسبي حتى لا تطمس رصيد الصنف الأساسي
-              final delta = q - recordedInMoves;
-              if (delta >= 0) {
-                await txn.update(
-                  'stock_moves',
-                  {'kind': StockKind.purchase.code, 'quantity': delta},
-                  where: 'id = ?',
-                  whereArgs: [m['id']],
-                );
-              } else {
-                await txn.update(
-                  'stock_moves',
-                  {'kind': StockKind.sale.code, 'quantity': -delta},
-                  where: 'id = ?',
-                  whereArgs: [m['id']],
-                );
-              }
-              recordedInMoves = q;
-            } else {
-              recordedInMoves += StockKind.signForCode(k) * q;
-            }
-          }
-        } catch (e) {
-          debugPrint('resolveItemConflictMergeItems moves query error: $e');
-        }
-      }
-
-      // توحيد جميع الحركات المخزنية والفواتير إلى الصنف الموحّد
-      await txn.update(
-        'stock_moves',
-        {'item_id': keepId},
-        where: 'item_id = ?',
-        whereArgs: [dropId],
-      );
+      // [Phase 2] دفتر المخزون غير قابل للتعديل: تبقى حركات الصنف المدمج في سجله التاريخي
+      // دون UPDATE، وتُرحَّل الفواتير المرتبطة + قيد إضافة/خصم مكمّل بالرصيد الصافي للصنف الأساسي.
       await txn.update(
         'transaction_items',
         {'item_id': keepId},
@@ -14716,29 +14757,40 @@ class Repo {
         whereArgs: [dropId],
       );
 
-      if (dropRows.isNotEmpty) {
-        // الرصيد التأسيسي غير المغطى بحركات = رصيد الصنف الحالي ناقص صافي حركاته
-        // (عندما يكون صافي الحركات سالباً بسبب مبيعات سابقة، فإن dropQty - recordedInMoves
-        // يعيد الرصيد التأسيسي الكامل قبل البيع فلا يُخصم البيع مرتين عند المطابقة،
-        // ولا يُضاعف الرصيد إن كانت الحركات موجبة أو تسوية).
-        final rawUncovered = dropQty - recordedInMoves;
-        final uncoveredQty = rawUncovered > 0 ? rawUncovered : 0.0;
-        if (uncoveredQty > 0) {
-          try {
-            await txn.insert('stock_moves', {
-              'workspace_id': requireWorkspaceId,
-              'item_id': keepId,
-              'kind': StockKind.purchase.code,
-              'quantity': uncoveredQty,
-              'unit_price': 0,
-              'notes':
-                  'دمج رصيد الصنف المكرر (${conflict.item2Name}) في (${conflict.item1Name})',
-              'date': dateStr,
-              'created_at': nowIso,
-            });
-          } catch (e) {
-            debugPrint('resolveItemConflictMergeItems insert move error: $e');
-          }
+      final defWhId = await _resolveCanonicalMainWarehouseIdInTxn(txn);
+      final recForMerge = await newRecorder(txn);
+      if (dropRows.isNotEmpty && dropQty.abs() > StockLedgerMath.kQtyEpsilon) {
+        if (defWhId != null) {
+          await _adjustWarehouseStockInTxn(
+            txn,
+            recForMerge,
+            warehouseId: defWhId,
+            itemId: keepId,
+            itemName: '${keepRows.first['name'] ?? ''}',
+            unit: '${keepRows.first['unit'] ?? 'حبة'}',
+            delta: dropQty,
+            allowNegative: true,
+            emitStockSync: false,
+          );
+        }
+        try {
+          await txn.insert('stock_moves', {
+            'id': newGlobalId(),
+            'workspace_id': requireWorkspaceId,
+            'item_id': keepId,
+            'kind': dropQty > 0
+                ? StockKind.purchase.code
+                : StockKind.sale.code,
+            'quantity': StockLedgerMath.roundQty(dropQty.abs()),
+            'unit_price': 0,
+            if (defWhId != null) 'warehouse_id': defWhId,
+            'notes':
+                'دمج رصيد الصنف المكرر (${conflict.item2Name}) في (${conflict.item1Name})',
+            'date': dateStr,
+            'created_at': nowIso,
+          });
+        } catch (e) {
+          debugPrint('resolveItemConflictMergeItems insert move error: $e');
         }
       }
 
@@ -14879,12 +14931,16 @@ class Repo {
     int? itemId,
     int limit = 200,
     bool includeDeleted = false,
+    bool includeOpening = false,
   }) async {
     final db = await _db;
     final whereParts = <String>[];
     final args = <Object?>[];
     if (!includeDeleted) {
       whereParts.add("(deleted_at IS NULL OR deleted_at = '')");
+    }
+    if (!includeOpening) {
+      whereParts.add("kind != '${StockKind.opening.code}'");
     }
     if (itemId != null) {
       whereParts.add('item_id = ?');
@@ -14901,60 +14957,64 @@ class Repo {
   }
 
   /// سجل حركات الصنف كاملاً (للعرض في صفحة «تتبع حركات الصنف»):
-  /// يبدأ من الكمية الافتتاحية عند إنشاء الصنف، ثم يطوي كل حركة زمنياً
-  /// من الأقدم إلى الأحدث، ويُحسِب الرصيد التراكمي بعد كل حركة، ويقرن
-  /// كل حركة باسم الجهاز/المستخدم الذي نفّذها.
-  ///
-  /// الكمية الافتتاحية تُستمد من حمولة عملية الإنشاء (`op_type='create'`
-  /// لـ `entity_type='item'`)، وتُحسب التسوية على المقدار المطلق (كما في
-  /// [_applyStockMoveInTxn]) لتبقى متسقة تماماً مع منطق احتساب الرصيد.
+  /// يبدأ من الكمية الافتتاحية عند إنشاء الصنف (من قيود `opening` الصريحة أو `create` التاريخية)،
+  /// ثم يطوي كل حركة زمنياً من الأقدم إلى الأحدث (شاملاً قيود العكس `reversal`) بدقة تقريب صارمة.
   Future<List<StockHistoryEntry>> stockMoveHistory(int itemId) async {
     final db = await _db;
-    // (تصحيح #3) لا تُحتسب الحركات المحذوفة (soft-deleted) في الرصيد
-    // التراكمي: حذف حركة مخزون يُعيد أثرها على الكمية الحالية للصنف
-    // (يُعكس الـ delta) فلا ينبغي أن تظهر في سجل الحركات وتُشوّه الرصيد.
     final moves = await db.query(
       'stock_moves',
       where: "item_id = ? AND (deleted_at IS NULL OR deleted_at = '')",
       whereArgs: [itemId],
       orderBy: 'date ASC, created_at ASC, id ASC',
     );
+    final parsedMoves = moves.map(StockMove.fromMap).toList();
+    final explicitOpenings =
+        parsedMoves.where((m) => m.kind == StockKind.opening).toList();
 
-    // 1. الكمية الافتتاحية عند إنشاء الصنف (من عملية create أو الرفيق الأول أو جدول items).
+    // 1. الكمية الافتتاحية عند إنشاء الصنف (من قيود opening الصريحة أولاً بدون ازدواجية).
     double? openingQtyResolved;
     DateTime openingDate = DateTime.fromMillisecondsSinceEpoch(0);
-    try {
-      final itemOps = await db.query(
-        'operations',
-        columns: ['op_type', 'payload', 'timestamp'],
-        where: "entity_type = 'item' AND entity_id = ?",
-        whereArgs: ['$itemId'],
-        orderBy: 'version ASC, timestamp ASC',
+    if (explicitOpenings.isNotEmpty) {
+      openingQtyResolved = explicitOpenings.fold<double>(
+        0.0,
+        (sum, m) => StockLedgerMath.roundQty(sum + m.quantity),
       );
-      for (final row in itemOps) {
-        final opType = '${row['op_type'] ?? ''}';
-        final raw = '${row['payload'] ?? ''}';
-        if (raw.isEmpty) continue;
-        try {
-          final decoded = jsonDecode(raw);
-          if (decoded is Map && decoded['quantity'] is num) {
-            final q = (decoded['quantity'] as num).toDouble();
-            if (opType == 'create') {
-              openingQtyResolved = q;
-              final ts = safeParseNullableDateTime('${row['timestamp'] ?? ''}');
-              if (ts != null) openingDate = ts;
-              break;
-            } else if (openingQtyResolved == null &&
-                (decoded['__from_stock_move'] != null ||
-                    decoded['__from_stock_move_delete'] != null) &&
-                decoded['__stock_move_delta'] is num) {
-              openingQtyResolved =
-                  q - (decoded['__stock_move_delta'] as num).toDouble();
+      openingDate = explicitOpenings.first.date;
+    } else {
+      try {
+        final itemOps = await db.query(
+          'operations',
+          columns: ['op_type', 'payload', 'timestamp'],
+          where: "entity_type = 'item' AND entity_id = ?",
+          whereArgs: ['$itemId'],
+          orderBy: 'version ASC, timestamp ASC',
+        );
+        for (final row in itemOps) {
+          final opType = '${row['op_type'] ?? ''}';
+          final raw = '${row['payload'] ?? ''}';
+          if (raw.isEmpty) continue;
+          try {
+            final decoded = jsonDecode(raw);
+            if (decoded is Map && decoded['quantity'] is num) {
+              final q = (decoded['quantity'] as num).toDouble();
+              if (opType == 'create') {
+                openingQtyResolved = StockLedgerMath.roundQty(q);
+                final ts = safeParseNullableDateTime('${row['timestamp'] ?? ''}');
+                if (ts != null) openingDate = ts;
+                break;
+              } else if (openingQtyResolved == null &&
+                  (decoded['__from_stock_move'] != null ||
+                      decoded['__from_stock_move_delete'] != null) &&
+                  decoded['__stock_move_delta'] is num) {
+                openingQtyResolved = StockLedgerMath.roundQty(
+                  q - (decoded['__stock_move_delta'] as num).toDouble(),
+                );
+              }
             }
-          }
-        } catch (_) {}
-      }
-    } catch (_) {}
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
 
     if (openingQtyResolved == null ||
         openingDate.millisecondsSinceEpoch < 1) {
@@ -14979,24 +15039,22 @@ class Repo {
             final hasAdjust =
                 moves.any((m) => '${m['kind'] ?? ''}'.trim() == 'adjust');
             if (moves.isEmpty) {
-              openingQtyResolved = currentItemQty;
+              openingQtyResolved = StockLedgerMath.roundQty(currentItemQty);
             } else if (!hasAdjust) {
               var nonAdjustSum = 0.0;
-              for (final row in moves) {
-                final m = StockMove.fromMap(row);
-                nonAdjustSum += m.kind.qtySign * m.quantity;
+              for (final m in parsedMoves) {
+                nonAdjustSum =
+                    StockLedgerMath.roundQty(nonAdjustSum + m.kind.qtySign * m.quantity);
               }
-              openingQtyResolved = currentItemQty - nonAdjustSum;
+              openingQtyResolved =
+                  StockLedgerMath.roundQty(currentItemQty - nonAdjustSum);
             }
           }
         }
       } catch (_) {}
     }
-    final double openingQty = openingQtyResolved ?? 0.0;
+    final double openingQty = StockLedgerMath.roundQty(openingQtyResolved ?? 0.0);
 
-    // (تصحيح #2) فهرس عمليات stockMove لتعيين device_id و device_name
-    // لكل حركة. يُقرأ device_name مباشرةً من حمولة العملية أولاً (كما في
-    // _resolveItemCreatorName)، ثم يُستعاض عنه بالبحث في جدول devices.
     final deviceByMove = <String, Map<String, String>>{};
     final moveIds =
         moves.map((m) => '${m['id'] ?? ''}').where((v) => v.isNotEmpty).toSet();
@@ -15032,8 +15090,6 @@ class Repo {
       } catch (_) {}
     }
 
-    // 3. فهرس أسماء الأجهزة (id → name) لتسمية كل حركة (استثناء لما لم
-    // يرد اسمه في الحمولة مباشرةً).
     final deviceNameById = <String, String>{};
     final devIds = deviceByMove.values
         .map((v) => v['device_id'] ?? '')
@@ -15052,7 +15108,6 @@ class Repo {
       } catch (_) {}
     }
 
-    // 3b. فهرسة أسماء الحسابات (الموردين/العملاء) والمخازن دفعة واحدة بدون N+1
     final accountNameById = <int, String>{};
     final accountIds = moves
         .map((r) => (r['account_id'] as num?)?.toInt())
@@ -15099,10 +15154,9 @@ class Repo {
 
     final docNumberRe = RegExp(r'#([^\s\[\]،,]+)');
 
-    // 4. طيّ الحركات من الأقدم إلى الأحدث مع احتساب الرصيد التراكمي.
+    // 4. طيّ الحركات من الأقدم إلى الأحدث مع احتساب الرصيد التراكمي بدقة صارمة.
     final result = <StockHistoryEntry>[];
 
-    // (تصحيح #1) الكمية الافتتاحية تُدرج كأول إدخال في الجدول.
     result.add(StockHistoryEntry(
       kind: StockKind.adjust,
       quantity: openingQty,
@@ -15112,12 +15166,14 @@ class Repo {
     ));
 
     var running = openingQty;
-    for (final row in moves) {
-      final m = StockMove.fromMap(row);
+    for (final m in parsedMoves) {
+      if (m.kind == StockKind.opening) {
+        continue; // الرصيد الافتتاحي الصريح مُمثَّل بالفعل في السطر الافتتاحي الأول
+      }
       final delta = m.kind == StockKind.adjust
-          ? m.quantity - running
-          : m.kind.qtySign * m.quantity;
-      running = running + delta;
+          ? StockLedgerMath.roundQty(m.quantity - running)
+          : StockLedgerMath.roundQty(m.kind.qtySign * m.quantity);
+      running = StockLedgerMath.roundQty(running + delta);
       final entry = deviceByMove['${m.id ?? ''}'];
       String deviceName = entry?['device_name'] ?? '';
       final devId = entry?['device_id'] ?? '';
@@ -15154,6 +15210,56 @@ class Repo {
     return result;
   }
 
+  /// قراءة عدد المنازل العشرية للعملة من قاعدة البيانات داخل معاملة.
+  Future<int> _currencyDecimalInTxn(DatabaseExecutor ex, String code) async {
+    final clean = code.trim().toUpperCase();
+    try {
+      final rows = await ex.query(
+        'currencies',
+        columns: const ['decimal'],
+        where: 'code = ? AND workspace_id = ?',
+        whereArgs: [clean, requireWorkspaceId],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        return (rows.first['decimal'] as num?)?.toInt() ?? 2;
+      }
+    } catch (_) {}
+    for (final c in kDefaultCurrencies) {
+      if (c.code.toUpperCase() == clean) return c.decimal;
+    }
+    return 2;
+  }
+
+  /// هل فعّلت هذه المنشأة بروتوكول الدفتر غير القابل للتعديل (`v2_immutable`)
+  /// عبر علم المنشأة `workspaces/$ws/meta/ledger_protocol`؟
+  /// الافتراضي `false` (`legacy_compatible`) للحفاظ على التوافق الكامل مع `almohaseb-v2`.
+  Future<bool> _isV2ImmutableLedgerProtocol(DatabaseExecutor ex) async {
+    try {
+      final rows = await ex.query(
+        'sync_meta',
+        columns: const ['value'],
+        where: 'key IN (?, ?)',
+        whereArgs: ['ledger_protocol:$requireWorkspaceId', 'ledger_protocol'],
+        limit: 2,
+      );
+      for (final r in rows) {
+        if ('${r['value'] ?? ''}'.trim() == 'v2_immutable') return true;
+      }
+      final st = await ex.query(
+        'settings',
+        columns: const ['value'],
+        where: 'key IN (?, ?)',
+        whereArgs: ['ledger_protocol:$requireWorkspaceId', 'ledger_protocol'],
+        limit: 2,
+      );
+      for (final r in st) {
+        if ('${r['value'] ?? ''}'.trim() == 'v2_immutable') return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   /// ينفّذ حركة مخزون واحدة داخل معاملة قاعدة بيانات نشطة [txn]،
   /// ويرمي [StateError] عند تجاوز الرصيد المتاح لإجبار المعاملة على التراجع (Rollback).
   Future<({int id, ({int itemId, String name, double qty, double minQty})? lowStock})>
@@ -15162,13 +15268,13 @@ class Repo {
     SyncRecorder rec,
     StockMove m, {
     bool? allowNegativeOverride,
+    double? effectiveUnitCostOverride,
+    bool updateWacValuation = true,
   }) async {
     final effectiveWhId =
         m.warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn);
-    final moveMap = m.toMap()
-      ..['id'] = newGlobalId()
-      ..['warehouse_id'] = effectiveWhId;
-    final id = await txn.insert('stock_moves', moveMap);
+    final moveId = m.id ?? newGlobalId();
+    final safeQty = StockLedgerMath.roundQty(m.quantity);
     final r = await txn.query(
       'items',
       where: 'id = ?',
@@ -15176,6 +15282,24 @@ class Repo {
       limit: 1,
     );
     ({int itemId, String name, double qty, double minQty})? lowStock;
+    final moveMap = StockMove(
+      id: moveId,
+      itemId: m.itemId,
+      kind: m.kind,
+      quantity: safeQty,
+      unitPrice: m.unitPrice,
+      accountId: m.accountId,
+      warehouseId: effectiveWhId,
+      reversesMoveId: m.reversesMoveId,
+      unitCost: m.unitCost,
+      wacAfter: m.wacAfter,
+      qtyAfter: m.qtyAfter,
+      moveUid: m.moveUid,
+      notes: m.notes,
+      date: m.date,
+      createdAt: m.createdAt,
+    ).toMap();
+
     if (r.isNotEmpty) {
       final it = Item.fromMap(r.first);
       final allowNegative =
@@ -15190,7 +15314,7 @@ class Repo {
         if (m.kind == StockKind.adjust) {
           if (isExplicitWarehouseAdjust) {
             setExactWh = true;
-            exactWhQty = m.quantity;
+            exactWhQty = safeQty;
             whDelta = 0.0;
           } else {
             final sumRows = await txn.rawQuery('''
@@ -15205,7 +15329,7 @@ class Repo {
             final whCount = (sumRows.firstOrNull?['cnt'] as num?)?.toInt() ?? 0;
             if (whCount <= 1) {
               setExactWh = true;
-              exactWhQty = m.quantity;
+              exactWhQty = safeQty;
               whDelta = 0.0;
             } else {
               throw StateError(
@@ -15216,9 +15340,9 @@ class Repo {
         } else {
           setExactWh = false;
           exactWhQty = null;
-          whDelta = m.kind.qtySign * m.quantity;
+          whDelta = StockLedgerMath.roundQty(m.kind.qtySign * safeQty);
         }
-        resultingQty = await _adjustWarehouseStockInTxn(
+        resultingQty = StockLedgerMath.roundQty(await _adjustWarehouseStockInTxn(
           txn,
           rec,
           warehouseId: effectiveWhId,
@@ -15229,13 +15353,13 @@ class Repo {
           exactQuantity: exactWhQty,
           delta: whDelta,
           allowNegative: allowNegative,
-          fromStockMoveId: m.kind != StockKind.adjust ? id : null,
-        );
+          fromStockMoveId: m.kind != StockKind.adjust ? moveId : null,
+        ));
       } else {
         final rawDelta = m.kind == StockKind.adjust
-            ? m.quantity - it.quantity
-            : m.kind.qtySign * m.quantity;
-        resultingQty = it.quantity + rawDelta;
+            ? safeQty - it.quantity
+            : m.kind.qtySign * safeQty;
+        resultingQty = StockLedgerMath.roundQty(it.quantity + rawDelta);
         if (!allowNegative && Fmt.moneyGt(0, resultingQty)) {
           throw StateError(
             m.kind == StockKind.sale
@@ -15247,17 +15371,95 @@ class Repo {
           );
         }
       }
-      final delta = resultingQty - it.quantity;
+
       final now = DateTime.now().toIso8601String();
+      final itemCur =
+          it.currency.trim().isEmpty ? 'YER' : it.currency.trim().toUpperCase();
+      final curDec = await _currencyDecimalInTxn(txn, itemCur);
+      final curWac = await StockLedgerStore.loadItemValuation(
+        txn,
+        workspaceId: requireWorkspaceId,
+        itemId: m.itemId,
+        fallbackBuyPrice: it.buyPrice,
+        fallbackQty: it.quantity,
+        currencyDecimals: curDec,
+      );
+      final effectiveCost = StockLedgerMath.roundCost(
+        effectiveUnitCostOverride ??
+            (m.unitCost > 0
+                ? m.unitCost
+                : (m.unitPrice > 0 ? m.unitPrice : curWac.wacCost)),
+        currencyDecimals: curDec,
+      );
+      late final WacState nextWac;
+      switch (m.kind) {
+        case StockKind.opening:
+          nextWac = curWac.applyOpening(
+            qty: safeQty,
+            unitCost: effectiveCost,
+            currencyDecimals: curDec,
+          );
+          break;
+        case StockKind.purchase:
+          nextWac = updateWacValuation
+              ? curWac.applyPurchase(
+                  qty: safeQty,
+                  unitCost: effectiveCost,
+                  currencyDecimals: curDec,
+                )
+              : curWac.applySaleReturn(qty: safeQty);
+          break;
+        case StockKind.purchaseReturn:
+          nextWac = updateWacValuation
+              ? curWac.applyPurchaseReturn(
+                  qty: safeQty,
+                  unitCost: effectiveCost > 0 ? effectiveCost : curWac.wacCost,
+                  currencyDecimals: curDec,
+                )
+              : curWac.applySale(qty: safeQty);
+          break;
+        case StockKind.sale:
+          nextWac = curWac.applySale(qty: safeQty);
+          break;
+        case StockKind.ret:
+          nextWac = curWac.applySaleReturn(qty: safeQty);
+          break;
+        case StockKind.adjust:
+          nextWac = curWac.applyAdjust(newTotalQty: resultingQty);
+          break;
+        case StockKind.reversal:
+          nextWac = curWac;
+          break;
+      }
+
+      final recordedUnitCost = (m.kind == StockKind.sale || m.kind == StockKind.ret)
+          ? curWac.wacCost
+          : (effectiveCost > 0 ? effectiveCost : curWac.wacCost);
+      moveMap['id'] = moveId;
+      moveMap['workspace_id'] = requireWorkspaceId;
+      moveMap['warehouse_id'] = effectiveWhId;
+      moveMap['unit_cost'] = recordedUnitCost;
+      moveMap['wac_after'] = nextWac.wacCost;
+      moveMap['qty_after'] = resultingQty;
+
+      await txn.insert('stock_moves', moveMap);
+      await StockLedgerStore.saveItemValuation(
+        txn,
+        workspaceId: requireWorkspaceId,
+        itemId: m.itemId,
+        currency: itemCur,
+        state: nextWac,
+        lastMoveId: moveId,
+        nowIso: now,
+      );
+
+      final delta = StockLedgerMath.roundQty(resultingQty - it.quantity);
       await txn.update(
         'items',
         {'quantity': resultingQty, 'updated_at': now},
         where: 'id = ?',
         whereArgs: [m.itemId],
       );
-      // (تصحيح #2) حمولة stockMove تضم اسم الجهاز المنفذ ليظهر في سجل
-      // الحركات دون الاعتماد على جدول devices المحلي فقط — يُقرأ مباشرةً عبر
-      // [txn] نفسها لتجنّب تعليق قفل المعاملة في sqflite عند استدعاء [_db].
       String moveDevName = kDefaultMemberName;
       try {
         final devNameRows = await txn.query(
@@ -15273,10 +15475,10 @@ class Repo {
       } catch (_) {}
       await rec.record(
         entityType: EntityKind.stockMove,
-        entityId: '$id',
+        entityId: '$moveId',
         opType: OpKind.create,
         payload: Map<String, Object?>.from(moveMap)
-          ..['id'] = id
+          ..['id'] = moveId
           ..['device_name'] = moveDevName,
       );
       final updatedItemRows = await txn.query(
@@ -15294,7 +15496,7 @@ class Repo {
       itemPayload['id'] = m.itemId;
       itemPayload['quantity'] = resultingQty;
       itemPayload['updated_at'] = now;
-      itemPayload['__from_stock_move'] = id;
+      itemPayload['__from_stock_move'] = moveId;
       itemPayload['__stock_move_delta'] = delta;
       await rec.record(
         entityType: EntityKind.item,
@@ -15304,9 +15506,9 @@ class Repo {
       );
       await logActivityTx(
         txn,
-        '${m.kind.label}: ${it.name} × ${m.quantity}',
+        '${m.kind.label}: ${it.name} × $safeQty',
         'stock',
-        '$id',
+        '$moveId',
       );
       if (!it.excludeFromShortages &&
           it.minQuantity > 0 &&
@@ -15318,8 +15520,13 @@ class Repo {
           minQty: it.minQuantity,
         );
       }
+    } else {
+      moveMap['id'] = moveId;
+      moveMap['workspace_id'] = requireWorkspaceId;
+      moveMap['warehouse_id'] = effectiveWhId;
+      await txn.insert('stock_moves', moveMap);
     }
-    return (id: id, lowStock: lowStock);
+    return (id: moveId, lowStock: lowStock);
   }
 
   /// يسجّل حركة مخزنية ويحدّث كمية الصنف تلقائيًا.
@@ -15334,7 +15541,6 @@ class Repo {
       id = res.id;
       lowStock = res.lowStock;
     });
-    // تنبيه داخلي عند انخفاض المخزون عن حد التنبيه (بعد التزام العملية).
     if (lowStock != null) {
       await notify(
         title: 'مخزون منخفض: ${lowStock!.name}',
@@ -15348,16 +15554,21 @@ class Repo {
     return id;
   }
 
-  /// (PR-2) حذف صف حركة مخزون داخل معاملة نشطة مع عكس أثره على رصيد الصنف
-  /// ورفع التصحيح للسحابة (رفيق __from_stock_move_delete) — نفس منطق
-  /// [deleteStockMove] لكن بدون فتح معاملة أو فحص صلاحية، لإعادة الاستخدام
-  /// من مسارات حذف/استرجاع المرتجعات داخل معاملاتها الأصل.
+  /// (PR-2 + Phase 2) عكس صف حركة مخزون داخل معاملة نشطة عبر قيد `reversal`
+  /// غير قابل للتعديل مرتبط بـ `reverses_move_id` — بدون أي `DELETE` أو `UPDATE` على `stock_moves`.
   Future<void> _deleteStockMoveRowInTxn(
     Transaction txn,
     SyncRecorder rec,
     Map<String, Object?> moveRow,
   ) async {
     final id = moveRow['id'];
+    final origIdInt = id is int ? id : int.tryParse('$id');
+    if ('${moveRow['deleted_at'] ?? ''}'.trim().isNotEmpty) return;
+    if (origIdInt != null &&
+        (await StockLedgerStore.findActiveReversalFor(txn, origIdInt)) != null) {
+      return;
+    }
+
     final m = StockMove.fromMap(moveRow);
     final itRow = await txn.query(
       'items',
@@ -15365,39 +15576,80 @@ class Repo {
       whereArgs: [m.itemId],
       limit: 1,
     );
-    await txn.delete('stock_moves', where: 'id = ?', whereArgs: [id]);
-    await rec.record(
-      entityType: EntityKind.stockMove,
-      entityId: '$id',
-      opType: OpKind.delete_,
-      payload: {...moveRow, 'id': id},
-    );
+    final nowDt = DateTime.now();
+    final now = nowDt.toIso8601String();
+    final effectiveWhId =
+        m.warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn);
+    final signedDelta = m.kind == StockKind.reversal
+        ? StockLedgerMath.roundQty(-m.quantity)
+        : (m.kind == StockKind.adjust
+            ? 0.0
+            : StockLedgerMath.roundQty(-(m.kind.qtySign * m.quantity)));
+
+    double? newQtyAfter;
+    var wacAfterCost = m.wacAfter;
     if (itRow.isNotEmpty && m.kind != StockKind.adjust) {
       final it = Item.fromMap(itRow.first);
-      final now = DateTime.now().toIso8601String();
-      final effectiveWhId =
-          m.warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn);
-      final int? moveDelId =
-          id is int ? id : (m.id ?? int.tryParse('$id'));
-      final newQty = effectiveWhId != null
-          ? await _adjustWarehouseStockInTxn(
-              txn,
-              rec,
-              warehouseId: effectiveWhId,
-              itemId: m.itemId,
-              itemName: it.name,
-              unit: it.unit,
-              delta: -(m.kind.qtySign * m.quantity),
-              allowNegative: true,
-              fromStockMoveDeleteId: moveDelId,
-            )
-          : (it.quantity - m.kind.qtySign * m.quantity);
+      final int? moveDelId = origIdInt ?? m.id;
+      final newQty = StockLedgerMath.roundQty(
+        effectiveWhId != null
+            ? await _adjustWarehouseStockInTxn(
+                txn,
+                rec,
+                warehouseId: effectiveWhId,
+                itemId: m.itemId,
+                itemName: it.name,
+                unit: it.unit,
+                delta: signedDelta,
+                allowNegative: true,
+                fromStockMoveDeleteId: moveDelId,
+              )
+            : (it.quantity + signedDelta),
+      );
+      newQtyAfter = newQty;
       await txn.update(
         'items',
         {'quantity': newQty, 'updated_at': now},
         where: 'id = ?',
         whereArgs: [m.itemId],
       );
+
+      final itemCur =
+          it.currency.trim().isEmpty ? 'YER' : it.currency.trim().toUpperCase();
+      final curDec = await _currencyDecimalInTxn(txn, itemCur);
+      final curWac = await StockLedgerStore.loadItemValuation(
+        txn,
+        workspaceId: requireWorkspaceId,
+        itemId: m.itemId,
+        fallbackBuyPrice: it.buyPrice,
+        fallbackQty: it.quantity,
+        currencyDecimals: curDec,
+      );
+      wacAfterCost = curWac.wacCost;
+      if (m.kind == StockKind.sale) {
+        final nextWac = curWac.applySaleReturn(qty: m.quantity);
+        wacAfterCost = nextWac.wacCost;
+        await StockLedgerStore.saveItemValuation(
+          txn,
+          workspaceId: requireWorkspaceId,
+          itemId: m.itemId,
+          currency: itemCur,
+          state: nextWac,
+          nowIso: now,
+        );
+      } else if (m.kind == StockKind.ret) {
+        final nextWac = curWac.applySale(qty: m.quantity);
+        wacAfterCost = nextWac.wacCost;
+        await StockLedgerStore.saveItemValuation(
+          txn,
+          workspaceId: requireWorkspaceId,
+          itemId: m.itemId,
+          currency: itemCur,
+          state: nextWac,
+          nowIso: now,
+        );
+      }
+
       final updatedItemRows = await txn.query(
         'items',
         where: 'id = ?',
@@ -15414,12 +15666,66 @@ class Repo {
       itemPayload['quantity'] = newQty;
       itemPayload['updated_at'] = now;
       itemPayload['__from_stock_move_delete'] = id;
-      itemPayload['__stock_move_delta'] = -(m.kind.qtySign * m.quantity);
+      itemPayload['__stock_move_delta'] = signedDelta;
       await rec.record(
         entityType: EntityKind.item,
         entityId: '${m.itemId}',
         opType: OpKind.update,
         payload: itemPayload,
+      );
+    }
+
+    final reversalId = newGlobalId();
+    final reversalMove = StockMove(
+      id: reversalId,
+      itemId: m.itemId,
+      kind: StockKind.reversal,
+      quantity: signedDelta,
+      unitPrice: m.unitPrice,
+      unitCost: m.unitCost > 0 ? m.unitCost : wacAfterCost,
+      wacAfter: wacAfterCost,
+      qtyAfter: newQtyAfter,
+      reversesMoveId: origIdInt,
+      accountId: m.accountId,
+      warehouseId: effectiveWhId,
+      notes: m.notes.trim().isNotEmpty
+          ? 'عكس حركة #${id ?? ''} (${m.notes.trim()})'
+          : 'عكس حركة #${id ?? ''}',
+      date: nowDt,
+      createdAt: nowDt,
+    );
+    final reversalMap = reversalMove.toMap()
+      ..['id'] = reversalId
+      ..['workspace_id'] = requireWorkspaceId;
+    if (effectiveWhId != null) {
+      reversalMap['warehouse_id'] = effectiveWhId;
+    }
+    await txn.insert('stock_moves', reversalMap);
+
+    if (m.kind == StockKind.purchase ||
+        m.kind == StockKind.purchaseReturn ||
+        m.kind == StockKind.opening) {
+      await _recalculateWacForItemsInTxn(
+        txn,
+        rec,
+        [m.itemId],
+        now: now,
+      );
+    }
+
+    if (await _isV2ImmutableLedgerProtocol(txn)) {
+      await rec.record(
+        entityType: EntityKind.stockMove,
+        entityId: '$reversalId',
+        opType: OpKind.create,
+        payload: Map<String, Object?>.from(reversalMap)..['id'] = reversalId,
+      );
+    } else {
+      await rec.record(
+        entityType: EntityKind.stockMove,
+        entityId: '$id',
+        opType: OpKind.delete_,
+        payload: {...moveRow, 'id': id},
       );
     }
   }
@@ -15458,12 +15764,12 @@ class Repo {
   /// (المرحلة 1 — الخطوة ب: اعتماد وتطبيق للمدير فقط) إعادة مطابقة أرصدة المخزون
   /// من السجل التاريخي مع:
   /// - منع أي جهاز عضو من بث مصالحة جماعية (`__reconciled`) إلى السحابة.
-  /// - عدم تنفيذ أي تعديل إلا عند [managerApproved] == true.
+  /// - عدم تنفيذ أي تعديل إلا عند [managerApproved] == true (القيمة الافتراضية `false`).
   /// - أخذ لقطة أمان مسبقة (`Safety_Snapshot_Before_Restore`) عند تفعيل [createSafetySnapshot]
   ///   أو عبر [onBeforeApply] قبل بدء معاملة الكتابة.
   Future<int> reconcileInventory({
     bool pushToCloud = true,
-    bool managerApproved = true,
+    bool managerApproved = false,
     bool createSafetySnapshot = false,
     Future<void> Function()? onBeforeApply,
   }) async {
@@ -15693,6 +15999,7 @@ class Repo {
       "WHERE s.kind = 'sale' "
       "AND (s.deleted_at IS NULL OR s.deleted_at = '') "
       "AND COALESCE(s.notes, '') NOT LIKE '%[#sale:%' "
+      "AND NOT EXISTS (SELECT 1 FROM stock_moves r WHERE r.reverses_move_id = s.id AND COALESCE(TRIM(r.deleted_at), '') = '') "
       "AND (i.is_deleted = 0 OR i.is_deleted IS NULL) "
       "AND (i.deleted_at IS NULL OR TRIM(i.deleted_at) = '' OR TRIM(i.deleted_at) = 'null')",
     );
@@ -15713,6 +16020,7 @@ class Repo {
       "AND s.workspace_id = ? "
       "AND (s.deleted_at IS NULL OR s.deleted_at = '') "
       "AND COALESCE(s.notes, '') NOT LIKE '%[#ret:%' "
+      "AND NOT EXISTS (SELECT 1 FROM stock_moves r WHERE r.reverses_move_id = s.id AND COALESCE(TRIM(r.deleted_at), '') = '') "
       "AND (i.is_deleted = 0 OR i.is_deleted IS NULL) "
       "AND (i.deleted_at IS NULL OR TRIM(i.deleted_at) = '' OR TRIM(i.deleted_at) = 'null')",
       [requireWorkspaceId],
@@ -17130,12 +17438,6 @@ class Repo {
           whereArgs: [l.itemId],
           limit: 1,
         );
-        final prevQty = existingItemRows.isNotEmpty
-            ? (((existingItemRows.first['quantity'] as num?) ?? 0).toDouble())
-            : 0.0;
-        final prevBuyPrice = existingItemRows.isNotEmpty
-            ? (((existingItemRows.first['buy_price'] as num?) ?? 0).toDouble())
-            : 0.0;
         final itemCur = existingItemRows.isNotEmpty
             ? '${existingItemRows.first['currency'] ?? ''}'.trim()
             : '';
@@ -17147,23 +17449,6 @@ class Repo {
         final baseUnitBuyPrice = factor > 1.0001
             ? Fmt.roundMoney(l.buyPrice / factor, dec < 4 ? 4 : dec)
             : l.buyPrice;
-        await _applyStockMoveInTxn(
-          txn,
-          rec,
-          StockMove(
-            itemId: l.itemId,
-            quantity: l.baseQuantity,
-            kind: StockKind.purchase,
-            unitPrice: baseUnitBuyPrice,
-            accountId: supplierId,
-            warehouseId: purchaseWhId,
-            date: date,
-            createdAt: nowDt,
-            notes: factor > 1.0001
-                ? 'مشتريات #$ref (${Fmt.qty(l.quantity)} ${l.unit} × ${Fmt.qty(factor)}) [#pur:$txId]'
-                : 'مشتريات #$ref [#pur:$txId]',
-          ),
-        );
 
         final targetCur = itemCur.isNotEmpty ? itemCur : currency.trim();
         final sameCurrency =
@@ -17176,12 +17461,11 @@ class Repo {
             ? baseUnitBuyPrice
             : convertCur(baseUnitBuyPrice, currency, targetCur);
         final targetDec = curDecs[targetCur.toUpperCase()] ?? dec;
-        final costDec = targetDec < 4 ? 4 : targetDec;
         // [WAC-H1] منع تبديل عملة الصنف البسيط صامتاً إن كانت له حركات/فواتير سابقة
         var itemHasHistory = false;
         if (!sameCurrency && convertedNewBuy == null) {
           final priorMoveCnt = await txn.rawQuery(
-            "SELECT COUNT(*) AS c FROM stock_moves WHERE item_id = ? AND COALESCE(deleted_at,'') = '' AND notes NOT LIKE ?",
+            "SELECT COUNT(*) AS c FROM stock_moves WHERE item_id = ? AND COALESCE(deleted_at,'') = '' AND notes NOT LIKE ? AND NOT EXISTS (SELECT 1 FROM stock_moves r WHERE r.reverses_move_id = stock_moves.id AND COALESCE(TRIM(r.deleted_at), '') = '')",
             [l.itemId, '%[#pur:$txId]%'],
           );
           final priorLineCnt = await txn.rawQuery(
@@ -17199,20 +17483,49 @@ class Repo {
             factor <= 1.0001 &&
             existingUnits.isEmpty;
 
+        final effectivePurchaseUnitCost = switchSimpleItemCurrency
+            ? baseUnitBuyPrice
+            : (convertedNewBuy ?? 0.0);
+        final shouldUpdateWacLayer = updateItemCost &&
+            (switchSimpleItemCurrency || convertedNewBuy != null);
+
+        await _applyStockMoveInTxn(
+          txn,
+          rec,
+          StockMove(
+            itemId: l.itemId,
+            quantity: l.baseQuantity,
+            kind: StockKind.purchase,
+            unitPrice: baseUnitBuyPrice,
+            unitCost: effectivePurchaseUnitCost,
+            accountId: supplierId,
+            warehouseId: purchaseWhId,
+            date: date,
+            createdAt: nowDt,
+            notes: factor > 1.0001
+                ? 'مشتريات #$ref (${Fmt.qty(l.quantity)} ${l.unit} × ${Fmt.qty(factor)}) [#pur:$txId]'
+                : 'مشتريات #$ref [#pur:$txId]',
+          ),
+          effectiveUnitCostOverride: effectivePurchaseUnitCost,
+          updateWacValuation: shouldUpdateWacLayer,
+        );
+
         if (updateItemCost) {
           if (switchSimpleItemCurrency) {
-            patch['buy_price'] = baseUnitBuyPrice;
+            patch['buy_price'] = StockLedgerMath.roundCost(
+              baseUnitBuyPrice,
+              currencyDecimals: targetDec,
+            );
           } else if (convertedNewBuy != null) {
-            final effectivePrevQty = prevQty > 0 ? prevQty : 0.0;
-            final newQty = l.baseQuantity;
-            final avgBuy = (effectivePrevQty > 0 &&
-                    prevBuyPrice > 0 &&
-                    (effectivePrevQty + newQty) > 0)
-                ? ((effectivePrevQty * prevBuyPrice) +
-                        (newQty * convertedNewBuy)) /
-                    (effectivePrevQty + newQty)
-                : convertedNewBuy;
-            patch['buy_price'] = Fmt.roundMoney(avgBuy, costDec);
+            final updatedWac = await StockLedgerStore.loadItemValuation(
+              txn,
+              workspaceId: requireWorkspaceId,
+              itemId: l.itemId,
+              fallbackBuyPrice: convertedNewBuy,
+              fallbackQty: l.baseQuantity,
+              currencyDecimals: targetDec,
+            );
+            patch['buy_price'] = updatedWac.wacCost;
           } else if (!sameCurrency) {
             // [WAC-M1] تنبيه صريح عند تعذّر تحويل التكلفة لتحديث WAC
             debugPrint(

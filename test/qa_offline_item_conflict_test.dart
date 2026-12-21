@@ -335,7 +335,14 @@ void main() {
           where: 'id = ?',
           whereArgs: [701],
         );
-        expect(move701AfterMerge.single['item_id'], 50);
+        expect(move701AfterMerge.single['item_id'], 51);
+        final keepMergeMoves = await db.query(
+          'stock_moves',
+          where: 'item_id = ? AND notes LIKE ?',
+          whereArgs: [50, '%دمج رصيد الصنف المكرر%'],
+        );
+        expect(keepMergeMoves, hasLength(1));
+        expect((keepMergeMoves.single['quantity'] as num).toDouble(), 3.0);
       } finally {
         ItemConflictHooks.onConflictDetected = null;
         await db.close();

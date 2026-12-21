@@ -338,6 +338,7 @@ class SnapshotApply {
         'cashbox_moves',
         'warehouse_transfer_items',
         'warehouse_stocks',
+        'item_valuations',
         'employee_ledger',
         'stock_moves',
         'messages',
@@ -399,9 +400,11 @@ class SnapshotApply {
         }
       } catch (_) {}
 
-      for (final t in clearTables) {
-        await txn.delete(t);
-      }
+      await AppDatabase.runWithStockMoveResetAllowed(txn, () async {
+        for (final t in clearTables) {
+          await txn.delete(t);
+        }
+      });
       // وسم أي عمليات سابقة في operations كمُزامَنة ومفصولة ما قبل اللقطة (is_pre_snapshot = 1)
       // بدلاً من مسحها: لحماية عدم تكرار التطبيق السحابي ومنع إعادة الرفع فوق اللقطة النظيفة،
       // وعزلها تماماً عن مرجعية reconcileInventoryQuantities وحسم التعارضات بعد اللقطة.
@@ -802,9 +805,12 @@ class SnapshotApply {
       await insertAll('trash');
       await insertAll('activity');
       await insertAll('templates');
-      // ضمان البذر التلقائي لأرصدة المخازن والمصروفات إذا كانت اللقطة من إصدار سابق.
+      // ضمان البذر التلقائي لأرصدة المخازن والمصروفات وطبقة WAC إذا كانت اللقطة من إصدار سابق.
       try {
         await AppDatabase.migrateToV35(txn, workspaceId: wsId);
+      } catch (_) {}
+      try {
+        await AppDatabase.migrateToV36(txn, workspaceId: wsId);
       } catch (_) {}
 
       // 2ب) إعدادات المؤسسة: تُمسح إعدادات العمل القديمة على الجهاز المنضم

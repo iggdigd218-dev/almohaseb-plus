@@ -569,7 +569,9 @@ void main() {
     await BackupEngine.createNexoraPackage(repoA, targetFile: backupFile);
 
     // محاكاة ضرر بعد انضمام عضو: حذف ميرندا نهائياً، تعديل رصيد بيبسي بفاتورة لاحقة (بيع 5)
-    await dbA.delete('items', where: 'id = ?', whereArgs: [lostItemId]);
+    await AppDatabase.runWithStockMoveResetAllowed(dbA, () async {
+      await dbA.delete('items', where: 'id = ?', whereArgs: [lostItemId]);
+    });
     await dbA.update(
       'items',
       {'quantity': 15.0},
@@ -1611,7 +1613,10 @@ void main() {
     expect((itemAfterPull['quantity'] as num).toDouble(), 5.0);
 
     // أما الصيانة اليدوية الصريحة فتظل تعمل بدقة وتصلح الرصيد إلى 3.0
-    final fixedManual = await repoA.reconcileInventory(pushToCloud: false);
+    final fixedManual = await repoA.reconcileInventory(
+      pushToCloud: false,
+      managerApproved: true,
+    );
     expect(fixedManual, 1);
     final itemAfterManual =
         (await dbA.query('items', where: 'id = ?', whereArgs: [itemId])).single;

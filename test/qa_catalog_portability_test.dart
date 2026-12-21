@@ -214,10 +214,14 @@ void main() {
       await AppDatabase.createSchema(db);
       await AppDatabase.migrateToV23(db);
       await AppDatabase.migrateToV24(db);
-      await db.delete('sections');
-      await db.delete('item_categories');
-      await db.delete('items');
-      await db.delete('operations');
+      await AppDatabase.runWithStockMoveResetAllowed(db, () async {
+        await db.delete('stock_moves');
+        await db.delete('item_valuations');
+        await db.delete('sections');
+        await db.delete('item_categories');
+        await db.delete('items');
+        await db.delete('operations');
+      });
       repo = Repo(databaseProvider: () async => db);
       await repo.initSyncInfra();
     });

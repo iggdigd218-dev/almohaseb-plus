@@ -544,8 +544,10 @@ void main() {
 
         // 2) حذف الصنف الثاني حذفاً نهائياً من قاعدة البيانات
         await db.execute('PRAGMA foreign_keys = OFF');
-        await db.delete('stock_moves', where: 'item_id = ?', whereArgs: [hardItemId]);
-        await db.delete('items', where: 'id = ?', whereArgs: [hardItemId]);
+        await AppDatabase.runWithStockMoveResetAllowed(db, () async {
+          await db.delete('stock_moves', where: 'item_id = ?', whereArgs: [hardItemId]);
+          await db.delete('items', where: 'id = ?', whereArgs: [hardItemId]);
+        });
         await db.execute('PRAGMA foreign_keys = ON');
 
         final trashRows = await repo.trash();
@@ -662,8 +664,10 @@ void main() {
 
         await repo.deleteItem(softItemId);
         await db.execute('PRAGMA foreign_keys = OFF');
-        await db.delete('stock_moves', where: 'item_id = ?', whereArgs: [hardItemId]);
-        await db.delete('items', where: 'id = ?', whereArgs: [hardItemId]);
+        await AppDatabase.runWithStockMoveResetAllowed(db, () async {
+          await db.delete('stock_moves', where: 'item_id = ?', whereArgs: [hardItemId]);
+          await db.delete('items', where: 'id = ?', whereArgs: [hardItemId]);
+        });
         await db.execute('PRAGMA foreign_keys = ON');
 
         final trashRows = await repo.trash();
