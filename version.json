@@ -1,10 +1,10 @@
 {
-  "version": "3.99.8+423",
+  "version": "3.99.9+424",
   "minSupported": "3.13.0",
-  "sha256": "11cb25f32e4c8db3755134b0dc5ad1dda0ad1643d7e01ae5650d4d12556aff5e",
+  "sha256": "d314e915c22af3acafe95a8d4e6ac7a2f4018645445c17d0fcf0228183929698",
   "sha256Variants": {
-    "arm64": "11cb25f32e4c8db3755134b0dc5ad1dda0ad1643d7e01ae5650d4d12556aff5e",
-    "armv7": "2dc5c7ab1faa422c0bd945ce4ab7ede2cbc2ff3f9cab1b79dd3d851634dc28b3"
+    "arm64": "d314e915c22af3acafe95a8d4e6ac7a2f4018645445c17d0fcf0228183929698",
+    "armv7": "dc9e46ca2fc4b77ad4d5c1a620f824e91fd4e9b76676c6e3758c905641d78253"
   },
   "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
   "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.8-423/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.9-424/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.8-423/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.8-423/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.9-424/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.9-424/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.8-423/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.9-424/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-21T13:35:35Z",
-  "notes": "• إرجاع التطبيق بالكامل إلى نسخة مستقرة ما قبل دمج المخزن الرئيسي (مطابقة للنسخة 3.99.4+419).\n• إزالة تعديلات دمج المخازن والشفاء التلقائي للأرصدة الصادرة في 3.99.5 إلى 3.99.7 لإعادة الاستقرار الكامل.\n• رفع رقم الإصدار إلى 3.99.8+423 ليظهر التحديث تلقائياً لجميع الأجهزة المثبّتة."
+  "publishedAt": "2026-12-21T19:27:44Z",
+  "notes": "• إيقاف التعديل التلقائي الصامت لأرصدة المخزون وإضافة قاطع دائرة (Circuit Breaker) يمنع التعديل الجماعي أو التحويل من موجب لصفر/سالب.\n• فصل «إعادة مطابقة المخزون» إلى خطوتين: معاينة جدول الفروقات أولاً بدون كتابة، ثم اعتماد المدير فقط مع لقطة أمان مسبقة.\n• حصر بث المصالحة الجماعية للسحابة بحساب المالك/المدير فقط وحماية ترتيب العمليات بـ server_time والتسلسل المنطقي."
 }
