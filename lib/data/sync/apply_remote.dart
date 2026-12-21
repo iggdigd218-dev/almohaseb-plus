@@ -1574,7 +1574,6 @@ extension ApplyRemoteOp on Repo {
                               row['account_id'] ?? oldMove['account_id'],
                           'notes': 'تعديل جرد عن بعد [remote_upd:${op.id}]',
                           'date': '${row['date'] ?? oldMove['date'] ?? now}',
-                          'sync_state': 'synced',
                           'created_at': now,
                         });
                         var updatedWh = false;
@@ -1648,7 +1647,6 @@ extension ApplyRemoteOp on Repo {
                                 : 'تعديل قيد مخزني عن بعد [remote_upd:${op.id}]'
                                     '${origMoveId != null ? ' [remote_upd_for:$origMoveId]' : ''}',
                             'date': '${row['date'] ?? oldMove['date'] ?? now}',
-                            'sync_state': 'synced',
                             'created_at': now,
                           });
                           var updatedWh = false;
@@ -1739,7 +1737,6 @@ extension ApplyRemoteOp on Repo {
                             'notes':
                                 'نقل قيد مخزني عن بعد (عكس من السابق) [remote_upd:${op.id}]',
                             'date': '${oldMove['date'] ?? now}',
-                            'sync_state': 'synced',
                             'created_at': now,
                           });
                           var revWh = false;
@@ -1802,7 +1799,6 @@ extension ApplyRemoteOp on Repo {
                             'notes':
                                 'نقل قيد مخزني عن بعد (تطبيق الجديد) [remote_upd:${op.id}]',
                             'date': '${row['date'] ?? oldMove['date'] ?? now}',
-                            'sync_state': 'synced',
                             'created_at': now,
                           });
                           var appWh = false;
@@ -2401,7 +2397,6 @@ extension ApplyRemoteOp on Repo {
                     'notes':
                         'عكس حركة محذوفة عن بعد (#$origId) [remote_del:${op.id}]',
                     'date': delTime,
-                    'sync_state': 'synced',
                     'created_at': now,
                   });
                   var adjustedWh = false;
@@ -2740,7 +2735,6 @@ extension ApplyRemoteOp on Repo {
                   'notes':
                       'استعادة قيد مخزني عن بعد (#$origId) [remote_restore:${op.id}]',
                   'date': op.deviceTime.isNotEmpty ? op.deviceTime : now,
-                  'sync_state': 'synced',
                   'created_at': now,
                 });
                 var adjustedWh = false;
@@ -2822,7 +2816,6 @@ extension ApplyRemoteOp on Repo {
                       '${oldMove['notes'] ?? ''} [remote_restore:${op.id}]'
                           .trim(),
                   'date': '${oldMove['date'] ?? now}',
-                  'sync_state': 'synced',
                   'created_at': now,
                 });
                 var adjustedWh = false;
