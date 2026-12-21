@@ -118,15 +118,15 @@ Map<String, Object?> buildPartialItemMetadataPayload(
 /// - تتجاهل أي عملية في نفس المللي ثانية [cursorMs] بمفتاح `<= cursorKey`
 ///   عند توفّر [cursorKey] غير فارغ (مع احتفاظ الطبقة التالية بحاجز `operations.id`).
 /// - تفرض دائماً تمرير العمليات الأحدث من [barrierMs] فقط عند وجود حاجز لقطة.
-List<MapEntry<String, dynamic>> filterEntriesByExactCursor(
-  Iterable<MapEntry<String, dynamic>> entries, {
+List<MapEntry<K, V>> filterEntriesByExactCursor<K, V>(
+  Iterable<MapEntry<K, V>> entries, {
   required int cursorMs,
   String cursorKey = '',
   int barrierMs = 0,
   required int Function(Object? value) entryTimeMs,
 }) {
   final trimmedKey = cursorKey.trim();
-  final out = <MapEntry<String, dynamic>>[];
+  final out = <MapEntry<K, V>>[];
   for (final e in entries) {
     final ms = entryTimeMs(e.value);
     if (barrierMs > 0 && ms > 0 && ms <= barrierMs) continue;
@@ -134,7 +134,7 @@ List<MapEntry<String, dynamic>> filterEntriesByExactCursor(
       if (ms < cursorMs) continue;
       if (ms == cursorMs &&
           trimmedKey.isNotEmpty &&
-          e.key.compareTo(trimmedKey) <= 0) {
+          '${e.key}'.compareTo(trimmedKey) <= 0) {
         continue;
       }
     }
