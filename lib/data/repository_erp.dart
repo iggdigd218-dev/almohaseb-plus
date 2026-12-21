@@ -1466,6 +1466,71 @@ extension RepoErpExtension on Repo {
     return ((rows.firstOrNull?['cnt'] as num?)?.toInt() ?? 0) > 1;
   }
 
+  /// استرجاع وبث الأرصدة التي سقطت كميتها الافتتاحية (مثل 5 − 1 = 4 ← −1) بأمان ودون تكرار.
+  Future<int> autoHealDroppedOpeningStock() async {
+    final db = await _db;
+    final changedItems = <({int itemId, double newQty})>[];
+    final changedWs = <({int wsRowId, int itemId, int whId, double newQty})>[];
+    var count = 0;
+    await db.transaction((txn) async {
+      count = await ApplyRemoteOp.healDroppedOpeningStock(
+        txn,
+        workspaceId: requireWorkspaceId,
+        onItemChanged: (itemId, prevQty, newQty) =>
+            changedItems.add((itemId: itemId, newQty: newQty)),
+        onWarehouseStockChanged: (wsRowId, itemId, whId, prevQty, newQty) =>
+            changedWs.add((
+          wsRowId: wsRowId,
+          itemId: itemId,
+          whId: whId,
+          newQty: newQty,
+        )),
+      );
+      if (changedItems.isNotEmpty || changedWs.isNotEmpty) {
+        final rec = await newRecorder(txn);
+        for (final w in changedWs) {
+          final row = await txn.query(
+            'warehouse_stocks',
+            where: 'id = ?',
+            whereArgs: [w.wsRowId],
+            limit: 1,
+          );
+          if (row.isEmpty) continue;
+          final payload = Map<String, Object?>.from(row.first)
+            ..['id'] = w.wsRowId
+            ..['quantity'] = w.newQty;
+          await rec.record(
+            entityType: EntityKind.warehouseStock,
+            entityId: '${w.wsRowId}',
+            opType: OpKind.update,
+            payload: payload,
+          );
+        }
+        for (final c in changedItems) {
+          final row = await txn.query(
+            'items',
+            where: 'id = ?',
+            whereArgs: [c.itemId],
+            limit: 1,
+          );
+          if (row.isEmpty) continue;
+          final payload = Map<String, Object?>.from(row.first)
+            ..['id'] = c.itemId
+            ..['quantity'] = c.newQty
+            ..['__qty_changed'] = 1
+            ..['__reconciled'] = true;
+          await rec.record(
+            entityType: EntityKind.item,
+            entityId: '${c.itemId}',
+            opType: OpKind.update,
+            payload: payload,
+          );
+        }
+      }
+    });
+    return count;
+  }
+
   /// دمج آمن للمخازن الرئيسية المكررة في المنشأة الحالية مع بث عمليات الحذف/التحديث للسحابة.
   Future<int> autoHealDuplicateMainWarehouses() async {
     final db = await _db;
@@ -1479,6 +1544,19 @@ extension RepoErpExtension on Repo {
         workspaceId: requireWorkspaceId,
         onMerged: (dupId, canonId) =>
             merged.add((dupId: dupId, canonId: canonId)),
+        onItemChanged: (itemId, prevQty, newQty) =>
+            changedItems.add((itemId: itemId, newQty: newQty)),
+        onWarehouseStockChanged: (wsRowId, itemId, whId, prevQty, newQty) =>
+            changedWs.add((
+          wsRowId: wsRowId,
+          itemId: itemId,
+          whId: whId,
+          newQty: newQty,
+        )),
+      );
+      await ApplyRemoteOp.healDroppedOpeningStock(
+        txn,
+        workspaceId: requireWorkspaceId,
         onItemChanged: (itemId, prevQty, newQty) =>
             changedItems.add((itemId: itemId, newQty: newQty)),
         onWarehouseStockChanged: (wsRowId, itemId, whId, prevQty, newQty) =>

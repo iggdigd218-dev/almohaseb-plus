@@ -161,23 +161,32 @@ class _HistoryBodyState extends State<_HistoryBody> {
                           fontSize: 16, fontWeight: FontWeight.w800),
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryOf(context)
-                          .withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(AppRadius.pill),
-                    ),
-                    child: Text(
-                      'العدد الحالي: ${Fmt.qty(currentQty)} $unit',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primaryOf(context),
+                  Builder(builder: (context) {
+                    final runningEnd =
+                        entries.isEmpty ? openingQty : entries.last.runningQty;
+                    final hasMismatch =
+                        (runningEnd - currentQty).abs() >= Fmt.moneyEpsilon;
+                    final isAlert = currentQty < 0 || hasMismatch;
+                    final badgeColor = isAlert
+                        ? AppColors.dangerOf(context)
+                        : AppColors.primaryOf(context);
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: badgeColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
                       ),
-                    ),
-                  ),
+                      child: Text(
+                        'العدد الحالي: ${Fmt.qty(currentQty)} $unit',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: badgeColor,
+                        ),
+                      ),
+                    );
+                  }),
                 ],
               ),
               const SizedBox(height: 8),
@@ -203,6 +212,41 @@ class _HistoryBodyState extends State<_HistoryBody> {
                     ? AppColors.greenOf(context)
                     : AppColors.dangerOf(context),
               ),
+              if (entries.isNotEmpty &&
+                  (entries.last.runningQty - currentQty).abs() >=
+                      Fmt.moneyEpsilon) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: AppColors.dangerOf(context).withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color:
+                          AppColors.dangerOf(context).withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.warning_amber_rounded,
+                          size: 16, color: AppColors.dangerOf(context)),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'تفاوت بمقدار ${Fmt.qty((entries.last.runningQty - currentQty).abs())} $unit بين الرصيد الحالي والسجل. استخدم «إعادة مطابقة أرصدة المخزون» من الإعدادات لتصحيحه ومزامنته.',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.dangerOf(context),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
         ),

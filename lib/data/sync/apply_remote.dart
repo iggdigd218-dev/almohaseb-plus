@@ -4982,6 +4982,25 @@ extension ApplyRemoteOp on Repo {
             if ((currentQty - target).abs() > 0.0001) {
               reconciledQty = target;
             }
+          } else {
+            // استرجاع آمن لرصيد افتتاحي سقط سهواً (مثلاً بسبب دمج مخزن رئيسي مكرر
+            // عند كون عملية create موسومة بـ is_pre_snapshot = 1): يشترط تطابق
+            // المنشأة والاسم، وعدم وجود جرد مطلق، ومطابقة الرصيد الحالي تماماً لـ (0 + الحركات).
+            final effectiveItemWs = itemWs.isEmpty ? 'default' : itemWs;
+            final verifiedOpening = await _findVerifiedDroppedOpeningQtyInTxn(
+              db,
+              workspaceId: effectiveItemWs,
+              itemId: itemId,
+              currentQty: currentQty,
+              moves: moves,
+            );
+            if (verifiedOpening != null) {
+              final target =
+                  verifiedOpening.targetQty - missingSold + missingReturned;
+              if ((currentQty - target).abs() > 0.0001) {
+                reconciledQty = target;
+              }
+            }
           }
         } else if (initialCreateQty != null &&
             (txSold + txReturned) > 0.0001) {
@@ -5210,8 +5229,8 @@ extension ApplyRemoteOp on Repo {
           'operations',
           columns: const <String>['op_type', 'payload', 'version'],
           where:
-              "entity_type = 'item' AND entity_id = ? AND COALESCE(is_pre_snapshot, 0) = 0",
-          whereArgs: ['$itemId'],
+              "entity_type = 'item' AND entity_id = ? AND workspace_id = ? AND COALESCE(is_pre_snapshot, 0) = 0",
+          whereArgs: ['$itemId', workspaceId],
           orderBy: 'version ASC, timestamp ASC',
         );
       } on DatabaseException catch (e) {
@@ -5219,8 +5238,8 @@ extension ApplyRemoteOp on Repo {
           itemOps = await txn.query(
             'operations',
             columns: const <String>['op_type', 'payload', 'version'],
-            where: "entity_type = 'item' AND entity_id = ?",
-            whereArgs: ['$itemId'],
+            where: "entity_type = 'item' AND entity_id = ? AND workspace_id = ?",
+            whereArgs: ['$itemId', workspaceId],
             orderBy: 'version ASC, timestamp ASC',
           );
         } else {
@@ -5485,7 +5504,9 @@ extension ApplyRemoteOp on Repo {
             );
             double? targetQty = computed;
             if (targetQty == null) {
-              // لا توجد عملية create: نحسب من stock_moves إن وجدت، وإلا نبقي رصيد المخزن الفائز
+              // لا نُصفّر الرصيد الافتتاحي أبداً إلى 0 عند غياب عملية create أو وسمها بـ is_pre_snapshot.
+              // لا يُعاد الاحتساب من stock_moves إلا إذا وُجدت حركة جرد مطلق (adjust)
+              // تُثبت رصيداً مرجعياً، وإلا نُبقي رصيد المخزن الفائز (أو رصيد الصنف إن كان المخزن 0).
               final moves = await db.query(
                 'stock_moves',
                 columns: const <String>['kind', 'quantity'],
@@ -5494,20 +5515,27 @@ extension ApplyRemoteOp on Repo {
                 whereArgs: [itemId, ws],
                 orderBy: 'date ASC, created_at ASC, id ASC',
               );
-              if (moves.isNotEmpty) {
+              final hasAdjustMove = moves.any(
+                (m) => '${m['kind'] ?? ''}'.trim() == 'adjust',
+              );
+              if (hasAdjustMove) {
                 var running = 0.0;
+                var seenAdjust = false;
                 for (final m in moves) {
                   final k = '${m['kind'] ?? 'sale'}'.trim();
                   final q = (m['quantity'] as num?)?.toDouble() ?? 0.0;
                   if (k == 'adjust') {
                     running = q;
-                  } else {
+                    seenAdjust = true;
+                  } else if (seenAdjust) {
                     running += StockKind.signForCode(k) * q;
                   }
                 }
                 targetQty = running;
               } else {
-                targetQty = curWhQty;
+                targetQty = (curWhQty.abs() > 0.0001 || curItemQty <= 0)
+                    ? curWhQty
+                    : curItemQty;
               }
             }
             if (wsRowId != null && (curWhQty - targetQty).abs() > 0.0001) {
@@ -5566,9 +5594,216 @@ extension ApplyRemoteOp on Repo {
     }
   }
 
+  static String _normalizeItemMatchName(String raw) =>
+      raw.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+  /// يتحقق ببصمة رياضية صارمة ما إذا كان الرصيد الحالي للصنف ناتجاً عن إسقاط
+  /// الكمية الافتتاحية (أي currentQty == 0 + صافي الحركات) مع بقاء عملية create
+  /// الأصلية لنفس المنشأة ونفس اسم الصنف (آمن 100% ضد تلوث BARRIER-02).
+  static Future<({double openingQty, double targetQty})?>
+      _findVerifiedDroppedOpeningQtyInTxn(
+    DatabaseExecutor db, {
+    required String workspaceId,
+    required int itemId,
+    required double currentQty,
+    required List<Map<String, Object?>> moves,
+    String? itemName,
+  }) async {
+    if (moves.isEmpty) return null;
+    if (moves.any((m) => '${m['kind'] ?? ''}'.trim() == 'adjust')) return null;
+
+    var netMoves = 0.0;
+    for (final m in moves) {
+      final k = '${m['kind'] ?? 'sale'}'.trim();
+      final q = (m['quantity'] as num?)?.toDouble() ?? 0.0;
+      netMoves += StockKind.signForCode(k) * q;
+    }
+    if ((currentQty - netMoves).abs() > 0.0001) return null;
+
+    var nameToMatch = (itemName ?? '').trim();
+    if (nameToMatch.isEmpty) {
+      final ir = await db.query(
+        'items',
+        columns: const <String>['name'],
+        where: 'id = ?',
+        whereArgs: [itemId],
+        limit: 1,
+      );
+      if (ir.isEmpty) return null;
+      nameToMatch = '${ir.first['name'] ?? ''}'.trim();
+    }
+    final normItemName = _normalizeItemMatchName(nameToMatch);
+    if (normItemName.isEmpty) return null;
+
+    final itemOps = await db.query(
+      'operations',
+      columns: const <String>['op_type', 'payload', 'version', 'timestamp'],
+      where: "entity_type = 'item' AND entity_id = ? AND workspace_id = ?",
+      whereArgs: ['$itemId', workspaceId],
+      orderBy: 'version ASC, timestamp ASC',
+    );
+    if (itemOps.isEmpty) return null;
+
+    double? verifiedCreateQty;
+    var hasDeliberateQtyOverride = false;
+    for (final opRow in itemOps) {
+      final opType = '${opRow['op_type'] ?? ''}'.trim();
+      final raw = '${opRow['payload'] ?? ''}';
+      if (raw.isEmpty) continue;
+      Object? decoded;
+      try {
+        decoded = jsonDecode(raw);
+      } catch (_) {
+        continue;
+      }
+      if (decoded is! Map) continue;
+      if (opType == 'create' && verifiedCreateQty == null) {
+        final opName = _normalizeItemMatchName('${decoded['name'] ?? ''}');
+        final rawQ = decoded['quantity'];
+        final q = rawQ is num ? rawQ.toDouble() : double.tryParse('$rawQ');
+        if (opName == normItemName && q != null && q.isFinite && q > 0.0001) {
+          verifiedCreateQty = q;
+        }
+      } else if (opType == 'update') {
+        final isCompanion = decoded['__from_stock_move'] != null ||
+            decoded['__from_stock_move_delete'] != null;
+        final isReconciled = decoded['__reconciled'] == true ||
+            decoded['__reconciled'] == 1 ||
+            decoded['__reconciled'] == 'true';
+        final isExplicitEdit = decoded['__qty_changed'] == 1 ||
+            decoded['__qty_changed'] == true ||
+            decoded['__qty_changed'] == '1';
+        if (!isCompanion && !isReconciled && isExplicitEdit) {
+          final rawQ = decoded['quantity'];
+          final q = rawQ is num ? rawQ.toDouble() : double.tryParse('$rawQ');
+          if (q != null && (q - currentQty).abs() <= 0.0001) {
+            hasDeliberateQtyOverride = true;
+          }
+        }
+      }
+    }
+    if (verifiedCreateQty == null || hasDeliberateQtyOverride) return null;
+
+    final target = verifiedCreateQty + netMoves;
+    if ((target - currentQty).abs() <= 0.0001) return null;
+    return (openingQty: verifiedCreateQty, targetQty: target);
+  }
+
+  /// شفاء ذاتي آمن ومتكرر (Idempotent) يستعيد الأرصدة التي سقطت كميتها الافتتاحية
+  /// وتحوّلت إلى السالب أو الصفر (مثل 5 − 1 = 4 ← −1) نتيجة دمج مخزن رئيسي مكرر
+  /// في الإصدار السابق. يقتصر على الأصناف ذات المخزن الواحد بدون جرد مطلق.
+  static Future<int> healDroppedOpeningStock(
+    DatabaseExecutor db, {
+    String? workspaceId,
+    void Function(int itemId, double prevQty, double newQty)? onItemChanged,
+    void Function(
+      int wsRowId,
+      int itemId,
+      int warehouseId,
+      double prevQty,
+      double newQty,
+    )? onWarehouseStockChanged,
+  }) async {
+    var fixed = 0;
+    try {
+      final wsFilter = (workspaceId ?? '').trim();
+      final itemRows = await db.query(
+        'items',
+        columns: const <String>['id', 'workspace_id', 'name', 'quantity'],
+        where: wsFilter.isEmpty
+            ? "(is_deleted = 0 OR is_deleted IS NULL) AND (deleted_at IS NULL OR deleted_at = '')"
+            : "workspace_id = ? AND (is_deleted = 0 OR is_deleted IS NULL) AND (deleted_at IS NULL OR deleted_at = '')",
+        whereArgs: wsFilter.isEmpty ? null : [wsFilter],
+      );
+      if (itemRows.isEmpty) return 0;
+
+      final now = DateTime.now().toIso8601String();
+      for (final itemRow in itemRows) {
+        final itemId = (itemRow['id'] as num?)?.toInt();
+        if (itemId == null) continue;
+        final itemWsRaw = '${itemRow['workspace_id'] ?? ''}'.trim();
+        final itemWs = itemWsRaw.isEmpty ? 'default' : itemWsRaw;
+        final curQty = (itemRow['quantity'] as num?)?.toDouble() ?? 0.0;
+        final itemName = '${itemRow['name'] ?? ''}'.trim();
+
+        final whRows = await db.rawQuery(
+          '''
+          SELECT ws.id, ws.warehouse_id, ws.quantity
+          FROM warehouse_stocks ws
+          INNER JOIN warehouses w ON w.id = ws.warehouse_id
+          WHERE ws.item_id = ?
+            AND ws.workspace_id = ?
+            AND w.workspace_id = ?
+            AND COALESCE(TRIM(w.deleted_at), '') = ''
+          ''',
+          [itemId, itemWs, itemWs],
+        );
+        if (whRows.length > 1) continue;
+
+        final moves = await db.query(
+          'stock_moves',
+          columns: const <String>['kind', 'quantity'],
+          where:
+              "item_id = ? AND workspace_id = ? AND (deleted_at IS NULL OR deleted_at = '')",
+          whereArgs: [itemId, itemWs],
+          orderBy: 'date ASC, created_at ASC, id ASC',
+        );
+        if (moves.isEmpty) continue;
+
+        final recovery = await _findVerifiedDroppedOpeningQtyInTxn(
+          db,
+          workspaceId: itemWs,
+          itemId: itemId,
+          currentQty: curQty,
+          moves: moves,
+          itemName: itemName,
+        );
+        if (recovery == null) continue;
+
+        final targetQty = recovery.targetQty;
+        await db.update(
+          'items',
+          {'quantity': targetQty, 'updated_at': now},
+          where: 'id = ?',
+          whereArgs: [itemId],
+        );
+        onItemChanged?.call(itemId, curQty, targetQty);
+        fixed++;
+
+        if (whRows.length == 1) {
+          final single = whRows.first;
+          final wsRowId = (single['id'] as num?)?.toInt();
+          final whId = (single['warehouse_id'] as num?)?.toInt();
+          final curWhQty = (single['quantity'] as num?)?.toDouble() ?? 0.0;
+          if (wsRowId != null &&
+              whId != null &&
+              (curWhQty - targetQty).abs() > 0.0001) {
+            await db.update(
+              'warehouse_stocks',
+              {'quantity': targetQty, 'updated_at': now},
+              where: 'id = ?',
+              whereArgs: [wsRowId],
+            );
+            onWarehouseStockChanged?.call(
+              wsRowId,
+              itemId,
+              whId,
+              curWhQty,
+              targetQty,
+            );
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('healDroppedOpeningStock error: $e');
+    }
+    return fixed;
+  }
+
   static Future<int> _healCorruptedItemCatalogImpl(DatabaseExecutor db) async {
     var fixed = await healWarehouseStockWorkspaces(db);
     fixed += await healDuplicateMainWarehouses(db);
+    fixed += await healDroppedOpeningStock(db);
     const explicitSplitToOrig = <int, int>{
       1881848145177768498: 1881329839308291072,
       1881848145177768572: 1880690538498209024,
