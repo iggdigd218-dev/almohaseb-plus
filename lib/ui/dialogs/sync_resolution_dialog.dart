@@ -509,15 +509,16 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Row(
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
                                     children: [
-                                      Expanded(
-                                        child: Text(
-                                          '${_entityLabel('${q['entity_type'] ?? ''}')} · ${_opLabel('${q['op_type'] ?? ''}')} · #${q['entity_id'] ?? ''}',
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 12.5,
-                                          ),
+                                      Text(
+                                        '${_entityLabel('${q['entity_type'] ?? ''}')} · ${_opLabel('${q['op_type'] ?? ''}')} · #${q['entity_id'] ?? ''}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12.5,
                                         ),
                                       ),
                                       Container(

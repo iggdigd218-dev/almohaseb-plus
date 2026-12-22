@@ -1356,15 +1356,16 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    '${_entityLabel(q.entityType)} · ${_opLabel(q.opType)} · ${q.summary}',
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
+                                Text(
+                                  '${_entityLabel(q.entityType)} · ${_opLabel(q.opType)} · ${q.summary}',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
                                 Container(

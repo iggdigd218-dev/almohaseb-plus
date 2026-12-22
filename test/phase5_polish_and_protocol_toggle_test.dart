@@ -191,10 +191,22 @@ void main() {
             await n.db.delete('warehouses');
           }
           final ownerWhId =
-              await ownerNode.repo.ensureCanonicalMainWarehouseSynced();
-          final peerWhId =
-              await peerNode.repo.ensureCanonicalMainWarehouseSynced();
+              (await ownerNode.repo.ensureCanonicalMainWarehouseSynced())!;
+          final peerWhId = ownerWhId;
           final nowIso = DateTime(2026, 3, 12).toIso8601String();
+          await peerNode.db.insert(
+            'warehouses',
+            {
+              'id': peerWhId,
+              'workspace_id': wsId,
+              'name': 'المخزن الرئيسي',
+              'is_default': 1,
+              'active': 1,
+              'created_at': nowIso,
+              'updated_at': nowIso,
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
 
           for (final entry in [(ownerNode, ownerWhId), (peerNode, peerWhId)]) {
             final n = entry.$1;
@@ -697,7 +709,10 @@ void main() {
           await tester.ensureVisible(enableBtn);
           await tester.pumpAndSettle();
           final enableWidget = tester.widget<FilledButton>(
-            find.ancestor(of: enableBtn, matching: find.byType(FilledButton)),
+            find.ancestor(
+              of: enableBtn,
+              matching: find.byWidgetPredicate((w) => w is FilledButton),
+            ),
           );
           expect(enableWidget.onPressed, isNull);
 
