@@ -84,6 +84,7 @@ void main() {
               quantity: 50,
               currency: 'YER',
               createdAt: DateTime(2026, 1, 1),
+              updatedAt: DateTime(2026, 1, 1),
             ),
           );
           // إسقاط جدول الحجر الصحي للتأكد من أن الفحص لا ينشئ أي جدول (صفر DDL).
@@ -147,6 +148,7 @@ void main() {
               quantity: 40,
               currency: 'YER',
               createdAt: now,
+              updatedAt: now,
             ),
           );
           final driftedItemId = await node.repo.saveItem(
@@ -157,6 +159,7 @@ void main() {
               quantity: 25,
               currency: 'YER',
               createdAt: now,
+              updatedAt: now,
             ),
           );
           expect(okItemId, isPositive);
