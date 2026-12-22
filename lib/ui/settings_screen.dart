@@ -3549,8 +3549,8 @@ class _DataHealthCard extends StatelessWidget {
         ),
         title: const Text('فحص صحة البيانات'),
         subtitle: const Text(
-          'قراءة فقط 100% دون أي تعديل على قاعدة البيانات: مطابقة المخزون الثلاثية، '
-          'الصناديق، المخازن النشطة، المزامنة، وجاهزية الأجهزة لبروتوكول v2_immutable.',
+          'فحص قراءة فقط 100% (المطابقة الثلاثية للمخزون، الصناديق، المخازن، '
+          'تفاصيل الحجر الصحي) مع التبديل الآمن للمالك لبروتوكول v2_immutable.',
           style: TextStyle(fontSize: 11.5, height: 1.5),
         ),
         trailing: const Icon(Icons.chevron_left),

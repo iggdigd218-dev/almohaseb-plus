@@ -12,9 +12,11 @@ library;
 
 import 'dart:convert';
 
+import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/app_version.dart';
+import 'firebase_auth_service.dart';
 import 'operation.dart';
 
 /// أوضاع بروتوكول مزامنة الدفتر على مستوى المنشأة.
@@ -178,4 +180,233 @@ class SyncProtocolBenchmark {
   @override
   String toString() =>
       '$label: ops=$opCount, bytes=$payloadBytes, httpRequests=$httpRequests, elapsedMs=$elapsedMs';
+}
+
+/// يطبّع قيمة وضع بروتوكول الدفتر إلى إحدى القيمتين المعتمدتين أو يُرجع `null`.
+String? normalizeLedgerProtocolMode(Object? raw) {
+  final v = '$raw'.trim();
+  if (v == kLedgerProtocolModeV2Immutable) return kLedgerProtocolModeV2Immutable;
+  if (v == kLedgerProtocolModeLegacy) return kLedgerProtocolModeLegacy;
+  return null;
+}
+
+/// يحلّل حمولة السحابة القادمة من `workspaces/<ws>/meta/ledger_protocol` سواء كانت
+/// نصاً مباشراً (`"v2_immutable"`) أو كائناً (`{"mode": "v2_immutable", ...}`).
+String? parseCloudLedgerProtocolPayload(Object? raw) {
+  if (raw == null) return null;
+  if (raw is String) return normalizeLedgerProtocolMode(raw);
+  if (raw is Map) {
+    return normalizeLedgerProtocolMode(
+      raw['mode'] ?? raw['protocol'] ?? raw['value'],
+    );
+  }
+  return null;
+}
+
+/// يقرأ وضع البروتوكول المحلي للمنشأة [workspaceId] بعزل صارم:
+/// 1. يقرأ أولاً المفتاح المخصّص للمنشأة `ledger_protocol:<ws>` في `sync_meta` ثم `settings`.
+///    إذا وُجدت أي قيمة مسجّلة لهذه المنشأة تُعتمد وحدها ولا يرتد أبداً للمفتاح العام.
+/// 2. لا يرتد للمفتاح العام `ledger_protocol` إلا إذا لم يوجد أي مفتاح مخصّص للمنشأة.
+Future<String> resolveWorkspaceLedgerProtocolMode(
+  DatabaseExecutor ex,
+  String workspaceId,
+) async {
+  final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
+  final wsKey = 'ledger_protocol:$ws';
+
+  Future<String?> readKey(String table, String key) async {
+    try {
+      final has = await ex.rawQuery(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+        [table],
+      );
+      if (has.isEmpty) return null;
+      final rows = await ex.query(
+        table,
+        columns: const ['value'],
+        where: 'key = ?',
+        whereArgs: [key],
+        limit: 1,
+      );
+      if (rows.isEmpty) return null;
+      return normalizeLedgerProtocolMode(rows.first['value']);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  final scopedMeta = await readKey('sync_meta', wsKey);
+  if (scopedMeta != null) return scopedMeta;
+
+  final scopedSettings = await readKey('settings', wsKey);
+  if (scopedSettings != null) return scopedSettings;
+
+  final globalMeta = await readKey('sync_meta', 'ledger_protocol');
+  if (globalMeta != null) return globalMeta;
+
+  final globalSettings = await readKey('settings', 'ledger_protocol');
+  if (globalSettings != null) return globalSettings;
+
+  return kLedgerProtocolModeLegacy;
+}
+
+/// يحفظ وضع البروتوكول محلياً لمساحة [workspaceId] فقط دون لمس المفتاح العام
+/// أو التأثير على أي منشأة أخرى.
+Future<void> setLocalWorkspaceLedgerProtocol(
+  DatabaseExecutor ex, {
+  required String workspaceId,
+  required String mode,
+}) async {
+  final normalized = normalizeLedgerProtocolMode(mode);
+  if (normalized == null) {
+    throw ArgumentError('Invalid ledger protocol mode: $mode');
+  }
+  final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
+  await ex.insert(
+    'sync_meta',
+    {
+      'key': 'ledger_protocol:$ws',
+      'value': normalized,
+    },
+    conflictAlgorithm: ConflictAlgorithm.replace,
+  );
+}
+
+Future<String?> _resolveLedgerProtocolCloudToken(
+  Future<String?> Function()? idTokenProvider,
+) async {
+  if (idTokenProvider != null) {
+    try {
+      final tok = await idTokenProvider();
+      if (tok != null && tok.trim().isNotEmpty) return tok.trim();
+    } catch (_) {}
+  }
+  try {
+    return await FirebaseAuthRest.cloudIdToken();
+  } catch (_) {
+    return null;
+  }
+}
+
+String _ledgerProtocolMetaUrl(String backendUrl, String workspaceId) {
+  final clean = backendUrl.trim().replaceAll(RegExp(r'/+$'), '');
+  final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
+  return '$clean/workspaces/${Uri.encodeComponent(ws)}/meta/ledger_protocol.json';
+}
+
+/// يسحب علم البروتوكول الخاص بالمنشأة من المسار السحابي
+/// `workspaces/<ws>/meta/ledger_protocol` ويخزّنه محلياً في `ledger_protocol:<ws>`.
+Future<String?> syncWorkspaceProtocolFromCloud({
+  required DatabaseExecutor db,
+  required String backendUrl,
+  required String workspaceId,
+  Future<String?> Function()? idTokenProvider,
+  http.Client? client,
+}) async {
+  final cleanUrl = backendUrl.trim();
+  final baseUri = Uri.tryParse(cleanUrl);
+  if (cleanUrl.isEmpty ||
+      baseUri == null ||
+      !baseUri.hasScheme ||
+      !baseUri.isScheme('https')) {
+    return null;
+  }
+  final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
+  final url = _ledgerProtocolMetaUrl(cleanUrl, ws);
+  final uri = Uri.parse(url);
+  final tok = await _resolveLedgerProtocolCloudToken(idTokenProvider);
+  final targetUri = tok == null ? uri : uri.replace(query: 'auth=${Uri.encodeQueryComponent(tok)}');
+
+  Future<http.Response> doGet(Uri u) {
+    if (client != null) {
+      return client.get(u).timeout(const Duration(seconds: 8));
+    }
+    return http.get(u).timeout(const Duration(seconds: 8));
+  }
+
+  try {
+    var res = await doGet(targetUri);
+    if ((res.statusCode == 401 || res.statusCode == 403) && tok != null) {
+      final fresh = await FirebaseAuthRest.forceRefreshToken();
+      if (fresh != null && fresh != tok) {
+        res = await doGet(
+          uri.replace(query: 'auth=${Uri.encodeQueryComponent(fresh)}'),
+        );
+      }
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) return null;
+    final body = res.body.trim();
+    if (body.isEmpty || body == 'null') return null;
+    final decoded = jsonDecode(body);
+    final mode = parseCloudLedgerProtocolPayload(decoded);
+    if (mode == null) return null;
+    await setLocalWorkspaceLedgerProtocol(db, workspaceId: ws, mode: mode);
+    return mode;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// يرفع علم البروتوكول الخاص بالمنشأة إلى السحابة
+/// `workspaces/<ws>/meta/ledger_protocol`.
+Future<({bool pushed, String? error})> pushWorkspaceProtocolToCloud({
+  required String backendUrl,
+  required String workspaceId,
+  required String mode,
+  String deviceId = '',
+  Future<String?> Function()? idTokenProvider,
+  http.Client? client,
+}) async {
+  final normalized = normalizeLedgerProtocolMode(mode);
+  if (normalized == null) {
+    return (pushed: false, error: 'invalid_protocol_mode');
+  }
+  final cleanUrl = backendUrl.trim();
+  final baseUri = Uri.tryParse(cleanUrl);
+  if (cleanUrl.isEmpty ||
+      baseUri == null ||
+      !baseUri.hasScheme ||
+      !baseUri.isScheme('https')) {
+    return (pushed: false, error: 'no_cloud_backend_url');
+  }
+  final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
+  final uri = Uri.parse(_ledgerProtocolMetaUrl(cleanUrl, ws));
+  final tok = await _resolveLedgerProtocolCloudToken(idTokenProvider);
+  final targetUri = tok == null ? uri : uri.replace(query: 'auth=${Uri.encodeQueryComponent(tok)}');
+  final payload = jsonEncode(<String, Object?>{
+    'mode': normalized,
+    'min_device_version': kLedgerProtocolMinSingleOpVersion,
+    'updated_at': DateTime.now().toUtc().toIso8601String(),
+    if (deviceId.trim().isNotEmpty) 'updated_by_device': deviceId.trim(),
+  });
+  const headers = {\Content-Type': 'application/json'};
+
+  Future<http.Response> doPut(Uri u) {
+    if (client != null) {
+      return client
+          .put(u, body: payload, headers: headers)
+          .timeout(const Duration(seconds: 10));
+    }
+    return http
+        .put(u, body: payload, headers: headers)
+        .timeout(const Duration(seconds: 10));
+  }
+
+  try {
+    var res = await doPut(targetUri);
+    if ((res.statusCode == 401 || res.statusCode == 403) && tok != null) {
+      final fresh = await FirebaseAuthRest.forceRefreshToken();
+      if (fresh != null && fresh != tok) {
+        res = await doPut(
+          uri.replace(query: 'auth=${Uri.encodeQueryComponent(fresh)}'),
+        );
+      }
+    }
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      return (pushed: true, error: null);
+    }
+    return (pushed: false, error: 'cloud-http-${res.statusCode}');
+  } catch (e) {
+    return (pushed: false, error: '$e');
+  }
 }

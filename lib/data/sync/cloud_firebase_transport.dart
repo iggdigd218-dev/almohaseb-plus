@@ -25,6 +25,7 @@ import '../../core/media_paths.dart';
 import '../../core/models.dart';
 import '../../core/rbac.dart';
 import '../repository.dart';
+import '../services/sync_orchestration_service.dart';
 import 'apply_remote.dart';
 import 'cloud_join.dart';
 import 'conflict_resolver.dart';
@@ -783,6 +784,15 @@ class CloudFirebaseTransport implements SyncTransport {
     // ضمان وجود سجل المنشأة الرئيسية (workspaces) أولاً في قاعدة البيانات المحلية
     // قبل تطبيق أي عمليات مزامنة أو تحديث سجلات الأجهزة والأعضاء والأصناف.
     await AppDatabase.ensureWorkspaceRow(db, workspaceId);
+    try {
+      await SyncOrchestrationService.syncWorkspaceProtocol(
+        repo,
+        db: db,
+        backendUrl: backendUrl,
+        workspaceId: workspaceId,
+        idTokenProvider: _idTokenProvider,
+      );
+    } catch (_) {}
     try {
       await ApplyRemoteOp.healCorruptedItemCatalog(db);
     } catch (_) {}

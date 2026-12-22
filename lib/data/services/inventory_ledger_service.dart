@@ -36,6 +36,7 @@ class InventoryPairHealthCheck {
   final double warehouseSumQty;
   final bool pairMatched;
   final bool itemTotalMatched;
+  final bool isBaselineWithoutLedger;
 
   const InventoryPairHealthCheck({
     required this.itemId,
@@ -48,9 +49,12 @@ class InventoryPairHealthCheck {
     required this.warehouseSumQty,
     required this.pairMatched,
     required this.itemTotalMatched,
+    this.isBaselineWithoutLedger = false,
   });
 
   bool get isMatched => pairMatched && itemTotalMatched;
+
+  bool get isRealMismatch => !isMatched && !isBaselineWithoutLedger;
 }
 
 /// ملخص مخزن نشط لأغراض لوحة صحة البيانات (قراءة فقط).
@@ -75,6 +79,7 @@ class InventoryDetailedHealthReport {
   final int warehousePairsChecked;
   final int matchedPairsCount;
   final int mismatchedPairsCount;
+  final int baselineWithoutLedgerCount;
   final int itemTotalMismatchesCount;
   final int valuationAnomaliesCount;
   final List<InventoryPairHealthCheck> pairs;
@@ -88,6 +93,7 @@ class InventoryDetailedHealthReport {
     required this.warehousePairsChecked,
     required this.matchedPairsCount,
     required this.mismatchedPairsCount,
+    this.baselineWithoutLedgerCount = 0,
     required this.itemTotalMismatchesCount,
     required this.valuationAnomaliesCount,
     required this.pairs,
@@ -101,7 +107,10 @@ class InventoryDetailedHealthReport {
   bool get isValid => mismatches.isEmpty;
 
   List<InventoryPairHealthCheck> get mismatchedPairs =>
-      pairs.where((p) => !p.isMatched).toList(growable: false);
+      pairs.where((p) => p.isRealMismatch).toList(growable: false);
+
+  List<InventoryPairHealthCheck> get baselineWithoutLedgerPairs =>
+      pairs.where((p) => p.isBaselineWithoutLedger).toList(growable: false);
 
   InventoryLedgerInvariantReport toInvariantReport() =>
       InventoryLedgerInvariantReport(
@@ -333,8 +342,12 @@ class InventoryLedgerService {
       orderBy: 'date ASC, created_at ASC, id ASC',
     );
     final movesByPair = <String, List<Map<String, Object?>>>{};
+    final itemsWithAnyMoves = <int>{};
     for (final m in moveRows) {
       final itemId = (m['item_id'] as num?)?.toInt();
+      if (itemId != null && itemId > 0) {
+        itemsWithAnyMoves.add(itemId);
+      }
       final whId = (m['warehouse_id'] as num?)?.toInt();
       if (itemId == null || whId == null || whId <= 0) continue;
       movesByPair.putIfAbsent('$itemId:$whId', () => []).add(m);
@@ -358,6 +371,7 @@ class InventoryLedgerService {
     }
 
     // 2. إضافة أثر التحويلات المخزنية المعتمدة (بما فيها السندات العكسية التي تلغي الأصل).
+    final itemsWithAnyTransfers = <int>{};
     if (await _hasTable(db, 'warehouse_transfers') &&
         await _hasTable(db, 'warehouse_transfer_items')) {
       final transferRows = await db.rawQuery(
@@ -373,6 +387,7 @@ class InventoryLedgerService {
         final fromWh = (tr['from_warehouse_id'] as num).toInt();
         final toWh = (tr['to_warehouse_id'] as num).toInt();
         final itemId = (tr['item_id'] as num).toInt();
+        itemsWithAnyTransfers.add(itemId);
         final qty = ((tr['qty'] as num?) ?? 0).toDouble();
         final factor = ((tr['unit_factor'] as num?) ?? 1).toDouble();
         final baseQty = baseQuantityForUnit(qty, factor);
@@ -406,17 +421,28 @@ class InventoryLedgerService {
     final pairChecks = <InventoryPairHealthCheck>[];
     var matchedPairs = 0;
     var mismatchedPairs = 0;
+    var baselineWithoutLedgerCount = 0;
 
     for (final pair in sortedPairs) {
       final parts = pair.split(':');
       final itemId = int.tryParse(parts[0]) ?? 0;
       final whId = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0;
+      final itemQty = itemQtyById[itemId] ?? 0.0;
       final ledgerQty = ledgerByPair[pair] ?? 0.0;
       final stockQty = wsQtyByPair[pair] ?? 0.0;
       final pairMatched = (ledgerQty - stockQty).abs() <= epsilon;
       final itemTotalOk = itemTotalMatchedById[itemId] ?? true;
 
-      if (!pairMatched) {
+      // رصيد تأسيسي بلا دفتر حركات: صفر صفوف في stock_moves وصفر تحويلات للصنف،
+      // مع تطابق رصيد warehouse_stocks مع items.quantity (رصيد سابق لتطبيق دفتر الحركات).
+      final isBaselineNoLedger = !pairMatched &&
+          itemTotalOk &&
+          stockQty > epsilon &&
+          (stockQty - itemQty).abs() <= epsilon &&
+          !itemsWithAnyMoves.contains(itemId) &&
+          !itemsWithAnyTransfers.contains(itemId);
+
+      if (!pairMatched && !isBaselineNoLedger) {
         mismatches.add(
           'pair=$pair ledger=$ledgerQty warehouse_stocks=$stockQty',
         );
@@ -428,13 +454,16 @@ class InventoryLedgerService {
         warehouseName: warehouseNameById[whId] ?? 'مخزن #$whId',
         ledgerQty: ledgerQty,
         warehouseStockQty: stockQty,
-        itemTotalQty: itemQtyById[itemId] ?? 0.0,
+        itemTotalQty: itemQty,
         warehouseSumQty: wsSumByItem[itemId] ?? 0.0,
         pairMatched: pairMatched,
         itemTotalMatched: itemTotalOk,
+        isBaselineWithoutLedger: isBaselineNoLedger,
       );
       pairChecks.add(check);
-      if (check.isMatched) {
+      if (check.isBaselineWithoutLedger) {
+        baselineWithoutLedgerCount++;
+      } else if (check.isMatched) {
         matchedPairs++;
       } else {
         mismatchedPairs++;
@@ -466,6 +495,7 @@ class InventoryLedgerService {
       warehousePairsChecked: allPairs.length,
       matchedPairsCount: matchedPairs,
       mismatchedPairsCount: mismatchedPairs,
+      baselineWithoutLedgerCount: baselineWithoutLedgerCount,
       itemTotalMismatchesCount: itemTotalMismatchesCount,
       valuationAnomaliesCount: valuationAnomaliesCount,
       pairs: pairChecks,
