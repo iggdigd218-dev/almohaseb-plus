@@ -268,6 +268,39 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
     }
   }
 
+  /// إغلاق سجلات الحجر الصحي لهذه المنشأة بعد مراجعتها دون حذف القيود المعتمدة.
+  Future<void> _handleDismissQuarantine() async {
+    final ok = await confirmDialog(
+      context,
+      title: 'تصفير وإغلاق سجلات الحجر الصحي',
+      message:
+          'سيتم وسم ${_quarantinedOps.length} سجل في الحجر الصحي لهذه المنشأة كمُراجَع/مغلق محلياً دون حذف السجلات المحاسبية المعتمدة. هل تريد المتابعة؟',
+      confirmText: 'إغلاق السجلات',
+      danger: true,
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _actionInProgress = true);
+    try {
+      final repo = ref.read(repoProvider);
+      final db = await repo.database;
+      final cleared = await SyncQuarantineStore.dismissWorkspaceQuarantine(
+        db,
+        workspaceId: repo.requireWorkspaceId,
+      );
+      await _loadDetails();
+      if (!mounted) return;
+      showSnack(
+        context,
+        'تم إغلاق $cleared سجل من الحجر الصحي لهذه المنشأة',
+      );
+      bump(ref);
+    } finally {
+      if (mounted) {
+        setState(() => _actionInProgress = false);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -561,41 +594,7 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                               child: TextButton.icon(
                                 onPressed: _actionInProgress
                                     ? null
-                                    : () async {
-                                        final ok = await confirmDialog(
-                                          context,
-                                          title: 'تصفير وإغلاق سجلات الحجر الصحي',
-                                          message:
-                                              'سيتم وسم ${_quarantinedOps.length} سجل في الحجر الصحي لهذه المنشأة كمُراجَع/مغلق محلياً دون حذف السجلات المحاسبية المعتمدة. هل تريد المتابعة؟',
-                                          confirmText: 'إغلاق السجلات',
-                                          danger: true,
-                                        );
-                                        if (ok != true || !mounted) return;
-                                        setState(() => _actionInProgress = true);
-                                        try {
-                                          final repo = ref.read(repoProvider);
-                                          final db = await repo.database;
-                                          final cleared = await SyncQuarantineStore
-                                              .dismissWorkspaceQuarantine(
-                                            db,
-                                            workspaceId: repo.requireWorkspaceId,
-                                          );
-                                          await _loadDetails();
-                                          if (mounted) {
-                                            showSnack(
-                                              context,
-                                              'تم إغلاق $cleared سجل من الحجر الصحي لهذه المنشأة',
-                                            );
-                                            bump(ref);
-                                          }
-                                        } finally {
-                                          if (mounted) {
-                                            setState(
-                                              () => _actionInProgress = false,
-                                            );
-                                          }
-                                        }
-                                      },
+                                    : _handleDismissQuarantine,
                                 icon: const Icon(
                                   Icons.cleaning_services_outlined,
                                   size: 16,

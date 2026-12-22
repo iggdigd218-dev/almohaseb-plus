@@ -13,6 +13,7 @@ import 'package:nexora_app/data/repository.dart';
 import 'package:nexora_app/data/services/data_health_service.dart';
 import 'package:nexora_app/data/services/opening_ledger_backfill_service.dart';
 import 'package:nexora_app/data/services/sync_orchestration_service.dart';
+import 'package:nexora_app/data/sync/apply_remote.dart';
 import 'package:nexora_app/data/sync/conflict_resolver.dart';
 import 'package:nexora_app/data/sync/ledger_protocol_sync.dart';
 import 'package:nexora_app/data/sync/operation.dart';
@@ -38,7 +39,8 @@ Future<({Directory tmp, String path, Database db, Repo repo})> _openNode(
   );
   await AppDatabase.createSchema(db);
   final repo = Repo(databaseProvider: () async => db);
-  await repo.initSyncInfra();
+  await repo.setSetting('sync.deviceId', deviceId);
+  await repo.setSetting('sync.workspaceId', workspaceId);
   await AppDatabase.ensureWorkspaceRow(db, workspaceId);
   await db.insert(
     'sync_meta',
@@ -55,8 +57,8 @@ Future<({Directory tmp, String path, Database db, Repo repo})> _openNode(
     {'key': 'ownerDeviceId', 'value': 'dev-owner'},
     conflictAlgorithm: ConflictAlgorithm.replace,
   );
+  await repo.initSyncInfra();
   repo.debugSetWorkspaceId(workspaceId);
-  repo.debugSetDeviceId(deviceId);
   await repo.setSetting('defaultCurrency', 'YER');
   return (tmp: tmp, path: dbPath, db: db, repo: repo);
 }
@@ -197,30 +199,38 @@ void main() {
           for (final entry in [(ownerNode, ownerWhId), (peerNode, peerWhId)]) {
             final n = entry.$1;
             final wh = entry.$2;
-            await n.db.insert('devices', {
-              'id': 'dev-owner',
-              'workspace_id': wsId,
-              'name': 'المدير',
-              'platform': 'android',
-              'app_version': '3.99.14+429',
-              'last_seen_at': nowIso,
-              'is_paired': 1,
-              'is_owner': 1,
-              'created_at': nowIso,
-              'updated_at': nowIso,
-            });
-            await n.db.insert('devices', {
-              'id': 'dev-member',
-              'workspace_id': wsId,
-              'name': 'عضو',
-              'platform': 'android',
-              'app_version': '3.99.14+429',
-              'last_seen_at': nowIso,
-              'is_paired': 1,
-              'is_owner': 0,
-              'created_at': nowIso,
-              'updated_at': nowIso,
-            });
+            await n.db.insert(
+              'devices',
+              {
+                'id': 'dev-owner',
+                'workspace_id': wsId,
+                'name': 'المدير',
+                'platform': 'android',
+                'app_version': '3.99.14+429',
+                'last_seen_at': nowIso,
+                'is_paired': 1,
+                'is_owner': 1,
+                'created_at': nowIso,
+                'updated_at': nowIso,
+              },
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+            await n.db.insert(
+              'devices',
+              {
+                'id': 'dev-member',
+                'workspace_id': wsId,
+                'name': 'عضو',
+                'platform': 'android',
+                'app_version': '3.99.14+429',
+                'last_seen_at': nowIso,
+                'is_paired': 1,
+                'is_owner': 0,
+                'created_at': nowIso,
+                'updated_at': nowIso,
+              },
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
             await n.db.insert('items', {
               'id': 501,
               'workspace_id': wsId,
@@ -324,11 +334,15 @@ void main() {
             id: '${opRows.first['id']}',
             deviceId: '${opRows.first['device_id']}',
             workspaceId: wsId,
+            userId: opRows.first['user_id'] as int?,
             entityType: EntityKind.stockMove,
             entityId: '${opRows.first['entity_id']}',
             opType: OpKind.create,
             version: 1,
+            parentOpId: '${opRows.first['parent_op_id'] ?? ''}',
             payload: opPayload,
+            deviceTime:
+                '${opRows.first['device_time'] ?? opRows.first['timestamp']}',
             timestamp: '${opRows.first['timestamp']}',
           );
           final resolver = ConflictResolver();
@@ -581,18 +595,22 @@ void main() {
             });
 
             // جهاز قديم أولاً للتحقق من تعطيل زر التفعيل تلقائياً.
-            await node.db.insert('devices', {
-              'id': 'dev-owner',
-              'workspace_id': wsId,
-              'name': 'جهاز المدير',
-              'platform': 'android',
-              'app_version': '3.99.14+429',
-              'last_seen_at': nowIso,
-              'is_paired': 1,
-              'is_owner': 1,
-              'created_at': nowIso,
-              'updated_at': nowIso,
-            });
+            await node.db.insert(
+              'devices',
+              {
+                'id': 'dev-owner',
+                'workspace_id': wsId,
+                'name': 'جهاز المدير',
+                'platform': 'android',
+                'app_version': '3.99.14+429',
+                'last_seen_at': nowIso,
+                'is_paired': 1,
+                'is_owner': 1,
+                'created_at': nowIso,
+                'updated_at': nowIso,
+              },
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
             await node.db.insert('devices', {
               'id': 'dev-old-ui',
               'workspace_id': wsId,

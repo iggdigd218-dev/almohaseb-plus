@@ -379,7 +379,7 @@ Future<({bool pushed, String? error})> pushWorkspaceProtocolToCloud({
     'updated_at': DateTime.now().toUtc().toIso8601String(),
     if (deviceId.trim().isNotEmpty) 'updated_by_device': deviceId.trim(),
   });
-  const headers = {\Content-Type': 'application/json'};
+  const headers = {'Content-Type': 'application/json'};
 
   Future<http.Response> doPut(Uri u) {
     if (client != null) {
