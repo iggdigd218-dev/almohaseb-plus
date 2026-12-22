@@ -84,16 +84,20 @@ void main() {
             {'key': 'workspaceMode', 'value': 'member'},
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
-          await owner.db.update(
+          await AppDatabase.ensureWorkspaceRow(owner.db, wsId);
+          await AppDatabase.ensureWorkspaceRow(member.db, wsId);
+          await owner.db.insert(
             'sync_meta',
-            {'value': wsId},
-            where: "key = 'workspaceId'",
+            {'key': 'workspaceId', 'value': wsId},
+            conflictAlgorithm: ConflictAlgorithm.replace,
           );
-          await member.db.update(
+          await member.db.insert(
             'sync_meta',
-            {'value': wsId},
-            where: "key = 'workspaceId'",
+            {'key': 'workspaceId', 'value': wsId},
+            conflictAlgorithm: ConflictAlgorithm.replace,
           );
+          owner.repo.debugSetWorkspaceId(wsId);
+          member.repo.debugSetWorkspaceId(wsId);
 
           // إزالة أي مخازن أولية لمحاكاة جهاز عضو جديد قبل وصول بيانات المالك.
           await member.db.delete('warehouse_stocks');
