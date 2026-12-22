@@ -665,10 +665,24 @@ void main() {
               ),
             ),
           );
-          await tester.runAsync(() async {
-            await Future<void>.delayed(const Duration(milliseconds: 250));
-          });
-          await tester.pumpAndSettle();
+          Future<void> drainAsync({Finder? untilFound}) async {
+            for (var i = 0; i < 60; i++) {
+              await tester.runAsync(() async {
+                await Future<void>.delayed(const Duration(milliseconds: 40));
+              });
+              await tester.pump();
+              final hasSpinner =
+                  find.byType(CircularProgressIndicator).evaluate().isNotEmpty;
+              if (!hasSpinner &&
+                  (untilFound == null || untilFound.evaluate().isNotEmpty)) {
+                break;
+              }
+            }
+            await tester.pump(const Duration(milliseconds: 200));
+            await tester.pump(const Duration(milliseconds: 200));
+          }
+
+          await drainAsync(untilFound: find.text('1 من 1'));
 
           // الصناديق تعرض «1 من 1» وتفاصيل الرصيد التأسيسي بدون دفتر ظاهرة.
           expect(find.text('1 من 1'), findsOneWidget);
@@ -687,10 +701,7 @@ void main() {
           container.invalidate(isOwnerProvider);
           container.invalidate(workspaceModeProvider);
           await tester.pump();
-          await tester.runAsync(() async {
-            await Future<void>.delayed(const Duration(milliseconds: 80));
-          });
-          await tester.pumpAndSettle();
+          await drainAsync();
           expect(
             tester.state<ScrollableState>(scrollable).position.pixels,
             closeTo(pos, 1.0),
@@ -705,7 +716,9 @@ void main() {
           expect(reviewBtn, findsOneWidget);
 
           final enableBtn = find.text('تفعيل بروتوكول v2_immutable لهذه المنشأة');
-          if (enableBtn.evaluate().isEmpty) { await tester.scrollUntilVisible(enableBtn, 150, scrollable: scrollable); }
+          if (enableBtn.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(enableBtn, 150, scrollable: scrollable);
+          }
           await tester.ensureVisible(enableBtn);
           await tester.pumpAndSettle();
           final enableWidget = tester.widget<FilledButton>(
@@ -726,12 +739,11 @@ void main() {
             );
           });
           await tester.tap(find.byTooltip('تحديث الفحص'));
-          await tester.runAsync(() async {
-            await Future<void>.delayed(const Duration(milliseconds: 250));
-          });
-          await tester.pumpAndSettle();
+          await drainAsync();
 
-          if (enableBtn.evaluate().isEmpty) { await tester.scrollUntilVisible(enableBtn, 150, scrollable: scrollable); }
+          if (enableBtn.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(enableBtn, 150, scrollable: scrollable);
+          }
           await tester.ensureVisible(enableBtn);
           await tester.pumpAndSettle();
           await tester.tap(enableBtn);
@@ -745,11 +757,9 @@ void main() {
             ),
             findsOneWidget,
           );
+          final rollbackBtn = find.text('التراجع الفوري إلى legacy_compatible');
           await tester.tap(find.text('اعتماد وتفعيل v2_immutable'));
-          await tester.runAsync(() async {
-            await Future<void>.delayed(const Duration(milliseconds: 250));
-          });
-          await tester.pumpAndSettle();
+          await drainAsync(untilFound: rollbackBtn);
           expect(
             await tester.runAsync(
               () => resolveWorkspaceLedgerProtocolMode(node.db, wsId),
@@ -758,15 +768,13 @@ void main() {
           );
 
           // التراجع الفوري بضغطة واحدة إلى legacy_compatible.
-          final rollbackBtn = find.text('التراجع الفوري إلى legacy_compatible');
-          if (rollbackBtn.evaluate().isEmpty) { await tester.scrollUntilVisible(rollbackBtn, 150, scrollable: scrollable); }
+          if (rollbackBtn.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(rollbackBtn, 150, scrollable: scrollable);
+          }
           await tester.ensureVisible(rollbackBtn);
           await tester.pumpAndSettle();
           await tester.tap(rollbackBtn);
-          await tester.runAsync(() async {
-            await Future<void>.delayed(const Duration(milliseconds: 250));
-          });
-          await tester.pumpAndSettle();
+          await drainAsync(untilFound: enableBtn);
           expect(
             await tester.runAsync(
               () => resolveWorkspaceLedgerProtocolMode(node.db, wsId),
@@ -775,14 +783,13 @@ void main() {
           );
 
           // التحقق من فتح نافذة مراجعة الحجر الصحي عبر الزر المباشر.
-          if (reviewBtn.evaluate().isEmpty) { await tester.scrollUntilVisible(reviewBtn, -150, scrollable: scrollable); }
+          if (reviewBtn.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(reviewBtn, -150, scrollable: scrollable);
+          }
           await tester.ensureVisible(reviewBtn);
           await tester.pumpAndSettle();
           await tester.tap(reviewBtn);
-          await tester.runAsync(() async {
-            await Future<void>.delayed(const Duration(milliseconds: 200));
-          });
-          await tester.pumpAndSettle();
+          await drainAsync(untilFound: find.byType(SyncResolutionDialog));
           expect(find.byType(SyncResolutionDialog), findsOneWidget);
         } finally {
           await tester.runAsync(() => _closeNode(node));
