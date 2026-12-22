@@ -15267,26 +15267,8 @@ class Repo {
 
   Future<bool> _isV2ImmutableLedgerProtocol(DatabaseExecutor ex) async {
     try {
-      final rows = await ex.query(
-        'sync_meta',
-        columns: const ['value'],
-        where: 'key IN (?, ?)',
-        whereArgs: ['ledger_protocol:$requireWorkspaceId', 'ledger_protocol'],
-        limit: 2,
-      );
-      for (final r in rows) {
-        if ('${r['value'] ?? ''}'.trim() == 'v2_immutable') return true;
-      }
-      final st = await ex.query(
-        'settings',
-        columns: const ['value'],
-        where: 'key IN (?, ?)',
-        whereArgs: ['ledger_protocol:$requireWorkspaceId', 'ledger_protocol'],
-        limit: 2,
-      );
-      for (final r in st) {
-        if ('${r['value'] ?? ''}'.trim() == 'v2_immutable') return true;
-      }
+      final mode = await resolveWorkspaceLedgerProtocolMode(ex, requireWorkspaceId);
+      return mode == kLedgerProtocolModeV2Immutable;
     } catch (_) {}
     return false;
   }

@@ -1,10 +1,11 @@
 // شاشة «فحص صحة البيانات» (المرحلة 5 — للمالك/المدير فقط، قراءة فقط 100%).
 //
 // تعرض تشخيصاً فورياً بدون أي كتابة أو قفل على SQLite:
-// - المطابقة الثلاثية للمخزون لكل (صنف + مخزن).
+// - المطابقة الثلاثية للمخزون لكل (صنف + مخزن) مع فصل «رصيد تأسيسي بلا دفتر حركات».
 // - مطابقة أرصدة الصناديق والحركات اليتيمة.
 // - عدد المخازن النشطة وتنبيه فوري عند تكرار المخزن الرئيسي.
-// - حالة المزامنة (pending/syncing)، الحجر الصحي، وضع البروتوكول، وجاهزية الأجهزة.
+// - حالة المزامنة (pending/syncing)، تفاصيل الحجر الصحي، وضع البروتوكول، وجاهزية الأجهزة.
+// - أدوات المالك الاختيارية الصريحة (تأسيس قيود الافتتاحي المفقودة + تبديل البروتوكول للمنشأة).
 library;
 
 import 'package:flutter/material.dart';
@@ -15,10 +16,14 @@ import '../data/providers.dart';
 import '../data/services/cashbox_ledger_service.dart';
 import '../data/services/data_health_service.dart';
 import '../data/services/inventory_ledger_service.dart';
+import '../data/services/opening_ledger_backfill_service.dart';
 import '../data/services/sync_orchestration_service.dart';
 import '../data/sync/ledger_protocol_sync.dart';
+import '../data/sync/sync_quarantine.dart';
+import 'dialogs/sync_resolution_dialog.dart';
+import 'widgets.dart' show showSnack;
 
-/// شاشة فحص صحة البيانات (قراءة فقط 100% — متاحة للمالك/المدير فقط).
+/// شاشة فحص صحة البيانات (قراءة فقط 100% للفحص — متاحة للمالك/المدير فقط).
 class DataHealthScreen extends ConsumerStatefulWidget {
   const DataHealthScreen({super.key});
 
@@ -27,15 +32,60 @@ class DataHealthScreen extends ConsumerStatefulWidget {
 }
 
 class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
+  final ScrollController _scrollController = ScrollController();
+  ProviderSubscription<AsyncValue<String>>? _wsModeSub;
+  ProviderSubscription<AsyncValue<bool>>? _isOwnerSub;
+
   DataHealthReport? _report;
-  bool _loading = true;
+  bool _loading = false;
+  bool _initialLoadTriggered = false;
   bool _showMatchedPairs = false;
+  bool _showBaselineWithoutLedger = false;
+  bool _togglingProtocol = false;
+  bool _backfilling = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _wsModeSub = ref.listenManual<AsyncValue<String>>(
+      workspaceModeProvider,
+      (_, __) => _scheduleAuthorizedLoadIfReady(),
+      fireImmediately: true,
+    );
+    _isOwnerSub = ref.listenManual<AsyncValue<bool>>(
+      isOwnerProvider,
+      (_, __) => _scheduleAuthorizedLoadIfReady(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _wsModeSub?.close();
+    _isOwnerSub?.close();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scheduleAuthorizedLoadIfReady() {
+    if (_initialLoadTriggered || !mounted) return;
+    final wsModeAsync = ref.read(workspaceModeProvider);
+    final wsOwnerAsync = ref.read(isOwnerProvider);
+    final roleResolving =
+        (!wsModeAsync.hasValue && wsModeAsync.isLoading) ||
+        (!wsOwnerAsync.hasValue && wsOwnerAsync.isLoading);
+    if (roleResolving) return;
+
+    final wsMode = wsModeAsync.valueOrNull ?? 'standalone';
+    final wsOwner = wsOwnerAsync.valueOrNull ?? false;
+    final canView = wsMode == 'standalone' || wsOwner;
+    if (!canView) return;
+
+    _initialLoadTriggered = true;
+    _loading = true;
+    Future<void>.microtask(() {
+      if (mounted) _load();
+    });
   }
 
   Future<void> _load() async {
@@ -82,11 +132,345 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
     return '$h:$m:$s';
   }
 
+  static String _fmtIsoShort(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return 'غير محدد';
+    final parsed = DateTime.tryParse(trimmed);
+    if (parsed == null) return trimmed;
+    final local = parsed.toLocal();
+    final y = local.year.toString().padLeft(4, '0');
+    final mo = local.month.toString().padLeft(2, '0');
+    final d = local.day.toString().padLeft(2, '0');
+    final h = local.hour.toString().padLeft(2, '0');
+    final mi = local.minute.toString().padLeft(2, '0');
+    return '$y-$mo-$d $h:$mi';
+  }
+
+  static String _entityLabel(String kind) {
+    switch (kind) {
+      case 'account':
+        return 'حساب (عميل/مورد)';
+      case 'tx':
+      case 'transaction':
+        return 'فاتورة / حركة مالية';
+      case 'item':
+        return 'صنف';
+      case 'stock_move':
+      case 'stockMove':
+        return 'حركة مخزون';
+      case 'warehouse':
+        return 'مخزن';
+      case 'warehouse_transfer':
+      case 'warehouseTransfer':
+        return 'تحويل مخزني';
+      case 'voucher':
+        return 'سند مالي';
+      case 'user':
+      case 'user_permission':
+      case 'userPermission':
+        return 'مستخدم / صلاحية';
+      case 'setting':
+        return 'إعداد منشأة';
+      default:
+        return kind.trim().isEmpty ? 'عملية' : kind.trim();
+    }
+  }
+
+  static String _opLabel(String op) {
+    switch (op) {
+      case 'create':
+        return 'إضافة';
+      case 'update':
+        return 'تعديل';
+      case 'delete_':
+      case 'delete':
+        return 'حذف';
+      case 'restore':
+        return 'استعادة';
+      default:
+        return op.trim().isEmpty ? 'تحديث' : op.trim();
+    }
+  }
+
+  static String _quarantineReasonLabel(String reason) {
+    switch (reason) {
+      case SyncQuarantineStore.kReasonMissingParentFk:
+        return 'بانتظار وصول السجل الأب (مرجع غير مكتمل بعد)';
+      case SyncQuarantineStore.kReasonSovereignViolation:
+        return 'محجوب أمنياً: تعديل سيادي مرفوض من جهاز غير مخوّل';
+      case SyncQuarantineStore.kReasonMemberItemCollision:
+        return 'تعارض ترقيم/باركود صنف من جهاز فرعي — محجوز لمراجعة المدير';
+      case SyncQuarantineStore.kReasonWorkspaceMismatch:
+        return 'اختلاف معرف المنشأة عن المنشأة النشطة';
+      default:
+        return reason.trim().isNotEmpty ? reason.trim() : 'معزولة للمراجعة';
+    }
+  }
+
+  Future<void> _openSyncResolution() async {
+    await SyncResolutionDialog.show(context);
+    if (!mounted) return;
+    await _load();
+  }
+
+  Future<void> _runOpeningBackfillDialog(BuildContext context) async {
+    if (_backfilling) return;
+    final repo = ref.read(repoProvider);
+    if (ref.read(isVisitModeProvider) || repo.isVisitMode) {
+      showSnack(
+        context,
+        'وضع الزيارة للمعاينة فقط — أنهِ الزيارة قبل التأسيس.',
+        error: true,
+      );
+      return;
+    }
+
+    setState(() => _backfilling = true);
+    try {
+      final preview = await OpeningLedgerBackfillService.previewRepo(repo);
+      if (!context.mounted) return;
+
+      if (!preview.hasSingleDefaultWarehouse) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => Directionality(
+            textDirection: TextDirection.rtl,
+            child: AlertDialog(
+              title: const Text('تعذّر بدء التأسيس'),
+              content: Text(
+                'يتطلب تأسيس قيود الرصيد الافتتاحي وجود مخزن رئيسي واحد فقط '
+                '(الحالي: ${preview.defaultWarehousesCount}). وحّد المخزن الرئيسي أولاً.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('إغلاق'),
+                ),
+              ],
+            ),
+          ),
+        );
+        return;
+      }
+
+      if (preview.candidates.isEmpty) {
+        showSnack(
+          context,
+          'لا توجد أصناف مؤهلة للتأسيس — الأرصدة التأسيسية تملك قيوداً بالفعل أو بها حركات.',
+        );
+        return;
+      }
+
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: Text(
+              'معاينة تأسيس القيود الافتتاحية (${preview.candidates.length} صنف)',
+            ),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'هذه الأداة تُنفَّذ لمرة واحدة للمالك فقط: ستُنشئ قيد '
+                    'StockKind.opening لكل صنف أدناه بنفس الكمية الحالية، دون أي تعديل '
+                    'على items.quantity أو warehouse_stocks.quantity، وبعد أخذ لقطة أمان '
+                    'مسبقة (Safety_Snapshot_Before_Restore).',
+                    style: TextStyle(fontSize: 12.5, height: 1.5),
+                  ),
+                  if (!preview.allPeersUnderstandOpeningFlag) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFF59E0B)),
+                      ),
+                      child: const Text(
+                        'ملاحظة توافق: يوجد جهاز شريك قديم (< 3.99.11)، لذا سيُحفظ '
+                        'القيد محلياً فقط دون دفعه للسحابة حتى لا تتضاعف الكمية لديه.',
+                        style: TextStyle(fontSize: 11.5, height: 1.4),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: preview.candidates.length,
+                      separatorBuilder: (_, __) => const Divider(height: 8),
+                      itemBuilder: (_, idx) {
+                        final c = preview.candidates[idx];
+                        return Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${c.itemName} (${c.warehouseName})',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              _fmtQty(c.quantity),
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton.icon(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                icon: const Icon(Icons.playlist_add_check_rounded, size: 18),
+                label: const Text('تأكيد وإنشاء القيود دون تغيير الرصيد'),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      if (confirmed != true || !context.mounted) return;
+
+      final res = await OpeningLedgerBackfillService.executeBackfill(
+        repo,
+        ownerConfirmed: true,
+      );
+      if (res.syncedToPeers) {
+        try {
+          ref.read(syncEngineProvider).notifyNewOperation();
+        } catch (_) {}
+      }
+      if (!context.mounted) return;
+      bump(ref);
+      await _load();
+      if (!context.mounted) return;
+      showSnack(
+        context,
+        'تم تأسيس ${res.createdCount} قيد رصيد افتتاحي بأمان دون تغيير أي رصيد.',
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      showSnack(context, 'تعذّر تنفيذ التأسيس: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _backfilling = false);
+    }
+  }
+
+  Future<void> _confirmAndEnableV2(
+    BuildContext context,
+    SyncHealthSnapshot sync,
+  ) async {
+    if (_togglingProtocol) return;
+    final repo = ref.read(repoProvider);
+    if (ref.read(isVisitModeProvider) || repo.isVisitMode) {
+      showSnack(
+        context,
+        'وضع الزيارة للمعاينة فقط — لا يمكن تعديل البروتوكول.',
+        error: true,
+      );
+      return;
+    }
+    if (!sync.allDevicesReady) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تفعيل بروتوكول v2_immutable'),
+          content: const Text(
+            'تأكد من عدم وجود أي جهاز يعمل بتطبيق almohaseb-v2 داخل هذه المنشأة قبل التفعيل. '
+            'يمكنك التراجع إلى legacy_compatible في أي وقت.',
+            style: TextStyle(fontSize: 13.5, height: 1.55),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              icon: const Icon(Icons.verified_user_outlined, size: 18),
+              label: const Text('اعتماد وتفعيل v2_immutable'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    await _applyProtocolMode(context, kLedgerProtocolModeV2Immutable);
+  }
+
+  Future<void> _rollbackToLegacyImmediate(BuildContext context) async {
+    if (_togglingProtocol) return;
+    final repo = ref.read(repoProvider);
+    if (ref.read(isVisitModeProvider) || repo.isVisitMode) {
+      showSnack(
+        context,
+        'وضع الزيارة للمعاينة فقط — لا يمكن تعديل البروتوكول.',
+        error: true,
+      );
+      return;
+    }
+    await _applyProtocolMode(context, kLedgerProtocolModeLegacy);
+  }
+
+  Future<void> _applyProtocolMode(BuildContext context, String targetMode) async {
+    setState(() => _togglingProtocol = true);
+    try {
+      final repo = ref.read(repoProvider);
+      final res = await SyncOrchestrationService.updateWorkspaceLedgerProtocol(
+        repo,
+        mode: targetMode,
+      );
+      if (!context.mounted) return;
+      bump(ref);
+      await _load();
+      if (!context.mounted) return;
+      final label = targetMode == kLedgerProtocolModeV2Immutable
+          ? 'تم تفعيل v2_immutable لهذه المنشأة (${res.workspaceId})'
+          : 'تم التراجع الفوري إلى legacy_compatible (${res.workspaceId})';
+      final cloudSuffix = res.cloudSynced
+          ? ' ومزامنته مع السحابة.'
+          : (res.cloudError != null
+              ? ' (حُفظ محلياً وسيرفع للسحابة عند التزامن التالي).'
+              : ' محلياً.');
+      showSnack(context, '$label$cloudSuffix');
+    } catch (e) {
+      if (!context.mounted) return;
+      showSnack(context, 'تعذّر تحديث البروتوكول: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _togglingProtocol = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final wsModeAsync = ref.watch(workspaceModeProvider);
     final wsOwnerAsync = ref.watch(isOwnerProvider);
-    final roleResolving = wsModeAsync.isLoading || wsOwnerAsync.isLoading;
+    final isVisit = ref.watch(isVisitModeProvider);
+    final roleResolving =
+        (!wsModeAsync.hasValue && wsModeAsync.isLoading) ||
+        (!wsOwnerAsync.hasValue && wsOwnerAsync.isLoading);
     final wsMode = wsModeAsync.valueOrNull ?? 'standalone';
     final wsOwner = wsOwnerAsync.valueOrNull ?? false;
     final canView = wsMode == 'standalone' || wsOwner;
@@ -113,11 +497,16 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
           ? const Center(child: CircularProgressIndicator())
           : !canView
               ? _buildRestricted(context)
-              : _loading && _report == null
+              : (_loading && _report == null) || (_report == null && _error == null)
                   ? const Center(child: CircularProgressIndicator())
-                  : _error != null
+                  : _error != null && _report == null
                       ? _buildError(context, _error!)
-                      : _buildContent(context, _report!),
+                      : _buildContent(
+                          context,
+                          _report!,
+                          isOwnerOrStandalone: canView,
+                          isVisitMode: isVisit,
+                        ),
     );
   }
 
@@ -192,7 +581,12 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
     );
   }
 
-  Widget _buildContent(BuildContext context, DataHealthReport report) {
+  Widget _buildContent(
+    BuildContext context,
+    DataHealthReport report, {
+    required bool isOwnerOrStandalone,
+    required bool isVisitMode,
+  }) {
     final green = AppColors.of(context, AppColors.green, AppColors.dGreen);
     final greenSoft =
         AppColors.of(context, AppColors.greenSoft, AppColors.dGreenSoft);
@@ -218,6 +612,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 960),
           child: ListView(
+            key: const PageStorageKey<String>('data_health_list'),
+            controller: _scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
             children: [
               // 1. شريط الحالة العامة وشارة القراءة فقط
@@ -328,6 +725,14 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                         ? greenSoft
                         : dangerSoft,
                   ),
+                  if (report.inventory.baselineWithoutLedgerCount > 0)
+                    _KpiCard(
+                      title: 'رصيد تأسيسي بلا دفتر حركات',
+                      value: '${report.inventory.baselineWithoutLedgerCount}',
+                      icon: Icons.inventory_outlined,
+                      color: primary,
+                      bg: primarySoft,
+                    ),
                   _KpiCard(
                     title: 'المخازن النشطة',
                     value: '${report.inventory.activeWarehousesCount}',
@@ -342,7 +747,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                   _KpiCard(
                     title: 'الصناديق',
                     value:
-                        '${report.cashboxes.matchedCount}/${report.cashboxes.cashboxesChecked}',
+                        '${report.cashboxes.matchedCount} من ${report.cashboxes.cashboxesChecked}',
                     icon: Icons.account_balance_wallet_outlined,
                     color: report.cashboxes.isValid ? green : danger,
                     bg: report.cashboxes.isValid ? greenSoft : dangerSoft,
@@ -379,7 +784,12 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
               const SizedBox(height: 18),
 
               // 4. المطابقة الثلاثية للمخزون
-              _buildInventorySection(context, report.inventory),
+              _buildInventorySection(
+                context,
+                report.inventory,
+                isOwnerOrStandalone: isOwnerOrStandalone,
+                isVisitMode: isVisitMode,
+              ),
 
               const SizedBox(height: 14),
 
@@ -394,7 +804,12 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
               const SizedBox(height: 14),
 
               // 7. المزامنة والبروتوكول وجاهزية الأجهزة
-              _buildSyncSection(context, report.sync),
+              _buildSyncSection(
+                context,
+                report.sync,
+                isOwnerOrStandalone: isOwnerOrStandalone,
+                isVisitMode: isVisitMode,
+              ),
             ],
           ),
         ),
@@ -404,12 +819,19 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
 
   Widget _buildInventorySection(
     BuildContext context,
-    InventoryDetailedHealthReport inv,
-  ) {
+    InventoryDetailedHealthReport inv, {
+    required bool isOwnerOrStandalone,
+    required bool isVisitMode,
+  }) {
     final green = AppColors.of(context, AppColors.green, AppColors.dGreen);
     final danger = AppColors.of(context, AppColors.danger, AppColors.dDanger);
+    final primary =
+        AppColors.of(context, AppColors.primary, AppColors.dPrimary);
+    final primarySoft =
+        AppColors.of(context, AppColors.primarySoft, AppColors.dPrimarySoft);
     final text2 = AppColors.of(context, AppColors.text2, AppColors.dText2);
     final mismatched = inv.mismatchedPairs;
+    final baselinePairs = inv.baselineWithoutLedgerPairs;
 
     return Card(
       child: Padding(
@@ -436,7 +858,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
             Text(
               'المعادلة: مجموع دفتر stock_moves (مع التحويلات) = warehouse_stocks.quantity = items.quantity · '
               'الأصناف المفحوصة: ${inv.itemsChecked} · الأزواج: ${inv.warehousePairsChecked} · '
-              'المطابق: ${inv.matchedPairsCount} · المختلف: ${inv.mismatchedPairsCount}',
+              'المطابق: ${inv.matchedPairsCount} · '
+              'تأسيسي بلا دفتر: ${inv.baselineWithoutLedgerCount} · '
+              'المختلف: ${inv.mismatchedPairsCount}',
               style: TextStyle(fontSize: 11.5, color: text2, height: 1.45),
             ),
             if (inv.itemTotalMismatchesCount > 0 ||
@@ -478,11 +902,102 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                 children: [
                   Icon(Icons.check_circle_outline, color: green, size: 18),
                   const SizedBox(width: 6),
-                  Text(
-                    'جميع أزواج الأصناف والمخازن متطابقة تماماً عبر الطبقات الثلاث.',
-                    style: TextStyle(fontSize: 12.5, color: green),
+                  Expanded(
+                    child: Text(
+                      baselinePairs.isEmpty
+                          ? 'جميع أزواج الأصناف والمخازن متطابقة تماماً عبر الطبقات الثلاث.'
+                          : 'لا توجد فروقات فعلية في أرصدة المخزون — كل الكميات متطابقة بين الأصناف والمخازن.',
+                      style: TextStyle(fontSize: 12.5, color: green),
+                    ),
                   ),
                 ],
+              ),
+            ],
+            if (baselinePairs.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: primarySoft,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: primary.withValues(alpha: 0.3)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.info_outline_rounded, color: primary, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'رصيد تأسيسي بلا دفتر حركات (${baselinePairs.length})',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'أصناف تملك رصيداً متطابقاً في items وwarehouse_stocks ولكن بدون أي '
+                      'صفوف في stock_moves أو التحويلات (مدخلة قبل تفعيل دفتر الحركات). '
+                      'لا يُعد هذا خللاً في الرصيد ولا يؤثر على البيع أو الحسابات.',
+                      style: TextStyle(fontSize: 11.5, color: text2, height: 1.45),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        TextButton.icon(
+                          onPressed: () => setState(
+                            () => _showBaselineWithoutLedger =
+                                !_showBaselineWithoutLedger,
+                          ),
+                          icon: Icon(
+                            _showBaselineWithoutLedger
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded,
+                            size: 18,
+                          ),
+                          label: Text(
+                            _showBaselineWithoutLedger
+                                ? 'إخفاء القائمة'
+                                : 'عرض الأصناف (${baselinePairs.length})',
+                          ),
+                        ),
+                        if (isOwnerOrStandalone && !isVisitMode)
+                          FilledButton.tonalIcon(
+                            onPressed: _backfilling || inv.hasDuplicateMainWarehouse
+                                ? null
+                                : () => _runOpeningBackfillDialog(context),
+                            icon: _backfilling
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2),
+                                  )
+                                : const Icon(
+                                    Icons.playlist_add_check_rounded,
+                                    size: 18,
+                                  ),
+                            label: const Text(
+                              'تأسيس قيود الافتتاحي المفقودة (بدون تغيير الرصيد)',
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (_showBaselineWithoutLedger) ...[
+                      const SizedBox(height: 8),
+                      for (final p in baselinePairs.take(40))
+                        _pairRow(context, p),
+                    ],
+                  ],
+                ),
               ),
             ],
             if (inv.pairs.isNotEmpty && inv.matchedPairsCount > 0) ...[
@@ -518,9 +1033,17 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
   Widget _pairRow(BuildContext context, InventoryPairHealthCheck p) {
     final green = AppColors.of(context, AppColors.green, AppColors.dGreen);
     final danger = AppColors.of(context, AppColors.danger, AppColors.dDanger);
+    final primary =
+        AppColors.of(context, AppColors.primary, AppColors.dPrimary);
     final border = AppColors.of(context, AppColors.border, AppColors.dBorder);
     final text2 = AppColors.of(context, AppColors.text2, AppColors.dText2);
     final ok = p.isMatched;
+    final baseline = p.isBaselineWithoutLedger;
+
+    final Color iconColor = ok ? green : (baseline ? primary : danger);
+    final IconData iconData = ok
+        ? Icons.check_circle_rounded
+        : (baseline ? Icons.info_outline_rounded : Icons.error_rounded);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
@@ -528,7 +1051,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: ok ? border : danger.withValues(alpha: 0.5),
+          color: (ok || baseline) ? border : danger.withValues(alpha: 0.5),
         ),
       ),
       child: Column(
@@ -536,11 +1059,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
         children: [
           Row(
             children: [
-              Icon(
-                ok ? Icons.check_circle_rounded : Icons.error_rounded,
-                size: 16,
-                color: ok ? green : danger,
-              ),
+              Icon(iconData, size: 16, color: iconColor),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -557,7 +1076,10 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
           Text(
             'الدفتر: ${_fmtQty(p.ledgerQty)} | المخزن: ${_fmtQty(p.warehouseStockQty)} '
             '| إجمالي الصنف: ${_fmtQty(p.itemTotalQty)} (مجموع المخازن: ${_fmtQty(p.warehouseSumQty)})',
-            style: TextStyle(fontSize: 11.5, color: ok ? text2 : danger),
+            style: TextStyle(
+              fontSize: 11.5,
+              color: (ok || baseline) ? text2 : danger,
+            ),
           ),
         ],
       ),
@@ -734,16 +1256,29 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
     );
   }
 
-  Widget _buildSyncSection(BuildContext context, SyncHealthSnapshot sync) {
+  Widget _buildSyncSection(
+    BuildContext context,
+    SyncHealthSnapshot sync, {
+    required bool isOwnerOrStandalone,
+    required bool isVisitMode,
+  }) {
     final green = AppColors.of(context, AppColors.green, AppColors.dGreen);
+    final greenSoft =
+        AppColors.of(context, AppColors.greenSoft, AppColors.dGreenSoft);
     final danger = AppColors.of(context, AppColors.danger, AppColors.dDanger);
+    final dangerSoft =
+        AppColors.of(context, AppColors.dangerSoft, AppColors.dDangerSoft);
     final accent = AppColors.of(context, AppColors.accent, AppColors.dAccent);
+    final accentSoft =
+        AppColors.of(context, AppColors.accentSoft, AppColors.dAccentSoft);
     final primary =
         AppColors.of(context, AppColors.primary, AppColors.dPrimary);
     final text2 = AppColors.of(context, AppColors.text2, AppColors.dText2);
 
     final outdated = sync.outdatedDevices;
     final protocolIsV2 = sync.protocolMode == kLedgerProtocolModeV2Immutable;
+    final totalQuarantine =
+        sync.quarantineCount + sync.quarantineFailedManualCount;
 
     return Card(
       child: Padding(
@@ -769,7 +1304,161 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
               'الحجر الصحي: ${sync.quarantineCount} · مراجعة يدوية: ${sync.quarantineFailedManualCount}',
               style: TextStyle(fontSize: 12, color: text2, height: 1.45),
             ),
-            const SizedBox(height: 8),
+
+            // تفاصيل الحجر الصحي وزر المراجعة المباشر
+            if (totalQuarantine > 0 || sync.quarantineEntries.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: dangerSoft,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: danger.withValues(alpha: 0.4)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.health_and_safety_outlined,
+                          color: danger,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'تفاصيل الحجر الصحي ($totalQuarantine)',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: danger,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    for (final q in sync.quarantineEntries.take(25))
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).cardColor,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: q.status ==
+                                    SyncQuarantineStore.kStatusFailedManual
+                                ? danger.withValues(alpha: 0.5)
+                                : accent.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '${_entityLabel(q.entityType)} · ${_opLabel(q.opType)} · ${q.summary}',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: q.status ==
+                                            SyncQuarantineStore
+                                                .kStatusFailedManual
+                                        ? dangerSoft
+                                        : accentSoft,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    q.status ==
+                                            SyncQuarantineStore
+                                                .kStatusFailedManual
+                                        ? 'مراجعة يدوية (${q.status})'
+                                        : 'معلّقة (${q.status})',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: q.status ==
+                                              SyncQuarantineStore
+                                                  .kStatusFailedManual
+                                          ? danger
+                                          : accent,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'السبب: ${_quarantineReasonLabel(q.reason)} (${q.reason})',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: danger,
+                              ),
+                            ),
+                            if (q.missingParentTable.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'المرجع الناقص: ${q.missingParentTable} #${q.missingParentId}',
+                                style: TextStyle(fontSize: 11, color: text2),
+                              ),
+                            ],
+                            if (q.details.trim().isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'التفاصيل: ${q.details}',
+                                style: TextStyle(fontSize: 11, color: text2),
+                              ),
+                            ],
+                            const SizedBox(height: 2),
+                            Text(
+                              'المعرف: ${q.opId} · المحاولات: ${q.attempts} · التاريخ: ${_fmtIsoShort(q.displayDate)}',
+                              style: TextStyle(fontSize: 10.5, color: text2),
+                            ),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 4),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: FilledButton.icon(
+                        onPressed: _openSyncResolution,
+                        icon: const Icon(
+                          Icons.build_circle_outlined,
+                          size: 18,
+                        ),
+                        label: const Text('مراجعة ومعالجة الحجر الصحي والمزامنة'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ] else if (sync.totalInFlightCount > 0) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  onPressed: _openSyncResolution,
+                  icon: const Icon(Icons.sync_problem_outlined, size: 18),
+                  label: const Text('مراجعة العمليات المعلّقة'),
+                ),
+              ),
+            ],
+
+            const SizedBox(height: 10),
             Text(
               'وضع البروتوكول الحالي: ${sync.protocolMode} · '
               'وضع العملية الواحدة الفعلي: ${sync.isSingleOpActive ? 'مفعّل' : 'متوقف (legacy_compatible)'}',
@@ -793,7 +1482,80 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                 height: 1.45,
               ),
             ),
-            const SizedBox(height: 10),
+
+            // أداة المالك للتحكم في بروتوكول المنشأة الحالية فقط
+            if (isOwnerOrStandalone) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: protocolIsV2 ? greenSoft : accentSoft,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: (protocolIsV2 ? green : accent)
+                        .withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'التحكم ببروتوكول المنشأة الحالية (${sync.workspaceId}) — للمالك فقط',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (!protocolIsV2) ...[
+                      FilledButton.icon(
+                        onPressed: (isVisitMode ||
+                                _togglingProtocol ||
+                                !sync.allDevicesReady)
+                            ? null
+                            : () => _confirmAndEnableV2(context, sync),
+                        icon: _togglingProtocol
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.bolt_rounded, size: 18),
+                        label: const Text(
+                          'تفعيل بروتوكول v2_immutable لهذه المنشأة',
+                        ),
+                      ),
+                      if (!sync.allDevicesReady) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'الزر معطّل تلقائياً حتى تحديث جميع الأجهزة النشطة إلى '
+                          'الإصدار $kLedgerProtocolMinSingleOpVersion على الأقل.',
+                          style: TextStyle(fontSize: 11.5, color: text2),
+                        ),
+                      ],
+                    ] else ...[
+                      OutlinedButton.icon(
+                        onPressed: (isVisitMode || _togglingProtocol)
+                            ? null
+                            : () => _rollbackToLegacyImmediate(context),
+                        icon: _togglingProtocol
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.undo_rounded, size: 18),
+                        label: const Text(
+                          'التراجع الفوري إلى legacy_compatible',
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+
+            const SizedBox(height: 12),
             const Text(
               'الأجهزة النشطة وإصداراتها:',
               style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),

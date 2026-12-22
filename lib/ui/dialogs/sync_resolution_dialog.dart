@@ -54,7 +54,10 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
       final repo = ref.read(repoProvider);
       final ops = await repo.getUnsyncedOperationsWithDetails();
       final db = await repo.database;
-      final qOps = await SyncQuarantineStore.pendingOps(db);
+      final qOps = await SyncQuarantineStore.activeOps(
+        db,
+        workspaceId: repo.requireWorkspaceId,
+      );
       if (mounted) {
         setState(() {
           _unsyncedOps = ops;
@@ -241,6 +244,14 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
     setState(() => _actionInProgress = true);
     Sfx.click();
     try {
+      final repo = ref.read(repoProvider);
+      if (!ref.read(isVisitModeProvider) && !repo.isVisitMode) {
+        final db = await repo.database;
+        await SyncQuarantineStore.resetFailedManualToPending(
+          db,
+          workspaceId: repo.requireWorkspaceId,
+        );
+      }
       final engine = ref.read(syncEngineProvider);
       await engine.reconcileAndSyncNow();
       await _loadDetails();
@@ -254,6 +265,39 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
       }
     } finally {
       if (mounted) setState(() => _actionInProgress = false);
+    }
+  }
+
+  /// إغلاق سجلات الحجر الصحي لهذه المنشأة بعد مراجعتها دون حذف القيود المعتمدة.
+  Future<void> _handleDismissQuarantine() async {
+    final ok = await confirmDialog(
+      context,
+      title: 'تصفير وإغلاق سجلات الحجر الصحي',
+      message:
+          'سيتم وسم ${_quarantinedOps.length} سجل في الحجر الصحي لهذه المنشأة كمُراجَع/مغلق محلياً دون حذف السجلات المحاسبية المعتمدة. هل تريد المتابعة؟',
+      confirmText: 'إغلاق السجلات',
+      danger: true,
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _actionInProgress = true);
+    try {
+      final repo = ref.read(repoProvider);
+      final db = await repo.database;
+      final cleared = await SyncQuarantineStore.dismissWorkspaceQuarantine(
+        db,
+        workspaceId: repo.requireWorkspaceId,
+      );
+      await _loadDetails();
+      if (!mounted) return;
+      showSnack(
+        context,
+        'تم إغلاق $cleared سجل من الحجر الصحي لهذه المنشأة',
+      );
+      bump(ref);
+    } finally {
+      if (mounted) {
+        setState(() => _actionInProgress = false);
+      }
     }
   }
 
@@ -456,18 +500,58 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                                     : const Color(0xFFFFFBEB),
                                 borderRadius: BorderRadius.circular(12),
                                 border: Border.all(
-                                  color: Colors.orange.withValues(alpha: 0.4),
+                                  color: '${q['status'] ?? ''}' ==
+                                          SyncQuarantineStore.kStatusFailedManual
+                                      ? Colors.red.withValues(alpha: 0.45)
+                                      : Colors.orange.withValues(alpha: 0.4),
                                 ),
                               ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    '${_entityLabel('${q['entity_type'] ?? ''}')} #${q['entity_id'] ?? ''}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12.5,
-                                    ),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        '${_entityLabel('${q['entity_type'] ?? ''}')} · ${_opLabel('${q['op_type'] ?? ''}')} · #${q['entity_id'] ?? ''}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12.5,
+                                        ),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: '${q['status'] ?? ''}' ==
+                                                  SyncQuarantineStore
+                                                      .kStatusFailedManual
+                                              ? Colors.red.withValues(alpha: 0.14)
+                                              : Colors.orange.withValues(alpha: 0.14),
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          '${q['status'] ?? ''}' ==
+                                                  SyncQuarantineStore
+                                                      .kStatusFailedManual
+                                              ? 'مراجعة يدوية'
+                                              : 'قيد الانتظار',
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: '${q['status'] ?? ''}' ==
+                                                    SyncQuarantineStore
+                                                        .kStatusFailedManual
+                                                ? Colors.red.shade700
+                                                : Colors.orange.shade900,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                   const SizedBox(height: 3),
                                   Text(
@@ -490,7 +574,33 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                                       ),
                                     ),
                                   ],
+                                  if ('${q['details'] ?? ''}'.trim().isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'التفاصيل: ${q['details']}',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: AppColors.text2Of(context),
+                                      ),
+                                    ),
+                                  ],
                                 ],
+                              ),
+                            ),
+                          ],
+                          if (!isVisit && _quarantinedOps.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: TextButton.icon(
+                                onPressed: _actionInProgress
+                                    ? null
+                                    : _handleDismissQuarantine,
+                                icon: const Icon(
+                                  Icons.cleaning_services_outlined,
+                                  size: 16,
+                                ),
+                                label: const Text('إغلاق سجلات الحجر الصحي بعد المراجعة'),
                               ),
                             ),
                           ],

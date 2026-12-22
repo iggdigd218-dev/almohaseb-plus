@@ -141,6 +141,69 @@ class SyncQuarantineStore {
     );
   }
 
+  /// يُرجع كافة سجلات الحجر الصحي النشطة (`pending` و`failed_manual`) لمنشأة محددة.
+  static Future<List<Map<String, Object?>>> activeOps(
+    DatabaseExecutor ex, {
+    String? workspaceId,
+    String? reason,
+  }) async {
+    await ensureTable(ex);
+    final clauses = <String>["status IN ('pending', ?)"];
+    final args = <Object?>[kStatusFailedManual];
+    if (workspaceId != null && workspaceId.trim().isNotEmpty) {
+      clauses.add('workspace_id = ?');
+      args.add(workspaceId.trim());
+    }
+    if (reason != null && reason.trim().isNotEmpty) {
+      clauses.add('reason = ?');
+      args.add(reason.trim());
+    }
+    return ex.query(
+      kTable,
+      where: clauses.join(' AND '),
+      whereArgs: args,
+      orderBy: 'updated_at DESC, created_at DESC, op_id ASC',
+    );
+  }
+
+  /// يعيد تصفير محاولات السجلات المحوّلة للمراجعة اليدوية (`failed_manual`) لتُعاد تجربتها.
+  static Future<int> resetFailedManualToPending(
+    DatabaseExecutor ex, {
+    required String workspaceId,
+  }) async {
+    await ensureTable(ex);
+    final now = DateTime.now().toIso8601String();
+    return ex.update(
+      kTable,
+      {
+        'status': 'pending',
+        'attempts': 0,
+        'updated_at': now,
+      },
+      where: 'workspace_id = ? AND status = ?',
+      whereArgs: [workspaceId.trim(), kStatusFailedManual],
+    );
+  }
+
+  /// يصرف/يغلق سجلات الحجر الصحي النشطة يدوياً بعد مراجعة المالك.
+  static Future<int> dismissWorkspaceQuarantine(
+    DatabaseExecutor ex, {
+    required String workspaceId,
+  }) async {
+    await ensureTable(ex);
+    final now = DateTime.now().toIso8601String();
+    return ex.update(
+      kTable,
+      {
+        'status': 'dismissed',
+        'updated_at': now,
+        'resolved_at': now,
+      },
+      where: "workspace_id = ? AND status IN ('pending', ?)",
+      whereArgs: [workspaceId.trim(), kStatusFailedManual],
+    );
+  }
+
   static Future<int> countPending(
     DatabaseExecutor ex, {
     String? workspaceId,
