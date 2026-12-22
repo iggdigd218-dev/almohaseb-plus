@@ -1,5 +1,5 @@
 {
-  "version": "3.99.12+427",
+  "version": "3.99.13+428",
   "minSupported": "3.13.0",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.12-427/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.13-428/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.12-427/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.12-427/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.13-428/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.13-428/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.12-427/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.13-428/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -33,5 +33,5 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "publishedAt": "2026-12-21T20:00:00Z",
-  "notes": "• إغلاق أي تجاوز غير مقصود بتعيين managerApproved = false افتراضياً في دالة مطابقة المخزون.\n• توحيد دفتر أستاذ المخزون (opening وreversal وreverses_move_id) ومنع UPDATE/DELETE المباشر على stock_moves.\n• فصل طبقة متوسط التكلفة المرجح (WAC) عن الرصيد الفعلي لضمان عدم تلوث التكلفة بالبيع السالب أو التحويلات."
+  "notes": "• إضافة شاشة «فحص صحة البيانات» للمالك/المدير فقط (قراءة فقط 100% دون أي تعديل على قاعدة البيانات).\n• عرض المطابقة الثلاثية للمخزون، الصناديق، المخازن النشطة مع تنبيه تكرار المخزن الرئيسي، وحالة المزامنة وجاهزية الأجهزة لبروتوكول v2_immutable.\n• إضافة دليل الإطلاق المتدرج واختبارات وحدة شاملة للوحة صحة البيانات."
 }
