@@ -94,7 +94,7 @@ void main() {
               (await node.db.rawQuery('PRAGMA data_version')).first.values.first;
           final roDb = await databaseFactory.openDatabase(
             node.path,
-            options: OpenDatabaseOptions(readOnly: true),
+            options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
           );
           try {
             final report = await DataHealthService.inspectDatabase(
