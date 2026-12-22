@@ -365,16 +365,47 @@ void main() {
           final q3 = await q.enqueue('op-drop-3');
 
           await q.markSyncingBatch([q1, q2, q3]);
-          expect(await q.countPending(), equals(0));
+          // countPending يحسب pending و syncing معاً لضمان ظهور العمليات قيد الإرسال للمستخدم.
+          expect(await q.countPending(), equals(3));
+          final syncingRows = await node.db.query(
+            'sync_queue',
+            where: 'status = ?',
+            whereArgs: [SyncStatus.syncing.name],
+          );
+          final pendingBefore = await node.db.query(
+            'sync_queue',
+            where: 'status = ?',
+            whereArgs: [SyncStatus.pending.name],
+          );
+          expect(syncingRows.length, equals(3));
+          expect(pendingBefore.length, equals(0));
 
           // محاكاة انقطاع الشبكة منتصف الرفع واستعادة الطابور.
           final recovered = await SyncOrchestrationService.recoverInterruptedUploads(node.db);
           expect(recovered, equals(3));
+          final syncingAfter = await node.db.query(
+            'sync_queue',
+            where: 'status = ?',
+            whereArgs: [SyncStatus.syncing.name],
+          );
+          final pendingAfter = await node.db.query(
+            'sync_queue',
+            where: 'status = ?',
+            whereArgs: [SyncStatus.pending.name],
+          );
+          expect(syncingAfter.length, equals(0));
+          expect(pendingAfter.length, equals(3));
           expect(await q.countPending(), equals(3));
 
           // نجاح الإرسال في المحاولة التالية.
           await q.markSyncedBatch([q1, q2, q3]);
           expect(await q.countPending(), equals(0));
+          final syncedAfter = await node.db.query(
+            'sync_queue',
+            where: 'status = ?',
+            whereArgs: [SyncStatus.synced.name],
+          );
+          expect(syncedAfter.length, equals(3));
         } finally {
           await _closeNode(node);
         }
