@@ -343,6 +343,23 @@ void main() {
         final node = await _openNode('p4_netdrop_');
         try {
           final q = SyncQueueOps(node.db);
+          final nowIso = DateTime.now().toIso8601String();
+          for (final opId in ['op-drop-1', 'op-drop-2', 'op-drop-3']) {
+            await node.db.insert('operations', {
+              'id': opId,
+              'device_id': node.repo.requireDeviceId,
+              'workspace_id': node.repo.requireWorkspaceId,
+              'entity_type': EntityKind.stockMove.name,
+              'entity_id': opId,
+              'op_type': OpKind.create.name,
+              'version': 1,
+              'parent_op_id': '',
+              'payload': '{}',
+              'device_time': nowIso,
+              'timestamp': nowIso,
+              'is_synced': 0,
+            });
+          }
           final q1 = await q.enqueue('op-drop-1');
           final q2 = await q.enqueue('op-drop-2');
           final q3 = await q.enqueue('op-drop-3');

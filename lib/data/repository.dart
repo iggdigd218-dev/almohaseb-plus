@@ -14170,6 +14170,18 @@ class Repo {
         // وليس إلى مخزن الجهاز المحلي المفضل لضمان اتساق الأرصدة عبر كل الأجهزة.
         final defWhId = await _resolveCanonicalMainWarehouseIdInTxn(txn, rec: rec);
         final nowIso = DateTime.now().toIso8601String();
+        // [Phase 4] تسجيل الصنف (الأب) أولاً قبل warehouseStock وopening stockMove
+        // لضمان عدم حجز العمليات التابعة في sync_quarantine عند الأجهزة المستقبلة.
+        final payload = itemToSave.toMap()..['id'] = id;
+        if (thumbB64.isNotEmpty) payload['thumb_b64'] = thumbB64;
+        if (creatorName.isNotEmpty) payload['created_by_name'] = creatorName;
+        await rec.record(
+          entityType: EntityKind.item,
+          entityId: '$id',
+          opType: OpKind.create,
+          payload: payload,
+        );
+
         if (defWhId != null) {
           final wsRowId = newGlobalId();
           final wsRow = <String, Object?>{
@@ -14261,16 +14273,6 @@ class Repo {
           state: wacState,
           lastMoveId: openingMoveId,
           nowIso: nowIso,
-        );
-
-        final payload = itemToSave.toMap()..['id'] = id;
-        if (thumbB64.isNotEmpty) payload['thumb_b64'] = thumbB64;
-        if (creatorName.isNotEmpty) payload['created_by_name'] = creatorName;
-        await rec.record(
-          entityType: EntityKind.item,
-          entityId: '$id',
-          opType: OpKind.create,
-          payload: payload,
         );
       } else {
         id = itemToSave.id!;
