@@ -14153,7 +14153,11 @@ class Repo {
           itemToSave = itemToSave.copyWith(quantity: openingQty);
         }
         id = await txn.insert(
-            'items', itemToSave.toMap()..['id'] = newId);
+          'items',
+          itemToSave.toMap()
+            ..['id'] = newId
+            ..['workspace_id'] = requireWorkspaceId,
+        );
         if (itemToSave.plu != null) {
           try {
             final effectiveWs = (_workspaceId ?? '').trim().isEmpty
@@ -14172,7 +14176,9 @@ class Repo {
         final nowIso = DateTime.now().toIso8601String();
         // [Phase 4] تسجيل الصنف (الأب) أولاً قبل warehouseStock وopening stockMove
         // لضمان عدم حجز العمليات التابعة في sync_quarantine عند الأجهزة المستقبلة.
-        final payload = itemToSave.toMap()..['id'] = id;
+        final payload = itemToSave.toMap()
+          ..['id'] = id
+          ..['workspace_id'] = requireWorkspaceId;
         if (thumbB64.isNotEmpty) payload['thumb_b64'] = thumbB64;
         if (creatorName.isNotEmpty) payload['created_by_name'] = creatorName;
         await rec.record(
