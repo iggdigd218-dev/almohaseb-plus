@@ -55,7 +55,7 @@ class SafeBackupService {
 
   /// فحص ملف نسخة احتياطية قبل الاستعادة.
   Future<BackupInspectionResult> inspectFile(File file) =>
-      BackupEngine.inspectBackupFile(file);
+      BackupEngine.inspectBackupFile(repo, file);
 
   /// تنفيذ استعادة آمنة تحترم حارس المزامنة الحية ولقطة الأمان الصامتة.
   Future<BackupRestoreResult> executeSafeRestore(
