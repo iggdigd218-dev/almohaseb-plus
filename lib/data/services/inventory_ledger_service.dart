@@ -24,6 +24,94 @@ export '../sync/stock_ledger_engine.dart'
         StockLedgerStore,
         WacState;
 
+/// نتيجة فحص ثلاثية القراءة فقط لزوج `(صنف + مخزن)`.
+class InventoryPairHealthCheck {
+  final int itemId;
+  final String itemName;
+  final int warehouseId;
+  final String warehouseName;
+  final double ledgerQty;
+  final double warehouseStockQty;
+  final double itemTotalQty;
+  final double warehouseSumQty;
+  final bool pairMatched;
+  final bool itemTotalMatched;
+
+  const InventoryPairHealthCheck({
+    required this.itemId,
+    required this.itemName,
+    required this.warehouseId,
+    required this.warehouseName,
+    required this.ledgerQty,
+    required this.warehouseStockQty,
+    required this.itemTotalQty,
+    required this.warehouseSumQty,
+    required this.pairMatched,
+    required this.itemTotalMatched,
+  });
+
+  bool get isMatched => pairMatched && itemTotalMatched;
+}
+
+/// ملخص مخزن نشط لأغراض لوحة صحة البيانات (قراءة فقط).
+class WarehouseHealthItem {
+  final int id;
+  final String name;
+  final bool isDefault;
+  final bool active;
+
+  const WarehouseHealthItem({
+    required this.id,
+    required this.name,
+    required this.isDefault,
+    required this.active,
+  });
+}
+
+/// تقرير تفصيلي شامل لصحة المخزون والمخازن (قراءة فقط 100%).
+class InventoryDetailedHealthReport {
+  final String workspaceId;
+  final int itemsChecked;
+  final int warehousePairsChecked;
+  final int matchedPairsCount;
+  final int mismatchedPairsCount;
+  final int itemTotalMismatchesCount;
+  final int valuationAnomaliesCount;
+  final List<InventoryPairHealthCheck> pairs;
+  final List<WarehouseHealthItem> activeWarehouses;
+  final int defaultWarehousesCount;
+  final List<String> mismatches;
+
+  const InventoryDetailedHealthReport({
+    required this.workspaceId,
+    required this.itemsChecked,
+    required this.warehousePairsChecked,
+    required this.matchedPairsCount,
+    required this.mismatchedPairsCount,
+    required this.itemTotalMismatchesCount,
+    required this.valuationAnomaliesCount,
+    required this.pairs,
+    required this.activeWarehouses,
+    required this.defaultWarehousesCount,
+    required this.mismatches,
+  });
+
+  int get activeWarehousesCount => activeWarehouses.length;
+  bool get hasDuplicateMainWarehouse => defaultWarehousesCount > 1;
+  bool get isValid => mismatches.isEmpty;
+
+  List<InventoryPairHealthCheck> get mismatchedPairs =>
+      pairs.where((p) => !p.isMatched).toList(growable: false);
+
+  InventoryLedgerInvariantReport toInvariantReport() =>
+      InventoryLedgerInvariantReport(
+        workspaceId: workspaceId,
+        itemsChecked: itemsChecked,
+        warehousePairsChecked: warehousePairsChecked,
+        mismatches: mismatches,
+      );
+}
+
 /// تقرير فحص الثوابت الرياضية لدفتر المخزون داخل منشأة واحدة.
 class InventoryLedgerInvariantReport {
   final String workspaceId;
@@ -141,11 +229,18 @@ class InventoryLedgerService {
         currencyDecimals: currencyDecimals,
       );
 
-  /// يتحقق من الثوابت المحاسبية الثلاثية داخل المنشأة:
-  /// 1. لكل `(item_id, warehouse_id)`: مجموع دفتر الحركات والتحويلات == `warehouse_stocks.quantity`.
-  /// 2. لكل `item_id`: مجموع `warehouse_stocks.quantity` == `items.quantity`.
-  /// 3. لكل `item_valuations`: قيمة `wac_cost` محدودة وغير سالبة.
-  static Future<InventoryLedgerInvariantReport> verifyWorkspaceInvariants(
+  /// يتحقق من وجود جدول داخل SQLite بقراءة خالصة (صفر كتابة).
+  static Future<bool> _hasTable(DatabaseExecutor db, String table) async {
+    final rows = await db.rawQuery(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+      [table],
+    );
+    return rows.isNotEmpty;
+  }
+
+  /// فحص تفصيلي ثلاثي قراءة فقط 100% لجميع `(صنف + مخزن)` والمخازن النشطة.
+  /// لا يفتح أي معاملة كتابة ولا ينشئ أو يعدّل أي جدول أو سجل.
+  static Future<InventoryDetailedHealthReport> inspectDetailedHealth(
     DatabaseExecutor db, {
     required String workspaceId,
     double epsilon = 1e-4,
@@ -155,26 +250,69 @@ class InventoryLedgerService {
 
     final itemRows = await db.query(
       'items',
-      columns: const ['id', 'quantity'],
+      columns: const ['id', 'name', 'quantity'],
       where:
           "workspace_id = ? AND COALESCE(deleted_at, '') = '' AND COALESCE(is_deleted, 0) = 0",
       whereArgs: [ws],
     );
+    final itemNameById = <int, String>{};
+    final itemQtyById = <int, double>{};
+    for (final it in itemRows) {
+      final id = (it['id'] as num).toInt();
+      itemNameById[id] = '${it['name'] ?? '#$id'}';
+      itemQtyById[id] = StockLedgerMath.roundQty(
+        ((it['quantity'] as num?) ?? 0).toDouble(),
+      );
+    }
+
+    final activeWarehouses = <WarehouseHealthItem>[];
+    final warehouseNameById = <int, String>{};
+    var defaultWarehousesCount = 0;
+    if (await _hasTable(db, 'warehouses')) {
+      final whRows = await db.query(
+        'warehouses',
+        columns: const ['id', 'name', 'is_default', 'active'],
+        where:
+            "workspace_id = ? AND COALESCE(TRIM(deleted_at), '') = '' AND COALESCE(active, 1) = 1",
+        whereArgs: [ws],
+        orderBy: 'is_default DESC, id ASC',
+      );
+      for (final w in whRows) {
+        final id = (w['id'] as num).toInt();
+        final name = '${w['name'] ?? '#$id'}';
+        final isDef = ((w['is_default'] as num?) ?? 0).toInt() == 1;
+        final active = ((w['active'] as num?) ?? 1).toInt() == 1;
+        warehouseNameById[id] = name;
+        if (isDef) defaultWarehousesCount++;
+        activeWarehouses.add(
+          WarehouseHealthItem(
+            id: id,
+            name: name,
+            isDefault: isDef,
+            active: active,
+          ),
+        );
+      }
+    }
+
     final whStockRows = await db.query(
       'warehouse_stocks',
       columns: const ['item_id', 'warehouse_id', 'quantity'],
       where: 'workspace_id = ?',
       whereArgs: [ws],
     );
-
     final wsQtyByPair = <String, double>{};
     final wsSumByItem = <int, double>{};
     for (final r in whStockRows) {
       final itemId = (r['item_id'] as num).toInt();
       final whId = (r['warehouse_id'] as num).toInt();
-      final q = StockLedgerMath.roundQty(((r['quantity'] as num?) ?? 0).toDouble());
+      final q = StockLedgerMath.roundQty(
+        ((r['quantity'] as num?) ?? 0).toDouble(),
+      );
       wsQtyByPair['$itemId:$whId'] = q;
-      wsSumByItem[itemId] = StockLedgerMath.roundQty((wsSumByItem[itemId] ?? 0.0) + q);
+      wsSumByItem[itemId] = StockLedgerMath.roundQty(
+        (wsSumByItem[itemId] ?? 0.0) + q,
+      );
     }
 
     // 1. حساب رصيد كل `(item_id, warehouse_id)` من دفتر الحركات غير المحذوفة.
@@ -220,53 +358,91 @@ class InventoryLedgerService {
     }
 
     // 2. إضافة أثر التحويلات المخزنية المعتمدة (بما فيها السندات العكسية التي تلغي الأصل).
-    final transferRows = await db.rawQuery(
-      '''
-      SELECT t.from_warehouse_id, t.to_warehouse_id, ti.item_id, ti.qty, ti.unit_factor
-      FROM warehouse_transfers t
-      INNER JOIN warehouse_transfer_items ti ON ti.transfer_id = t.id
-      WHERE t.workspace_id = ? AND COALESCE(TRIM(t.deleted_at), '') = ''
-      ''',
-      [ws],
-    );
-    for (final tr in transferRows) {
-      final fromWh = (tr['from_warehouse_id'] as num).toInt();
-      final toWh = (tr['to_warehouse_id'] as num).toInt();
-      final itemId = (tr['item_id'] as num).toInt();
-      final qty = ((tr['qty'] as num?) ?? 0).toDouble();
-      final factor = ((tr['unit_factor'] as num?) ?? 1).toDouble();
-      final baseQty = baseQuantityForUnit(qty, factor);
-      final fromKey = '$itemId:$fromWh';
-      final toKey = '$itemId:$toWh';
-      ledgerByPair[fromKey] =
-          StockLedgerMath.roundQty((ledgerByPair[fromKey] ?? 0.0) - baseQty);
-      ledgerByPair[toKey] =
-          StockLedgerMath.roundQty((ledgerByPair[toKey] ?? 0.0) + baseQty);
-    }
-
-    final allPairs = <String>{...ledgerByPair.keys, ...wsQtyByPair.keys};
-    for (final pair in allPairs) {
-      final ledgerQty = ledgerByPair[pair] ?? 0.0;
-      final stockQty = wsQtyByPair[pair] ?? 0.0;
-      if ((ledgerQty - stockQty).abs() > epsilon) {
-        mismatches.add(
-          'pair=$pair ledger=$ledgerQty warehouse_stocks=$stockQty',
-        );
+    if (await _hasTable(db, 'warehouse_transfers') &&
+        await _hasTable(db, 'warehouse_transfer_items')) {
+      final transferRows = await db.rawQuery(
+        '''
+        SELECT t.from_warehouse_id, t.to_warehouse_id, ti.item_id, ti.qty, ti.unit_factor
+        FROM warehouse_transfers t
+        INNER JOIN warehouse_transfer_items ti ON ti.transfer_id = t.id
+        WHERE t.workspace_id = ? AND COALESCE(TRIM(t.deleted_at), '') = ''
+        ''',
+        [ws],
+      );
+      for (final tr in transferRows) {
+        final fromWh = (tr['from_warehouse_id'] as num).toInt();
+        final toWh = (tr['to_warehouse_id'] as num).toInt();
+        final itemId = (tr['item_id'] as num).toInt();
+        final qty = ((tr['qty'] as num?) ?? 0).toDouble();
+        final factor = ((tr['unit_factor'] as num?) ?? 1).toDouble();
+        final baseQty = baseQuantityForUnit(qty, factor);
+        final fromKey = '$itemId:$fromWh';
+        final toKey = '$itemId:$toWh';
+        ledgerByPair[fromKey] =
+            StockLedgerMath.roundQty((ledgerByPair[fromKey] ?? 0.0) - baseQty);
+        ledgerByPair[toKey] =
+            StockLedgerMath.roundQty((ledgerByPair[toKey] ?? 0.0) + baseQty);
       }
     }
 
+    final itemTotalMatchedById = <int, bool>{};
+    var itemTotalMismatchesCount = 0;
     for (final it in itemRows) {
       final itemId = (it['id'] as num).toInt();
-      final itemQty = StockLedgerMath.roundQty(((it['quantity'] as num?) ?? 0).toDouble());
+      final itemQty = itemQtyById[itemId] ?? 0.0;
       final wsSum = wsSumByItem[itemId] ?? 0.0;
-      if ((itemQty - wsSum).abs() > epsilon) {
+      final ok = (itemQty - wsSum).abs() <= epsilon;
+      itemTotalMatchedById[itemId] = ok;
+      if (!ok) {
+        itemTotalMismatchesCount++;
         mismatches.add(
           'item=$itemId items.quantity=$itemQty sum(warehouse_stocks)=$wsSum',
         );
       }
     }
 
-    try {
+    final allPairs = <String>{...ledgerByPair.keys, ...wsQtyByPair.keys};
+    final sortedPairs = allPairs.toList()..sort();
+    final pairChecks = <InventoryPairHealthCheck>[];
+    var matchedPairs = 0;
+    var mismatchedPairs = 0;
+
+    for (final pair in sortedPairs) {
+      final parts = pair.split(':');
+      final itemId = int.tryParse(parts[0]) ?? 0;
+      final whId = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0;
+      final ledgerQty = ledgerByPair[pair] ?? 0.0;
+      final stockQty = wsQtyByPair[pair] ?? 0.0;
+      final pairMatched = (ledgerQty - stockQty).abs() <= epsilon;
+      final itemTotalOk = itemTotalMatchedById[itemId] ?? true;
+
+      if (!pairMatched) {
+        mismatches.add(
+          'pair=$pair ledger=$ledgerQty warehouse_stocks=$stockQty',
+        );
+      }
+      final check = InventoryPairHealthCheck(
+        itemId: itemId,
+        itemName: itemNameById[itemId] ?? 'صنف #$itemId',
+        warehouseId: whId,
+        warehouseName: warehouseNameById[whId] ?? 'مخزن #$whId',
+        ledgerQty: ledgerQty,
+        warehouseStockQty: stockQty,
+        itemTotalQty: itemQtyById[itemId] ?? 0.0,
+        warehouseSumQty: wsSumByItem[itemId] ?? 0.0,
+        pairMatched: pairMatched,
+        itemTotalMatched: itemTotalOk,
+      );
+      pairChecks.add(check);
+      if (check.isMatched) {
+        matchedPairs++;
+      } else {
+        mismatchedPairs++;
+      }
+    }
+
+    var valuationAnomaliesCount = 0;
+    if (await _hasTable(db, 'item_valuations')) {
       final valRows = await db.query(
         'item_valuations',
         columns: const ['item_id', 'wac_cost'],
@@ -276,16 +452,43 @@ class InventoryLedgerService {
       for (final v in valRows) {
         final cost = ((v['wac_cost'] as num?) ?? 0).toDouble();
         if (!cost.isFinite || cost < -epsilon) {
-          mismatches.add('item_valuations item=${v['item_id']} invalid wac_cost=$cost');
+          valuationAnomaliesCount++;
+          mismatches.add(
+            'item_valuations item=${v['item_id']} invalid wac_cost=$cost',
+          );
         }
       }
-    } catch (_) {}
+    }
 
-    return InventoryLedgerInvariantReport(
+    return InventoryDetailedHealthReport(
       workspaceId: ws,
       itemsChecked: itemRows.length,
       warehousePairsChecked: allPairs.length,
+      matchedPairsCount: matchedPairs,
+      mismatchedPairsCount: mismatchedPairs,
+      itemTotalMismatchesCount: itemTotalMismatchesCount,
+      valuationAnomaliesCount: valuationAnomaliesCount,
+      pairs: pairChecks,
+      activeWarehouses: activeWarehouses,
+      defaultWarehousesCount: defaultWarehousesCount,
       mismatches: mismatches,
     );
+  }
+
+  /// يتحقق من الثوابت المحاسبية الثلاثية داخل المنشأة:
+  /// 1. لكل `(item_id, warehouse_id)`: مجموع دفتر الحركات والتحويلات == `warehouse_stocks.quantity`.
+  /// 2. لكل `item_id`: مجموع `warehouse_stocks.quantity` == `items.quantity`.
+  /// 3. لكل `item_valuations`: قيمة `wac_cost` محدودة وغير سالبة.
+  static Future<InventoryLedgerInvariantReport> verifyWorkspaceInvariants(
+    DatabaseExecutor db, {
+    required String workspaceId,
+    double epsilon = 1e-4,
+  }) async {
+    final detailed = await inspectDetailedHealth(
+      db,
+      workspaceId: workspaceId,
+      epsilon: epsilon,
+    );
+    return detailed.toInvariantReport();
   }
 }

@@ -31,6 +31,7 @@ import 'update_section.dart';
 import 'account_section.dart';
 import 'profile_dialog.dart' show showAccountProfileDialog;
 import 'appearance_screen.dart';
+import 'data_health_screen.dart';
 import 'join_approval_flow.dart' show startJoinApprovalFlow;
 import 'package:url_launcher/url_launcher.dart';
 import 'logout_flow.dart' show showLogoutRequestsSheet, showSecuredLogout;
@@ -1469,6 +1470,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           // (PR-2) صيانة المخزون — للمالك/المدير أو الوضع
                           // المستقل: إعادة مطابقة الأرصدة من السجل التاريخي
                           // ودفع التصحيحات للسحابة فوراً (مخفي لنشاط المطاعم).
+                          if (canEditOrg) ...[
+                            const SizedBox(height: 18),
+                            const _Collapsible(
+                              title: 'فحص صحة البيانات',
+                              icon: Icons.monitor_heart_outlined,
+                              color: Color(0xFF059669),
+                              children: [_DataHealthCard()],
+                            ),
+                          ],
                           if (canEditOrg && !isRestaurant) ...[
                             const SizedBox(height: 18),
                             const _Collapsible(
@@ -3521,6 +3531,37 @@ class _LeavePendingDialogState extends State<_LeavePendingDialog> {
           child: const Text('إلغاء الطلب'),
         ),
       ],
+    );
+  }
+}
+
+/// (المرحلة 5) بطاقة فتح شاشة «فحص صحة البيانات» — للمالك/المدير فقط، قراءة فقط 100%.
+class _DataHealthCard extends StatelessWidget {
+  const _DataHealthCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(
+          Icons.monitor_heart_outlined,
+          color: Color(0xFF059669),
+        ),
+        title: const Text('فحص صحة البيانات'),
+        subtitle: const Text(
+          'قراءة فقط 100% دون أي تعديل على قاعدة البيانات: مطابقة المخزون الثلاثية، '
+          'الصناديق، المخازن النشطة، المزامنة، وجاهزية الأجهزة لبروتوكول v2_immutable.',
+          style: TextStyle(fontSize: 11.5, height: 1.5),
+        ),
+        trailing: const Icon(Icons.chevron_left),
+        onTap: () {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => const DataHealthScreen(),
+            ),
+          );
+        },
+      ),
     );
   }
 }
