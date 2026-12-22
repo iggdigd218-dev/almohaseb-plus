@@ -74,7 +74,7 @@ class SyncQueueOps {
     );
   }
 
-  /// [Phase 3] وسم دفعة كاملة من الصفوف كـ `syncing` داخل معاملة قصيرة واحدة
+/// [Phase 3] وسم دفعة كاملة من الصفوف كـ `syncing` داخل معاملة قصيرة واحدة
   /// لتقليل تنافس قفل SQLite قبل تحرير القفل تماماً أثناء نداء الشبكة.
   Future<void> markSyncingBatch(List<int> ids) async {
     if (ids.isEmpty) return;
@@ -462,16 +462,29 @@ class SyncQueueOps {
   }
 
   /// A process can terminate after marking a row syncing but before an ack.
-  Future<void> recoverInterrupted() async {
-    await db.update(
+  /// [Phase 4] استعادة الصفوف العالقة في حالة `syncing` بعد انقطاع الشبكة أو توقف التطبيق
+  /// وإرجاعها بأمان إلى `pending` مع إرجاع عدد الصفوف المستعادة دون إسقاط أي عملية.
+  Future<int> recoverInterrupted({Duration? olderThan}) async {
+    final now = DateTime.now();
+    final nowIso = now.toIso8601String();
+    if (olderThan == null) {
+      return db.update(
         'sync_queue',
         {
           'status': SyncStatus.pending.name,
           'next_try_at': '',
-          'updated_at': DateTime.now().toIso8601String(),
+          'updated_at': nowIso,
         },
         where: 'status = ?',
-        whereArgs: [SyncStatus.syncing.name]);
+        whereArgs: [SyncStatus.syncing.name],
+      );
+    }
+    final cutoff = now.subtract(olderThan).toIso8601String();
+    return db.rawUpdate(
+      "UPDATE sync_queue SET status = ?, next_try_at = '', updated_at = ? "
+      "WHERE status = ? AND (COALESCE(TRIM(updated_at), '') = '' OR updated_at <= ?)",
+      [SyncStatus.pending.name, nowIso, SyncStatus.syncing.name, cutoff],
+    );
   }
 
   /// إعادة محاولة فورية من المستخدم: تُعيد كل الصفوف غير المكتملة
