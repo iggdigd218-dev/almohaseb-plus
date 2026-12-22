@@ -359,6 +359,128 @@ class SyncQuarantineStore {
     }
     return replayed;
   }
+
+  /// [Phase 3] تعافي آمن ومُدقَّق للعمليات القديمة المعزولة بسبب `missing_parent_fk` على جدول `warehouses`.
+  /// - لا يُعيد ربط العملية بالمخزن الرئيسي الموحّد إلا إذا كان هناك مخزن رئيسي نشط واحد للمنشأة
+  ///   (أو كان المعرّف المفقود ناتجاً عن مخزن رئيسي محلي مكرر قديم غير موجود في `warehouses`).
+  /// - يكتب أثر التدقيق الصريح `healed_wh:<old>-><new>` داخل حقل `details` ولا يغيّر الحالة إلى
+  ///   `resolved` إلا بعد نجاح التطبيق الفعلي أو ثبوت تطبيق العملية مسبقاً في `operations`.
+  static Future<int> healDuplicateMainWarehouseQuarantine(
+    DatabaseExecutor txn, {
+    required String workspaceId,
+    required Future<bool> Function(SyncOperation op) applyOp,
+    bool allowSingleActiveMainRemap = true,
+  }) async {
+    await ensureTable(txn);
+    final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
+    final activeWarehouses = await txn.query(
+      'warehouses',
+      columns: const ['id', 'code', 'is_default'],
+      where: "workspace_id = ? AND COALESCE(TRIM(deleted_at), '') = ''",
+      whereArgs: [ws],
+      orderBy: 'is_default DESC, id ASC',
+    );
+    if (activeWarehouses.isEmpty) return 0;
+
+    final canonicalRow = activeWarehouses.firstWhere(
+      (r) =>
+          ((r['is_default'] as num?)?.toInt() ?? 0) == 1 ||
+          '${r['code'] ?? ''}'.trim().toUpperCase() == 'MAIN',
+      orElse: () => activeWarehouses.first,
+    );
+    final canonicalId = (canonicalRow['id'] as num?)?.toInt();
+    if (canonicalId == null || canonicalId <= 0) return 0;
+
+    final hasOnlyOneActiveWh = activeWarehouses.length == 1;
+    final rows = await txn.query(
+      kTable,
+      where:
+          "workspace_id = ? AND status = 'pending' AND reason = ? AND missing_parent_table = 'warehouses'",
+      whereArgs: [ws, kReasonMissingParentFk],
+      orderBy: 'created_at ASC',
+    );
+    var healed = 0;
+    for (final r in rows) {
+      final opId = '${r['op_id'] ?? ''}'.trim();
+      final missingWhId = '${r['missing_parent_id'] ?? ''}'.trim();
+      final opJsonRaw = '${r['op_json'] ?? ''}'.trim();
+      if (opId.isEmpty || opJsonRaw.isEmpty) continue;
+
+      final already = await txn.query(
+        'operations',
+        columns: const ['id'],
+        where: 'id = ?',
+        whereArgs: [opId],
+        limit: 1,
+      );
+      if (already.isNotEmpty) {
+        await markResolved(txn, opId);
+        healed++;
+        continue;
+      }
+
+      if (!hasOnlyOneActiveWh && !allowSingleActiveMainRemap) continue;
+
+      final SyncOperation originalOp;
+      try {
+        originalOp = SyncOperation.fromJson(opJsonRaw);
+      } catch (_) {
+        continue;
+      }
+      final existingWhCode =
+          '${originalOp.payload['warehouse_code'] ?? originalOp.payload['code'] ?? ''}'
+              .trim()
+              .toUpperCase();
+      final looksLikeMainWarehouse = hasOnlyOneActiveWh ||
+          existingWhCode == 'MAIN' ||
+          existingWhCode == 'WH-01' ||
+          missingWhId.isEmpty ||
+          missingWhId == '0';
+      if (!looksLikeMainWarehouse) continue;
+
+      final healedPayload = Map<String, Object?>.from(originalOp.payload)
+        ..['warehouse_id'] = canonicalId
+        ..['__healed_from_wh_id'] = missingWhId;
+      final healedOp = SyncOperation(
+        id: originalOp.id,
+        deviceId: originalOp.deviceId,
+        workspaceId: originalOp.workspaceId,
+        userId: originalOp.userId,
+        entityType: originalOp.entityType,
+        entityId: originalOp.entityId,
+        opType: originalOp.opType,
+        version: originalOp.version,
+        parentOpId: originalOp.parentOpId,
+        payload: healedPayload,
+        deviceTime: originalOp.deviceTime,
+        serverTime: originalOp.serverTime,
+        timestamp: originalOp.timestamp,
+        isSynced: originalOp.isSynced,
+      );
+
+      final ok = await applyOp(healedOp);
+      if (ok) {
+        final now = DateTime.now().toIso8601String();
+        final prevDetails = '${r['details'] ?? ''}'.trim();
+        final audit = 'healed_wh:$missingWhId->$canonicalId';
+        final nextDetails =
+            prevDetails.isEmpty ? audit : '$prevDetails | $audit';
+        await txn.update(
+          kTable,
+          {
+            'status': 'resolved',
+            'details': nextDetails,
+            'updated_at': now,
+            'resolved_at': now,
+          },
+          where: 'op_id = ?',
+          whereArgs: [opId],
+        );
+        healed++;
+      }
+    }
+    return healed;
+  }
 }
 
 /// حارس السيادة: يمنع أي جهاز فرعي (عضو) من تعديل المستخدمين أو الصلاحيات أو

@@ -74,6 +74,133 @@ class SyncQueueOps {
     );
   }
 
+  /// [Phase 3] وسم دفعة كاملة من الصفوف كـ `syncing` داخل معاملة قصيرة واحدة
+  /// لتقليل تنافس قفل SQLite قبل تحرير القفل تماماً أثناء نداء الشبكة.
+  Future<void> markSyncingBatch(List<int> ids) async {
+    if (ids.isEmpty) return;
+    final now = DateTime.now().toIso8601String();
+    final placeholders = List.filled(ids.length, '?').join(',');
+    await db.transaction((txn) async {
+      await txn.rawUpdate(
+        'UPDATE sync_queue '
+        'SET status = ?, attempts = COALESCE(attempts, 0) + 1, updated_at = ? '
+        'WHERE id IN ($placeholders)',
+        [SyncStatus.syncing.name, now, ...ids],
+      );
+    });
+  }
+
+  /// [Phase 3] وسم دفعة كاملة من الصفوف كـ `synced` وتحديث `operations.synced`
+  /// داخل معاملة قصيرة واحدة بعد اكتمال نداء الشبكة.
+  Future<void> markSyncedBatch(
+    List<int> ids, {
+    List<String> syncedTxEntityIds = const [],
+  }) async {
+    if (ids.isEmpty && syncedTxEntityIds.isEmpty) return;
+    final now = DateTime.now().toIso8601String();
+    await db.transaction((txn) async {
+      if (ids.isNotEmpty) {
+        final placeholders = List.filled(ids.length, '?').join(',');
+        final rows = await txn.query(
+          'sync_queue',
+          columns: const ['operation_id'],
+          where: 'id IN ($placeholders)',
+          whereArgs: ids,
+        );
+        await txn.rawUpdate(
+          'UPDATE sync_queue '
+          'SET status = ?, last_error = ?, next_try_at = ?, updated_at = ? '
+          'WHERE id IN ($placeholders)',
+          [SyncStatus.synced.name, '', '', now, ...ids],
+        );
+        final opIds = <String>[
+          for (final r in rows)
+            if ('${r['operation_id'] ?? ''}'.isNotEmpty)
+              '${r['operation_id']}',
+        ];
+        if (opIds.isNotEmpty) {
+          final opPh = List.filled(opIds.length, '?').join(',');
+          try {
+            await txn.rawUpdate(
+              'UPDATE operations SET synced = 1, is_synced = 1 WHERE id IN ($opPh)',
+              opIds,
+            );
+          } on DatabaseException catch (_) {
+            try {
+              await txn.rawUpdate(
+                'UPDATE operations SET synced = 1 WHERE id IN ($opPh)',
+                opIds,
+              );
+            } catch (_) {}
+          }
+        }
+      }
+      if (syncedTxEntityIds.isNotEmpty) {
+        final txPh = List.filled(syncedTxEntityIds.length, '?').join(',');
+        try {
+          await txn.rawUpdate(
+            "UPDATE transactions SET sync_state = 'synced' WHERE id IN ($txPh)",
+            syncedTxEntityIds,
+          );
+        } catch (_) {}
+      }
+    });
+  }
+
+  /// [Phase 3] تسجيل فشل دفعة من الصفوف مع backoff وتحديث `transactions.sync_state`
+  /// داخل معاملة قصيرة واحدة بعد اكتمال نداء الشبكة.
+  Future<void> markFailedBatch(
+    List<({int id, Object error})> items, {
+    List<String> failedTxEntityIds = const [],
+  }) async {
+    if (items.isEmpty && failedTxEntityIds.isEmpty) return;
+    final now = DateTime.now();
+    final nowIso = now.toIso8601String();
+    await db.transaction((txn) async {
+      if (items.isNotEmpty) {
+        final ids = [for (final it in items) it.id];
+        final placeholders = List.filled(ids.length, '?').join(',');
+        final rows = await txn.query(
+          'sync_queue',
+          columns: const ['id', 'attempts'],
+          where: 'id IN ($placeholders)',
+          whereArgs: ids,
+        );
+        final attemptsById = <int, int>{
+          for (final r in rows)
+            (r['id'] as num).toInt(): max(1, (r['attempts'] as int?) ?? 0),
+        };
+        for (final it in items) {
+          final attempts = attemptsById[it.id] ?? 1;
+          final next = now.add(_backoffFor(attempts, error: it.error));
+          final errStr = '${it.error}';
+          await txn.update(
+            'sync_queue',
+            {
+              'status': SyncStatus.pending.name,
+              'attempts': attempts,
+              'last_error':
+                  errStr.length > 500 ? '${errStr.substring(0, 500)}…' : errStr,
+              'next_try_at': next.toIso8601String(),
+              'updated_at': nowIso,
+            },
+            where: 'id = ?',
+            whereArgs: [it.id],
+          );
+        }
+      }
+      if (failedTxEntityIds.isNotEmpty) {
+        final txPh = List.filled(failedTxEntityIds.length, '?').join(',');
+        try {
+          await txn.rawUpdate(
+            "UPDATE transactions SET sync_state = 'failed' WHERE id IN ($txPh)",
+            failedTxEntityIds,
+          );
+        } catch (_) {}
+      }
+    });
+  }
+
   Future<int> _incAttempts(int id) async {
     final rows = await db.query(
       'sync_queue',

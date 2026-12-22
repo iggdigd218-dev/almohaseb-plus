@@ -1120,7 +1120,10 @@ extension RepoErpExtension on Repo {
 
   // ==================== 2) تعدد المخازن والتحويلات المخزنية ====================
 
-  Future<int?> _resolveDefaultWarehouseIdInTxn(DatabaseExecutor txn) async {
+  Future<int?> _resolveDefaultWarehouseIdInTxn(
+    DatabaseExecutor txn, {
+    SyncRecorder? rec,
+  }) async {
     // 1. المفضّل للجهاز من الإعدادات
     try {
       final st = await txn.query(
@@ -1157,19 +1160,77 @@ extension RepoErpExtension on Repo {
     );
     if (rows.isNotEmpty) return (rows.first['id'] as num?)?.toInt();
 
-    // 3. إنشاء المخزن الرئيسي تلقائياً إذا غاب لأي سبب (Auto-Heal)
+    // 3. [Phase 3] منع أجهزة الأعضاء نهائياً من إنشاء مخزن رئيسي محلي عشوائي.
+    // يرجع null كي لا تُحجز عمليات العضو في sync_quarantine عند المدير بسبب FK محلي مكرر.
+    if (await AppDatabase.isMemberWorkspace(txn)) {
+      return null;
+    }
+
+    // 4. المالك/المستقل فقط: إنشاء المخزن الرئيسي بهوية حتمية موحّدة + تسجيل مزامنة إلزامي.
     final nowIso = DateTime.now().toIso8601String();
-    final whId = newGlobalId();
-    await txn.insert('warehouses', {
+    final whId = AppDatabase.canonicalMainWarehouseIdForWorkspace(
+      requireWorkspaceId,
+    );
+    final whRow = <String, Object?>{
       'id': whId,
       'workspace_id': requireWorkspaceId,
       'name': 'المخزن الرئيسي',
-      'code': 'WH-01',
+      'code': 'MAIN',
       'is_default': 1,
       'active': 1,
       'deleted_at': '',
       'created_at': nowIso,
       'updated_at': nowIso,
+    };
+    final inserted = await txn.insert(
+      'warehouses',
+      whRow,
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+    if (inserted > 0 && rec != null) {
+      await rec.record(
+        entityType: EntityKind.warehouse,
+        entityId: '$whId',
+        opType: OpKind.create,
+        payload: whRow,
+      );
+    }
+    return whId;
+  }
+
+  /// [Phase 3] يضمن تسجيل المخزن الرئيسي للمالك في سجل عمليات المزامنة
+  /// مرة واحدة على الأقل كي يصل إلى كل الأجهزة المنضمة بدون إنشاء مخزن محلي مكرر.
+  Future<int?> ensureCanonicalMainWarehouseSynced() async {
+    final db = await _db;
+    if (await AppDatabase.isMemberWorkspace(db)) return null;
+    int? whId;
+    await db.transaction((txn) async {
+      final rec = await newRecorder(txn);
+      whId = await _resolveDefaultWarehouseIdInTxn(txn, rec: rec);
+      if (whId == null) return;
+      final existingOp = await txn.query(
+        'operations',
+        columns: const ['id'],
+        where: "entity_type = ? AND entity_id = ? AND workspace_id = ?",
+        whereArgs: [EntityKind.warehouse.name, '$whId', requireWorkspaceId],
+        limit: 1,
+      );
+      if (existingOp.isEmpty) {
+        final rows = await txn.query(
+          'warehouses',
+          where: 'id = ?',
+          whereArgs: [whId],
+          limit: 1,
+        );
+        if (rows.isNotEmpty) {
+          await rec.record(
+            entityType: EntityKind.warehouse,
+            entityId: '$whId',
+            opType: OpKind.create,
+            payload: Map<String, Object?>.from(rows.first),
+          );
+        }
+      }
     });
     return whId;
   }
@@ -1177,8 +1238,9 @@ extension RepoErpExtension on Repo {
   /// [H4] يُرجع المخزن الرئيسي للمنشأة (is_default = 1) بشكل موحّد عبر كل الأجهزة
   /// بغض النظر عن تفضيل الجهاز المحلي `warehouse.defaultId`.
   Future<int?> _resolveCanonicalMainWarehouseIdInTxn(
-    DatabaseExecutor txn,
-  ) async {
+    DatabaseExecutor txn, {
+    SyncRecorder? rec,
+  }) async {
     final primRows = await txn.query(
       'warehouses',
       columns: ['id'],
@@ -1203,7 +1265,7 @@ extension RepoErpExtension on Repo {
     if (anyRows.isNotEmpty) {
       return (anyRows.first['id'] as num?)?.toInt();
     }
-    return _resolveDefaultWarehouseIdInTxn(txn);
+    return _resolveDefaultWarehouseIdInTxn(txn, rec: rec);
   }
 
   /// يُحدّث رصيد الصنف في مخزن محدد ويعيد احتساب الرصيد الإجمالي في `items.quantity`.
@@ -1243,7 +1305,7 @@ extension RepoErpExtension on Repo {
         final curMin =
             ((itemRows.first['min_quantity'] as num?) ?? 0).toDouble();
         // ترحيل الرصيد الافتتاحي حصراً للمخزن الرئيسي للمنشأة (is_default = 1) وليس لمخزن الجهاز المفضل
-        final mainWhId = await _resolveCanonicalMainWarehouseIdInTxn(txn);
+        final mainWhId = await _resolveCanonicalMainWarehouseIdInTxn(txn, rec: rec);
         if (mainWhId != null) {
           final seedId = newGlobalId();
           final seedRow = <String, Object?>{

@@ -1655,7 +1655,7 @@ class SyncEngine {
         } catch (_) {
           continue;
         }
-        const subBatchSize = 4;
+        final subBatchSize = t.targetId == SyncTarget.cloud ? 20 : 4;
         for (var i = 0; i < rows.length; i += subBatchSize) {
           final end =
               (i + subBatchSize < rows.length) ? i + subBatchSize : rows.length;
@@ -1667,30 +1667,57 @@ class SyncEngine {
             String entityId,
           })>[];
 
-          for (final r in chunkRows) {
-            final qid = r['id'] as int;
-            final opId = r['operation_id'] as String;
+          // [Phase 3] Non-Blocking Outbox: تحضير الدفعة ووسمها `syncing` في معاملة
+          // قصيرة واحدة، ثم تحرير قفل SQLite بالكامل أثناء نداء الشبكة `pushBatch`.
+          final chunkQids = [for (final r in chunkRows) r['id'] as int];
+          final chunkOpIds = [
+            for (final r in chunkRows) r['operation_id'] as String,
+          ];
+          try {
+            await q
+                .markSyncingBatch(chunkQids)
+                .timeout(const Duration(seconds: 5));
+          } catch (_) {
+            continue; // Do not send without a durable queue state.
+          }
+          final opById = <String, Map<String, Object?>>{};
+          if (chunkOpIds.isNotEmpty) {
             try {
-              await q.markSyncing(qid).timeout(const Duration(seconds: 5));
-            } catch (_) {
-              continue; // Do not send without a durable queue state.
-            }
-            try {
+              final ph = List.filled(chunkOpIds.length, '?').join(',');
               final opRows = await db
                   .query(
                     'operations',
-                    where: 'id = ?',
-                    whereArgs: [opId],
-                    limit: 1,
+                    where: 'id IN ($ph)',
+                    whereArgs: chunkOpIds,
                   )
                   .timeout(const Duration(seconds: 5));
-              if (opRows.isEmpty) {
-                try {
-                  await q.markSynced(qid).timeout(const Duration(seconds: 3));
-                } catch (_) {}
-                continue;
+              for (final row in opRows) {
+                opById['${row['id']}'] = row;
               }
-              final op = SyncOperation.fromMap(opRows.first);
+            } catch (e) {
+              try {
+                await q
+                    .markFailedBatch([
+                      for (final qid in chunkQids) (id: qid, error: e),
+                    ])
+                    .timeout(const Duration(seconds: 5));
+              } catch (_) {}
+              continue;
+            }
+          }
+          final orphanQids = <int>[];
+          final decodeFailures = <({int id, Object error})>[];
+          final syncingTxIds = <String>[];
+          for (final r in chunkRows) {
+            final qid = r['id'] as int;
+            final opId = r['operation_id'] as String;
+            final opMap = opById[opId];
+            if (opMap == null) {
+              orphanQids.add(qid);
+              continue;
+            }
+            try {
+              final op = SyncOperation.fromMap(opMap);
               final entityTable = switch (op.entityType) {
                 EntityKind.tx => 'transactions',
                 EntityKind.account => 'accounts',
@@ -1720,16 +1747,7 @@ class SyncEngine {
               };
               final entityId = op.entityId;
               if (entityTable == 'transactions') {
-                try {
-                  await db
-                      .update(
-                        'transactions',
-                        {'sync_state': 'syncing'},
-                        where: 'id = ?',
-                        whereArgs: [entityId],
-                      )
-                      .timeout(const Duration(seconds: 3));
-                } catch (_) {}
+                syncingTxIds.add(entityId);
               }
               prepared.add((
                 qid: qid,
@@ -1738,10 +1756,33 @@ class SyncEngine {
                 entityId: entityId,
               ));
             } catch (e) {
-              try {
-                await q.markFailed(qid, e).timeout(const Duration(seconds: 3));
-              } catch (_) {}
+              decodeFailures.add((id: qid, error: e));
             }
+          }
+          if (orphanQids.isNotEmpty) {
+            try {
+              await q
+                  .markSyncedBatch(orphanQids)
+                  .timeout(const Duration(seconds: 5));
+            } catch (_) {}
+          }
+          if (decodeFailures.isNotEmpty) {
+            try {
+              await q
+                  .markFailedBatch(decodeFailures)
+                  .timeout(const Duration(seconds: 5));
+            } catch (_) {}
+          }
+          if (syncingTxIds.isNotEmpty) {
+            try {
+              final txPh = List.filled(syncingTxIds.length, '?').join(',');
+              await db
+                  .rawUpdate(
+                    "UPDATE transactions SET sync_state = 'syncing' WHERE id IN ($txPh)",
+                    syncingTxIds,
+                  )
+                  .timeout(const Duration(seconds: 3));
+            } catch (_) {}
           }
 
           if (prepared.isEmpty) continue;
@@ -1783,26 +1824,17 @@ class SyncEngine {
                       }
                     }),
                   );
+            final syncedQids = <int>[];
+            final syncedTxIds = <String>[];
+            final failedItems = <({int id, Object error})>[];
+            final failedTxIds = <String>[];
             for (final res in results) {
               final item = res.item;
               final err = res.error;
               if (err == null) {
-                try {
-                  await q
-                      .markSynced(item.qid)
-                      .timeout(const Duration(seconds: 3));
-                } catch (_) {}
+                syncedQids.add(item.qid);
                 if (item.entityTable == 'transactions') {
-                  try {
-                    await db
-                        .update(
-                          'transactions',
-                          {'sync_state': 'synced'},
-                          where: 'id = ?',
-                          whereArgs: [item.entityId],
-                        )
-                        .timeout(const Duration(seconds: 3));
-                  } catch (_) {}
+                  syncedTxIds.add(item.entityId);
                 }
               } else {
                 SyncDiagnostics.instance.recordPushError(
@@ -1810,24 +1842,31 @@ class SyncEngine {
                   context:
                       'processQueue → transport.push ← جدول ${item.entityTable}',
                 );
-                try {
-                  await q
-                      .markFailed(item.qid, err)
-                      .timeout(const Duration(seconds: 3));
-                } catch (_) {}
+                failedItems.add((id: item.qid, error: err));
                 if (item.entityTable == 'transactions') {
-                  try {
-                    await db
-                        .update(
-                          'transactions',
-                          {'sync_state': 'failed'},
-                          where: 'id = ?',
-                          whereArgs: [item.entityId],
-                        )
-                        .timeout(const Duration(seconds: 3));
-                  } catch (_) {}
+                  failedTxIds.add(item.entityId);
                 }
               }
+            }
+            if (syncedQids.isNotEmpty || syncedTxIds.isNotEmpty) {
+              try {
+                await q
+                    .markSyncedBatch(
+                      syncedQids,
+                      syncedTxEntityIds: syncedTxIds,
+                    )
+                    .timeout(const Duration(seconds: 5));
+              } catch (_) {}
+            }
+            if (failedItems.isNotEmpty || failedTxIds.isNotEmpty) {
+              try {
+                await q
+                    .markFailedBatch(
+                      failedItems,
+                      failedTxEntityIds: failedTxIds,
+                    )
+                    .timeout(const Duration(seconds: 5));
+              } catch (_) {}
             }
           } else {
             for (final item in prepared) {

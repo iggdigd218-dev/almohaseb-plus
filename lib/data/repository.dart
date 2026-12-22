@@ -38,6 +38,7 @@ import 'sync/operation.dart';
 // Repo من الطرف الآخر، ونحتاج هنا مصالحة المخزون الثابتة فيه.
 import 'sync/apply_remote.dart';
 import 'sync/inventory_reconcile_guard.dart';
+import 'sync/ledger_protocol_sync.dart';
 import 'sync/recorder.dart';
 import 'sync/snapshot_apply.dart';
 import 'sync/stock_ledger_engine.dart';
@@ -375,6 +376,7 @@ class Repo {
           'workspace_id': _workspaceId,
           'name': await deviceName(this),
           'platform': Platform.operatingSystem,
+          'app_version': kAppVersion,
           'is_paired': 1,
           'is_owner': 1, // الجهاز المحلي في الوضع المستقل هو المالك.
           // (دفعة 57) السر يُخزَّن معمّى — لا نص صريح على القرص.
@@ -386,6 +388,16 @@ class Repo {
           'updated_at': now,
         },
         conflictAlgorithm: ConflictAlgorithm.ignore);
+    // [Phase 3] إبقاء إصدار الجهاز المحلي محدّثاً في جدول devices كي يعمل
+    // حاجز الأمان `allActiveDevicesSupportSingleStockMove` بدقة حقيقية.
+    try {
+      await db.update(
+        'devices',
+        {'app_version': kAppVersion, 'updated_at': now},
+        where: "id = ? AND COALESCE(TRIM(app_version), '') <> ?",
+        whereArgs: [_deviceId, kAppVersion],
+      );
+    } catch (_) {}
 
     final st0 = await settings();
     final mode0 = await workspaceMode();
@@ -14156,7 +14168,7 @@ class Repo {
         }
         // [H4] ترحيل الرصيد الافتتاحي للصنف الجديد إلى المخزن الرئيسي للمنشأة (is_default=1)
         // وليس إلى مخزن الجهاز المحلي المفضل لضمان اتساق الأرصدة عبر كل الأجهزة.
-        final defWhId = await _resolveCanonicalMainWarehouseIdInTxn(txn);
+        final defWhId = await _resolveCanonicalMainWarehouseIdInTxn(txn, rec: rec);
         final nowIso = DateTime.now().toIso8601String();
         if (defWhId != null) {
           final wsRowId = newGlobalId();
@@ -14224,6 +14236,7 @@ class Repo {
           ).toMap()
             ..['workspace_id'] = requireWorkspaceId;
           await txn.insert('stock_moves', openingMoveMap);
+          final singleOpCreate = await isSingleStockMoveProtocolActive(txn);
           if (await _isV2ImmutableLedgerProtocol(txn)) {
             await rec.record(
               entityType: EntityKind.stockMove,
@@ -14233,6 +14246,9 @@ class Repo {
                 ...openingMoveMap,
                 'id': openingMoveId,
                 if (creatorName.isNotEmpty) 'device_name': creatorName,
+                if (singleOpCreate) '__ledger_protocol': kLedgerProtocolModeV2Immutable,
+                if (singleOpCreate) '__single_op': 1,
+                '__opening_already_applied': 1,
               },
             );
           }
@@ -14261,15 +14277,13 @@ class Repo {
         final map = itemToSave.toMap();
         await txn.update('items', map, where: 'id = ?', whereArgs: [id]);
         final qtyChanged = (itemToSave.quantity - prevQty).abs() > 0.0001;
-        final payload = Map<String, Object?>.from(map)
-          ..['__qty_changed'] = qtyChanged ? 1 : 0;
-        if (thumbB64.isNotEmpty) {
-          payload['thumb_b64'] = thumbB64;
-        } else if (imageCleared) {
-          payload['thumb_b64'] = '';
-          payload['image_cleared'] = 1;
-        }
-        if (creatorName.isNotEmpty) payload['created_by_name'] = creatorName;
+        final payload = buildPartialItemMetadataPayload(
+          map,
+          qtyChanged: qtyChanged,
+          thumbB64: thumbB64,
+          imageCleared: imageCleared,
+          creatorName: creatorName,
+        );
         await rec.record(
           entityType: EntityKind.item,
           entityId: '$id',
@@ -15234,6 +15248,15 @@ class Repo {
   /// هل فعّلت هذه المنشأة بروتوكول الدفتر غير القابل للتعديل (`v2_immutable`)
   /// عبر علم المنشأة `workspaces/$ws/meta/ledger_protocol`؟
   /// الافتراضي `false` (`legacy_compatible`) للحفاظ على التوافق الكامل مع `almohaseb-v2`.
+  /// [Phase 3] هل وضع العملية الواحدة (`stockMove` فقط) مُفعّل فعلياً لهذه المنشأة؟
+  /// يشترط معاً:
+  /// 1) علم المنشأة `ledger_protocol == 'v2_immutable'`.
+  /// 2) جميع الأجهزة النشطة غير المطرودة على إصدار `>= 3.99.11`.
+  Future<bool> isSingleStockMoveProtocolActive(DatabaseExecutor ex) async {
+    if (!await _isV2ImmutableLedgerProtocol(ex)) return false;
+    return allActiveDevicesSupportSingleStockMove(ex, requireWorkspaceId);
+  }
+
   Future<bool> _isV2ImmutableLedgerProtocol(DatabaseExecutor ex) async {
     try {
       final rows = await ex.query(
@@ -15272,7 +15295,8 @@ class Repo {
     bool updateWacValuation = true,
   }) async {
     final effectiveWhId =
-        m.warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn);
+        m.warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn, rec: rec);
+    final singleOpMode = await isSingleStockMoveProtocolActive(txn);
     final moveId = m.id ?? newGlobalId();
     final safeQty = StockLedgerMath.roundQty(m.quantity);
     final r = await txn.query(
@@ -15353,6 +15377,7 @@ class Repo {
           exactQuantity: exactWhQty,
           delta: whDelta,
           allowNegative: allowNegative,
+          emitStockSync: !singleOpMode,
           fromStockMoveId: m.kind != StockKind.adjust ? moveId : null,
         ));
       } else {
@@ -15473,37 +15498,46 @@ class Repo {
           if (v.isNotEmpty) moveDevName = v;
         }
       } catch (_) {}
+      final movePayload = Map<String, Object?>.from(moveMap)
+        ..['id'] = moveId
+        ..['device_name'] = moveDevName;
+      if (singleOpMode) {
+        movePayload['__ledger_protocol'] = kLedgerProtocolModeV2Immutable;
+        movePayload['__single_op'] = 1;
+      }
       await rec.record(
         entityType: EntityKind.stockMove,
         entityId: '$moveId',
         opType: OpKind.create,
-        payload: Map<String, Object?>.from(moveMap)
-          ..['id'] = moveId
-          ..['device_name'] = moveDevName,
+        payload: movePayload,
       );
-      final updatedItemRows = await txn.query(
-        'items',
-        where: 'id = ?',
-        whereArgs: [m.itemId],
-        limit: 1,
-      );
-      final itemPayload = updatedItemRows.isNotEmpty
-          ? Map<String, Object?>.from(updatedItemRows.first)
-          : <String, Object?>{
-              ...it.toMap(),
-              'id': m.itemId,
-            };
-      itemPayload['id'] = m.itemId;
-      itemPayload['quantity'] = resultingQty;
-      itemPayload['updated_at'] = now;
-      itemPayload['__from_stock_move'] = moveId;
-      itemPayload['__stock_move_delta'] = delta;
-      await rec.record(
-        entityType: EntityKind.item,
-        entityId: '${m.itemId}',
-        opType: OpKind.update,
-        payload: itemPayload,
-      );
+      // [Phase 3] في وضع العملية الواحدة (`v2_immutable` + كل الأجهزة >= 3.99.11)،
+      // نكتفي بعملية `stockMove` واحدة غير قابلة للتعديل بدلاً من إرسال لقطة الصنف المكررة.
+      if (!singleOpMode) {
+        final updatedItemRows = await txn.query(
+          'items',
+          where: 'id = ?',
+          whereArgs: [m.itemId],
+          limit: 1,
+        );
+        final itemPayload = updatedItemRows.isNotEmpty
+            ? Map<String, Object?>.from(updatedItemRows.first)
+            : <String, Object?>{
+                ...it.toMap(),
+                'id': m.itemId,
+              };
+        itemPayload['id'] = m.itemId;
+        itemPayload['quantity'] = resultingQty;
+        itemPayload['updated_at'] = now;
+        itemPayload['__from_stock_move'] = moveId;
+        itemPayload['__stock_move_delta'] = delta;
+        await rec.record(
+          entityType: EntityKind.item,
+          entityId: '${m.itemId}',
+          opType: OpKind.update,
+          payload: itemPayload,
+        );
+      }
       await logActivityTx(
         txn,
         '${m.kind.label}: ${it.name} × $safeQty',

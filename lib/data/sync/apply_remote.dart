@@ -2092,8 +2092,32 @@ extension ApplyRemoteOp on Repo {
                 final alreadyAppliedByItemOp = _snapshotAppliedMoveIds
                     .remove('${op.workspaceId}:$moveId');
 
-                if (!alreadyAppliedByItemOp) {
-                  final whId = (insertRow['warehouse_id'] as num?)?.toInt();
+                final openingAlreadyApplied = kindStr == 'opening' &&
+                    (op.payload['__opening_already_applied'] == 1 ||
+                        op.payload['__opening_already_applied'] == true);
+                if (!alreadyAppliedByItemOp && !openingAlreadyApplied) {
+                  int? whId = (insertRow['warehouse_id'] as num?)?.toInt();
+                  // [Phase 3] إذا وصلت حركة مخزون من عضو بلا مخزن محلي (`warehouse_id == null`)،
+                  // نربطها تلقائياً بالمخزن الرئيسي الموحّد عند المالك كي يتطابق `warehouse_stocks` و`items`.
+                  if (whId == null || whId <= 0) {
+                    try {
+                      final wsResolve = op.workspaceId.trim().isEmpty
+                          ? 'default'
+                          : op.workspaceId.trim();
+                      final mainWh = await txn.query(
+                        'warehouses',
+                        columns: const ['id'],
+                        where:
+                            "workspace_id = ? AND COALESCE(TRIM(deleted_at), '') = ''",
+                        whereArgs: [wsResolve],
+                        orderBy: 'is_default DESC, id ASC',
+                        limit: 1,
+                      );
+                      if (mainWh.isNotEmpty) {
+                        whId = (mainWh.first['id'] as num?)?.toInt();
+                      }
+                    } catch (_) {}
+                  }
                   final delta = StockLedgerMath.roundQty(
                     kindStr == 'adjust'
                         ? moveQty

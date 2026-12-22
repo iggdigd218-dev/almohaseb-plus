@@ -28,6 +28,7 @@ import '../repository.dart';
 import 'apply_remote.dart';
 import 'cloud_join.dart';
 import 'conflict_resolver.dart';
+import 'ledger_protocol_sync.dart';
 import 'device_id.dart';
 import 'firebase_auth_service.dart';
 import 'chat_hooks.dart';
@@ -808,6 +809,7 @@ class CloudFirebaseTransport implements SyncTransport {
 
     bool hasMore = true;
     int currentCursorMs = lastCursorMs;
+    String currentCursorKey = lastCursorKey;
     int currentPageLimit = kPullPageSize;
     String indexField = 'server_time';
     try {
@@ -894,16 +896,13 @@ class CloudFirebaseTransport implements SyncTransport {
       // حاجز عدم التكرار `idempotentQ` عبر `operations.id`، فلا تسقط أي حركة متزامنة
       // تشترك في نفس الملي ثانية على الخادم.
       final int fetchedCount = entries.length;
-      if (barrierMs > 0) {
-        entries = entries.where((e) {
-          final ms = entryMs(e.value);
-          return ms == 0 || ms > barrierMs;
-        }).toList();
-      }
-      if (currentCursorMs > 0) {
-        entries =
-            entries.where((e) => entryMs(e.value) >= currentCursorMs).toList();
-      }
+      entries = filterEntriesByExactCursor(
+        entries,
+        cursorMs: currentCursorMs,
+        cursorKey: currentCursorKey,
+        barrierMs: barrierMs,
+        entryTimeMs: entryMs,
+      );
       if (entries.isEmpty) {
         if (fetchedCount >= currentPageLimit) {
           var rawPageMaxTs = 0;
@@ -913,6 +912,7 @@ class CloudFirebaseTransport implements SyncTransport {
           }
           if (rawPageMaxTs > currentCursorMs) {
             currentCursorMs = rawPageMaxTs;
+            currentCursorKey = '';
             currentPageLimit = kPullPageSize;
             hasMore = true;
             continue;
@@ -923,6 +923,7 @@ class CloudFirebaseTransport implements SyncTransport {
             continue;
           } else if (rawPageMaxTs >= currentCursorMs) {
             currentCursorMs = rawPageMaxTs + 1;
+            currentCursorKey = '';
             currentPageLimit = kPullPageSize;
             hasMore = true;
             continue;
@@ -1438,12 +1439,17 @@ class CloudFirebaseTransport implements SyncTransport {
       if (fetchedCount >= currentPageLimit && pageMaxTs >= currentCursorMs) {
         if (pageMaxTs > currentCursorMs) {
           currentCursorMs = pageMaxTs;
+          currentCursorKey = pageMaxKey;
           currentPageLimit = kPullPageSize;
         } else if (currentPageLimit < 10000) {
           // أكثر من حجم الصفحة بنفس المللي ثانية: نوسّع نافذة الجلب بدلاً من تخطي المللي ثانية
+          currentCursorKey = pageMaxKey.compareTo(currentCursorKey) > 0
+              ? pageMaxKey
+              : currentCursorKey;
           currentPageLimit = math.min(currentPageLimit * 2, 10000);
         } else {
           currentCursorMs = pageMaxTs + 1;
+          currentCursorKey = '';
           currentPageLimit = kPullPageSize;
         }
         hasMore = true;
