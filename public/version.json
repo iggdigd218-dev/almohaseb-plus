@@ -1,5 +1,5 @@
 {
-  "version": "3.99.18+433",
+  "version": "3.99.19+434",
   "minSupported": "3.13.0",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.18-433/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.19-434/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.18-433/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.18-433/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.19-434/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.19-434/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.18-433/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.19-434/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -33,5 +33,5 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "publishedAt": "2026-12-23T08:00:00Z",
-  "notes": "• حماية الهوية السحابية المعتمدة للعضو ومنع تبديلها عند أخطاء الشبكة العابرة، مع حفظ نطاق الجلسة cloud.anon.scope لمنع مسحها بعد الانضمام.\n• تسريع استلام الصلاحيات والعمليات وتحديث حالة الأجهزة النشطة (last_seen_at / last_sync_at) ومنع تكرار الأجهزة غير المتصلة لنفس البصمة.\n• كشف أخطاء المصادقة السحابية (HTTP 401/403) برسائل عربية دقيقة وعدم تأخيرها 30-60 دقيقة، وفهرسة استعلام طلبات الخروج المعلقة."
+  "notes": "• إصلاح إخراج العضو المطرود أو المغادر: تفضيل ختم الخادم، حفظ uid و kind=leave، منع مسح uid عند التكرار، وفحص الطرد قبل السحب الدوري وعند أخطاء 401/403.\n• إخفاء وحظر شحن أكواد التفعيل والقسائم لاشتراكات مدى الحياة (واجهة وسحابة) قبل وسم الكود كمستخدم.\n• منع أجهزة الأعضاء غير المالكين من بث تعديلات سيادية على جدول المستخدمين، وتجميع وتعريب سجلات الحجر الصحي بشارة «مرفوض أمنياً» وطيّها افتراضياً، مع إضافة مسجّل تشخيصي خفيف وتنظيف كتل الصمت الحرجة."
 }

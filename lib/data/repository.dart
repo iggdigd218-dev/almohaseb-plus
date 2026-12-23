@@ -17,6 +17,7 @@ import '../core/category_tree.dart' as category_tree;
 import '../core/ids.dart';
 import '../core/database.dart';
 import '../core/device_names.dart';
+import '../core/diagnostic_logger.dart';
 import '../core/currency_math.dart';
 import '../core/format.dart';
 import '../core/item_conflict.dart';
@@ -6600,6 +6601,9 @@ class Repo {
       final now = DateTime.now().toIso8601String();
       await db.update('users', {'email': em, 'updated_at': now},
           where: 'id = ?', whereArgs: [uid]);
+      // (Note #4) أجهزة الأعضاء غير المالكين تحدّث البريد محلياً فقط دون بث تعديل
+      // سيادي على جدول `users` في السحابة حتى لا تُحجز العملية في الحجر الصحي.
+      if (!isOwner) return;
       final urow =
           await db.query('users', where: 'id = ?', whereArgs: [uid], limit: 1);
       if (urow.isEmpty) return;
@@ -6609,7 +6613,9 @@ class Repo {
         opType: OpKind.update,
         payload: Map<String, Object?>.from(urow.first),
       );
-    } catch (_) {}
+    } catch (e) {
+      DiagnosticLogger.instance.recordError('repository.ensure_self_user_email', e);
+    }
   }
 
   /// ترقية عضو إلى «وكيل المدير» (Deputy) — يملك الصلاحيات التشغيلية
@@ -9162,17 +9168,23 @@ class Repo {
         'name': n,
         'updated_at': nowUtc,
       }, where: 'id = ?', whereArgs: [myUser.id]);
-      final urow = await db.query('users',
-          where: 'id = ?', whereArgs: [myUser.id], limit: 1);
-      if (urow.isNotEmpty) {
-        try {
-          await queueOperation(
-            entityType: EntityKind.user,
-            entityId: '${myUser.id}',
-            opType: OpKind.update,
-            payload: Map<String, Object?>.from(urow.first),
-          );
-        } catch (_) {}
+      // (Note #4) لا تبث أجهزة الأعضاء تعديلاً سيادياً على `users` — تكتفي بالتحديث المحلي
+      // وفهرس اسم الجهاز؛ المالك وحده يبث تعديل جدول `users` سحابياً.
+      if (isOwnerDevice) {
+        final urow = await db.query('users',
+            where: 'id = ?', whereArgs: [myUser.id], limit: 1);
+        if (urow.isNotEmpty) {
+          try {
+            await queueOperation(
+              entityType: EntityKind.user,
+              entityId: '${myUser.id}',
+              opType: OpKind.update,
+              payload: Map<String, Object?>.from(urow.first),
+            );
+          } catch (e) {
+            DiagnosticLogger.instance.recordError('repository.rename_self_device_queue', e);
+          }
+        }
       }
     }
     try {

@@ -707,11 +707,14 @@ void main() {
             closeTo(pos, 1.0),
           );
 
-          // تفاصيل الحجر الصحي وزر المراجعة المباشر موجودان، وزر v2_immutable معطّل.
+          // قسم الحجر الصحي المجمّع مطوي افتراضياً مع زر المراجعة المباشر، وعند فتحه تظهر التفاصيل.
           final reviewBtn = find.text('مراجعة ومعالجة الحجر الصحي والمزامنة');
           await tester.scrollUntilVisible(reviewBtn, 200, scrollable: scrollable);
           await tester.pumpAndSettle();
-          expect(find.textContaining('تفاصيل الحجر الصحي'), findsOneWidget);
+          expect(find.textContaining('سجلات الحجر الصحي'), findsOneWidget);
+          expect(find.text('عرض التفاصيل'), findsOneWidget);
+          await tester.tap(find.text('عرض التفاصيل'));
+          await tester.pumpAndSettle();
           expect(find.textContaining('بانتظار مزامنة الصنف الأب'), findsOneWidget);
           expect(reviewBtn, findsOneWidget);
 
