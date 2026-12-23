@@ -12,6 +12,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nexora_app/core/accounting.dart';
 import 'package:nexora_app/core/app_version.dart';
 import 'package:nexora_app/core/models.dart';
 import 'package:nexora_app/data/providers.dart';
@@ -236,19 +237,26 @@ void main() {
         ProviderScope(
           overrides: [
             currenciesProvider.overrideWith((ref) async => const <CurrencyDef>[]),
+            customAccountCategoriesProvider.overrideWithValue(const <String>[]),
             subscriptionProvider.overrideWith(
               (ref) async => const SubscriptionState(
                 status: 'active',
-                planType: 'lifetime',
+                planType: 'enterprise',
                 maxDevices: 10,
+                createdAtMs: 1000,
+                expiresAtMs: 9999999999999,
                 isActive: true,
+                deviceFingerprint: 'test-fp',
+                serverNowMs: 2000,
               ),
             ),
           ],
           child: const MaterialApp(
             home: Directionality(
               textDirection: TextDirection.rtl,
-              child: AccountForm(embedded: true),
+              child: Scaffold(
+                body: AccountFormScreen(embedded: true),
+              ),
             ),
           ),
         ),

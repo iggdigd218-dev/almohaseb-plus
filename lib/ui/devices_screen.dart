@@ -84,17 +84,21 @@ class DeviceCard extends StatelessWidget {
                     ? (const Color(0xFF10B981), context.tr('متصل'))
                     : (Colors.blueGrey, context.tr('غير متصل'));
 
+    final parsedLastSeen =
+        lastSeen.isEmpty ? null : safeParseNullableDateTime(lastSeen);
     final lastSeenLabel = lastSeen.isEmpty
         ? ''
-        : (safeParseNullableDateTime(lastSeen) == null
+        : (parsedLastSeen == null
             ? lastSeen
-            : context.tr(Fmt.relative(safeParseNullableDateTime(lastSeen))));
+            : context.tr(Fmt.relative(parsedLastSeen)));
     final rawLastSync = '${data['last_sync_at'] ?? ''}'.trim();
+    final parsedLastSync =
+        rawLastSync.isEmpty ? null : safeParseNullableDateTime(rawLastSync);
     final lastSyncLabel = rawLastSync.isEmpty
         ? ''
-        : (safeParseNullableDateTime(rawLastSync) == null
+        : (parsedLastSync == null
             ? rawLastSync
-            : context.tr(Fmt.relative(safeParseNullableDateTime(rawLastSync))));
+            : context.tr(Fmt.relative(parsedLastSync)));
 
     final canTapRole =
         !inactive && !isSelf && !isOwnerRow && canManageMembers && onPermissions != null;

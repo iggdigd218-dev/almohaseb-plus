@@ -319,14 +319,14 @@ class _State extends ConsumerState<AccountFormScreen> {
             expired: sub?.expired == true,
           );
         },
-        child: InputDecorator(
-          decoration: const InputDecoration(
+        child: const InputDecorator(
+          decoration: InputDecoration(
             labelText: 'إشعار السندات تلقائياً',
             isDense: true,
             contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
             suffixIcon: Icon(Icons.lock_outline, size: 17),
           ),
-          child: const Text(
+          child: Text(
             'بدون مشاركة',
             style: TextStyle(fontSize: 13),
           ),
