@@ -1,0 +1,37 @@
+{
+  "version": "3.99.20+435",
+  "minSupported": "3.13.0",
+  "sha256": "13ac9b4154bff805ea7934ed14d1431075e1f7fab0d53c18cb56af87100d06f9",
+  "sha256Variants": {
+    "arm64": "13ac9b4154bff805ea7934ed14d1431075e1f7fab0d53c18cb56af87100d06f9",
+    "armv7": "a5e973a719db4237efe1bee305adbcd82a6ef6055c28bd94b424187152392d05"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.20-435/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.20-435/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.20-435/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.20-435/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-23T21:13:07Z",
+  "notes": "• منع مضاعفة الكميات المقترحة عند مطابقة المخزون بإزالة تكرار قيود الرصيد الافتتاحي وتكرار المخزن الرئيسي.\n• واجهة مراجعة انتقائية ملائمة للهاتف تبدأ غير محددة افتراضياً مع بحث و«استثناء الخطرة» واعتماد المحدد فقط.\n• تنظيف شرط مدى الحياة عند expires_at=0 في شاشة الشراء والقسائم، وتسجيل أخطاء المطابقة عبر المسجّل التشخيصي."
+}
