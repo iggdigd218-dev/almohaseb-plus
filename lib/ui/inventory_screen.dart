@@ -41,6 +41,7 @@ import 'item_stock_history.dart';
 import 'pos_items_grid.dart'
     show PosItemTile, showPosItemImagePreviewDialog;
 import 'widgets.dart';
+import 'widgets/first_visit_tip.dart';
 import 'widgets/image_crop_dialog.dart';
 
 /// مزود عام لتفعيل تبويب «قسم النواقص» مباشرة عند فتح شاشة المخزون.
@@ -913,6 +914,10 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     openCategoryManager(context, ref, roots, sections),
               ),
             ),
+            const FirstVisitTip(
+              tipId: 'inventory',
+              message: 'رتّب أصنافك داخل فئات واضحة لتظهر فوراً في نقطة البيع والجرد.',
+            ),
             const ItemConflictBanner(),
             Expanded(
               child: categoriesAsync.when(
@@ -1000,7 +1005,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       return EmptyState(
         icon: Icons.create_new_folder_outlined,
         title: 'ابدأ بإضافة فئة',
-        message: 'أنشئ أقسامًا غير محدودة، وبعدها أضف كل صنف داخل قسمه.',
+        message: 'ابدأ بفئة بسيطة مثل «مشروبات» أو «أدوات»، ثم أضف أصنافك داخلها بسهولة.',
         action: FilledButton.icon(
           onPressed: () => openItemCategoryForm(context, ref),
           icon: const Icon(Icons.add),

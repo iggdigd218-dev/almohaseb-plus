@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/accounting.dart';
+import '../core/accounting_settings.dart';
 import '../core/business_activity.dart';
 import '../core/category_tree.dart';
 import '../core/desktop.dart';
@@ -5623,6 +5624,40 @@ class _PosScreenState extends ConsumerState<PosScreen>
 
     final currenciesList = await repo.currencies();
     final stNow = await repo.settings();
+    // (PR-D) فرض سقف خصم الكاشير بدون رمز مشرف عند تفعيل pos.master_pin أو تحديد السقف.
+    if (_discount > 0 && !_supervisorOverride) {
+      final curUser = ref.read(currentUserProvider).valueOrNull;
+      final isManager = curUser == null ||
+          curUser.role == UserRole.admin ||
+          curUser.role == UserRole.agent;
+      final maxPct = parseMaxCashierDiscountPct(
+        stNow[kSettingPosMaxCashierDiscountPct],
+      );
+      if (!isManager &&
+          exceedsCashierDiscountCap(
+            discountPct: _draft.discountPercentOfSubtotal,
+            maxCapPct: maxPct,
+          )) {
+        final hasPin = (stNow[kSettingPosMasterPin] ?? '').trim().isNotEmpty;
+        if (hasPin && mounted) {
+          await _promptSupervisorOverride((_) {});
+        }
+        if (!_supervisorOverride) {
+          Sfx.reject();
+          if (mounted) {
+            showSnack(
+              context,
+              hasPin
+                  ? 'تجاوز الخصم السقف المسموح (${maxPct.toStringAsFixed(maxPct % 1 == 0 ? 0 : 1)}%) — يلزم رمز مشرف نقطة البيع'
+                  : 'تجاوز الخصم السقف المسموح للكاشير (${maxPct.toStringAsFixed(maxPct % 1 == 0 ? 0 : 1)}%)',
+              error: true,
+              silent: true,
+            );
+          }
+          return;
+        }
+      }
+    }
     final defCodeNow = (stNow['defaultCurrency'] ?? 'YER').trim().toUpperCase();
     final cur = currenciesList
             .where((c) => c.code.trim().toUpperCase() == defCodeNow)

@@ -44,6 +44,7 @@ import 'join_approval_flow.dart';
 import 'lock_gate.dart';
 import 'qr_pair_scanner.dart';
 import 'update_section.dart' show showUpdateDialog, updateServiceProvider;
+import '../data/services/onboarding_demo_service.dart';
 import 'widgets.dart';
 
 /// مفتاح علم «أُكمل الإعداد الأول» في جدول الإعدادات.
@@ -421,7 +422,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   /// المتابعة بدون حساب سحابي — عمل محلي كامل ومستقل تماماً (ممنوع إنشاء مساحة عمل أو الارتباط بالسحابة).
-  Future<void> _startLocal() async {
+  Future<void> _startLocal({bool withDemoData = false}) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
@@ -484,6 +485,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       await repo.restoreManagerOwnership(syncToCloud: false);
       await repo.checkAndAutoPromoteManager();
       await repo.ensureSelfPermissionRow(roleCode: 'admin');
+      if (withDemoData) {
+        await OnboardingDemoService.seedDemoData(repo);
+      }
       _invalidateAllSessionProviders();
       await _finishAndNavigate();
     } finally {
@@ -1218,12 +1222,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       context: context,
       builder: (ctx) => _LocalStandaloneDialog(
         initialName: _name,
+        initialActivity: _activity,
         initialCurrency: _currency,
-        onConfirm: (name, currency) async {
+        onConfirm: (name, activity, currency, {bool withDemoData = false}) async {
           _name = name;
+          _activity = activity;
           _currency = currency;
           Navigator.of(ctx).pop();
-          await _startLocal();
+          await _startLocal(withDemoData: withDemoData);
         },
       ),
     );
@@ -1903,11 +1909,18 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
 /// نافذة الاستخدام المحلي المستقل (بدون بريد إلكتروني).
 class _LocalStandaloneDialog extends StatefulWidget {
   final String initialName;
+  final String initialActivity;
   final String initialCurrency;
-  final Future<void> Function(String name, String currency) onConfirm;
+  final Future<void> Function(
+    String name,
+    String activity,
+    String currency, {
+    bool withDemoData,
+  }) onConfirm;
 
   const _LocalStandaloneDialog({
     required this.initialName,
+    this.initialActivity = '',
     required this.initialCurrency,
     required this.onConfirm,
   });
@@ -1917,8 +1930,20 @@ class _LocalStandaloneDialog extends StatefulWidget {
 }
 
 class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
+  static const List<String> _activityOptions = <String>[
+    'تجارة عامة',
+    'بقالة / سوبرماركت',
+    'مأكولات',
+    'صيدلية',
+    'ملابس وأحذية',
+    'خدمات وصيانة',
+  ];
+
   late final TextEditingController _nameCtrl =
       TextEditingController(text: widget.initialName);
+  late String _activity = widget.initialActivity.trim().isNotEmpty
+      ? widget.initialActivity.trim()
+      : _activityOptions.first;
   late String _currency = widget.initialCurrency;
   bool _busy = false;
 
@@ -1988,6 +2013,24 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
               ),
               const SizedBox(height: 14),
               const Text(
+                'نوع النشاط',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final act in _activityOptions)
+                    ChoiceChip(
+                      label: Text(act),
+                      selected: _activity == act,
+                      onSelected: _busy ? null : (_) => setState(() => _activity = act),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Text(
                 'العملة الأساسية',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
               ),
@@ -2000,13 +2043,13 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
                     ChoiceChip(
                       label: Text('${c.symbol} ${c.code}'),
                       selected: _currency == c.code,
-                      onSelected: (_) => setState(() => _currency = c.code),
+                      onSelected: _busy ? null : (_) => setState(() => _currency = c.code),
                     ),
                 ],
               ),
               const SizedBox(height: 20),
               SizedBox(
-                height: 48,
+                height: 46,
                 child: FilledButton.icon(
                   onPressed: _busy
                       ? null
@@ -2015,12 +2058,42 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
                           final name = _nameCtrl.text.trim().isEmpty
                               ? 'متجري'
                               : _nameCtrl.text.trim();
-                          widget.onConfirm(name, _currency);
+                          widget.onConfirm(
+                            name,
+                            _activity,
+                            _currency,
+                            withDemoData: false,
+                          );
                         },
                   icon: const Icon(Icons.arrow_forward_rounded),
                   label: const Text(
-                    'البدء محلياً الآن',
+                    'ابدأ نظيفاً مباشرة',
                     style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 44,
+                child: OutlinedButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          setState(() => _busy = true);
+                          final name = _nameCtrl.text.trim().isEmpty
+                              ? 'متجري'
+                              : _nameCtrl.text.trim();
+                          widget.onConfirm(
+                            name,
+                            _activity,
+                            _currency,
+                            withDemoData: true,
+                          );
+                        },
+                  icon: const Icon(Icons.science_outlined, size: 18),
+                  label: const Text(
+                    'استكشف ببيانات تجريبية',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
                   ),
                 ),
               ),

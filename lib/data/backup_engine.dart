@@ -13,6 +13,7 @@ import '../core/format.dart';
 import 'repository.dart';
 import 'sync/subscription_guard.dart';
 import 'sync/sync_engine.dart';
+import '../core/diagnostic_logger.dart';
 
 /// استثناء مخصص لعمليات النسخ الاحتياطي والاستعادة.
 class BackupRestoreException extends BackupImportException {
@@ -194,7 +195,9 @@ class BackupInspectionResult {
     if (dir != null && await dir.exists()) {
       try {
         await dir.delete(recursive: true);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('backup.L198', e, stackTrace: st);
+      }
     }
   }
 
@@ -317,7 +320,9 @@ class BackupEngine {
       if (rows.isNotEmpty) {
         return (rows.first.values.first as num?)?.toInt() ?? 0;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('backup.L321', e, stackTrace: st);
+    }
     return 0;
   }
 
@@ -467,8 +472,9 @@ class BackupEngine {
         await probe.writeAsString('ok', flush: true);
         await probe.delete();
         return dir;
-      } catch (_) {
+      } catch (e, st) {
         // التقييد من نظام التشغيل (Scoped Storage) -> نجرّب المسار التالي أو التراجع الداخلي
+        DiagnosticLogger.instance.recordError('backup.c1', e, stackTrace: st);
       }
     }
     return null;
@@ -550,15 +556,21 @@ class BackupEngine {
       for (final f in files) {
         try {
           timed.add(MapEntry(f, await f.lastModified()));
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('backup.L554', e, stackTrace: st);
+        }
       }
       timed.sort((a, b) => b.value.compareTo(a.value));
       for (final old in timed.skip(keepCount)) {
         try {
           await old.key.delete();
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('backup.L560', e, stackTrace: st);
+        }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('backup.L562', e, stackTrace: st);
+    }
   }
 
   /// إنشاء نسخة احتياطية محلية معزولة حسب المنشأة مع تدوير تلقائي:
@@ -589,7 +601,9 @@ class BackupEngine {
         'lastLocalBackupAtMs',
         '${DateTime.now().millisecondsSinceEpoch}',
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('backup.L593', e, stackTrace: st);
+    }
     return file;
   }
 
@@ -640,9 +654,13 @@ class BackupEngine {
               workspaceId: wsId,
               isInPublicFolder: isPublic,
             ));
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('backup.L644', e, stackTrace: st);
+          }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('backup.L646', e, stackTrace: st);
+      }
     }
 
     if (debugBackupsDirectoryOverride != null) {
@@ -909,7 +927,9 @@ class BackupEngine {
         if (await tempWorkDir.exists()) {
           await tempWorkDir.delete(recursive: true);
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('backup.L913', e, stackTrace: st);
+      }
     }
   }
 
@@ -979,7 +999,9 @@ class BackupEngine {
     try {
       final db = await repo.database;
       await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('backup.L983', e, stackTrace: st);
+    }
 
     final wsId = await repo.activeWorkspaceId();
     final dir = targetDir ?? await backupsDirectory(workspaceId: wsId);
@@ -1010,10 +1032,14 @@ class BackupEngine {
           for (final old in historical.skip(2)) {
             try {
               await old.delete();
-            } catch (_) {}
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('backup.L1014', e, stackTrace: st);
+            }
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('backup.L1017', e, stackTrace: st);
+      }
     }
 
     return createNexoraPackage(
@@ -1149,7 +1175,9 @@ class BackupEngine {
           if (inspectDb != null && inspectDb.isOpen) {
             try {
               await inspectDb.close();
-            } catch (_) {}
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('backup.L1153', e, stackTrace: st);
+            }
           }
         }
 
@@ -1200,7 +1228,9 @@ class BackupEngine {
           if (await tempExtractDir.exists()) {
             await tempExtractDir.delete(recursive: true);
           }
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('backup.L1204', e, stackTrace: st);
+        }
         if (e is BackupRestoreException) rethrow;
         throw BackupRestoreException('تعذّر قراءة حزمة النسخة الاحتياطية: $e');
       }
@@ -1246,7 +1276,9 @@ class BackupEngine {
               final v = '${wsRows.first['value'] ?? ''}'.trim();
               if (v.isNotEmpty) detectedWsId = v;
             }
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('backup.L1250', e, stackTrace: st);
+          }
           embeddedDbLatestTx = await Repo.latestTransactionTimeFromDb(inspectDb);
         } catch (e) {
           if (e is BackupRestoreException) rethrow;
@@ -1257,7 +1289,9 @@ class BackupEngine {
           if (inspectDb != null && inspectDb.isOpen) {
             try {
               await inspectDb.close();
-            } catch (_) {}
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('backup.L1261', e, stackTrace: st);
+            }
           }
         }
 
@@ -1308,7 +1342,9 @@ class BackupEngine {
           if (await tempExtractDir.exists()) {
             await tempExtractDir.delete(recursive: true);
           }
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('backup.L1312', e, stackTrace: st);
+        }
         if (e is BackupRestoreException) rethrow;
         throw BackupRestoreException('تعذّر قراءة ملف قاعدة البيانات: $e');
       }
@@ -1517,7 +1553,9 @@ class BackupEngine {
         if (probeDb != null && probeDb.isOpen) {
           try {
             await probeDb.close();
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('backup.L1521', e, stackTrace: st);
+          }
         }
       }
     }
@@ -1566,7 +1604,9 @@ class BackupEngine {
     final wasEngineStarted = engine?.hasStarted ?? false;
     try {
       engine?.stop();
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('backup.L1570', e, stackTrace: st);
+    }
 
     var beganFileReplace = false;
     var rollbackFailed = false;
@@ -1593,7 +1633,9 @@ class BackupEngine {
             final r =
                 await reopenedDb.rawQuery('SELECT COUNT(*) AS c FROM $table');
             restoredCount += (r.first['c'] as num?)?.toInt() ?? 0;
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('backup.L1597', e, stackTrace: st);
+          }
         }
       } else if (inspection.legacyJsonPayload != null) {
         restoredCount = await repo.importAll(
@@ -1606,7 +1648,9 @@ class BackupEngine {
 
       try {
         await repo.ensureOrgLogoFileMaterialized();
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('backup.L1610', e, stackTrace: st);
+      }
 
       restoreSucceeded = true;
       return BackupRestoreResult(
@@ -1657,7 +1701,9 @@ class BackupEngine {
         if (shouldRestart) {
           try {
             await engine.start();
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('backup.L1661', e, stackTrace: st);
+          }
         }
       }
       await inspection.dispose();

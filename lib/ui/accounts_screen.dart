@@ -14,6 +14,7 @@ import 'account_detail.dart';
 import 'account_form.dart';
 import 'desktop_widgets.dart';
 import 'widgets.dart';
+import 'widgets/first_visit_tip.dart';
 
 enum _BalanceFilter { all, debt, credit, settled }
 
@@ -162,6 +163,11 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
               setState(() => _searchExpanded = false);
             },
           ),
+        const FirstVisitTip(
+          tipId: 'accounts',
+          message: 'أضف عملاءك ومورديك لتتابع أرصدتهم بسهولة في مكان واحد.',
+        ),
+        const DebitCreditFirstUseNote(),
         if (isDesktop) const SizedBox(height: 10),
         Expanded(
           child: list.when(
@@ -273,9 +279,9 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                           ? context.tr('لا توجد حسابات بعد')
                           : context.tr('لا نتائج مطابقة')),
                   message: widget.suppliersOnly
-                      ? context.tr('أضف أول مورد أو تاجر جملة لربطه بالمشتريات')
+                      ? context.tr('ابدأ بإضافة أول مورد لتنظيم مشترياتك ومدفوعاتك بسهولة.')
                       : (noActiveFilters
-                          ? context.tr('أضف أول حساب لعميل أو مورد')
+                          ? context.tr('خطوتك الأولى بسيطة: أضف عميلاً أو مورداً لمتابعة رصيده تلقائياً.')
                           : context.tr('جرّب تغيير كلمة البحث أو التصنيف')),
                   action: FilledButton.icon(
                     onPressed: () => openAccountForm(

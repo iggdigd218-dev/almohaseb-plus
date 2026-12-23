@@ -36,7 +36,9 @@ extension RepoErpExtension on Repo {
           rates[code] = rate;
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('erp.L39', e, stackTrace: st);
+    }
     return rates;
   }
 
@@ -115,7 +117,9 @@ extension RepoErpExtension on Repo {
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('erp.L118', e, stackTrace: st);
+      }
       // تفضيل صندوق بنكي/محفظة إلكترونية بنفس العملة عند عدم وجود ربط مخصص
       for (final r in rows) {
         final kindStr = '${r['kind'] ?? ''}'.trim().toLowerCase();
@@ -135,6 +139,34 @@ extension RepoErpExtension on Repo {
         }
       }
     }
+    // 1.5 الصندوق الافتراضي المحدد في «إعدادات المحاسبة» بنفس العملة
+    try {
+      final st = await txn.query(
+        'settings',
+        columns: ['value'],
+        where: 'key = ?',
+        whereArgs: [kSettingDefaultCashboxId],
+        limit: 1,
+      );
+      if (st.isNotEmpty) {
+        final prefId = parseOptionalPositiveId('${st.first['value'] ?? ''}');
+        if (prefId != null) {
+          for (final r in rows) {
+            if ((r['id'] as num?)?.toInt() == prefId &&
+                '${r['currency'] ?? ''}'.trim().toUpperCase() == cleanCur) {
+              return prefId;
+            }
+          }
+        }
+      }
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'erp.default_cashbox_setting',
+        e,
+        stackTrace: st,
+      );
+    }
+
     // 2. الصندوق الرئيسي بنفس العملة
     for (final r in rows) {
       if (((r['is_main'] as num?)?.toInt() ?? 0) == 1 &&
@@ -189,7 +221,9 @@ extension RepoErpExtension on Repo {
       if (rows.isNotEmpty) {
         return '${rows.first['value'] ?? ''}'.trim() == '1';
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('erp.L220', e, stackTrace: st);
+    }
     return false;
   }
 
@@ -300,7 +334,9 @@ extension RepoErpExtension on Repo {
         final d = (decRows.first['decimal'] as num?)?.toInt();
         if (d != null && d >= 0) cbDec = d;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('erp.L331', e, stackTrace: st);
+    }
     final rates = await _loadCurrencyRatesInEx(txn);
     final rawMoveAmount = _convertMoneyWithRates(
       amount,
@@ -529,7 +565,9 @@ extension RepoErpExtension on Repo {
           netByCb[cid] = ((m['net_delta'] as num?) ?? 0.0).toDouble();
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('erp.L560', e, stackTrace: st);
+    }
 
     final scope = respectScope && !canSeeMain
         ? await totalsScopeContext()
@@ -1124,29 +1162,37 @@ extension RepoErpExtension on Repo {
     DatabaseExecutor txn, {
     SyncRecorder? rec,
   }) async {
-    // 1. المفضّل للجهاز من الإعدادات
+    // 1. المفضّل من إعدادات المحاسبة المشتركة ثم المفتاح السابق للجهاز
     try {
       final st = await txn.query(
         'settings',
-        columns: ['value'],
-        where: "key = 'warehouse.defaultId'",
-        limit: 1,
+        columns: ['key', 'value'],
+        where: 'key IN (?, ?)',
+        whereArgs: [kSettingDefaultWarehouseId, kSettingLegacyDefaultWarehouseId],
       );
-      if (st.isNotEmpty) {
-        final prefId = int.tryParse('${st.first['value'] ?? ''}'.trim());
-        if (prefId != null && prefId > 0) {
-          final hit = await txn.query(
-            'warehouses',
-            columns: ['id'],
-            where:
-                "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
-            whereArgs: [prefId, requireWorkspaceId],
-            limit: 1,
-          );
-          if (hit.isNotEmpty) return prefId;
-        }
+      final map = <String, String>{
+        for (final r in st) '${r['key'] ?? ''}': '${r['value'] ?? ''}',
+      };
+      final prefId = parseOptionalPositiveId(map[kSettingDefaultWarehouseId]) ??
+          parseOptionalPositiveId(map[kSettingLegacyDefaultWarehouseId]);
+      if (prefId != null) {
+        final hit = await txn.query(
+          'warehouses',
+          columns: ['id'],
+          where:
+              "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
+          whereArgs: [prefId, requireWorkspaceId],
+          limit: 1,
+        );
+        if (hit.isNotEmpty) return prefId;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'erp.default_warehouse_setting',
+        e,
+        stackTrace: st,
+      );
+    }
 
     // 2. المخزن الرئيسي (is_default = 1) أو أول مخزن نشط
     final rows = await txn.query(
@@ -1451,7 +1497,14 @@ extension RepoErpExtension on Repo {
   }
 
   Future<void> setDefaultWarehouseId(int warehouseId) async {
-    await setSetting('warehouse.defaultId', '$warehouseId');
+    await setSetting(kSettingLegacyDefaultWarehouseId, '$warehouseId');
+    await setSyncedSetting(kSettingDefaultWarehouseId, '$warehouseId');
+  }
+
+  /// يعيد الصندوق الافتراضي الفعّال وفق «إعدادات المحاسبة» أو افتراضي النظام.
+  Future<int?> defaultCashboxId({String currency = 'YER'}) async {
+    final db = await _db;
+    return _resolveDefaultCashboxIdInTxn(db, currency: currency);
   }
 
   Future<int> saveWarehouse(Warehouse w) async {
