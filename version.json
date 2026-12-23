@@ -1,5 +1,5 @@
 {
-  "version": "3.99.20+435",
+  "version": "3.99.21+436",
   "minSupported": "3.13.0",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.20-435/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.21-436/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.20-435/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.20-435/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.21-436/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.21-436/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.20-435/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.21-436/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-23T20:30:00Z",
-  "notes": "• منع مضاعفة الكميات المقترحة عند مطابقة المخزون بإزالة تكرار قيود الرصيد الافتتاحي وتكرار المخزن الرئيسي.\n• واجهة مراجعة انتقائية ملائمة للهاتف تبدأ غير محددة افتراضياً مع بحث و«استثناء الخطرة» واعتماد المحدد فقط.\n• تنظيف شرط مدى الحياة عند expires_at=0 في شاشة الشراء والقسائم، وتسجيل أخطاء المطابقة عبر المسجّل التشخيصي."
+  "publishedAt": "2026-12-23T21:15:00Z",
+  "notes": "• تبسيط القوائم الجانبية ومنع التكرار وتوحيد التحديثات داخل «جهاز العمل والتحديثات» مع إصلاح مؤشر التحميل العالق.\n• هوية بيضاء نظيفة للإعدادات مع طي جاهزية الإشعارات في صف ذكي واحد وإزالة بطاقة اللغة المكررة ومعاينة الأصوات.\n• وضوح إدارة الأجهزة (زر «إضافة جهاز»، عدّاد مقاعد عربي سليم، بطاقة عضو مضغوطة) ونقل إشعار السندات لداخل نموذج الحساب."
 }

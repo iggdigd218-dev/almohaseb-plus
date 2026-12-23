@@ -1927,9 +1927,15 @@ class SeatUsageBadge extends ConsumerWidget {
             Icon(full ? Icons.event_busy : Icons.devices, size: 13,
                 color: color),
             const SizedBox(width: 5),
-            Text('الأجهزة $connected/$maxSeats',
-                style: TextStyle(
-                    fontSize: 11, fontWeight: FontWeight.w800, color: color)),
+            Text(
+              '\u2066$connected\u2069 من \u2066$maxSeats\u2069 أجهزة',
+              textDirection: TextDirection.rtl,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
           ],
         ),
       ),
@@ -1995,7 +2001,7 @@ Future<void> showVoucherRedeemDialog(BuildContext context) async {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'أدخل كود الشحن مسبق الدفع (Voucher) لتمديد وتفعيل حسابك تلقائياً وبشكل فوري:',
+              'أدخل كود الشحن مسبق الدفع لتمديد وتفعيل حسابك فوراً:',
               style: TextStyle(fontSize: 12.5, height: 1.5),
             ),
             const SizedBox(height: 14),

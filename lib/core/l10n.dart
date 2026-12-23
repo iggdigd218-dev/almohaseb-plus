@@ -248,6 +248,11 @@ class AppLocalizations {
     'العملة والترقيم وخيارات الفاتورة ونقطة البيع':
         'Currency, numbering, invoice & POS options',
     'المظهر والأصوات': 'Appearance & Sounds',
+    'المظهر واللغة': 'Appearance & Language',
+    'المساعد الذكي': 'Smart Assistant',
+    'إضافة جهاز': 'Add Device',
+    'إشعار السندات تلقائياً': 'Auto Voucher Alerts',
+    'تفاصيل الجهاز': 'Device Details',
     'الوضع الليلي والنهاري وحجم الخط والأصوات والاهتزاز':
         'Dark/Light theme, font size, sounds & vibration',
     'المساعد الذكي (Gemini)': 'Smart Assistant (Gemini)',

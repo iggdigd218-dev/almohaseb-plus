@@ -10,10 +10,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/app_version.dart';
+import '../core/diagnostic_logger.dart';
 import '../core/platform_info.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
-import '../data/providers.dart';
 import '../data/update_installer.dart';
 import '../data/update_service.dart';
 import 'widgets.dart';
@@ -23,8 +23,15 @@ final updateServiceProvider = Provider<UpdateService>((ref) => UpdateService());
 
 /// فحص التحديث عند الطلب.
 final updateCheckProvider = FutureProvider.autoDispose<UpdateInfo>((ref) async {
-  ref.watch(refreshProvider);
-  return ref.read(updateServiceProvider).check();
+  final service = ref.read(updateServiceProvider);
+  return service.check().timeout(
+        const Duration(seconds: 10),
+        onTimeout: () => UpdateInfo(
+          status: UpdateStatus.unknown,
+          current: AppSemVer.current,
+          error: 'انتهت مهلة الاتصال بخادم التحديثات.',
+        ),
+      );
 });
 
 /// مثبّت التحديثات داخل التطبيق (قابل للاستبدال في الاختبارات).
@@ -322,8 +329,15 @@ class _OneClickUpdateDialogState extends State<_OneClickUpdateDialog> {
 }
 
 /// قسم "التحديثات" داخل شاشة الإعدادات أو نافذة التحديث المنبثقة.
-class UpdateSection extends ConsumerWidget {
+class UpdateSection extends ConsumerStatefulWidget {
   const UpdateSection({super.key});
+
+  @override
+  ConsumerState<UpdateSection> createState() => _UpdateSectionState();
+}
+
+class _UpdateSectionState extends ConsumerState<UpdateSection> {
+  bool _manualChecking = false;
 
   Future<void> _copyShortLink(
     BuildContext context,
@@ -356,7 +370,8 @@ class UpdateSection extends ConsumerWidget {
           showSnack(context, 'تم نسخ الرابط المباشر إلى الحافظة');
         }
       }
-    } catch (_) {
+    } catch (e) {
+      DiagnosticLogger.instance.recordError('update_section.share', e);
       await Clipboard.setData(ClipboardData(text: fallbackUrl));
       if (context.mounted) {
         showSnack(context, 'تم نسخ الرابط المباشر إلى الحافظة');
@@ -386,10 +401,27 @@ class UpdateSection extends ConsumerWidget {
     }
   }
 
+  Future<void> _recheckNow() async {
+    if (_manualChecking) return;
+    setState(() => _manualChecking = true);
+    try {
+      ref.invalidate(updateCheckProvider);
+      await ref.read(updateCheckProvider.future);
+    } catch (e) {
+      DiagnosticLogger.instance.recordError('update_section.check', e);
+    } finally {
+      if (mounted) {
+        setState(() => _manualChecking = false);
+      }
+    }
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final async = ref.watch(updateCheckProvider);
     final info = async.valueOrNull;
+    final showSpinner =
+        _manualChecking || (async.isLoading && !async.hasValue && !async.hasError);
     const androidShortUrl = UpdateInstaller.kShortAndroidArm64Url;
     const windowsShortUrl = UpdateInstaller.kShortWindowsUrl;
 
@@ -491,30 +523,38 @@ class UpdateSection extends ConsumerWidget {
               subtitle: Text(AppSemVer.current.toString()),
             ),
             const Divider(height: 1),
-            async.when(
-              loading: () => const Padding(
-                padding: EdgeInsets.symmetric(vertical: 18),
+            if (showSpinner)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 14),
                 child: Center(
                   child: SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2.4),
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2.2),
                   ),
                 ),
-              ),
-              error: (e, _) => _StatusRow(
+              )
+            else if (async.hasError)
+              _StatusRow(
                 icon: Icons.wifi_off_outlined,
                 color: AppColors.text3Of(context),
                 title: 'تعذّر التحقق من التحديثات',
                 subtitle: 'تحقّق من الاتصال ثم أعد المحاولة.',
+              )
+            else if (info != null)
+              _UpdateBody(info: info)
+            else
+              _StatusRow(
+                icon: Icons.info_outline,
+                color: AppColors.text3Of(context),
+                title: 'لم يتم التحقق بعد',
+                subtitle: 'اضغط «التحقق الآن» لفحص التحديثات.',
               ),
-              data: (info) => _UpdateBody(info: info),
-            ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
-              onPressed: () => ref.invalidate(updateCheckProvider),
+              onPressed: _manualChecking ? null : _recheckNow,
               icon: const Icon(Icons.refresh),
-              label: const Text('التحقق الآن'),
+              label: Text(_manualChecking ? 'جارٍ التحقق…' : 'التحقق الآن'),
             ),
           ],
         ),

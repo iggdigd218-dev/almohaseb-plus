@@ -316,11 +316,12 @@ void main() {
       expect(src, isNot(contains("showSecuredLogout(ref);\n                  },\n                  child: Padding(\n                    padding: const EdgeInsets.symmetric(\n                      horizontal: 12,\n                      vertical: 12,\n                    ),\n                    child: Row(\n                      children: [\n                        Icon(\n                          Icons.logout_rounded,")));
     });
 
-    test('DRW-02 إضافة بند التحديثات في الدرج مع حصر السجل بـ 3 أسطر', () {
-      final src = File('lib/ui/home_shell.dart').readAsStringSync();
-      expect(src, contains("'التحديثات'"));
-      expect(src, contains('UpdateSection()'));
-      expect(src, contains('updateCheckProvider'));
+    test('DRW-02 توحيد التحديثات داخل «جهاز العمل والتحديثات» فقط بلا تكرار في الدرج', () {
+      final homeSrc = File('lib/ui/home_shell.dart').readAsStringSync();
+      final settingsSrc = File('lib/ui/settings_screen.dart').readAsStringSync();
+      expect(homeSrc, isNot(contains('UpdateSection()')));
+      expect(homeSrc, contains('appVersionLabel'));
+      expect(RegExp(r'const UpdateSection\(\)').allMatches(settingsSrc).length, 1);
     });
 
     testWidgets('DRW-03 نافذة الحساب الشخصي تتيح تعديل البيانات وتسجيل الخروج',
@@ -404,7 +405,7 @@ void main() {
       expect(settingsSrc, isNot(contains("'المظهر والخطوط'")));
       expect(settingsSrc, isNot(contains("title: Text('الخطوط')")));
       // (3.98.34) لا تبويبات أفقية: المظهر بند في قائمة الإعدادات العمودية.
-      expect(settingsSrc, contains('المظهر والأصوات'));
+      expect(settingsSrc, contains('المظهر واللغة'));
       expect(settingsSrc, isNot(contains('TabBar(')));
     });
 
