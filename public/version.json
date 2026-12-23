@@ -1,5 +1,5 @@
 {
-  "version": "3.99.14+429",
+  "version": "3.99.15+430",
   "minSupported": "3.13.0",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.14-429/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.15-430/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.14-429/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.14-429/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.15-430/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.15-430/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.14-429/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.15-430/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-22T04:10:00Z",
-  "notes": "• إصلاح ثبات موضع التمرير في شاشة «فحص صحة البيانات» أثناء التحديثات الخلفية وتحسين عرض عداد الصناديق.\n• فصل «رصيد تأسيسي بلا دفتر حركات» عن الأخطاء الفعلية وإضافة أداة المالك الاختيارية لتأسيس قيود الافتتاحي دون تعديل الأرصدة.\n• عرض تفاصيل الحجر الصحي وزر المراجعة المباشر، وإضافة مزامنة وتبديل بروتوكول v2_immutable المعزول لكل منشأة مع تراجع فوري إلى legacy_compatible."
+  "publishedAt": "2026-12-22T20:00:00Z",
+  "notes": "• إصلاح مزامنة إصدار التطبيق ومنصة الجهاز (app_version وplatform) بين الأجهزة والسحابة حتى لا يظهر الأعضاء «غير معروف».\n• تصنيف الأصناف التاريخية المتطابقة التي ينقصها قيد افتتاحي (مثل الدفتر -1 والمخزن 1) مع عرض قيمة القيد الافتتاحي المفقود ودعم استكماله بأمان بتاريخ يسبق أقدم حركة.\n• تقييد زر إغلاق سجلات الحجر الصحي بعد المراجعة بحساب المالك/المدير فقط."
 }

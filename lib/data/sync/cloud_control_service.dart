@@ -475,6 +475,7 @@ class CloudControlService {
           'last_seen_at': {'.sv': 'timestamp'},
           'status': 'online',
           'installed_version': '$kAppVersion+$kAppBuild',
+          'app_version': '$kAppVersion+$kAppBuild',
           'fcm_token': fcmToken,
           if (fpHash.isNotEmpty) 'fingerprint': fpHash,
           if (fpHash.isNotEmpty) 'hw_fingerprint': fpHash,

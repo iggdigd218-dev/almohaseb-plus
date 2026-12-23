@@ -1379,6 +1379,29 @@ class CloudJoin {
     }
   }
 
+  /// يستخرج إصدار التطبيق من حمولة الجهاز السحابية بترتيب البدائل القياسي.
+  static String extractDeviceAppVersion(Map<Object?, Object?> raw) {
+    for (final key in const [
+      'app_version',
+      'installed_version',
+      'installedVersion',
+      'appVersion',
+    ]) {
+      final v = '${raw[key] ?? ''}'.trim();
+      if (v.isNotEmpty) return v;
+    }
+    return '';
+  }
+
+  /// يستخرج منصة الجهاز من حمولة السحابة مع قراءة `model` كبديل إن غابت `platform`.
+  static String extractDevicePlatform(Map<Object?, Object?> raw) {
+    for (final key in const ['platform', 'model']) {
+      final v = '${raw[key] ?? ''}'.trim();
+      if (v.isNotEmpty) return v;
+    }
+    return '';
+  }
+
   static const Set<String> _dbDeviceColumns = {
     'id',
     'workspace_id',
@@ -1490,6 +1513,14 @@ class CloudJoin {
         m[k] = v;
       }
     });
+    final extractedVer = extractDeviceAppVersion(raw);
+    if (extractedVer.isNotEmpty) {
+      m['app_version'] = extractedVer;
+    }
+    final extractedPlat = extractDevicePlatform(raw);
+    if (extractedPlat.isNotEmpty) {
+      m['platform'] = extractedPlat;
+    }
     final syncMs = [
       parseSyncMs(raw['last_synced_time']),
       parseSyncMs(raw['last_sync_at']),
@@ -3062,6 +3093,20 @@ class CloudJoin {
                     '${ex['expelled_at'] ?? ''}'.trim().isNotEmpty ||
                     _isUnpairedValue(ex['is_paired']) ||
                     '${ex['status'] ?? ''}' == 'expelled';
+            final dVer = extractDeviceAppVersion(dMap);
+            final exVer = extractDeviceAppVersion(ex);
+            if (dVer.isNotEmpty) {
+              ex['app_version'] = dVer;
+            } else if (exVer.isNotEmpty) {
+              ex['app_version'] = exVer;
+            }
+            final dPlat = extractDevicePlatform(dMap);
+            final exPlat = extractDevicePlatform(ex);
+            if (dPlat.isNotEmpty) {
+              ex['platform'] = dPlat;
+            } else if (exPlat.isNotEmpty) {
+              ex['platform'] = exPlat;
+            }
             if (!exExpelled && mInfo != null) {
               final mRole = normalizeRosterUserRoleCode(mInfo['role']);
               if (normalizeRosterUserRoleCode(ex['user_role']).isEmpty &&
@@ -3094,10 +3139,14 @@ class CloudJoin {
             (s) => s.isNotEmpty,
             orElse: () => isDevOwner ? 'admin' : '',
           );
+          final devAppVer = extractDeviceAppVersion(dMap);
+          final devPlatform = extractDevicePlatform(dMap);
           merged[devId] = <String, Object?>{
             'id': devId,
             'device_id': devId,
             'name': resolvedName.isEmpty ? 'جهاز عضو' : resolvedName,
+            if (devAppVer.isNotEmpty) 'app_version': devAppVer,
+            if (devPlatform.isNotEmpty) 'platform': devPlatform,
             'is_paired': 1,
             'is_owner': isDevOwner ? 1 : 0,
             if (isDevOwner) 'role': 'owner',
@@ -3460,10 +3509,21 @@ class CloudJoin {
           if (isOwner && localActive && remoteExpelled && !isolatedBySelf) {
             continue;
           }
+          final remoteAppVer = extractDeviceAppVersion(r);
+          final localAppVer = '${local['app_version'] ?? ''}'.trim();
+          final remotePlat = extractDevicePlatform(r);
+          final localPlat = '${local['platform'] ?? ''}'.trim();
+          final appVerChanged =
+              remoteAppVer.isNotEmpty && remoteAppVer != localAppVer;
+          final platformChanged =
+              remotePlat.isNotEmpty && remotePlat != localPlat;
           if (remoteUpd.compareTo(localUpd) <= 0) {
             // حتى لو لم يتغير updated_at، نلتقط تقدم مؤشر المزامنة (last_synced_time)
-            // وآخر ظهور للعضو من عقدة /roster محلياً دون أي طلبات إضافية.
-            if (remoteSyncMs > localSyncMs || remoteSeenMs > localSeenMs) {
+            // وآخر ظهور للعضو وإصدار التطبيق والمنصة محلياً دون أي طلبات إضافية.
+            if (remoteSyncMs > localSyncMs ||
+                remoteSeenMs > localSeenMs ||
+                appVerChanged ||
+                platformChanged) {
               final cursorPatch = <String, Object?>{};
               if (remoteSyncMs > localSyncMs) {
                 cursorPatch['last_sync_at'] =
@@ -3474,6 +3534,12 @@ class CloudJoin {
                 cursorPatch['last_seen_at'] =
                     DateTime.fromMillisecondsSinceEpoch(remoteSeenMs)
                         .toIso8601String();
+              }
+              if (appVerChanged) {
+                cursorPatch['app_version'] = remoteAppVer;
+              }
+              if (platformChanged) {
+                cursorPatch['platform'] = remotePlat;
               }
               if (cursorPatch.isNotEmpty) {
                 try {
@@ -3508,6 +3574,16 @@ class CloudJoin {
           row.remove('created_at');
           // لا نلمس سرّ المصادقة المحلي (قد يكون تعلّمه عبر اقتران سابق).
           row.remove('auth_secret');
+          if (remoteAppVer.isNotEmpty) {
+            row['app_version'] = remoteAppVer;
+          } else if (localAppVer.isNotEmpty) {
+            row.remove('app_version');
+          }
+          if (remotePlat.isNotEmpty) {
+            row['platform'] = remotePlat;
+          } else if (localPlat.isNotEmpty) {
+            row.remove('platform');
+          }
           row['workspace_id'] = localWs;
           if (isOwner) row['is_owner'] = 0;
           row['revoked_at'] = '${r['revoked_at'] ?? ''}';
@@ -5875,10 +5951,14 @@ class CloudJoin {
               '${dCopy['status'] ?? ''}' == 'expelled') {
             continue;
           }
+          final dCopyVer = extractDeviceAppVersion(dCopy);
+          final dCopyPlat = extractDevicePlatform(dCopy);
           roster[devId] = <String, Object?>{
             'id': devId,
             'device_id': devId,
             'name': '${dCopy['name'] ?? dCopy['deviceName'] ?? dCopy['device_name'] ?? 'جهاز عضو'}',
+            if (dCopyVer.isNotEmpty) 'app_version': dCopyVer,
+            if (dCopyPlat.isNotEmpty) 'platform': dCopyPlat,
             'is_paired': 1,
             'is_owner': dCopy['is_owner'] ?? 0,
             'revoked_at': '',

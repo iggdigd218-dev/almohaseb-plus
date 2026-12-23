@@ -397,6 +397,12 @@ class Repo {
         where: "id = ? AND COALESCE(TRIM(app_version), '') <> ?",
         whereArgs: [_deviceId, kAppVersion],
       );
+      await db.update(
+        'devices',
+        {'platform': Platform.operatingSystem, 'updated_at': now},
+        where: "id = ? AND COALESCE(TRIM(platform), '') = ''",
+        whereArgs: [_deviceId],
+      );
     } catch (_) {}
 
     final st0 = await settings();
