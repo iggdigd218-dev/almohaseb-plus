@@ -84,7 +84,7 @@ class _QuickStartCardState extends ConsumerState<QuickStartCard> {
           await repo.accounts(includeArchived: false, includeDeleted: false);
       final items =
           await repo.items(includeArchived: false, includeDeleted: false);
-      final txs = await repo.transactions(limit: 5);
+      final txs = await repo.transactions();
       final wsMode = await repo.workspaceMode();
       final demoActive = st[OnboardingDemoService.kDemoActiveKey] == '1';
       final hasBackup = (st['lastBackupAt'] ?? '').trim().isNotEmpty ||

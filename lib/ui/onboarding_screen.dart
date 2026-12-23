@@ -185,7 +185,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   String? _choice;
   String _name = '';
   final String _phone = '';
-  final String _activity = '';
+  String _activity = '';
   String _currency = 'YER';
   bool _busy = false;
 

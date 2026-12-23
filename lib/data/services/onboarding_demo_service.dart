@@ -32,7 +32,7 @@ class OnboardingDemoService {
     if (accounts.isNotEmpty) return false;
     final items = await repo.items(includeArchived: true, includeDeleted: true);
     if (items.isNotEmpty) return false;
-    final txs = await repo.transactions(limit: 1);
+    final txs = await repo.transactions(includeDeleted: true);
     if (txs.isNotEmpty) return false;
     return true;
   }
@@ -202,7 +202,7 @@ class OnboardingDemoService {
 
     // 1. حذف الفواتير التجريبية فقط إذا كانت ما زالت تحمل الوسم التجريبي.
     if (txIds.isNotEmpty) {
-      final existingTxs = await repo.transactions(limit: 500);
+      final existingTxs = await repo.transactions();
       final byId = {for (final t in existingTxs) if (t.id != null) t.id!: t};
       for (final id in txIds) {
         final tx = byId[id];
@@ -258,7 +258,7 @@ class OnboardingDemoService {
         final acc = byId[id];
         if (acc == null) continue;
         if (!acc.notes.contains(kDemoTag)) continue;
-        final remainingTxs = await repo.transactions(accountId: id, limit: 1);
+        final remainingTxs = await repo.transactions(accountId: id);
         if (remainingTxs.isNotEmpty) continue;
         try {
           await repo.deleteAccount(id);
