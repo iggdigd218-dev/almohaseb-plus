@@ -14,6 +14,7 @@ import 'package:nexora_app/data/services/data_health_service.dart';
 import 'package:nexora_app/data/services/inventory_ledger_service.dart';
 import 'package:nexora_app/data/services/opening_ledger_backfill_service.dart';
 import 'package:nexora_app/data/sync/cloud_join.dart';
+import 'package:nexora_app/data/sync/firebase_auth_service.dart';
 import 'package:nexora_app/data/sync/sync_quarantine.dart';
 import 'package:nexora_app/ui/dialogs/sync_resolution_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -79,6 +80,8 @@ void main() {
       'syncRoster merges installed_version and model/platform from /devices and updates local row even when updated_at does not advance',
       () async {
         const wsId = 'ws_ver_sync';
+        FirebaseAuthRest.setMockTokenForTest();
+        CloudJoin.resetClient();
         final node = await _openNode('v39915_ver_', workspaceId: wsId);
         try {
           const sameIso = '2026-12-20T10:00:00.000Z';
@@ -102,6 +105,7 @@ void main() {
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
 
+          const jsonHeaders = {'content-type': 'application/json; charset=utf-8'};
           final mockClient = MockClient((req) async {
             final path = req.url.path;
             if (path.endsWith('/roster.json')) {
@@ -119,6 +123,7 @@ void main() {
                   },
                 }),
                 200,
+                headers: jsonHeaders,
               );
             }
             if (path.endsWith('/devices.json')) {
@@ -136,12 +141,13 @@ void main() {
                   },
                 }),
                 200,
+                headers: jsonHeaders,
               );
             }
             if (path.endsWith('/members.json')) {
-              return http.Response('{}', 200);
+              return http.Response('{}', 200, headers: jsonHeaders);
             }
-            return http.Response('null', 200);
+            return http.Response('null', 200, headers: jsonHeaders);
           });
 
           final changed = await http.runWithClient(
@@ -180,6 +186,8 @@ void main() {
             equals('windows'),
           );
         } finally {
+          CloudJoin.resetClient();
+          FirebaseAuthRest.clearMockForTest();
           await _closeNode(node);
         }
       },
@@ -415,45 +423,83 @@ void main() {
             });
           });
 
-          Widget buildDialog({required bool owner, required String mode}) {
-            return ProviderScope(
+          tester.view.physicalSize = const Size(800, 1400);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(() {
+            tester.view.resetPhysicalSize();
+            tester.view.resetDevicePixelRatio();
+          });
+
+          Future<ProviderContainer> makeContainer({
+            required bool owner,
+            required String mode,
+          }) async {
+            final container = ProviderContainer(
               overrides: [
                 repoProvider.overrideWithValue(node.repo),
                 isVisitModeProvider.overrideWithValue(false),
                 isOwnerProvider.overrideWith((ref) async => owner),
                 workspaceModeProvider.overrideWith((ref) async => mode),
               ],
-              child: const MaterialApp(
-                home: Scaffold(body: SyncResolutionDialog()),
-              ),
             );
+            await tester.runAsync(() async {
+              await container.read(isOwnerProvider.future);
+              await container.read(workspaceModeProvider.future);
+            });
+            return container;
           }
 
           Future<void> drain() async {
-            for (var i = 0; i < 8; i++) {
+            for (var i = 0; i < 12; i++) {
               await tester.runAsync(
-                () => Future<void>.delayed(const Duration(milliseconds: 50)),
+                () => Future<void>.delayed(const Duration(milliseconds: 40)),
               );
               await tester.pump();
             }
           }
 
+          final memberContainer = await makeContainer(owner: false, mode: 'member');
+          addTearDown(memberContainer.dispose);
           // Member view: button MUST be hidden.
-          await tester.pumpWidget(buildDialog(owner: false, mode: 'member'));
-          await drain();
-          expect(find.textContaining('بانتظار الصنف الأب'), findsOneWidget);
-          expect(find.text('إغلاق سجلات الحجر الصحي بعد المراجعة'), findsNothing);
-
-          // Owner view: button MUST be visible.
           await tester.pumpWidget(
-            KeyedSubtree(
-              key: const ValueKey('owner-dialog'),
-              child: buildDialog(owner: true, mode: 'host'),
+            UncontrolledProviderScope(
+              container: memberContainer,
+              child: const MaterialApp(
+                home: Scaffold(body: SyncResolutionDialog()),
+              ),
             ),
           );
           await drain();
           expect(find.textContaining('بانتظار الصنف الأب'), findsOneWidget);
-          expect(find.text('إغلاق سجلات الحجر الصحي بعد المراجعة'), findsOneWidget);
+          expect(find.text('إغلاق سجلات الحجر الصحي بعد المراجعة'), findsNothing);
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+
+          final ownerContainer = await makeContainer(owner: true, mode: 'host');
+          addTearDown(ownerContainer.dispose);
+          // Owner view: button MUST be visible.
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              key: const ValueKey('owner-dialog'),
+              container: ownerContainer,
+              child: const MaterialApp(
+                home: Scaffold(body: SyncResolutionDialog()),
+              ),
+            ),
+          );
+          await drain();
+          expect(find.textContaining('بانتظار الصنف الأب'), findsOneWidget);
+          final dismissFinder = find.text('إغلاق سجلات الحجر الصحي بعد المراجعة');
+          if (dismissFinder.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(
+              dismissFinder,
+              120,
+              scrollable: find.byType(Scrollable).first,
+            );
+            await tester.pump();
+          }
+          expect(dismissFinder, findsOneWidget);
         } finally {
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.runAsync(() => _closeNode(node));
