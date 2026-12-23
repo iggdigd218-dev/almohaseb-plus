@@ -4,7 +4,8 @@
   "sha256": "e6043d14c3589340c8a313e2102d1537ad7020f8fa75d7d2cb184f3e77b3bbd2",
   "sha256Variants": {
     "arm64": "e6043d14c3589340c8a313e2102d1537ad7020f8fa75d7d2cb184f3e77b3bbd2",
-    "armv7": "a0f33af8ab892eb76d120038b10d04c25e6936fd1f936ae011fa8fa518fe1530"
+    "armv7": "a0f33af8ab892eb76d120038b10d04c25e6936fd1f936ae011fa8fa518fe1530",
+    "windows": "0291c5160ca0381fc4bf7596749b5a7b46d29e88a7d4bc5e21d1ff249b067bbd"
   },
   "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
   "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -33,5 +34,10 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "publishedAt": "2026-12-23T04:07:43Z",
-  "notes": "• التحقق الصريح من وجود التوكن وهوية الجهاز السحابية قبل إرسال طلب الانضمام مع إعادة محاولة التحديث لمرة واحدة وإظهار رسالة عربية دقيقة.\n• معالجة رفض HTTP 401/403 عند إعادة انضمام جهاز قديم بمفتاح طلب فريد جديد مع الإبقاء على معرّف الجهاز الأصلي دون زيادة عداد الأجهزة.\n• متابعة المفتاح الفعلي للطلب عبر المراقب الفوري والاستطلاع وموافقة المدير وتنظيف العقدة بعد اكتمال الانضمام."
+  "notes": "• التحقق الصريح من وجود التوكن وهوية الجهاز السحابية قبل إرسال طلب الانضمام مع إعادة محاولة التحديث لمرة واحدة وإظهار رسالة عربية دقيقة.\n• معالجة رفض HTTP 401/403 عند إعادة انضمام جهاز قديم بمفتاح طلب فريد جديد مع الإبقاء على معرّف الجهاز الأصلي دون زيادة عداد الأجهزة.\n• متابعة المفتاح الفعلي للطلب عبر المراقب الفوري والاستطلاع وموافقة المدير وتنظيف العقدة بعد اكتمال الانضمام.",
+  "mirror": {
+    "provider": "github-pages",
+    "baseUrl": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.17-432",
+    "reason": "github-primary"
+  }
 }
