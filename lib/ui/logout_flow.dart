@@ -12,6 +12,7 @@
 // كل واجهة تُفتح عبر سياق الملاحة العام بفحص mounted صريح — لا استخدام
 // لسياق ميت بعد أي انتظار (use_build_context_synchronously نظيف).
 import 'dart:async';
+import 'dart:io' show SocketException;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,6 +29,7 @@ import '../data/providers.dart';
 import '../data/repository.dart';
 import '../data/sync/account_workspace.dart';
 import '../data/sync/cloud_join.dart';
+import '../data/sync/error_localization_mapper.dart';
 import '../data/sync/firebase_auth_service.dart';
 import '../data/sync/google_auth_service.dart';
 import '../data/sync/logout_requests.dart';
@@ -880,7 +882,7 @@ Future<void> showLogoutRequestsSheet(WidgetRef ref) async {
   await showModalBottomSheet<void>(
     context: c1,
     isScrollControlled: true,
-    builder: (_) => _LogoutRequestsSheet(
+    builder: (_) => LogoutRequestsSheet(
       repo: repo,
       backendUrl: url,
       workspaceId: repo.requireWorkspaceId,
@@ -888,35 +890,60 @@ Future<void> showLogoutRequestsSheet(WidgetRef ref) async {
   );
 }
 
-class _LogoutRequestsSheet extends StatefulWidget {
+/// يترجم أخطاء جلب طلبات خروج الموظفين إلى رسالة عربية واضحة للمستخدم.
+@visibleForTesting
+String formatLogoutRequestError(Object? error) {
+  if (error is TimeoutException || error is SocketException) {
+    return 'تعذّر الاتصال بالخادم — تحقق من اتصال الإنترنت ثم أعد المحاولة';
+  }
+  final raw = '${error ?? ''}'.trim();
+  final lower = raw.toLowerCase();
+  if (lower.contains('timeoutexception') ||
+      lower.contains('socketexception') ||
+      lower.contains('timed out') ||
+      lower.contains('timeout') ||
+      lower.contains('failed host lookup') ||
+      lower.contains('connection refused') ||
+      lower.contains('network is unreachable') ||
+      lower.contains('clientexception')) {
+    return 'تعذّر الاتصال بالخادم — تحقق من اتصال الإنترنت ثم أعد المحاولة';
+  }
+  return ErrorLocalizationMapper.map(raw).arabicExplanation;
+}
+
+@visibleForTesting
+class LogoutRequestsSheet extends StatefulWidget {
   final Repo repo;
   final String backendUrl;
   final String workspaceId;
-  const _LogoutRequestsSheet({
+  @visibleForTesting
+  final Future<List<LogoutRequestInfo>> Function()? loadOverride;
+
+  const LogoutRequestsSheet({
+    super.key,
     required this.repo,
     required this.backendUrl,
     required this.workspaceId,
+    this.loadOverride,
   });
 
   @override
-  State<_LogoutRequestsSheet> createState() => _LogoutRequestsSheetState();
+  State<LogoutRequestsSheet> createState() => _LogoutRequestsSheetState();
 }
 
-class _LogoutRequestsSheetState extends State<_LogoutRequestsSheet> {
+class _LogoutRequestsSheetState extends State<LogoutRequestsSheet> {
   late Future<List<LogoutRequestInfo>> _load;
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
-    _load = LogoutRequests.listPending(
-      backendUrl: widget.backendUrl,
-      workspaceId: widget.workspaceId,
-      repo: widget.repo,
-    );
+    _load = _reload();
   }
 
   Future<List<LogoutRequestInfo>> _reload() {
+    final override = widget.loadOverride;
+    if (override != null) return override();
     return LogoutRequests.listPending(
       backendUrl: widget.backendUrl,
       workspaceId: widget.workspaceId,
@@ -1085,8 +1112,45 @@ class _LogoutRequestsSheetState extends State<_LogoutRequestsSheet> {
                 if (snap.hasError) {
                   return Padding(
                     padding: const EdgeInsets.all(12),
-                    child: Text('تعذّر جلب الطلبات: ${snap.error}',
-                        style: const TextStyle(fontSize: 12.5)),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(
+                              Icons.wifi_off_rounded,
+                              size: 20,
+                              color: Colors.redAccent,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                formatLogoutRequestError(snap.error),
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.45,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: OutlinedButton.icon(
+                            onPressed: _busy
+                                ? null
+                                : () => setState(() {
+                                      _load = _reload();
+                                    }),
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: const Text('إعادة المحاولة'),
+                          ),
+                        ),
+                      ],
+                    ),
                   );
                 }
                 final list = snap.data ?? const [];

@@ -369,6 +369,7 @@ class Repo {
     _deviceId = await ensureDeviceId(this);
     // تسجيل هذا الجهاز في جدول devices إن لم يكن مسجلاً.
     final now = DateTime.now().toIso8601String();
+    const fullAppVersion = '$kAppVersion+$kAppBuild';
     await db.insert(
         'devices',
         {
@@ -376,7 +377,7 @@ class Repo {
           'workspace_id': _workspaceId,
           'name': await deviceName(this),
           'platform': Platform.operatingSystem,
-          'app_version': kAppVersion,
+          'app_version': fullAppVersion,
           'is_paired': 1,
           'is_owner': 1, // الجهاز المحلي في الوضع المستقل هو المالك.
           // (دفعة 57) السر يُخزَّن معمّى — لا نص صريح على القرص.
@@ -393,9 +394,9 @@ class Repo {
     try {
       await db.update(
         'devices',
-        {'app_version': kAppVersion, 'updated_at': now},
+        {'app_version': fullAppVersion, 'updated_at': now},
         where: "id = ? AND COALESCE(TRIM(app_version), '') <> ?",
-        whereArgs: [_deviceId, kAppVersion],
+        whereArgs: [_deviceId, fullAppVersion],
       );
       await db.update(
         'devices',
@@ -16271,8 +16272,8 @@ class Repo {
   }) async {
     final db = await _db;
     return db.rawQuery('''
-      SELECT q.id AS queue_id, q.operation_id, q.status, q.attempts, q.last_error,
-             q.created_at AS queued_at, q.updated_at AS queue_updated_at,
+      SELECT q.id AS queue_id, q.operation_id, q.status, q.target, q.attempts, q.last_error,
+             q.next_try_at, q.created_at AS queued_at, q.updated_at AS queue_updated_at,
              o.entity_type, o.entity_id, o.op_type, o.payload, o.device_time AS op_created_at
       FROM sync_queue q
       LEFT JOIN operations o ON o.id = q.operation_id
