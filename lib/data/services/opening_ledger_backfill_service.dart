@@ -34,6 +34,8 @@ class OpeningLedgerBackfillCandidate {
   final double quantity;
   final double buyPrice;
   final String currency;
+  final DateTime? openingDate;
+  final bool isMissingHistoricalOpening;
 
   const OpeningLedgerBackfillCandidate({
     required this.itemId,
@@ -43,6 +45,8 @@ class OpeningLedgerBackfillCandidate {
     required this.quantity,
     required this.buyPrice,
     required this.currency,
+    this.openingDate,
+    this.isMissingHistoricalOpening = false,
   });
 }
 
@@ -166,15 +170,60 @@ class OpeningLedgerBackfillService {
     }
 
     final itemsWithMoves = <int>{};
+    final movesByPair = <String, List<Map<String, Object?>>>{};
+    final earliestMoveByItem = <int, DateTime>{};
     final moveRows = await db.query(
       'stock_moves',
-      columns: const ['item_id'],
+      columns: const [
+        'id',
+        'item_id',
+        'warehouse_id',
+        'kind',
+        'quantity',
+        'date',
+        'created_at',
+      ],
       where: "workspace_id = ? AND COALESCE(TRIM(deleted_at), '') = ''",
       whereArgs: [ws],
+      orderBy: 'date ASC, created_at ASC, id ASC',
     );
     for (final m in moveRows) {
-      final id = (m['item_id'] as num?)?.toInt();
-      if (id != null && id > 0) itemsWithMoves.add(id);
+      final itemId = (m['item_id'] as num?)?.toInt();
+      final whId = (m['warehouse_id'] as num?)?.toInt();
+      if (itemId == null || itemId <= 0 || whId == null || whId <= 0) {
+        continue;
+      }
+      itemsWithMoves.add(itemId);
+      movesByPair.putIfAbsent('$itemId:$whId', () => []).add(m);
+      final rawDate = '${m['date'] ?? m['created_at'] ?? ''}'.trim();
+      final parsedDate = DateTime.tryParse(rawDate);
+      if (parsedDate != null) {
+        final prevEarliest = earliestMoveByItem[itemId];
+        if (prevEarliest == null || parsedDate.isBefore(prevEarliest)) {
+          earliestMoveByItem[itemId] = parsedDate;
+        }
+      }
+    }
+
+    final ledgerByPair = <String, double>{};
+    final hasOpeningOrAdjustByPair = <String>{};
+    for (final entry in movesByPair.entries) {
+      var bal = 0.0;
+      for (final m in entry.value) {
+        final kind = '${m['kind'] ?? ''}'.trim();
+        if (kind == StockKind.opening.code || kind == StockKind.adjust.code) {
+          hasOpeningOrAdjustByPair.add(entry.key);
+        }
+        final q = ((m['quantity'] as num?) ?? 0).toDouble();
+        if (kind == StockKind.adjust.code) {
+          bal = q;
+        } else if (kind == StockKind.reversal.code) {
+          bal += q;
+        } else {
+          bal += StockKind.signForCode(kind) * q;
+        }
+      }
+      ledgerByPair[entry.key] = StockLedgerMath.roundQty(bal);
     }
 
     final itemsWithTransfers = <int>{};
@@ -182,16 +231,37 @@ class OpeningLedgerBackfillService {
         await _hasTable(db, 'warehouse_transfer_items')) {
       final trRows = await db.rawQuery(
         '''
-        SELECT DISTINCT ti.item_id
+        SELECT t.from_warehouse_id, t.to_warehouse_id, t.date, t.created_at,
+               ti.item_id, ti.qty, ti.unit_factor
         FROM warehouse_transfers t
         INNER JOIN warehouse_transfer_items ti ON ti.transfer_id = t.id
         WHERE t.workspace_id = ? AND COALESCE(TRIM(t.deleted_at), '') = ''
         ''',
         [ws],
       );
-      for (final r in trRows) {
-        final id = (r['item_id'] as num?)?.toInt();
-        if (id != null && id > 0) itemsWithTransfers.add(id);
+      for (final tr in trRows) {
+        final fromWh = (tr['from_warehouse_id'] as num).toInt();
+        final toWh = (tr['to_warehouse_id'] as num).toInt();
+        final itemId = (tr['item_id'] as num).toInt();
+        itemsWithTransfers.add(itemId);
+        final qty = ((tr['qty'] as num?) ?? 0).toDouble();
+        final factor = ((tr['unit_factor'] as num?) ?? 1).toDouble();
+        final safeFactor = (factor.isFinite && factor > 0) ? factor : 1.0;
+        final baseQty = StockLedgerMath.roundQty(qty * safeFactor);
+        final fromKey = '$itemId:$fromWh';
+        final toKey = '$itemId:$toWh';
+        ledgerByPair[fromKey] =
+            StockLedgerMath.roundQty((ledgerByPair[fromKey] ?? 0.0) - baseQty);
+        ledgerByPair[toKey] =
+            StockLedgerMath.roundQty((ledgerByPair[toKey] ?? 0.0) + baseQty);
+        final rawDate = '${tr['date'] ?? tr['created_at'] ?? ''}'.trim();
+        final parsedDate = DateTime.tryParse(rawDate);
+        if (parsedDate != null) {
+          final prevEarliest = earliestMoveByItem[itemId];
+          if (prevEarliest == null || parsedDate.isBefore(prevEarliest)) {
+            earliestMoveByItem[itemId] = parsedDate;
+          }
+        }
       }
     }
 
@@ -202,15 +272,30 @@ class OpeningLedgerBackfillService {
         ((it['quantity'] as num?) ?? 0).toDouble(),
       );
       if (itemQty <= epsilon) continue;
-      if (itemsWithMoves.contains(itemId) ||
-          itemsWithTransfers.contains(itemId)) {
-        continue;
-      }
       final defQty = wsQtyOnDefault[itemId];
       final sumQty = wsSumByItem[itemId] ?? 0.0;
       if (defQty == null) continue;
       if ((defQty - itemQty).abs() > epsilon) continue;
       if ((sumQty - itemQty).abs() > epsilon) continue;
+
+      final pairKey = '$itemId:$defaultWhId';
+      final hasAnyHistory =
+          itemsWithMoves.contains(itemId) || itemsWithTransfers.contains(itemId);
+      double openingQty;
+      DateTime? openingDate;
+      bool isHistorical = false;
+      if (!hasAnyHistory) {
+        openingQty = itemQty;
+      } else {
+        if (hasOpeningOrAdjustByPair.contains(pairKey)) continue;
+        final ledgerQty = ledgerByPair[pairKey] ?? 0.0;
+        final missingDelta = StockLedgerMath.roundQty(defQty - ledgerQty);
+        if (missingDelta <= epsilon) continue;
+        openingQty = missingDelta;
+        final earliest = earliestMoveByItem[itemId];
+        openingDate = earliest?.subtract(const Duration(seconds: 1));
+        isHistorical = true;
+      }
 
       final buyPrice = StockLedgerMath.roundQty(
         ((it['buy_price'] as num?) ?? 0).toDouble(),
@@ -222,9 +307,11 @@ class OpeningLedgerBackfillService {
           itemName: '${it['name'] ?? '#$itemId'}',
           warehouseId: defaultWhId,
           warehouseName: defaultWhName.isEmpty ? 'المخزن الرئيسي' : defaultWhName,
-          quantity: itemQty,
+          quantity: openingQty,
           buyPrice: buyPrice.isFinite && buyPrice >= 0 ? buyPrice : 0.0,
           currency: rawCur.isEmpty ? 'YER' : rawCur,
+          openingDate: openingDate,
+          isMissingHistoricalOpening: isHistorical,
         ),
       );
     }
@@ -335,6 +422,7 @@ class OpeningLedgerBackfillService {
 
       for (final c in freshPreview.candidates) {
         final moveId = newGlobalId();
+        final moveDate = c.openingDate ?? now;
         final moveMap = StockMove(
           id: moveId,
           itemId: c.itemId,
@@ -346,9 +434,11 @@ class OpeningLedgerBackfillService {
           qtyAfter: c.quantity,
           warehouseId: c.warehouseId,
           moveUid: 'opening_backfill_${ws}_${c.itemId}',
-          notes: 'تأسيس قيد رصيد افتتاحي من الرصيد الحالي (بدون تغيير الأرصدة)',
-          date: now,
-          createdAt: now,
+          notes: c.isMissingHistoricalOpening
+              ? 'استكمال قيد رصيد افتتاحي مفقود (بدون تغيير الأرصدة)'
+              : 'تأسيس قيد رصيد افتتاحي من الرصيد الحالي (بدون تغيير الأرصدة)',
+          date: moveDate,
+          createdAt: moveDate,
         ).toMap()
           ..['workspace_id'] = ws;
         await txn.insert('stock_moves', moveMap);

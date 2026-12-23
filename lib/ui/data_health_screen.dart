@@ -318,7 +318,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                               ),
                             ),
                             Text(
-                              _fmtQty(c.quantity),
+                              c.isMissingHistoricalOpening
+                                  ? 'افتتاحي: ${_fmtQty(c.quantity)}'
+                                  : _fmtQty(c.quantity),
                               style: const TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w800,
@@ -733,6 +735,14 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                       color: primary,
                       bg: primarySoft,
                     ),
+                  if (report.inventory.missingHistoricalOpeningCount > 0)
+                    _KpiCard(
+                      title: 'رصيد متطابق ينقصه قيد افتتاحي',
+                      value: '${report.inventory.missingHistoricalOpeningCount}',
+                      icon: Icons.playlist_add_outlined,
+                      color: primary,
+                      bg: primarySoft,
+                    ),
                   _KpiCard(
                     title: 'المخازن النشطة',
                     value: '${report.inventory.activeWarehousesCount}',
@@ -831,7 +841,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
         AppColors.of(context, AppColors.primarySoft, AppColors.dPrimarySoft);
     final text2 = AppColors.of(context, AppColors.text2, AppColors.dText2);
     final mismatched = inv.mismatchedPairs;
-    final baselinePairs = inv.baselineWithoutLedgerPairs;
+    final baselinePairs = inv.pendingOpeningBackfillPairs;
 
     return Card(
       child: Padding(
@@ -860,7 +870,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
               'الأصناف المفحوصة: ${inv.itemsChecked} · الأزواج: ${inv.warehousePairsChecked} · '
               'المطابق: ${inv.matchedPairsCount} · '
               'تأسيسي بلا دفتر: ${inv.baselineWithoutLedgerCount} · '
-              'المختلف: ${inv.mismatchedPairsCount}',
+              'ينقصه افتتاحي: ${inv.missingHistoricalOpeningCount} · '
+              'المختلف: ${inv.mismatchedPairsCount}'
+              '${inv.missingWarehouseMovesCount > 0 ? ' · حركات بلا مخزن: ${inv.missingWarehouseMovesCount}' : ''}',
               style: TextStyle(fontSize: 11.5, color: text2, height: 1.45),
             ),
             if (inv.itemTotalMismatchesCount > 0 ||
@@ -931,7 +943,10 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'رصيد تأسيسي بلا دفتر حركات (${baselinePairs.length})',
+                            inv.missingHistoricalOpeningCount > 0 &&
+                                    inv.baselineWithoutLedgerCount == 0
+                                ? 'رصيد متطابق ينقصه قيد افتتاحي (${baselinePairs.length})'
+                                : 'رصيد تأسيسي بلا دفتر حركات / ينقصه افتتاحي (${baselinePairs.length})',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w800,
@@ -1038,7 +1053,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
     final border = AppColors.of(context, AppColors.border, AppColors.dBorder);
     final text2 = AppColors.of(context, AppColors.text2, AppColors.dText2);
     final ok = p.isMatched;
-    final baseline = p.isBaselineWithoutLedger;
+    final baseline = p.needsOpeningBackfill;
 
     final Color iconColor = ok ? green : (baseline ? primary : danger);
     final IconData iconData = ok
@@ -1075,7 +1090,8 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
           const SizedBox(height: 4),
           Text(
             'الدفتر: ${_fmtQty(p.ledgerQty)} | المخزن: ${_fmtQty(p.warehouseStockQty)} '
-            '| إجمالي الصنف: ${_fmtQty(p.itemTotalQty)} (مجموع المخازن: ${_fmtQty(p.warehouseSumQty)})',
+            '| إجمالي الصنف: ${_fmtQty(p.itemTotalQty)} (مجموع المخازن: ${_fmtQty(p.warehouseSumQty)})'
+            '${p.needsOpeningBackfill && p.missingOpeningDelta > 0 ? ' | قيد افتتاحي مفقود: ${_fmtQty(p.missingOpeningDelta)}' : ''}',
             style: TextStyle(
               fontSize: 11.5,
               color: (ok || baseline) ? text2 : danger,

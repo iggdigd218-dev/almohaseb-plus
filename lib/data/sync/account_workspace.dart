@@ -17,6 +17,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../../core/app_version.dart';
 import '../../core/database.dart';
 import '../../core/db_init.dart';
 import '../../core/device_names.dart';
@@ -3667,6 +3668,9 @@ class AccountWorkspace {
             if (isOwner) 'user_role': 'admin',
             'is_paired': 1,
             'app_product': 'almohaseb_plus',
+            'app_version': '$kAppVersion+$kAppBuild',
+            'installed_version': '$kAppVersion+$kAppBuild',
+            'platform': Platform.operatingSystem,
             'updated_at': nowUtc,
             'last_seen': {'.sv': 'timestamp'},
             'last_seen_at': {'.sv': 'timestamp'},
@@ -3689,6 +3693,9 @@ class AccountWorkspace {
             if (fpHash.isNotEmpty) 'hw_fingerprint': fpHash,
             if (isOwner) 'is_owner': 1,
             'app_product': 'almohaseb_plus',
+            'app_version': '$kAppVersion+$kAppBuild',
+            'installed_version': '$kAppVersion+$kAppBuild',
+            'platform': Platform.operatingSystem,
             'updated_at': nowUtc,
             'last_seen': {'.sv': 'timestamp'},
             'lastSeenAt': {'.sv': 'timestamp'},

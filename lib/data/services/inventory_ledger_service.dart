@@ -37,6 +37,8 @@ class InventoryPairHealthCheck {
   final bool pairMatched;
   final bool itemTotalMatched;
   final bool isBaselineWithoutLedger;
+  final bool isMissingHistoricalOpening;
+  final double missingOpeningDelta;
 
   const InventoryPairHealthCheck({
     required this.itemId,
@@ -50,11 +52,16 @@ class InventoryPairHealthCheck {
     required this.pairMatched,
     required this.itemTotalMatched,
     this.isBaselineWithoutLedger = false,
+    this.isMissingHistoricalOpening = false,
+    this.missingOpeningDelta = 0.0,
   });
 
   bool get isMatched => pairMatched && itemTotalMatched;
 
-  bool get isRealMismatch => !isMatched && !isBaselineWithoutLedger;
+  bool get needsOpeningBackfill =>
+      isBaselineWithoutLedger || isMissingHistoricalOpening;
+
+  bool get isRealMismatch => !isMatched && !needsOpeningBackfill;
 }
 
 /// ملخص مخزن نشط لأغراض لوحة صحة البيانات (قراءة فقط).
@@ -80,6 +87,8 @@ class InventoryDetailedHealthReport {
   final int matchedPairsCount;
   final int mismatchedPairsCount;
   final int baselineWithoutLedgerCount;
+  final int missingHistoricalOpeningCount;
+  final int missingWarehouseMovesCount;
   final int itemTotalMismatchesCount;
   final int valuationAnomaliesCount;
   final List<InventoryPairHealthCheck> pairs;
@@ -94,6 +103,8 @@ class InventoryDetailedHealthReport {
     required this.matchedPairsCount,
     required this.mismatchedPairsCount,
     this.baselineWithoutLedgerCount = 0,
+    this.missingHistoricalOpeningCount = 0,
+    this.missingWarehouseMovesCount = 0,
     required this.itemTotalMismatchesCount,
     required this.valuationAnomaliesCount,
     required this.pairs,
@@ -103,6 +114,8 @@ class InventoryDetailedHealthReport {
   });
 
   int get activeWarehousesCount => activeWarehouses.length;
+  int get pendingOpeningBackfillCount =>
+      baselineWithoutLedgerCount + missingHistoricalOpeningCount;
   bool get hasDuplicateMainWarehouse => defaultWarehousesCount > 1;
   bool get isValid => mismatches.isEmpty;
 
@@ -111,6 +124,12 @@ class InventoryDetailedHealthReport {
 
   List<InventoryPairHealthCheck> get baselineWithoutLedgerPairs =>
       pairs.where((p) => p.isBaselineWithoutLedger).toList(growable: false);
+
+  List<InventoryPairHealthCheck> get missingHistoricalOpeningPairs =>
+      pairs.where((p) => p.isMissingHistoricalOpening).toList(growable: false);
+
+  List<InventoryPairHealthCheck> get pendingOpeningBackfillPairs =>
+      pairs.where((p) => p.needsOpeningBackfill).toList(growable: false);
 
   InventoryLedgerInvariantReport toInvariantReport() =>
       InventoryLedgerInvariantReport(
@@ -343,21 +362,28 @@ class InventoryLedgerService {
     );
     final movesByPair = <String, List<Map<String, Object?>>>{};
     final itemsWithAnyMoves = <int>{};
+    var missingWarehouseMovesCount = 0;
     for (final m in moveRows) {
       final itemId = (m['item_id'] as num?)?.toInt();
-      if (itemId != null && itemId > 0) {
-        itemsWithAnyMoves.add(itemId);
-      }
       final whId = (m['warehouse_id'] as num?)?.toInt();
-      if (itemId == null || whId == null || whId <= 0) continue;
+      if (itemId == null || itemId <= 0) continue;
+      if (whId == null || whId <= 0) {
+        missingWarehouseMovesCount++;
+        continue;
+      }
+      itemsWithAnyMoves.add(itemId);
       movesByPair.putIfAbsent('$itemId:$whId', () => []).add(m);
     }
 
     final ledgerByPair = <String, double>{};
+    final hasOpeningOrAdjustByPair = <String>{};
     for (final entry in movesByPair.entries) {
       var bal = 0.0;
       for (final m in entry.value) {
         final kind = '${m['kind'] ?? ''}'.trim();
+        if (kind == StockKind.opening.code || kind == StockKind.adjust.code) {
+          hasOpeningOrAdjustByPair.add(entry.key);
+        }
         final q = ((m['quantity'] as num?) ?? 0).toDouble();
         if (kind == StockKind.adjust.code) {
           bal = q;
@@ -422,6 +448,7 @@ class InventoryLedgerService {
     var matchedPairs = 0;
     var mismatchedPairs = 0;
     var baselineWithoutLedgerCount = 0;
+    var missingHistoricalOpeningCount = 0;
 
     for (final pair in sortedPairs) {
       final parts = pair.split(':');
@@ -432,6 +459,10 @@ class InventoryLedgerService {
       final stockQty = wsQtyByPair[pair] ?? 0.0;
       final pairMatched = (ledgerQty - stockQty).abs() <= epsilon;
       final itemTotalOk = itemTotalMatchedById[itemId] ?? true;
+      final hasAnyItemHistory =
+          itemsWithAnyMoves.contains(itemId) || itemsWithAnyTransfers.contains(itemId);
+      final hasOpeningOrAdjust = hasOpeningOrAdjustByPair.contains(pair);
+      final missingOpeningDelta = StockLedgerMath.roundQty(stockQty - ledgerQty);
 
       // رصيد تأسيسي بلا دفتر حركات: صفر صفوف في stock_moves وصفر تحويلات للصنف،
       // مع تطابق رصيد warehouse_stocks مع items.quantity (رصيد سابق لتطبيق دفتر الحركات).
@@ -439,10 +470,19 @@ class InventoryLedgerService {
           itemTotalOk &&
           stockQty > epsilon &&
           (stockQty - itemQty).abs() <= epsilon &&
-          !itemsWithAnyMoves.contains(itemId) &&
-          !itemsWithAnyTransfers.contains(itemId);
+          !hasAnyItemHistory;
 
-      if (!pairMatched && !isBaselineNoLedger) {
+      // رصيد متطابق ينقصه قيد افتتاحي: يملك حركات بيع/شراء/تحويل تاريخية لكن بلا
+      // قيد opening أو adjust، والفرق `warehouse_stocks - ledger > 0` يمثل القيد الافتتاحي المفقود.
+      final isMissingHistoricalOpening = !pairMatched &&
+          !isBaselineNoLedger &&
+          itemTotalOk &&
+          stockQty > epsilon &&
+          (stockQty - itemQty).abs() <= epsilon &&
+          !hasOpeningOrAdjust &&
+          missingOpeningDelta > epsilon;
+
+      if (!pairMatched && !isBaselineNoLedger && !isMissingHistoricalOpening) {
         mismatches.add(
           'pair=$pair ledger=$ledgerQty warehouse_stocks=$stockQty',
         );
@@ -459,10 +499,15 @@ class InventoryLedgerService {
         pairMatched: pairMatched,
         itemTotalMatched: itemTotalOk,
         isBaselineWithoutLedger: isBaselineNoLedger,
+        isMissingHistoricalOpening: isMissingHistoricalOpening,
+        missingOpeningDelta:
+            (isBaselineNoLedger || isMissingHistoricalOpening) ? missingOpeningDelta : 0.0,
       );
       pairChecks.add(check);
       if (check.isBaselineWithoutLedger) {
         baselineWithoutLedgerCount++;
+      } else if (check.isMissingHistoricalOpening) {
+        missingHistoricalOpeningCount++;
       } else if (check.isMatched) {
         matchedPairs++;
       } else {
@@ -496,6 +541,8 @@ class InventoryLedgerService {
       matchedPairsCount: matchedPairs,
       mismatchedPairsCount: mismatchedPairs,
       baselineWithoutLedgerCount: baselineWithoutLedgerCount,
+      missingHistoricalOpeningCount: missingHistoricalOpeningCount,
+      missingWarehouseMovesCount: missingWarehouseMovesCount,
       itemTotalMismatchesCount: itemTotalMismatchesCount,
       valuationAnomaliesCount: valuationAnomaliesCount,
       pairs: pairChecks,

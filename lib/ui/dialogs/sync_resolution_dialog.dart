@@ -270,6 +270,16 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
 
   /// إغلاق سجلات الحجر الصحي لهذه المنشأة بعد مراجعتها دون حذف القيود المعتمدة.
   Future<void> _handleDismissQuarantine() async {
+    final repoGuard = ref.read(repoProvider);
+    final canDismiss =
+        repoGuard.isVisitMode ? false : await repoGuard.isWorkspaceOwner();
+    if (!canDismiss) {
+      if (mounted) {
+        showSnack(context, 'إغلاق سجلات الحجر الصحي متاح للمالك/المدير فقط.');
+      }
+      return;
+    }
+    if (!mounted) return;
     final ok = await confirmDialog(
       context,
       title: 'تصفير وإغلاق سجلات الحجر الصحي',
@@ -307,6 +317,11 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
     final isDark = theme.brightness == Brightness.dark;
     final diag = SyncDiagnostics.instance.snapshot;
     final isVisit = ref.watch(isVisitModeProvider);
+    final wsModeAsync = ref.watch(workspaceModeProvider);
+    final wsOwnerAsync = ref.watch(isOwnerProvider);
+    final wsMode = wsModeAsync.valueOrNull ?? 'member';
+    final isOwnerOrStandalone =
+        wsMode == 'standalone' || (wsOwnerAsync.valueOrNull ?? false);
 
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -588,7 +603,9 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                               ),
                             ),
                           ],
-                          if (!isVisit && _quarantinedOps.isNotEmpty) ...[
+                          if (!isVisit &&
+                              isOwnerOrStandalone &&
+                              _quarantinedOps.isNotEmpty) ...[
                             const SizedBox(height: 4),
                             Align(
                               alignment: AlignmentDirectional.centerStart,
