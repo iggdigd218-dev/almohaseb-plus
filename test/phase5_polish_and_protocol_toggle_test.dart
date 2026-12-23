@@ -715,7 +715,7 @@ void main() {
           expect(find.textContaining('بانتظار مزامنة الصنف الأب'), findsOneWidget);
           expect(reviewBtn, findsOneWidget);
 
-          final enableBtn = find.text('تفعيل بروتوكول v2_immutable لهذه المنشأة');
+          final enableBtn = find.text('تفعيل الوضع الموحّد السريع لهذه المنشأة');
           if (enableBtn.evaluate().isEmpty) {
             await tester.scrollUntilVisible(enableBtn, 150, scrollable: scrollable);
           }
@@ -752,13 +752,13 @@ void main() {
           // حوار التحذير الإلزامي بالنص المحدد.
           expect(
             find.textContaining(
-              'تأكد من عدم وجود أي جهاز يعمل بتطبيق almohaseb-v2 داخل هذه المنشأة قبل التفعيل. '
-              'يمكنك التراجع إلى legacy_compatible في أي وقت.',
+              'تأكد من تحديث جميع أجهزة المنشأة وعدم وجود جهاز على الإصدار الأقدم قبل التفعيل. '
+              'يمكنك التراجع إلى الوضع المتوافق القديم في أي وقت.',
             ),
             findsOneWidget,
           );
-          final rollbackBtn = find.text('التراجع الفوري إلى legacy_compatible');
-          await tester.tap(find.text('اعتماد وتفعيل v2_immutable'));
+          final rollbackBtn = find.text('التراجع الفوري إلى الوضع المتوافق القديم');
+          await tester.tap(find.text('اعتماد وتفعيل الوضع الموحّد السريع'));
           await drainAsync(untilFound: rollbackBtn);
           expect(
             await tester.runAsync(

@@ -155,14 +155,24 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
         return 'فاتورة / حركة مالية';
       case 'item':
         return 'صنف';
+      case 'items':
+        return 'إجمالي الصنف';
       case 'stock_move':
+      case 'stock_moves':
       case 'stockMove':
-        return 'حركة مخزون';
+        return 'دفتر الحركات';
+      case 'warehouse_stocks':
+      case 'warehouseStock':
+        return 'رصيد المخزن';
       case 'warehouse':
+      case 'warehouses':
         return 'مخزن';
       case 'warehouse_transfer':
+      case 'warehouse_transfers':
       case 'warehouseTransfer':
         return 'تحويل مخزني';
+      case 'devices':
+        return 'الأجهزة';
       case 'voucher':
         return 'سند مالي';
       case 'user':
@@ -191,6 +201,28 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
         return op.trim().isEmpty ? 'تحديث' : op.trim();
     }
   }
+
+  static String _platformLabel(String raw) {
+    switch (raw.trim().toLowerCase()) {
+      case 'android':
+        return 'أندرويد';
+      case 'windows':
+        return 'ويندوز';
+      case 'ios':
+        return 'آيفون';
+      case 'macos':
+        return 'ماك';
+      case 'linux':
+        return 'لينكس';
+      default:
+        return raw.trim();
+    }
+  }
+
+  static String _protocolLabel(String mode) =>
+      mode == kLedgerProtocolModeV2Immutable
+          ? 'الوضع الموحّد السريع'
+          : 'الوضع المتوافق القديم';
 
   static String _quarantineReasonLabel(String reason) {
     switch (reason) {
@@ -276,10 +308,8 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
-                    'هذه الأداة تُنفَّذ لمرة واحدة للمالك فقط: ستُنشئ قيد '
-                    'StockKind.opening لكل صنف أدناه بنفس الكمية الحالية، دون أي تعديل '
-                    'على items.quantity أو warehouse_stocks.quantity، وبعد أخذ لقطة أمان '
-                    'مسبقة (Safety_Snapshot_Before_Restore).',
+                    'ستُنشئ هذه الأداة قيد رصيد افتتاحي لكل صنف أدناه دون تعديل '
+                    'رصيد المخزن أو إجمالي الصنف، وبعد حفظ لقطة أمان مسبقة تلقائياً.',
                     style: TextStyle(fontSize: 12.5, height: 1.5),
                   ),
                   if (!preview.allPeersUnderstandOpeningFlag) ...[
@@ -397,10 +427,10 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: const Text('تفعيل بروتوكول v2_immutable'),
+          title: const Text('تفعيل الوضع الموحّد السريع'),
           content: const Text(
-            'تأكد من عدم وجود أي جهاز يعمل بتطبيق almohaseb-v2 داخل هذه المنشأة قبل التفعيل. '
-            'يمكنك التراجع إلى legacy_compatible في أي وقت.',
+            'تأكد من تحديث جميع أجهزة المنشأة وعدم وجود جهاز على الإصدار الأقدم قبل التفعيل. '
+            'يمكنك التراجع إلى الوضع المتوافق القديم في أي وقت.',
             style: TextStyle(fontSize: 13.5, height: 1.55),
           ),
           actions: [
@@ -411,7 +441,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
             FilledButton.icon(
               onPressed: () => Navigator.of(ctx).pop(true),
               icon: const Icon(Icons.verified_user_outlined, size: 18),
-              label: const Text('اعتماد وتفعيل v2_immutable'),
+              label: const Text('اعتماد وتفعيل الوضع الموحّد السريع'),
             ),
           ],
         ),
@@ -449,8 +479,8 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
       await _load();
       if (!context.mounted) return;
       final label = targetMode == kLedgerProtocolModeV2Immutable
-          ? 'تم تفعيل v2_immutable لهذه المنشأة (${res.workspaceId})'
-          : 'تم التراجع الفوري إلى legacy_compatible (${res.workspaceId})';
+          ? 'تم تفعيل الوضع الموحّد السريع لهذه المنشأة'
+          : 'تم التراجع الفوري إلى الوضع المتوافق القديم';
       final cloudSuffix = res.cloudSynced
           ? ' ومزامنته مع السحابة.'
           : (res.cloudError != null
@@ -687,7 +717,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                       Expanded(
                         child: Text(
                           'تنبيه فوري: تم رصد ${report.inventory.defaultWarehousesCount} مخازن '
-                          'رئيسية نشطة (is_default = 1). يجب وجود مخزن رئيسي واحد فقط '
+                          'رئيسية نشطة. يجب وجود مخزن رئيسي واحد فقط '
                           'لتجنب تشتت الأرصدة بين الأجهزة.',
                           style: TextStyle(
                             color: danger,
@@ -866,21 +896,20 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              'المعادلة: مجموع دفتر stock_moves (مع التحويلات) = warehouse_stocks.quantity = items.quantity · '
-              'الأصناف المفحوصة: ${inv.itemsChecked} · الأزواج: ${inv.warehousePairsChecked} · '
-              'المطابق: ${inv.matchedPairsCount} · '
+              'المطابقة: دفتر الحركات = رصيد المخزن = إجمالي الصنف\n'
+              'الأصناف: ${inv.itemsChecked} · المطابق: ${inv.matchedPairsCount} · '
               'تأسيسي بلا دفتر: ${inv.baselineWithoutLedgerCount} · '
               'ينقصه افتتاحي: ${inv.missingHistoricalOpeningCount} · '
               'المختلف: ${inv.mismatchedPairsCount}'
               '${inv.missingWarehouseMovesCount > 0 ? ' · حركات بلا مخزن: ${inv.missingWarehouseMovesCount}' : ''}',
-              style: TextStyle(fontSize: 11.5, color: text2, height: 1.45),
+              style: TextStyle(fontSize: 11.5, color: text2, height: 1.5),
             ),
             if (inv.itemTotalMismatchesCount > 0 ||
                 inv.valuationAnomaliesCount > 0) ...[
               const SizedBox(height: 8),
               Text(
-                'فروقات إجمالي الأصناف (items.quantity): ${inv.itemTotalMismatchesCount} · '
-                'شذوذ تقييم WAC: ${inv.valuationAnomaliesCount}',
+                'فروقات إجمالي الصنف: ${inv.itemTotalMismatchesCount} · '
+                'خلل متوسط التكلفة: ${inv.valuationAnomaliesCount}',
                 style: TextStyle(
                   fontSize: 12,
                   color: danger,
@@ -958,9 +987,8 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'أصناف تملك رصيداً متطابقاً في items وwarehouse_stocks ولكن بدون أي '
-                      'صفوف في stock_moves أو التحويلات (مدخلة قبل تفعيل دفتر الحركات). '
-                      'لا يُعد هذا خللاً في الرصيد ولا يؤثر على البيع أو الحسابات.',
+                      'أصناف متطابقة بين رصيد المخزن وإجمالي الصنف دون قيود افتتاحية في دفتر الحركات. '
+                      'هذا لا يؤثر على البيع أو الحسابات.',
                       style: TextStyle(fontSize: 11.5, color: text2, height: 1.45),
                     ),
                     const SizedBox(height: 8),
@@ -1316,7 +1344,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
             ),
             const SizedBox(height: 10),
             Text(
-              'المعلّقة (pending): ${sync.pendingCount} · قيد الإرسال (syncing): ${sync.syncingCount} · '
+              'المعلّقة: ${sync.pendingCount} · قيد الإرسال: ${sync.syncingCount} · '
               'الحجر الصحي: ${sync.quarantineCount} · مراجعة يدوية: ${sync.quarantineFailedManualCount}',
               style: TextStyle(fontSize: 12, color: text2, height: 1.45),
             ),
@@ -1401,8 +1429,8 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                                     q.status ==
                                             SyncQuarantineStore
                                                 .kStatusFailedManual
-                                        ? 'مراجعة يدوية (${q.status})'
-                                        : 'معلّقة (${q.status})',
+                                        ? 'مراجعة يدوية'
+                                        : 'معلّقة',
                                     style: TextStyle(
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w700,
@@ -1418,7 +1446,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'السبب: ${_quarantineReasonLabel(q.reason)} (${q.reason})',
+                              'السبب: ${_quarantineReasonLabel(q.reason)}',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
@@ -1428,7 +1456,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                             if (q.missingParentTable.isNotEmpty) ...[
                               const SizedBox(height: 2),
                               Text(
-                                'المرجع الناقص: ${q.missingParentTable} #${q.missingParentId}',
+                                'المرجع الناقص: ${_entityLabel(q.missingParentTable)} #${q.missingParentId}',
                                 style: TextStyle(fontSize: 11, color: text2),
                               ),
                             ],
@@ -1476,8 +1504,8 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
 
             const SizedBox(height: 10),
             Text(
-              'وضع البروتوكول الحالي: ${sync.protocolMode} · '
-              'وضع العملية الواحدة الفعلي: ${sync.isSingleOpActive ? 'مفعّل' : 'متوقف (legacy_compatible)'}',
+              'وضع المزامنة الحالي: ${_protocolLabel(sync.protocolMode)} · '
+              'التشغيل الفعلي: ${sync.isSingleOpActive ? 'الوضع الموحّد السريع مفعّل' : 'الوضع المتوافق القديم'}',
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
@@ -1489,8 +1517,8 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
             const SizedBox(height: 6),
             Text(
               outdated.isEmpty
-                  ? 'جميع الأجهزة النشطة تدعم الإصدار >= $kLedgerProtocolMinSingleOpVersion — المنشأة جاهزة لتفعيل v2_immutable.'
-                  : 'يوجد ${outdated.length} جهاز قديم/غير معروف الإصدار يمنع تفعيل v2_immutable (أقل إصدار مطلوب: $kLedgerProtocolMinSingleOpVersion).',
+                  ? 'جميع الأجهزة النشطة محدّثة وجاهزة لتفعيل الوضع الموحّد السريع.'
+                  : 'يوجد ${outdated.length} جهاز قديم يمنع تفعيل الوضع الموحّد السريع (أقل إصدار مطلوب: $kLedgerProtocolMinSingleOpVersion).',
               style: TextStyle(
                 fontSize: 12,
                 color: outdated.isEmpty ? green : accent,
@@ -1515,9 +1543,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'التحكم ببروتوكول المنشأة الحالية (${sync.workspaceId}) — للمالك فقط',
-                      style: const TextStyle(
+                    const Text(
+                      'التحكم بوضع المزامنة للمنشأة — للمالك فقط',
+                      style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w800,
                       ),
@@ -1538,7 +1566,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                               )
                             : const Icon(Icons.bolt_rounded, size: 18),
                         label: const Text(
-                          'تفعيل بروتوكول v2_immutable لهذه المنشأة',
+                          'تفعيل الوضع الموحّد السريع لهذه المنشأة',
                         ),
                       ),
                       if (!sync.allDevicesReady) ...[
@@ -1562,7 +1590,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                               )
                             : const Icon(Icons.undo_rounded, size: 18),
                         label: const Text(
-                          'التراجع الفوري إلى legacy_compatible',
+                          'التراجع الفوري إلى الوضع المتوافق القديم',
                         ),
                       ),
                     ],
@@ -1579,7 +1607,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
             const SizedBox(height: 6),
             if (sync.activeDevices.isEmpty)
               Text(
-                'لا توجد أجهزة مسجّلة في جدول devices محلياً بعد.',
+                'لا توجد أجهزة نشطة مسجّلة محلياً بعد.',
                 style: TextStyle(fontSize: 12, color: text2),
               )
             else
@@ -1601,10 +1629,38 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  subtitle: Text(
-                    'الإصدار: ${d.appVersion.isEmpty ? 'غير معروف' : d.appVersion}'
-                    '${d.platform.isEmpty ? '' : ' · ${d.platform}'}',
-                    style: TextStyle(fontSize: 11.5, color: text2),
+                  subtitle: Wrap(
+                    spacing: 4,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        'الإصدار:',
+                        style: TextStyle(fontSize: 11.5, color: text2),
+                      ),
+                      d.appVersion.isEmpty
+                          ? Text(
+                              'غير معروف',
+                              style: TextStyle(fontSize: 11.5, color: text2),
+                            )
+                          : Directionality(
+                              textDirection: TextDirection.ltr,
+                              child: Text(
+                                d.appVersion,
+                                style: TextStyle(fontSize: 11.5, color: text2),
+                              ),
+                            ),
+                      if (d.platform.isNotEmpty)
+                        Text(
+                          '· ${_platformLabel(d.platform)}',
+                          style: TextStyle(fontSize: 11.5, color: text2),
+                        ),
+                      if (d.lastSeenAt.trim().isNotEmpty)
+                        Text(
+                          '· آخر ظهور: ${_fmtIsoShort(d.lastSeenAt)}',
+                          style: TextStyle(fontSize: 11.5, color: text2),
+                        ),
+                    ],
                   ),
                   trailing: Text(
                     d.supportsSingleOp ? 'جاهز' : 'يحتاج تحديث',

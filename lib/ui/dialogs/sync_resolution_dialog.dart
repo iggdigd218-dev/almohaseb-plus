@@ -910,6 +910,17 @@ class _OperationCard extends StatelessWidget {
         : (fallbackError?.trim() ?? '');
     final attempts = (op['attempts'] as int?) ?? 0;
     final status = (op['status'] as String?) ?? 'pending';
+    final rawTarget = '${op['target'] ?? ''}'.trim();
+    final targetLabel = switch (rawTarget.toLowerCase()) {
+      'cloud' || '' => 'السحابة',
+      'lan' => 'الشبكة المحلية',
+      _ => rawTarget,
+    };
+    final nextTryIso = '${op['next_try_at'] ?? ''}'.trim();
+    final nextTryDate =
+        nextTryIso.isNotEmpty ? DateTime.tryParse(nextTryIso) : null;
+    final nextTryLabel =
+        nextTryDate != null ? Fmt.dateTime(nextTryDate.toLocal()) : '';
     final dateIso = (op['op_created_at'] ?? op['queued_at']) as String?;
     final date = dateIso != null ? DateTime.tryParse(dateIso) : null;
     final opDetails = _extractOperationDetails(op);
@@ -918,12 +929,18 @@ class _OperationCard extends StatelessWidget {
     if (rawError.isNotEmpty) {
       final mapped = ErrorLocalizationMapper.map(rawError);
       reasonText = mapped.arabicExplanation;
-    } else if (attempts > 0) {
-      reasonText =
-          'تعذّر إرسال العملية بعد $attempts محاولات بسبب انقطاع أو ضعف الاتصال بالخادم السحابي.';
     } else {
-      reasonText =
-          'العملية في طابور الانتظار للمزامنة التلقائية مع السحابة.';
+      final queueMeta = <String>[
+        'الهدف: $targetLabel',
+        'عدد المحاولات: $attempts',
+        if (nextTryLabel.isNotEmpty) 'المحاولة القادمة: $nextTryLabel',
+      ].join(' · ');
+      if (attempts > 0) {
+        reasonText =
+            'تعذّر إرسال العملية بسبب انقطاع أو ضعف الاتصال. ($queueMeta)';
+      } else {
+        reasonText = 'بانتظار الإرسال التلقائي. ($queueMeta)';
+      }
     }
 
     final statusBadgeText = switch (status) {
