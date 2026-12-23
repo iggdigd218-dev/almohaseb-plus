@@ -404,7 +404,7 @@ void main() {
       expect(updatedUser['name'], equals('هاتف الموظف الجديد'));
 
       final userOps = await db.query(
-        'sync_queue',
+        'operations',
         where: "entity_type = 'user'",
       );
       expect(userOps, isEmpty);
