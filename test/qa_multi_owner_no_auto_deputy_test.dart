@@ -234,13 +234,11 @@ void main() {
           ));
           await pumpCycles(tester);
 
-          await tester.tap(find.byIcon(Icons.menu).first);
+          // في PR-C: «إدارة الأجهزة» في قائمة النظام اليسرى (⋮) وليس الدرج الأيمن.
+          await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
           await pumpCycles(tester);
 
-          final groupItem = find.descendant(
-            of: find.byType(Drawer),
-            matching: find.text('إدارة الأجهزة'),
-          );
+          final groupItem = find.text('إدارة الأجهزة');
           expect(groupItem, findsOneWidget);
           await tester.tap(groupItem);
           await pumpCycles(tester, cycles: 5);

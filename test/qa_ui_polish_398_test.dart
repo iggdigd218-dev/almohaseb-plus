@@ -142,10 +142,12 @@ void main() {
       expect(inv, contains('مفعّل في قائمة النواقص'));
     });
 
-    test('UI-16 نافذة الحساب بطاقة منبثقة مدمجة من 3 صفوف وقائمة مشاركة علوية', () {
+    test('UI-16 نافذة الحساب بطاقة منبثقة مدمجة وقائمة إشعار السندات داخل النموذج', () {
       final acc = read('lib/ui/account_form.dart');
       expect(acc, contains('showDialog<bool>'));
-      expect(acc, contains('_buildShareMenuButton'));
+      expect(acc, contains('_buildVoucherShareField'));
+      expect(acc, contains('إشعار السندات تلقائياً'));
+      expect(acc, isNot(contains('_buildShareMenuButton')));
       expect(acc, isNot(contains('showModalBottomSheet')));
     });
 

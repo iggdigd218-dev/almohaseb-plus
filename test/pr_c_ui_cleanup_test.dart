@@ -10,10 +10,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexora_app/core/accounting.dart';
 import 'package:nexora_app/core/app_version.dart';
+import 'package:nexora_app/core/l10n.dart';
 import 'package:nexora_app/core/models.dart';
 import 'package:nexora_app/data/providers.dart';
 import 'package:nexora_app/data/sync/subscription_guard.dart';
@@ -187,6 +189,14 @@ void main() {
       final now = DateTime.now().toIso8601String();
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('ar'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
           home: Directionality(
             textDirection: TextDirection.rtl,
             child: Scaffold(

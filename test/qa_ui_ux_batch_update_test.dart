@@ -830,7 +830,7 @@ void main() {
             ),
             TextDirection.rtl,
           );
-          await tester.pageBack();
+          await tester.tap(find.byType(BackButton));
           await _pumpRealAsync(tester, cycles: 2);
           expect(find.text('بيانات المؤسسة'), findsOneWidget);
           expect(sp.getString('app_locale'), 'ar');

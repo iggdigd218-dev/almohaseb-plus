@@ -169,8 +169,8 @@ void main() {
         expect(inDrawer('نقطة البيع (POS)'), findsNothing);
         expect(inDrawer('الحسابات'), findsNothing);
         expect(inDrawer('إدارة الأجهزة'), findsNothing);
-        // بصلاحية view_reports: التقارير ظاهرة، وسجل النشاط للمدير فقط.
-        expect(inDrawer('التقارير'), findsOneWidget);
+        // في PR-C: أُزيل تكرار «التقارير» من الدرج (موجودة في الشريط السفلي)، وسجل النشاط للمدير فقط.
+        expect(inDrawer('التقارير'), findsNothing);
         expect(inDrawer('سجل النشاط'), findsNothing);
       } finally {
         tester.view.resetPhysicalSize();
@@ -214,15 +214,24 @@ void main() {
               home: const HomeShell(),
             )));
         await _settle(tester);
+        // في PR-C: «إدارة الأجهزة» في قائمة النظام اليسرى (⋮) لا في الدرج الأيمن.
         await tester.tap(find.byIcon(Icons.menu).first);
         await _waitDrawer(tester);
         await _settle(tester);
-        // بلا حساب جوجل: بوابة الأمان تخفي إدارة الأجهزة.
         expect(inDrawer('إدارة الأجهزة'), findsNothing,
-            reason: 'لا إدارة أجهزة قبل ربط حساب جوجل');
-        // أغلق الدرج، اربط حساب جوجل، أعد الفتح.
-        await tester.tap(find.byIcon(Icons.menu).first, warnIfMissed: false);
+            reason: 'أُزيل تكرار إدارة الأجهزة من الدرج الأيمن');
+        await tester.tapAt(const Offset(760, 800));
         await _settle(tester);
+
+        // بلا حساب جوجل: بوابة الأمان تخفي إدارة الأجهزة من قائمة النظام (⋮).
+        await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+        await _settle(tester);
+        expect(find.text('إدارة الأجهزة'), findsNothing,
+            reason: 'لا إدارة أجهزة قبل ربط حساب جوجل');
+        await tester.tapAt(const Offset(760, 800));
+        await _settle(tester);
+
+        // اربط حساب جوجل وأعد فتح قائمة النظام (⋮).
         await tester.runAsync(() async {
           await db.insert('google_auth', {
             'id': 1,
@@ -230,19 +239,15 @@ void main() {
             'email': 'boss@gates.test',
           });
         });
-        // إغلاق الدرج بالنقر على الحاجز (يمين الشاشة) — لا أيقونة إغلاق.
-        await tester.tapAt(const Offset(760, 800));
-        await _settle(tester);
-        await tester.tap(find.byIcon(Icons.menu).first, warnIfMissed: false);
-        await _settle(tester);
-        // محاكاة ما يفعله التطبيق بعد نجاح الدخول: تحديث المزودات.
         final ctx = tester.element(find.byType(HomeShell));
         ProviderScope.containerOf(ctx)
           ..invalidate(googleLinkedProvider)
           ..invalidate(drawerPhotoProvider);
         await _settle(tester);
-        expect(inDrawer('إدارة الأجهزة'), findsOneWidget,
-            reason: 'بعد إنشاء/ربط حساب جوجل تظهر أيقونة إدارة الأجهزة');
+        await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+        await _settle(tester);
+        expect(find.text('إدارة الأجهزة'), findsOneWidget,
+            reason: 'بعد إنشاء/ربط حساب جوجل تظهر إدارة الأجهزة في قائمة النظام');
       } finally {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
