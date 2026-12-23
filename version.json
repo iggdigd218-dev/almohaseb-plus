@@ -1,11 +1,10 @@
 {
-  "version": "3.99.16+431",
+  "version": "3.99.17+432",
   "minSupported": "3.13.0",
-  "sha256": "be18b6931aaa33923392bad5f3a7d00d550d402e09fdf19bfee5f59d54d82428",
+  "sha256": "e6043d14c3589340c8a313e2102d1537ad7020f8fa75d7d2cb184f3e77b3bbd2",
   "sha256Variants": {
-    "arm64": "be18b6931aaa33923392bad5f3a7d00d550d402e09fdf19bfee5f59d54d82428",
-    "armv7": "9aca8755eb45e3be7213a9c6dfbcb21b410d3e539bb9f0830d5a30445a963ad7",
-    "windows": "300364ec9ee40c16ca5de52cd7297a240ff57a14374f6322cf9cc42d45b084c4"
+    "arm64": "e6043d14c3589340c8a313e2102d1537ad7020f8fa75d7d2cb184f3e77b3bbd2",
+    "armv7": "a0f33af8ab892eb76d120038b10d04c25e6936fd1f936ae011fa8fa518fe1530"
   },
   "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
   "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -18,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.16-431/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.17-432/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.16-431/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.16-431/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.17-432/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.17-432/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.16-431/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.17-432/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -33,11 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-23T03:27:48Z",
-  "notes": "• تعريب وتبسيط كافة نصوص شاشة «فحص صحة البيانات» مع ملخص واضح من سطرين للمطابقة الثلاثية للمخزون.\n• عرض إصدار الأجهزة باتجاه صحيح من اليسار لليمين مع «آخر ظهور» وتعريب المنصات وحفظ الإصدار الكامل محلياً.\n• تحسين أخطاء جلب طلبات الخروج بزر «إعادة المحاولة»، وإظهار الهدف وعدد المحاولات وموعد المحاولة القادمة للعمليات المعلّقة.",
-  "mirror": {
-    "provider": "github-pages",
-    "baseUrl": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.16-431",
-    "reason": "github-primary"
-  }
+  "publishedAt": "2026-12-23T04:07:43Z",
+  "notes": "• التحقق الصريح من وجود التوكن وهوية الجهاز السحابية قبل إرسال طلب الانضمام مع إعادة محاولة التحديث لمرة واحدة وإظهار رسالة عربية دقيقة.\n• معالجة رفض HTTP 401/403 عند إعادة انضمام جهاز قديم بمفتاح طلب فريد جديد مع الإبقاء على معرّف الجهاز الأصلي دون زيادة عداد الأجهزة.\n• متابعة المفتاح الفعلي للطلب عبر المراقب الفوري والاستطلاع وموافقة المدير وتنظيف العقدة بعد اكتمال الانضمام."
 }
