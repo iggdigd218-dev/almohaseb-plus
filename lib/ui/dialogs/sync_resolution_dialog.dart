@@ -926,9 +926,23 @@ class _OperationCard extends StatelessWidget {
     final opDetails = _extractOperationDetails(op);
 
     final String reasonText;
+    String? authErrorCode;
     if (rawError.isNotEmpty) {
       final mapped = ErrorLocalizationMapper.map(rawError);
       reasonText = mapped.arabicExplanation;
+      final lowerRaw = rawError.toLowerCase();
+      if (lowerRaw.contains('cloud-auth-failed') ||
+          lowerRaw.contains('cloud-http-401') ||
+          lowerRaw.contains('cloud-http-403') ||
+          lowerRaw.contains('permission denied') ||
+          lowerRaw.contains('unauthorized') ||
+          lowerRaw.contains('forbidden') ||
+          lowerRaw.contains('http 401') ||
+          lowerRaw.contains('http 403')) {
+        authErrorCode = rawError.length > 120
+            ? '${rawError.substring(0, 117)}...'
+            : rawError;
+      }
     } else {
       final queueMeta = <String>[
         'الهدف: $targetLabel',
@@ -1132,6 +1146,18 @@ class _OperationCard extends StatelessWidget {
                           height: 1.4,
                         ),
                       ),
+                      if (authErrorCode != null && authErrorCode.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'رمز الخطأ: $authErrorCode',
+                          textDirection: TextDirection.ltr,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.dangerOf(context),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

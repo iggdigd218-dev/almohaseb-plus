@@ -116,6 +116,25 @@ class ErrorLocalizationMapper {
       return 'قاعدة البيانات مشغولة حالياً بعملية مزامنة أو حفظ أخرى، يرجى الانتظار ثوانٍ والمحاولة مجدداً.';
     }
 
+    // 4b. أخطاء المصادقة والصلاحيات السحابية (HTTP 401/403)
+    if (lower.contains('cloud-auth-failed') ||
+        lower.contains('cloud-http-401') ||
+        lower.contains('cloud-http-403') ||
+        lower.contains('permission denied') ||
+        lower.contains('unauthorized') ||
+        lower.contains('forbidden') ||
+        lower.contains('http 401') ||
+        lower.contains('http 403')) {
+      final has401 = lower.contains('401') || lower.contains('unauthorized');
+      final has403 = lower.contains('403') ||
+          lower.contains('forbidden') ||
+          lower.contains('permission denied');
+      final statusTag = (has401 && has403)
+          ? 'HTTP 401/403'
+          : (has401 ? 'HTTP 401' : (has403 ? 'HTTP 403' : 'HTTP 401/403'));
+      return 'انتهاء أو عدم تطابق صلاحية جلسة الجهاز في السحابة ($statusTag) — يُرجى المزامنة بعد تحديث التوكن أو إعادة ربط الجهاز إذا تكرر الرفض.';
+    }
+
     // 5. انقطاع شبكة السيرفر (SocketException / Timeout / Network error)
     if (lower.contains('socketexception') ||
         lower.contains('timeoutexception') ||

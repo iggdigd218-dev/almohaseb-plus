@@ -286,6 +286,243 @@ class CloudJoinException implements Exception {
 }
 
 class CloudJoin {
+  /// يدمج خرائط السحابة (`/roster` + `/devices` + `/members`) مع نقل أحدث
+  /// الطوابع الزمنية (`last_seen_at`, `last_seen`, `lastSeenAt`, `last_sync_at`,
+  /// `last_synced_time`) ومنع إدراج جهاز مكرر غير متصل لنفس `hw_fingerprint`.
+  @visibleForTesting
+  static Map<String, dynamic>? mergeCloudRosterMaps({
+    Map<String, dynamic>? rosterMap,
+    Map<String, dynamic>? devicesMap,
+    Map<String, dynamic>? membersMap,
+  }) {
+    if ((rosterMap == null || rosterMap.isEmpty) &&
+        (devicesMap == null || devicesMap.isEmpty)) {
+      return rosterMap;
+    }
+    final merged = <String, dynamic>{
+      if (rosterMap != null) ...rosterMap,
+    };
+    final memberByDev = <String, Map<String, dynamic>>{};
+    if (membersMap != null) {
+      for (final me in membersMap.entries) {
+        final mv = me.value;
+        if (mv is! Map) continue;
+        final mDev = '${mv['deviceId'] ?? mv['device_id'] ?? ''}'.trim();
+        if (mDev.isNotEmpty) {
+          memberByDev[mDev] = Map<String, dynamic>.from(mv);
+        }
+      }
+    }
+
+    int recordActivityMs(Map<String, dynamic> m) => [
+          parseSyncMs(m['last_seen_at']),
+          parseSyncMs(m['last_seen']),
+          parseSyncMs(m['lastSeenAt']),
+          parseSyncMs(m['last_sync_at']),
+          parseSyncMs(m['last_synced_time']),
+          parseSyncMs(m['updated_at']),
+        ].reduce((a, b) => a > b ? a : b);
+
+    void mergeNewerTimestamp(
+      Map<String, dynamic> target,
+      Map<String, dynamic> source,
+      String field,
+    ) {
+      final srcVal = source[field];
+      final srcMs = parseSyncMs(srcVal);
+      if (srcMs <= 0) return;
+      final curMs = parseSyncMs(target[field]);
+      if (srcMs > curMs) {
+        target[field] = srcVal;
+      }
+    }
+
+    if (devicesMap != null) {
+      for (final de in devicesMap.entries) {
+        final dv = de.value;
+        if (dv is! Map) continue;
+        final devId =
+            '${dv['device_id'] ?? dv['deviceId'] ?? dv['id'] ?? Uri.decodeComponent(de.key)}'
+                .trim();
+        if (devId.isEmpty) continue;
+        final dMap = Map<String, dynamic>.from(dv);
+        final mInfo = memberByDev[devId];
+        final dFpRaw =
+            '${dMap['hw_fingerprint'] ?? dMap['fingerprint'] ?? dMap['device_fingerprint'] ?? ''}'
+                .trim();
+        final existingRaw = merged[devId] ?? merged[de.key];
+        if (existingRaw is Map) {
+          final ex = Map<String, dynamic>.from(existingRaw);
+          final exExpelled =
+              '${ex['revoked_at'] ?? ''}'.trim().isNotEmpty ||
+                  '${ex['expelled_at'] ?? ''}'.trim().isNotEmpty ||
+                  _isUnpairedValue(ex['is_paired']) ||
+                  '${ex['status'] ?? ''}' == 'expelled';
+          final dVer = extractDeviceAppVersion(dMap);
+          final exVer = extractDeviceAppVersion(ex);
+          if (dVer.isNotEmpty) {
+            ex['app_version'] = dVer;
+          } else if (exVer.isNotEmpty) {
+            ex['app_version'] = exVer;
+          }
+          final dPlat = extractDevicePlatform(dMap);
+          final exPlat = extractDevicePlatform(ex);
+          if (dPlat.isNotEmpty) {
+            ex['platform'] = dPlat;
+          } else if (exPlat.isNotEmpty) {
+            ex['platform'] = exPlat;
+          }
+          if (dFpRaw.isNotEmpty &&
+              '${ex['hw_fingerprint'] ?? ex['fingerprint'] ?? ''}'
+                  .trim()
+                  .isEmpty) {
+            ex['hw_fingerprint'] = dFpRaw;
+          }
+          for (final field in const [
+            'last_seen_at',
+            'last_seen',
+            'lastSeenAt',
+            'last_sync_at',
+            'last_synced_time',
+            'updated_at',
+          ]) {
+            mergeNewerTimestamp(ex, dMap, field);
+          }
+          final dBestSeen = [
+            parseSyncMs(dMap['last_seen_at']),
+            parseSyncMs(dMap['last_seen']),
+            parseSyncMs(dMap['lastSeenAt']),
+          ].reduce((a, b) => a > b ? a : b);
+          final exBestSeen = [
+            parseSyncMs(ex['last_seen_at']),
+            parseSyncMs(ex['last_seen']),
+            parseSyncMs(ex['lastSeenAt']),
+          ].reduce((a, b) => a > b ? a : b);
+          if (dBestSeen > exBestSeen && dBestSeen > 0) {
+            ex['last_seen_at'] = dMap['last_seen_at'] ??
+                dMap['lastSeenAt'] ??
+                DateTime.fromMillisecondsSinceEpoch(dBestSeen)
+                    .toIso8601String();
+          }
+          final dBestSync = [
+            parseSyncMs(dMap['last_sync_at']),
+            parseSyncMs(dMap['last_synced_time']),
+          ].reduce((a, b) => a > b ? a : b);
+          final exBestSync = [
+            parseSyncMs(ex['last_sync_at']),
+            parseSyncMs(ex['last_synced_time']),
+          ].reduce((a, b) => a > b ? a : b);
+          if (dBestSync > exBestSync && dBestSync > 0) {
+            ex['last_sync_at'] = dMap['last_sync_at'] ??
+                dMap['last_synced_time'] ??
+                DateTime.fromMillisecondsSinceEpoch(dBestSync)
+                    .toIso8601String();
+          }
+          if (!exExpelled && mInfo != null) {
+            final mRole = normalizeRosterUserRoleCode(mInfo['role']);
+            if (normalizeRosterUserRoleCode(ex['user_role']).isEmpty &&
+                mRole.isNotEmpty) {
+              ex['user_role'] = mRole;
+            }
+          }
+          merged[devId] = ex;
+          continue;
+        }
+        final remExp = '${dMap['revoked_at'] ?? ''}'.trim().isNotEmpty ||
+            '${dMap['expelled_at'] ?? ''}'.trim().isNotEmpty ||
+            _isUnpairedValue(dMap['is_paired']) ||
+            '${dMap['status'] ?? ''}' == 'expelled';
+        if (remExp) continue;
+        // منع إدراج جهاز مكرر غير متصل إذا وُجد سجل نشط أحدث بنفس hw_fingerprint.
+        if (dFpRaw.isNotEmpty) {
+          final dFpLower = dFpRaw.toLowerCase();
+          final dLatestMs = recordActivityMs(dMap);
+          final hasNewerActivePeer = merged.entries.any((entry) {
+            final mv = entry.value;
+            if (mv is! Map) return false;
+            final m = Map<String, dynamic>.from(mv);
+            final mId = '${m['id'] ?? m['device_id'] ?? entry.key}'.trim();
+            if (mId == devId) return false;
+            final mFp =
+                '${m['hw_fingerprint'] ?? m['fingerprint'] ?? m['device_fingerprint'] ?? ''}'
+                    .trim()
+                    .toLowerCase();
+            if (mFp != dFpLower) return false;
+            final mInactive =
+                '${m['revoked_at'] ?? ''}'.trim().isNotEmpty ||
+                    '${m['expelled_at'] ?? ''}'.trim().isNotEmpty ||
+                    _isUnpairedValue(m['is_paired']) ||
+                    '${m['status'] ?? ''}' == 'expelled';
+            if (mInactive) return false;
+            return recordActivityMs(m) >= dLatestMs;
+          });
+          if (hasNewerActivePeer) continue;
+        }
+        final resolvedName =
+            '${dMap['name'] ?? dMap['deviceName'] ?? dMap['device_name'] ?? mInfo?['name'] ?? 'جهاز عضو'}'
+                .trim();
+        final rawMemberRole =
+            '${dMap['role'] ?? mInfo?['role'] ?? ''}'.trim().toLowerCase();
+        final isDevOwner = dMap['is_owner'] == 1 ||
+            dMap['is_owner'] == true ||
+            '${dMap['is_owner'] ?? 0}' == '1' ||
+            rawMemberRole == 'owner';
+        final normRoleStr = [
+          normalizeRosterUserRoleCode(dMap['user_role']),
+          normalizeRosterUserRoleCode(mInfo?['role']),
+          normalizeRosterUserRoleCode(dMap['role']),
+        ].firstWhere(
+          (s) => s.isNotEmpty,
+          orElse: () => isDevOwner ? 'admin' : '',
+        );
+        final devAppVer = extractDeviceAppVersion(dMap);
+        final devPlatform = extractDevicePlatform(dMap);
+        merged[devId] = <String, Object?>{
+          'id': devId,
+          'device_id': devId,
+          'name': resolvedName.isEmpty ? 'جهاز عضو' : resolvedName,
+          if (devAppVer.isNotEmpty) 'app_version': devAppVer,
+          if (devPlatform.isNotEmpty) 'platform': devPlatform,
+          if (dFpRaw.isNotEmpty) 'hw_fingerprint': dFpRaw,
+          'is_paired': 1,
+          'is_owner': isDevOwner ? 1 : 0,
+          if (isDevOwner) 'role': 'owner',
+          if (normRoleStr.isNotEmpty) 'user_role': normRoleStr,
+          if ('${dMap['email'] ?? ''}'.trim().isNotEmpty)
+            'email': dMap['email'],
+          if ('${dMap['owner_email'] ?? ''}'.trim().isNotEmpty)
+            'owner_email': dMap['owner_email'],
+          if ('${dMap['owner_uid'] ?? ''}'.trim().isNotEmpty)
+            'owner_uid': dMap['owner_uid'],
+          if ('${dMap['phone'] ?? ''}'.trim().isNotEmpty)
+            'phone': dMap['phone'],
+          if (dMap['user_id'] != null) 'user_id': dMap['user_id'],
+          if ('${dMap['user_permissions'] ?? ''}'.trim().isNotEmpty)
+            'user_permissions': dMap['user_permissions'],
+          'revoked_at': '',
+          'expelled_at': '',
+          if (dMap['last_seen'] != null) 'last_seen': dMap['last_seen'],
+          if (dMap['last_seen_at'] != null || dMap['lastSeenAt'] != null)
+            'last_seen_at': dMap['last_seen_at'] ?? dMap['lastSeenAt'],
+          if (dMap['last_synced_time'] != null)
+            'last_synced_time': dMap['last_synced_time'],
+          if (dMap['last_sync_at'] != null)
+            'last_sync_at': dMap['last_sync_at'],
+          'created_at': dMap['created_at'] ??
+              dMap['linked_at'] ??
+              dMap['linkedAt'] ??
+              DateTime.now().toIso8601String(),
+          'updated_at': dMap['updated_at'] ??
+              dMap['last_seen_at'] ??
+              dMap['lastSeenAt'] ??
+              dMap['linked_at'] ??
+              DateTime.now().toIso8601String(),
+        };
+      }
+    }
+    return merged;
+  }
+
   static http.Client? _httpClient;
   static Zone? _httpClientZone;
 
@@ -2455,6 +2692,7 @@ class CloudJoin {
         canDeleteTx: memberPermStr.contains('delete_tx'),
         canViewReports: memberPermStr.contains('view_reports'),
         canManageItems: memberPermStr.contains('manage_items') || memberPermStr.contains('items'),
+        sync: false,
       );
     } catch (_) {}
 
@@ -2512,7 +2750,10 @@ class CloudJoin {
     await repo.setSetting('account.type', 'enterprise');
     await repo.setSetting('onboardingCompleted', '1');
     await repo.setSetting('has_completed_onboarding', '1');
-    await FirebaseAuthRest.persistActiveSession(repo);
+    await FirebaseAuthRest.persistActiveSession(
+      repo,
+      workspaceId: workspaceId,
+    );
     await db.delete('settings', where: "key IN ('account.email', 'email')");
     await db.insert(
         'sync_meta',
@@ -3058,136 +3299,11 @@ class CloudJoin {
         _getJson('$root/devices.json').catchError((_) => null),
         _getJson('$root/members.json').catchError((_) => null),
       ]);
-      final rosterMap = results[0];
-      final devicesMap = results[1];
-      final membersMap = results[2];
-      if ((rosterMap == null || rosterMap.isEmpty) &&
-          (devicesMap == null || devicesMap.isEmpty)) {
-        return rosterMap;
-      }
-      final merged = <String, dynamic>{
-        if (rosterMap != null) ...rosterMap,
-      };
-      final memberByDev = <String, Map<String, dynamic>>{};
-      if (membersMap != null) {
-        for (final me in membersMap.entries) {
-          final mv = me.value;
-          if (mv is! Map) continue;
-          final mDev = '${mv['deviceId'] ?? mv['device_id'] ?? ''}'.trim();
-          if (mDev.isNotEmpty) {
-            memberByDev[mDev] = Map<String, dynamic>.from(mv);
-          }
-        }
-      }
-      if (devicesMap != null) {
-        for (final de in devicesMap.entries) {
-          final dv = de.value;
-          if (dv is! Map) continue;
-          final devId =
-              '${dv['device_id'] ?? dv['deviceId'] ?? dv['id'] ?? Uri.decodeComponent(de.key)}'
-                  .trim();
-          if (devId.isEmpty) continue;
-          final dMap = Map<String, dynamic>.from(dv);
-          final mInfo = memberByDev[devId];
-          final existingRaw = merged[devId] ?? merged[de.key];
-          if (existingRaw is Map) {
-            final ex = Map<String, dynamic>.from(existingRaw);
-            final exExpelled =
-                '${ex['revoked_at'] ?? ''}'.trim().isNotEmpty ||
-                    '${ex['expelled_at'] ?? ''}'.trim().isNotEmpty ||
-                    _isUnpairedValue(ex['is_paired']) ||
-                    '${ex['status'] ?? ''}' == 'expelled';
-            final dVer = extractDeviceAppVersion(dMap);
-            final exVer = extractDeviceAppVersion(ex);
-            if (dVer.isNotEmpty) {
-              ex['app_version'] = dVer;
-            } else if (exVer.isNotEmpty) {
-              ex['app_version'] = exVer;
-            }
-            final dPlat = extractDevicePlatform(dMap);
-            final exPlat = extractDevicePlatform(ex);
-            if (dPlat.isNotEmpty) {
-              ex['platform'] = dPlat;
-            } else if (exPlat.isNotEmpty) {
-              ex['platform'] = exPlat;
-            }
-            if (!exExpelled && mInfo != null) {
-              final mRole = normalizeRosterUserRoleCode(mInfo['role']);
-              if (normalizeRosterUserRoleCode(ex['user_role']).isEmpty &&
-                  mRole.isNotEmpty) {
-                ex['user_role'] = mRole;
-              }
-            }
-            merged[devId] = ex;
-            continue;
-          }
-          final remExp = '${dMap['revoked_at'] ?? ''}'.trim().isNotEmpty ||
-              '${dMap['expelled_at'] ?? ''}'.trim().isNotEmpty ||
-              _isUnpairedValue(dMap['is_paired']) ||
-              '${dMap['status'] ?? ''}' == 'expelled';
-          if (remExp) continue;
-          final resolvedName =
-              '${dMap['name'] ?? dMap['deviceName'] ?? dMap['device_name'] ?? mInfo?['name'] ?? 'جهاز عضو'}'
-                  .trim();
-          final rawMemberRole =
-              '${dMap['role'] ?? mInfo?['role'] ?? ''}'.trim().toLowerCase();
-          final isDevOwner = dMap['is_owner'] == 1 ||
-              dMap['is_owner'] == true ||
-              '${dMap['is_owner'] ?? 0}' == '1' ||
-              rawMemberRole == 'owner';
-          final normRoleStr = [
-            normalizeRosterUserRoleCode(dMap['user_role']),
-            normalizeRosterUserRoleCode(mInfo?['role']),
-            normalizeRosterUserRoleCode(dMap['role']),
-          ].firstWhere(
-            (s) => s.isNotEmpty,
-            orElse: () => isDevOwner ? 'admin' : '',
-          );
-          final devAppVer = extractDeviceAppVersion(dMap);
-          final devPlatform = extractDevicePlatform(dMap);
-          merged[devId] = <String, Object?>{
-            'id': devId,
-            'device_id': devId,
-            'name': resolvedName.isEmpty ? 'جهاز عضو' : resolvedName,
-            if (devAppVer.isNotEmpty) 'app_version': devAppVer,
-            if (devPlatform.isNotEmpty) 'platform': devPlatform,
-            'is_paired': 1,
-            'is_owner': isDevOwner ? 1 : 0,
-            if (isDevOwner) 'role': 'owner',
-            if (normRoleStr.isNotEmpty) 'user_role': normRoleStr,
-            if ('${dMap['email'] ?? ''}'.trim().isNotEmpty)
-              'email': dMap['email'],
-            if ('${dMap['owner_email'] ?? ''}'.trim().isNotEmpty)
-              'owner_email': dMap['owner_email'],
-            if ('${dMap['owner_uid'] ?? ''}'.trim().isNotEmpty)
-              'owner_uid': dMap['owner_uid'],
-            if ('${dMap['phone'] ?? ''}'.trim().isNotEmpty)
-              'phone': dMap['phone'],
-            if (dMap['user_id'] != null) 'user_id': dMap['user_id'],
-            if ('${dMap['user_permissions'] ?? ''}'.trim().isNotEmpty)
-              'user_permissions': dMap['user_permissions'],
-            'revoked_at': '',
-            'expelled_at': '',
-            if (dMap['last_seen'] != null) 'last_seen': dMap['last_seen'],
-            if (dMap['last_seen_at'] != null || dMap['lastSeenAt'] != null)
-              'last_seen_at': dMap['last_seen_at'] ?? dMap['lastSeenAt'],
-            if (dMap['last_synced_time'] != null)
-              'last_synced_time': dMap['last_synced_time'],
-            if (dMap['last_sync_at'] != null)
-              'last_sync_at': dMap['last_sync_at'],
-            'created_at': dMap['created_at'] ??
-                dMap['linked_at'] ??
-                dMap['linkedAt'] ??
-                DateTime.now().toIso8601String(),
-            'updated_at': dMap['updated_at'] ??
-                dMap['last_seen_at'] ??
-                dMap['lastSeenAt'] ??
-                dMap['linked_at'] ??
-                DateTime.now().toIso8601String(),
-          };
-        }
-      }
-      return merged;
+      return mergeCloudRosterMaps(
+        rosterMap: results[0],
+        devicesMap: results[1],
+        membersMap: results[2],
+      );
     }
 
     // 1) الدمج من السحابة (/roster + /devices + /members لضمان ظهور كافة الأجهزة المعتمدة حتى بعد مسح البيانات).
@@ -4717,6 +4833,21 @@ class CloudJoin {
           cloudCode: cloudCode,
           preApproved: true);
       final ourId = await ensureDeviceId(repo);
+      await FirebaseAuthRest.persistActiveSession(
+        repo,
+        workspaceId: workspaceId,
+      );
+      try {
+        final wsTrim = workspaceId.trim();
+        if (wsTrim.isNotEmpty && ourId.trim().isNotEmpty) {
+          final dbScope = await repo.database;
+          await dbScope.insert(
+            'sync_meta',
+            {'key': 'cloud.anon.scope', 'value': '$wsTrim|$ourId'},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+      } catch (_) {}
       final delReqKey = savedReqKey.isNotEmpty ? savedReqKey : ourId;
       try {
         await _delete(requestPath(backendUrl, workspaceId, delReqKey));

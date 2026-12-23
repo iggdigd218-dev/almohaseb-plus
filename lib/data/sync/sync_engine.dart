@@ -421,17 +421,39 @@ class SyncEngine {
                 forceFullSync: runDeep,
               ) ??
               0;
+          final hadPermOrRoleChange =
+              _cloudTransport?.lastPullHadPermissionOrRoleChange ?? false;
           SyncDiagnostics.instance.pullFinished(
             ok: true,
             applied: applied,
             context: 'SSE → transport.pull',
           );
-          if (applied > 0) {
+          if (applied > 0 || hadPermOrRoleChange) {
             try {
               onSyncActivity?.call();
             } catch (_) {}
           }
           await _checkMemberPermissions();
+          if (hadPermOrRoleChange && _cloudTransport != null) {
+            try {
+              final t = _cloudTransport!;
+              final d = await _db;
+              await AppDatabase.ensureWorkspaceRow(d, t.workspaceId);
+              final rosterChanged = await CloudJoin.syncRoster(
+                repo,
+                d,
+                backendUrl: t.backendUrl,
+                workspaceId: t.workspaceId,
+              );
+              _lastRosterSyncAt = DateTime.now();
+              if (rosterChanged) {
+                await _checkMemberPermissions();
+                try {
+                  onSyncActivity?.call();
+                } catch (_) {}
+              }
+            } catch (_) {}
+          }
         } catch (e) {
           SyncDiagnostics.instance.pullFinished(
             ok: false,
@@ -575,7 +597,7 @@ class SyncEngine {
     // سحب سحابي دوري متوازن (كل 20 ثانية) كاحتياط لقناة SSE اللحظية:
     // يمنع استنزاف المعالج والبطارية وارتفاع حرارة الجهاز مع بقاء SSE الفوري نشطاً.
     _cloudPullTimer ??= Timer.periodic(
-      const Duration(seconds: 20),
+      const Duration(seconds: 15),
       (_) => _periodicCloudPull(),
     );
   }
@@ -635,13 +657,16 @@ class SyncEngine {
             ..sort());
       final sig = me == null
           ? ''
-          : '${me.role.code}|${sortedPerms.join(',')}|${me.active}';
+          : '${me.id ?? ''}|${me.role.code}|${sortedPerms.join(',')}|${me.active}';
       if (_memberPermsSig == null) {
         _memberPermsSig = sig; // خط أساس عند الإقلاع — لا إخطار بأثر رجعي.
       } else if (sig != _memberPermsSig && sig.isNotEmpty) {
         _memberPermsSig = sig;
         try {
           onPermissionsChanged?.call(me?.role.label ?? '');
+        } catch (_) {}
+        try {
+          onSyncActivity?.call();
         } catch (_) {}
       }
 
@@ -841,7 +866,7 @@ class SyncEngine {
       final now = DateTime.now();
       final sseHealthy = _cloudTransport!.isSseHealthy;
       final pullMinGap =
-          sseHealthy ? const Duration(seconds: 60) : const Duration(seconds: 15);
+          sseHealthy ? const Duration(seconds: 30) : const Duration(seconds: 12);
       final shouldPullNow =
           _lastPeriodicPullAt.millisecondsSinceEpoch == 0 ||
               now.difference(_lastPeriodicPullAt) >= pullMinGap;
@@ -871,7 +896,7 @@ class SyncEngine {
       // سجل الأجهزة السحابي (3 عقد كاملة): يُقيّد زمنياً إلى 120 ثانية عند استقرار SSE
       // (أو 60 ثانية عند انقطاعها) بدلاً من جلبه كل 20 ثانية في المنشآت الخاملة.
       final rosterMinGap =
-          sseHealthy ? const Duration(seconds: 120) : const Duration(seconds: 60);
+          sseHealthy ? const Duration(seconds: 45) : const Duration(seconds: 15);
       final shouldSyncRosterNow =
           _lastRosterSyncAt.millisecondsSinceEpoch == 0 ||
               now.difference(_lastRosterSyncAt) >= rosterMinGap;

@@ -559,11 +559,17 @@ class SyncQueueOps {
         msg.contains('cloud-http-408') ||
         msg.contains('cloud-http-429') ||
         msg.contains('cloud-http-5') ||
-        msg.contains('401')) {
+        msg.contains('cloud-auth-failed') ||
+        msg.contains('cloud-http-401') ||
+        msg.contains('cloud-http-403') ||
+        msg.contains('unauthorized') ||
+        msg.contains('forbidden') ||
+        msg.contains('permission denied') ||
+        msg.contains('401') ||
+        msg.contains('403')) {
       return false;
     }
     return msg.contains('cloud-http-400') ||
-        msg.contains('cloud-http-403') ||
         msg.contains('cloud-http-413') ||
         msg.contains('cloud-http-422') ||
         msg.contains('formatexception') ||
