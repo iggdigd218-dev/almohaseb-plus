@@ -367,7 +367,7 @@ void main() {
       await adoptCanonicalDeviceId(repo, 'DEV-MEMBER-ONLY');
       await db.insert('sync_meta', {'key': 'workspaceMode', 'value': 'member'},
           conflictAlgorithm: ConflictAlgorithm.replace);
-      await db.insert('users', {
+      final userId = await db.insert('users', {
         'workspace_id': wsId,
         'name': 'موظف مبيعات',
         'role': 'staff',
@@ -377,8 +377,6 @@ void main() {
         'created_at': now,
         'updated_at': now,
       });
-      final uRows = await db.query('users', where: 'is_me = 1', limit: 1);
-      final userId = uRows.first['id'] as int;
       await db.insert(
         'devices',
         {
