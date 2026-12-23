@@ -15,6 +15,7 @@ import 'desktop_widgets.dart';
 import 'home_shell.dart' show AppScreen;
 import 'reports_screen.dart' show ReportTab, reportTabProvider;
 import 'widgets.dart';
+import 'widgets/quick_start_card.dart';
 
 /// لوحة التحكم الرئيسية — تصميم مبسّط وقابل للتخصيص المرن (ملاحظة #7):
 ///  - بطاقة ملخّص الحساب أعلى الشاشة مع سحب أفقي بين العملات.
@@ -848,6 +849,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     children: [
                       currencyCard,
                       const SizedBox(height: 14),
+                      QuickStartCard(onOpen: widget.onOpen),
                       if (_editMode) _buildEditBanner(context),
                       tilesGrid,
                     ],
@@ -1477,6 +1479,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(4, 2, 4, 22),
       children: [
+        QuickStartCard(onOpen: widget.onOpen),
         // شريط العملات والملخّص السريع + زر إخفاء الأرصدة
         Wrap(
           spacing: 8,

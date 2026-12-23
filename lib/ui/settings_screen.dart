@@ -39,6 +39,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'logout_flow.dart' show showLogoutRequestsSheet, showSecuredLogout;
 import 'support_chat_screen.dart';
 import 'widgets.dart';
+import 'widgets/accounting_settings_sections.dart';
+import 'widgets/first_visit_tip.dart';
 import '../core/cloud_config.dart';
 import '../core/desktop.dart';
 import '../core/diagnostic_logger.dart';
@@ -934,6 +936,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               ),
                             ],
                           ),
+                          InvoiceSettingsSections(
+                            settings: st,
+                            enabled: !isVisit,
+                          ),
                         ]),
                         // [بطاقة الأمان والنسخ الاحتياطي وإعادة الضبط]
                         _tabPage([
@@ -1486,7 +1492,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               children: [_InventoryMaintenanceCard()],
                             ),
                           ],
-
+                          const SizedBox(height: 18),
+                          Card(
+                            child: ListTile(
+                              leading: const Icon(
+                                Icons.explore_outlined,
+                                color: Color(0xFF475569),
+                              ),
+                              title: const Text('إعادة الجولة التعريفية'),
+                              subtitle: const Text(
+                                'إظهار التلميحات وبطاقة «بدايتك السريعة» مجدداً',
+                                style: TextStyle(fontSize: 11.5),
+                              ),
+                              trailing: const Icon(Icons.chevron_left),
+                              onTap: () async {
+                                await FirstVisitTips.resetAll();
+                                if (context.mounted) {
+                                  showSnack(
+                                    context,
+                                    'تمت إعادة تفعيل الجولة التعريفية بنجاح',
+                                  );
+                                }
+                              },
+                            ),
+                          ),
                         ]),
                         // [صفحة جهاز العمل ومعلومات التحديث]
                         _tabPage([
@@ -1587,6 +1616,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             ),
                           ),
                         ]),
+                        // [صفحة إعدادات المحاسبة — PR-D البند أ/2]
+                        AccountingSettingsPage(
+                          settings: st,
+                          enabled: !isVisit,
+                        ),
         ];
         return Stack(
           children: [
@@ -2111,6 +2145,13 @@ class _SettingsHome extends ConsumerWidget {
       3,
     ),
     (
+      'إعدادات المحاسبة',
+      'المخزن والصندوق والتقريب والسنة المالية',
+      Icons.account_balance_outlined,
+      Color(0xFF0F766E),
+      5,
+    ),
+    (
       'جهاز العمل والتحديثات',
       'معلومات الجهاز وتحديثات التطبيق',
       Icons.devices_other_rounded,
@@ -2138,9 +2179,11 @@ class _SettingsHome extends ConsumerWidget {
     final isAccountant = curUser?.role == UserRole.accountant;
     final canInvoices = isAdmin || isAccountant || (curUser?.can('edit_tx') ?? false);
 
+    final canAccounting = isAdmin || isAccountant;
     final visibleItems = _items.where((it) {
       if (it.$5 == 0 || it.$5 == 2 || it.$5 == 3) return isAdmin;
       if (it.$5 == 1) return canInvoices;
+      if (it.$5 == 5) return canAccounting;
       return true; // المظهر واللغة وجهاز العمل والتحديثات متاحة للجميع
     }).toList();
     final isDesktop = isDesktopLayout(context);

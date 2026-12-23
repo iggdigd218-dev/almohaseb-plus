@@ -17,6 +17,7 @@ import 'tx_form.dart';
 import 'trial_ui.dart' show ensureFeatureUnlocked, featureNeedsStamp;
 import 'tx_share.dart';
 import 'widgets.dart';
+import 'widgets/first_visit_tip.dart';
 
 class TransactionsScreen extends ConsumerWidget {
   const TransactionsScreen({super.key});
@@ -42,6 +43,10 @@ class TransactionsScreen extends ConsumerWidget {
                 : null,
           ),
         _TxFilterBar(canAdd: canAdd),
+        const FirstVisitTip(
+          tipId: 'transactions',
+          message: 'كل فاتورة أو مصروف تُسجَّل هنا وتُحدّث أرصدة الحسابات تلقائياً.',
+        ),
         if (isDesktop) const SizedBox(height: 10),
         Expanded(
           child: page.when(
@@ -87,7 +92,7 @@ class TransactionsScreen extends ConsumerWidget {
                 return EmptyState(
                   icon: Icons.receipt_long_outlined,
                   title: context.tr('لا توجد عمليات مطابقة'),
-                  message: context.tr('غيّر معايير البحث أو سجّل عملية جديدة.'),
+                  message: context.tr('سجّل أول عملية أو فاتورة الآن لتبدأ متابعة حركة نشاطك بدقة.'),
                   action: canAdd
                       ? FilledButton.icon(
                           onPressed: () => openTxForm(context, ref),

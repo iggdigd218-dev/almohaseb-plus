@@ -200,7 +200,9 @@ Future<({String table, String id})?> findMissingForeignParent(
       if (found.isEmpty) {
         return (table: parent, id: '$id');
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync.apply.L203', e, stackTrace: st);
+    }
   }
 
   if ((table == 'transactions' || table == 'warehouse_transfers') &&
@@ -222,7 +224,9 @@ Future<({String table, String id})?> findMissingForeignParent(
         if (found.isEmpty) {
           return (table: 'items', id: '$checkId');
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('sync.apply.L225', e, stackTrace: st);
+      }
     }
   }
   return null;
@@ -271,7 +275,9 @@ Future<void> _healCategoryNameConflict(
         where: 'category_id = ?',
         whereArgs: [dupId],
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync.apply.L274', e, stackTrace: st);
+    }
 
     try {
       await txn.update(
@@ -280,7 +286,9 @@ Future<void> _healCategoryNameConflict(
         where: 'parent_id = ?',
         whereArgs: [dupId],
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync.apply.L283', e, stackTrace: st);
+    }
 
     // تحرير قيد UNIQUE بدون حذف فعلي للسجل القديم
     await txn.update(
@@ -332,7 +340,9 @@ Future<void> _healSectionNameConflict(
         where: 'section_id = ?',
         whereArgs: [dupId],
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync.apply.L335', e, stackTrace: st);
+    }
 
     try {
       await txn.update(
@@ -341,7 +351,9 @@ Future<void> _healSectionNameConflict(
         where: 'section_id = ?',
         whereArgs: [dupId],
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync.apply.L344', e, stackTrace: st);
+    }
 
     await txn.update(
       'sections',
@@ -901,7 +913,9 @@ extension ApplyRemoteOp on Repo {
     String ownDevId = '';
     try {
       ownDevId = requireDeviceId;
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync.apply.L904', e, stackTrace: st);
+    }
 
     var senderAuthorizedOwner = false;
     final isBulkReconcileOp =
@@ -971,7 +985,9 @@ extension ApplyRemoteOp on Repo {
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('sync.apply.L974', e, stackTrace: st);
+      }
     }
 
     final List<Map<String, Object?>> existing;
@@ -1089,7 +1105,9 @@ extension ApplyRemoteOp on Repo {
                 );
                 localAllowMedia = amRows.isNotEmpty &&
                     '${amRows.first['value'] ?? ''}'.trim() == '1';
-              } catch (_) {}
+              } catch (e, st) {
+                DiagnosticLogger.instance.recordError('sync.apply.L1092', e, stackTrace: st);
+              }
               final allowMediaSync = localAllowMedia ||
                   SubscriptionGuard.lastState.features.allowCloudMediaSync;
               if (allowMediaSync) {
@@ -1205,8 +1223,9 @@ extension ApplyRemoteOp on Repo {
             'size': bytes.length,
             'path': MediaPaths.toRelative(local.path),
           });
-        } catch (_) {
+        } catch (e, st) {
           // فشل حفظ المرفق لا يمنع وصول الرسالة نفسها.
+          DiagnosticLogger.instance.recordError('sync.apply.c1', e, stackTrace: st);
         }
       }
     } else if (op.entityType == EntityKind.item &&
@@ -1221,7 +1240,9 @@ extension ApplyRemoteOp on Repo {
         );
         localAllowMedia =
             amRows.isNotEmpty && '${amRows.first['value'] ?? ''}'.trim() == '1';
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('sync.apply.L1224', e, stackTrace: st);
+      }
       final allowMediaSync = localAllowMedia ||
           SubscriptionGuard.lastState.features.allowCloudMediaSync;
       final thumbB64 = op.payload['thumb_b64'];
@@ -2117,7 +2138,9 @@ extension ApplyRemoteOp on Repo {
                       if (mainWh.isNotEmpty) {
                         whId = (mainWh.first['id'] as num?)?.toInt();
                       }
-                    } catch (_) {}
+                    } catch (e, st) {
+                      DiagnosticLogger.instance.recordError('sync.apply.L2120', e, stackTrace: st);
+                    }
                   }
                   final delta = StockLedgerMath.roundQty(
                     kindStr == 'adjust'
@@ -2281,7 +2304,9 @@ extension ApplyRemoteOp on Repo {
                 }
               }
             }
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('sync.apply.L2284', e, stackTrace: st);
+          }
         }
         if (op.entityType == EntityKind.workShift) {
           try {
@@ -2325,7 +2350,9 @@ extension ApplyRemoteOp on Repo {
                 }
               }
             }
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('sync.apply.L2328', e, stackTrace: st);
+          }
         }
         if (op.entityType == EntityKind.tx && lines != null) {
           await _replaceInvoiceLines(txn, op, lines);
@@ -2516,7 +2543,9 @@ extension ApplyRemoteOp on Repo {
               String ourDevId = '';
               try {
                 ourDevId = requireDeviceId;
-              } catch (_) {}
+              } catch (e, st) {
+                DiagnosticLogger.instance.recordError('sync.apply.L2519', e, stackTrace: st);
+              }
               final targetDevId =
                   '${op.payload['expelled_device_id'] ?? op.payload['revoked_device_id'] ?? ''}'
                       .trim();
@@ -2532,7 +2561,9 @@ extension ApplyRemoteOp on Repo {
                 }
               }
             }
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('sync.apply.L2535', e, stackTrace: st);
+          }
         }
         final canMutateByPk = table != 'warehouse_stocks' ||
             existing.isNotEmpty ||
@@ -2573,7 +2604,9 @@ extension ApplyRemoteOp on Repo {
                   where:
                       "conversation_id = ? AND COALESCE(deleted_at,'') = ''",
                   whereArgs: [op.entityId]);
-            } catch (_) {}
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('sync.apply.L2576', e, stackTrace: st);
+            }
           }
         } else if (canMutateByPk) {
           await txn.delete(table,
@@ -2593,7 +2626,9 @@ extension ApplyRemoteOp on Repo {
                   ? [op.workspaceId, int.tryParse(op.entityId) ?? op.entityId]
                   : [int.tryParse(op.entityId) ?? op.entityId],
             );
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('sync.apply.L2596', e, stackTrace: st);
+          }
         } else if (op.entityType == EntityKind.voucher) {
           try {
             final hasWs = op.workspaceId.trim().isNotEmpty;
@@ -2607,7 +2642,9 @@ extension ApplyRemoteOp on Repo {
                   ? [op.workspaceId, int.tryParse(op.entityId) ?? op.entityId]
                   : [int.tryParse(op.entityId) ?? op.entityId],
             );
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('sync.apply.L2610', e, stackTrace: st);
+          }
         }
         // مزامنة سلة المهملات: الحذف الوارد من جهاز آخر يظهر في سلتنا
         // أيضاً حتى يمكن استرجاعه من أي جهاز في المجموعة.
@@ -3052,7 +3089,9 @@ extension ApplyRemoteOp on Repo {
         String ourDevId = '';
         try {
           ourDevId = requireDeviceId;
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('sync.apply.L3055', e, stackTrace: st);
+        }
         if (ourDevId.isNotEmpty &&
             (op.entityId == 'deviceExpelled:$ourDevId' ||
                 op.entityId == 'deviceRevoked:$ourDevId')) {
@@ -3077,7 +3116,9 @@ extension ApplyRemoteOp on Repo {
             );
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('sync.apply.L3080', e, stackTrace: st);
+      }
     } else if (op.entityType == EntityKind.setting &&
         op.entityId == 'profile.owner_name') {
       try {
@@ -3095,7 +3136,9 @@ extension ApplyRemoteOp on Repo {
             String ourId = '';
             try {
               ourId = requireDeviceId;
-            } catch (_) {}
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('sync.apply.L3098', e, stackTrace: st);
+            }
             var isNewerThanLocal = true;
             var localName = '';
             if (ourId.isNotEmpty) {
@@ -3113,7 +3156,9 @@ extension ApplyRemoteOp on Repo {
                       int.tryParse('${rrRows.first['value'] ?? ''}'.trim()) ??
                           0;
                 }
-              } catch (_) {}
+              } catch (e, st) {
+                DiagnosticLogger.instance.recordError('sync.apply.L3116', e, stackTrace: st);
+              }
               final devRows = await txn.query(
                 'devices',
                 columns: ['name', 'updated_at', 'is_owner'],
@@ -3196,7 +3241,9 @@ extension ApplyRemoteOp on Repo {
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('sync.apply.L3199', e, stackTrace: st);
+      }
     } else if (op.entityType == EntityKind.setting &&
         (op.entityId == 'org.icon.b64' || op.entityId == 'org_icon_b64')) {
       try {
@@ -3229,7 +3276,9 @@ extension ApplyRemoteOp on Repo {
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('sync.apply.L3232', e, stackTrace: st);
+      }
     } else if (op.entityType == EntityKind.setting &&
         op.entityId.startsWith('item_conflict:')) {
       try {
@@ -3476,7 +3525,9 @@ extension ApplyRemoteOp on Repo {
         stMap = <String, String>{
           for (final r in stRows) '${r['key'] ?? ''}': '${r['value'] ?? ''}',
         };
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('sync.apply.L3479', e, stackTrace: st);
+      }
       final joinedMs = int.tryParse((stMap['sync.joinedAtMs'] ?? '').trim()) ?? 0;
       final restoreMs = int.tryParse((stMap['sync.lastRestoreAtMs'] ?? '').trim()) ?? 0;
       final cutoffMs = joinedMs > restoreMs ? joinedMs : restoreMs;
@@ -3884,7 +3935,9 @@ extension ApplyRemoteOp on Repo {
       String ourId = '';
       try {
         ourId = requireDeviceId;
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('sync.apply.L3887', e, stackTrace: st);
+      }
 
       // فحص ما إذا كان هذا الجهاز يتبع لنفس حساب المالك المرسل لعملية email_takeover
       var isSameOwnerAccountLocal = false;
@@ -4060,8 +4113,9 @@ extension ApplyRemoteOp on Repo {
           );
         }
       }
-    } catch (_) {
+    } catch (e, st) {
       // حمولة تالفة لا تسقط بقية السحبة.
+      DiagnosticLogger.instance.recordError('sync.apply.c2', e, stackTrace: st);
     }
   }
 
@@ -4179,7 +4233,9 @@ extension ApplyRemoteOp on Repo {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync.apply.L4182', e, stackTrace: st);
+    }
     return false;
   }
 
@@ -4214,7 +4270,9 @@ extension ApplyRemoteOp on Repo {
         'user_name': op.deviceId,
         'created_at': nowIso,
       });
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync.apply.L4217', e, stackTrace: st);
+    }
   }
 
   /// صف العملية كما يُخزَّن محلياً: بعد فك مرفق الدردشة وحفظه على القرص
@@ -4280,8 +4338,9 @@ extension ApplyRemoteOp on Repo {
         'label': '$label (حُذف من جهاز آخر)',
         'created_at': DateTime.now().toIso8601String(),
       });
-    } catch (_) {
+    } catch (e, st) {
       // السلة انعكاس مساعد — فشلها لا يفشل تطبيق العملية.
+      DiagnosticLogger.instance.recordError('sync.apply.c3', e, stackTrace: st);
     }
   }
 
@@ -4304,7 +4363,9 @@ extension ApplyRemoteOp on Repo {
             where: 'store = ? AND payload LIKE ?',
             whereArgs: [store, '%$idMarker%']);
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync.apply.L4307', e, stackTrace: st);
+    }
   }
 
   Future<void> _replaceInvoiceLines(
@@ -4464,9 +4525,13 @@ extension ApplyRemoteOp on Repo {
                 syncedItemIds.add(pItem);
               }
             }
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('sync.apply.L4467', e, stackTrace: st);
+          }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('sync.apply.L4469', e, stackTrace: st);
+      }
     }
 
     for (final line in lines) {
@@ -4605,7 +4670,9 @@ extension ApplyRemoteOp on Repo {
           whereArgs: [mid],
         );
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync.apply.L4608', e, stackTrace: st);
+    }
   }
 
   /// [POS-C1] تطبيق فرق الكمية (Delta) أو التعديل على مخزن محدد وإعادة حساب إجمالي الصنف من كل المخازن.
@@ -4797,7 +4864,9 @@ extension ApplyRemoteOp on Repo {
         'entity_id': '$itemId',
         'created_at': now,
       });
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync.apply.L4800', e, stackTrace: st);
+    }
   }
 
   /// [FIN-C3] تنبيه تعارض السيولة أوفلاين عند سحب نقدي من جهاز آخر يجعل رصيد الصندوق سالباً.
@@ -4865,7 +4934,9 @@ extension ApplyRemoteOp on Repo {
         'entity_id': '$cbId',
         'created_at': now,
       });
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync.apply.L4868', e, stackTrace: st);
+    }
   }
 
   Future<void> _recalculateItemQtyFromWarehouses(
@@ -4899,7 +4970,9 @@ extension ApplyRemoteOp on Repo {
         where: 'id = ?',
         whereArgs: [itemId],
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync.apply.L4902', e, stackTrace: st);
+    }
   }
 
   Future<void> _updateRemoteStockMoveWacInTxn(
@@ -4940,7 +5013,9 @@ extension ApplyRemoteOp on Repo {
         );
         final d = (cRows.firstOrNull?['decimal'] as num?)?.toInt();
         if (d != null && d >= 0 && d <= 6) dec = d;
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('sync.apply.L4943', e, stackTrace: st);
+      }
 
       final cur = await StockLedgerStore.loadItemValuation(
         txn,
@@ -5008,7 +5083,9 @@ extension ApplyRemoteOp on Repo {
         lastMoveId: moveId,
         nowIso: now,
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync.apply.L5011', e, stackTrace: st);
+    }
   }
 
   Future<void> _recomputeRemoteItemWacInTxn(
@@ -5043,7 +5120,9 @@ extension ApplyRemoteOp on Repo {
         );
         final d = (cRows.firstOrNull?['decimal'] as num?)?.toInt();
         if (d != null && d >= 0 && d <= 6) dec = d;
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('sync.apply.L5046', e, stackTrace: st);
+      }
 
       final moveRows = await txn.query(
         'stock_moves',
@@ -5079,7 +5158,9 @@ extension ApplyRemoteOp on Repo {
         state: recomputed,
         nowIso: now,
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync.apply.L5082', e, stackTrace: st);
+    }
   }
 
   String _tableFor(EntityKind kind) => switch (kind) {

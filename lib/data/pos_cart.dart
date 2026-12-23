@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/database.dart';
+import '../core/accounting_settings.dart';
 import '../core/format.dart';
 import '../core/models.dart';
 
@@ -254,6 +255,42 @@ class PosDraft {
   double get netTotal {
     final net = (subtotal - discountValue).clamp(0.0, double.infinity);
     return Fmt.roundMoney(net, currencyDecimals);
+  }
+
+  /// نسبة الخصم الفعلية من إجمالي السلة (0..100).
+  double get discountPercentOfSubtotal {
+    final sub = subtotal;
+    if (sub <= 0) return 0.0;
+    return (discountValue / sub * 100.0).clamp(0.0, 100.0);
+  }
+
+  /// قيمة الضريبة المحسوبة اختيارياً (تكون صفراً تماماً عند التعطيل أو نسبة 0).
+  double taxAmountFor({
+    required bool taxEnabled,
+    required double taxRatePct,
+    String roundingMode = 'nearest',
+  }) =>
+      computeTaxAmount(
+        baseAmount: netTotal,
+        enabled: taxEnabled,
+        ratePct: taxRatePct,
+        decimals: currencyDecimals,
+        roundingMode: roundingMode,
+      );
+
+  /// الإجمالي الصافي بعد الضريبة الاختيارية (مطابق تماماً لـ [netTotal] عند تعطيل الضريبة).
+  double netTotalWithTax({
+    required bool taxEnabled,
+    required double taxRatePct,
+    String roundingMode = 'nearest',
+  }) {
+    final tax = taxAmountFor(
+      taxEnabled: taxEnabled,
+      taxRatePct: taxRatePct,
+      roundingMode: roundingMode,
+    );
+    if (tax <= 0) return netTotal;
+    return Fmt.roundMoneyWithMode(netTotal + tax, currencyDecimals, roundingMode);
   }
 
   /// إجمالي الكميات الفعلية شاملة الأوزان والكسور العشرية بدقة.

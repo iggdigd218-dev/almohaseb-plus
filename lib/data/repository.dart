@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../core/accounting.dart';
+import '../core/accounting_settings.dart';
 import '../core/app_version.dart';
 import '../core/business_activity.dart';
 import '../core/category_tree.dart' as category_tree;
@@ -180,7 +181,9 @@ class Repo {
       bool isOpen = false;
       try {
         isOpen = _reopenedOverrideDb!.isOpen;
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L184', e, stackTrace: st);
+      }
       if (isOpen) return _reopenedOverrideDb!;
     }
     return _databaseProvider != null
@@ -241,7 +244,9 @@ class Repo {
       if (probeDb != null && probeDb.isOpen) {
         try {
           await probeDb.close();
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L245', e, stackTrace: st);
+        }
       }
     }
     String? preservedDevId = _deviceId;
@@ -258,10 +263,14 @@ class Repo {
           if (k == 'sync.deviceId' && v.isNotEmpty) preservedDevId = v;
           if (k == 'sync.hwFingerprint' && v.isNotEmpty) preservedFp = v;
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L262', e, stackTrace: st);
+      }
       try {
         await currentDb.close();
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L265', e, stackTrace: st);
+      }
     }
     _reopenedOverrideDb = null;
 
@@ -278,7 +287,9 @@ class Repo {
       if (await walFile.exists()) {
         try {
           await walFile.delete();
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L282', e, stackTrace: st);
+        }
       }
     }
 
@@ -299,19 +310,25 @@ class Repo {
       try {
         await reopened.insert('settings', {'key': 'sync.deviceId', 'value': preservedDevId},
             conflictAlgorithm: ConflictAlgorithm.replace);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L303', e, stackTrace: st);
+      }
     }
     if (preservedFp != null && preservedFp.isNotEmpty) {
       try {
         await reopened.insert('settings', {'key': 'sync.hwFingerprint', 'value': preservedFp},
             conflictAlgorithm: ConflictAlgorithm.replace);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L309', e, stackTrace: st);
+      }
     }
     try {
       final nowMs = DateTime.now().millisecondsSinceEpoch.toString();
       await reopened.insert('settings', {'key': 'sync.lastRestoreAtMs', 'value': nowMs},
           conflictAlgorithm: ConflictAlgorithm.replace);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L315', e, stackTrace: st);
+    }
     // [LED-H2] تنظيف طابور المزامنة المعلق ومؤشرات السحب الموروثة من النسخة المستعادة
     try {
       await reopened.delete('sync_queue',
@@ -320,7 +337,9 @@ class Repo {
       await reopened.delete('sync_meta',
           where:
               "key LIKE 'last_synced_cursor%' OR key LIKE 'lastCloudTs:%' OR key LIKE 'lastRosterPush:%' OR key LIKE 'atomic_sync_barrier%' OR key LIKE 'snapshotThroughTs:%'");
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L324', e, stackTrace: st);
+    }
     _reopenedOverrideDb = reopened;
     if (workspaceId != null && workspaceId.trim().isNotEmpty) {
       _workspaceId = workspaceId.trim();
@@ -405,7 +424,9 @@ class Repo {
         where: "id = ? AND COALESCE(TRIM(platform), '') = ''",
         whereArgs: [_deviceId],
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L409', e, stackTrace: st);
+    }
 
     final st0 = await settings();
     final mode0 = await workspaceMode();
@@ -465,7 +486,9 @@ class Repo {
         if (seatRows.isNotEmpty) {
           seatUid = (seatRows.first['id'] as num?)?.toInt() ?? seatUid;
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L469', e, stackTrace: st);
+      }
       if (seatUid != null) {
         try {
           await db.update(
@@ -474,7 +497,9 @@ class Repo {
             where: "id = ? AND COALESCE(device_id, '') = ''",
             whereArgs: [seatUid],
           );
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L478', e, stackTrace: st);
+        }
         final myDev = await db.query(
           'devices',
           where: 'id = ?',
@@ -520,10 +545,14 @@ class Repo {
         );
       }
       unawaited(authSvc.restoreSession());
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L524', e, stackTrace: st);
+    }
     try {
       await ensureOrgLogoFileMaterialized();
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L527', e, stackTrace: st);
+    }
   }
 
   String? get deviceId => _deviceId;
@@ -565,7 +594,9 @@ class Repo {
       if (rows.isNotEmpty) {
         return (rows.first['owner_email'] as String?)?.trim() ?? '';
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L569', e, stackTrace: st);
+    }
     return '';
   }
 
@@ -582,7 +613,9 @@ class Repo {
         where: "id != ? AND (owner_email IS NULL OR TRIM(owner_email) = '')",
         whereArgs: [activeWs],
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L586', e, stackTrace: st);
+    }
   }
 
   /// مساحة العمل النشطة المعتمدة في النظام للمنشأة الواحدة حصراً.
@@ -596,7 +629,9 @@ class Repo {
         _workspaceId = groupId;
         return groupId;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L600', e, stackTrace: st);
+    }
     try {
       final id = await ensureWorkspace(db, repo: this);
       await AppDatabase.ensureWorkspaceRow(db, id);
@@ -621,7 +656,9 @@ class Repo {
     if (_databaseProvider == null) {
       try {
         await AppDatabase.instance.openForWorkspace(id);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L625', e, stackTrace: st);
+      }
     }
     final dbAfter = await _db;
     await AppDatabase.ensureWorkspaceRow(dbAfter, id);
@@ -656,7 +693,9 @@ class Repo {
         where: 'workspace_id = ?',
         whereArgs: [old ?? ''],
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L660', e, stackTrace: st);
+    }
   }
 
   // ---------- حالة المساحة (مستقل/مرتبط) ----------
@@ -683,7 +722,9 @@ class Repo {
           return true;
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L687', e, stackTrace: st);
+    }
     return false;
   }
 
@@ -702,7 +743,9 @@ class Repo {
         if (k == 'selfRevoked' && v == '1') return true;
         if (k == 'workspaceStatus' && v == 'expelled') return true;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L706', e, stackTrace: st);
+    }
     return false;
   }
 
@@ -972,7 +1015,9 @@ class Repo {
             return 'host';
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L976', e, stackTrace: st);
+      }
     }
 
     return mode;
@@ -1144,7 +1189,9 @@ class Repo {
         final u = AppUser.fromMap(meUsers.first);
         if (u.active) return u;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L1148', e, stackTrace: st);
+    }
 
     return null;
   }
@@ -1245,7 +1292,9 @@ class Repo {
       if (oldWs.isEmpty || oldWs == defaultWorkspaceId) {
         oldWs = (stPrev['sync.workspaceId'] ?? '').trim();
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L1249', e, stackTrace: st);
+    }
 
     final devName = await deviceName(this);
     final adminPerms = defaultPerms(UserRole.admin);
@@ -1262,20 +1311,26 @@ class Repo {
     if (_databaseProvider == null) {
       try {
         await AppDatabase.instance.openForWorkspace(freshWs);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1266', e, stackTrace: st);
+      }
       if (oldWs.isNotEmpty &&
           oldWs != defaultWorkspaceId &&
           oldWs != freshWs) {
         try {
           await AppDatabase.instance.deleteWorkspaceDatabaseFile(oldWs);
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L1272', e, stackTrace: st);
+        }
       }
     }
 
     final db = await _db;
     try {
       await AppDatabase.ensureFullSchema(db);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L1279', e, stackTrace: st);
+    }
     // (2026-09-22) إبطال الجلسة أولاً: تُصفّى هوية الحساب ورابط السحابة
     // قبل أي خطوة أخرى — حتى لا يلتقط التئام دور المدير (حساب مؤسسة +
     // standalone ⇒ host) أي قراءة عابرة لـ workspaceMode أثناء التصفير
@@ -1287,7 +1342,9 @@ class Repo {
             "key IN ('has_completed_onboarding','onboardingCompleted','onboarding.done','cloudBackendUrl','cloudCode','cloudAutoSync','sync.workspaceId','account.type','account.email','email','creatorDeviceId','businessName','businessActivity','phone','whatsapp',?) OR key LIKE 'pendingJoin.%'",
         whereArgs: [accountModeKey],
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L1291', e, stackTrace: st);
+    }
     await db.transaction((txn) async {
       const tables = [
         'accounts',
@@ -1324,15 +1381,21 @@ class Repo {
       for (final t in tables) {
         try {
           await txn.delete(t);
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L1328', e, stackTrace: st);
+        }
       }
       try {
         await txn.delete('devices');
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1332', e, stackTrace: st);
+      }
       // مساحة العمل الجديدة تحل محل القديمة (حذف ثم إدراج يرضي FK).
       try {
         await txn.delete('workspaces');
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1336', e, stackTrace: st);
+      }
       final now = DateTime.now().toIso8601String();
       try {
         await txn.insert('workspaces', {
@@ -1344,7 +1407,9 @@ class Repo {
           'created_at': now,
           'updated_at': now,
         }, conflictAlgorithm: ConflictAlgorithm.replace);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1348', e, stackTrace: st);
+      }
       try {
         await txn.insert('devices', {
           'id': _deviceId,
@@ -1361,7 +1426,9 @@ class Repo {
           'created_at': now,
           'updated_at': now,
         }, conflictAlgorithm: ConflictAlgorithm.replace);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1365', e, stackTrace: st);
+      }
       try {
         await txn.insert('users', {
           'name': expelled ? 'مستخدم' : 'المدير',
@@ -1376,7 +1443,9 @@ class Repo {
           'created_at': now,
           'updated_at': now,
         });
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1380', e, stackTrace: st);
+      }
       try {
         await txn.delete(
           'sync_meta',
@@ -1384,7 +1453,9 @@ class Repo {
               "key LIKE 'last_synced_cursor%' OR key LIKE 'lastCloudTs:%' OR key LIKE 'lastRosterPush:%' OR key LIKE 'lastLanTs:%' OR key = 'ownerDeviceId' OR key = 'selfRevoked' OR key = ?",
           whereArgs: [_kActiveOperatorMetaKey],
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1388', e, stackTrace: st);
+      }
       try {
         await txn.insert(
             'sync_meta',
@@ -1402,15 +1473,21 @@ class Repo {
               },
               conflictAlgorithm: ConflictAlgorithm.replace);
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1406', e, stackTrace: st);
+      }
       try {
         await AppDatabase.migrateToV35(txn, workspaceId: freshWs);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1409', e, stackTrace: st);
+      }
     });
     _workspaceId = freshWs;
     try {
       await setSetting('sync.workspaceId', freshWs);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L1414', e, stackTrace: st);
+    }
     _currentUserId = null;
     _activeOperatorUserId = null;
     final me = await currentUser();
@@ -1426,7 +1503,9 @@ class Repo {
     Map<String, String> prevSt = const {};
     try {
       prevSt = await settings();
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L1430', e, stackTrace: st);
+    }
     final savedBackendUrl = (prevSt['cloudBackendUrl'] ?? '').trim();
     final savedLastEmail = (prevSt['account.lastOwnerEmail'] ??
             prevSt['account.email'] ??
@@ -1451,16 +1530,22 @@ class Repo {
     if (_databaseProvider == null) {
       try {
         await AppDatabase.instance.openForWorkspace(freshWs);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1455', e, stackTrace: st);
+      }
     }
     final db = await _db;
     try {
       await AppDatabase.ensureFullSchema(db);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L1460', e, stackTrace: st);
+    }
     String devName = 'جهاز';
     try {
       devName = await deviceName(this);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L1464', e, stackTrace: st);
+    }
     final adminPerms = defaultPerms(UserRole.admin);
     final permStr =
         adminPerms.entries.where((e) => e.value).map((e) => e.key).join(',');
@@ -1507,7 +1592,9 @@ class Repo {
         for (final t in tables) {
           try {
             await txn.delete(t);
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('repo.L1511', e, stackTrace: st);
+          }
         }
       });
       final now = DateTime.now().toIso8601String();
@@ -1521,7 +1608,9 @@ class Repo {
           'created_at': now,
           'updated_at': now,
         }, conflictAlgorithm: ConflictAlgorithm.replace);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1525', e, stackTrace: st);
+      }
       if (_deviceId != null && _deviceId!.isNotEmpty) {
         try {
           await txn.insert('devices', {
@@ -1539,7 +1628,9 @@ class Repo {
             'created_at': now,
             'updated_at': now,
           }, conflictAlgorithm: ConflictAlgorithm.replace);
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L1543', e, stackTrace: st);
+        }
       }
       try {
         await txn.insert('users', {
@@ -1555,7 +1646,9 @@ class Repo {
           'created_at': now,
           'updated_at': now,
         });
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1559', e, stackTrace: st);
+      }
       try {
         await txn.delete(
           'sync_meta',
@@ -1563,7 +1656,9 @@ class Repo {
               "key LIKE 'last_synced_cursor%' OR key LIKE 'lastCloudTs:%' OR key LIKE 'lastRosterPush:%' OR key LIKE 'lastLanTs:%' OR key = 'ownerDeviceId' OR key = ?",
           whereArgs: [_kActiveOperatorMetaKey],
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1567', e, stackTrace: st);
+      }
       try {
         await txn.insert(
           'sync_meta',
@@ -1573,59 +1668,81 @@ class Repo {
           },
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1577', e, stackTrace: st);
+      }
       try {
         await txn.delete(
           'settings',
           where:
               "key IN ('businessName','businessActivity','address','phone','whatsapp','user.phone','account.name','profile.owner_name','account.email','email','user.email','company.email','account.photoPath','org.icon.b64','logo','sync.workspaceId','creatorDeviceId') OR key LIKE 'pendingJoin.%'",
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1584', e, stackTrace: st);
+      }
       if (resetOnboarding) {
         try {
           await txn.delete(
             'settings',
             where: "key IN ('has_completed_onboarding','onboarding.done')",
           );
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L1591', e, stackTrace: st);
+        }
       }
       try {
         await AppDatabase.migrateToV35(txn, workspaceId: freshWs);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1595', e, stackTrace: st);
+      }
       try {
         await AppDatabase.migrateToV36(txn, workspaceId: freshWs);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1598', e, stackTrace: st);
+      }
     });
 
     _workspaceId = freshWs;
     try {
       await setSetting('sync.workspaceId', freshWs);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L1604', e, stackTrace: st);
+    }
     if (savedBackendUrl.isNotEmpty) {
       try {
         await setSetting('cloudBackendUrl', savedBackendUrl);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1608', e, stackTrace: st);
+      }
     }
     if (savedLastEmail.isNotEmpty) {
       try {
         await setSetting('account.lastOwnerEmail', savedLastEmail);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1613', e, stackTrace: st);
+      }
     }
     if (savedLastUid.isNotEmpty) {
       try {
         await setSetting('account.lastOwnerUid', savedLastUid);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1618', e, stackTrace: st);
+      }
     }
     if (savedDeviceId.isNotEmpty) {
       _deviceId = savedDeviceId;
       try {
         await setSetting('sync.deviceId', savedDeviceId);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1624', e, stackTrace: st);
+      }
     }
     if (savedHwFp.isNotEmpty) {
       try {
         await setSetting('sync.hwFingerprint', savedHwFp);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1629', e, stackTrace: st);
+      }
     }
     _currentUserId = null;
     _activeOperatorUserId = null;
@@ -1633,7 +1750,9 @@ class Repo {
     try {
       final me = await currentUser();
       _currentUserId = me?.id;
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L1637', e, stackTrace: st);
+    }
     return freshWs;
   }
 
@@ -1682,7 +1801,9 @@ class Repo {
         for (final t in entityTables) {
           try {
             await txn.delete(t);
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('repo.L1686', e, stackTrace: st);
+          }
         }
       });
       // لا نحذف devices (يبقى سجلنا وسجل المضيف)، ولا نحذف workspace ولا sync_meta.
@@ -1695,7 +1816,9 @@ class Repo {
             where: 'id = ?',
             whereArgs: [_deviceId],
           );
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L1699', e, stackTrace: st);
+        }
       }
       try {
         await txn.delete(
@@ -1703,7 +1826,9 @@ class Repo {
           where: 'key = ?',
           whereArgs: [_kActiveOperatorMetaKey],
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1707', e, stackTrace: st);
+      }
       // ضبط الوضع كـ عضو.
       try {
         await txn.insert(
@@ -1713,7 +1838,9 @@ class Repo {
               'value': 'member',
             },
             conflictAlgorithm: ConflictAlgorithm.replace);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L1717', e, stackTrace: st);
+      }
     });
   }
 
@@ -1738,7 +1865,9 @@ class Repo {
           return parsed;
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L1742', e, stackTrace: st);
+    }
     try {
       final db = executor ?? await _db;
       final rows = await db.query(
@@ -2177,7 +2306,9 @@ class Repo {
         opType: OpKind.settings,
         payload: {'key': key, 'value': payloadJson},
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L2181', e, stackTrace: st);
+    }
     await logActivity(
       'طلب إعادة تفعيل البيع الآجل للحساب: ${acc.name}',
       'account',
@@ -3596,7 +3727,9 @@ class Repo {
           curRates[code] = rate;
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L3600', e, stackTrace: st);
+    }
     var defCurrencyCode = 'YER';
     try {
       final stRows = await db.query(
@@ -3609,7 +3742,9 @@ class Repo {
         final v = '${stRows.first['value'] ?? ''}'.trim();
         if (v.isNotEmpty) defCurrencyCode = v.toUpperCase();
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L3613', e, stackTrace: st);
+    }
     double convertAmt(double amt, String fromCur, String toCur) {
       final f = fromCur.trim().toUpperCase();
       final to = toCur.trim().toUpperCase();
@@ -3714,7 +3849,9 @@ class Repo {
               }
             }
           }
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L3718', e, stackTrace: st);
+        }
       }
     }
 
@@ -5122,7 +5259,9 @@ class Repo {
           maxDt = parsed;
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L5126', e, stackTrace: st);
+    }
     return maxDt;
   }
 
@@ -5724,7 +5863,9 @@ class Repo {
         final v = '${st.first['value'] ?? ''}'.trim().toUpperCase();
         if (v.isNotEmpty) defCode = v;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L5728', e, stackTrace: st);
+    }
     // [POS-H2] ترتيب العملة الافتراضية للمنشأة أولاً دوماً لتفادي تضارب currencies.first.
     list.sort((a, b) {
       final aDef = a.code.trim().toUpperCase() == defCode ? 0 : 1;
@@ -5973,7 +6114,9 @@ class Repo {
         if (await isWorkspaceOwner()) {
           await setSyncedSetting('pos.master_pin', Security.hash(entered));
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L5977', e, stackTrace: st);
+      }
     }
     return legacyMatched;
   }
@@ -6033,7 +6176,9 @@ class Repo {
         } else {
           await prefs.setBool(Security.kPrefAutoLockMirror, value == '1');
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L6037', e, stackTrace: st);
+      }
     }
   }
 
@@ -6061,8 +6206,9 @@ class Repo {
           executor: txn,
         );
       });
-    } catch (_) {
+    } catch (e, st) {
       // فشل التسجيل كلياً (حمولة ضخمة مثلاً) — لا يُكتب المحلي أيضاً.
+      DiagnosticLogger.instance.recordError('repo.c1', e, stackTrace: st);
     }
   }
 
@@ -6084,7 +6230,9 @@ class Repo {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L6088', e, stackTrace: st);
+    }
     return out;
   }
 
@@ -6808,7 +6956,9 @@ class Repo {
         final n = '${uRows.first['name'] ?? ''}'.trim();
         if (n.isNotEmpty) return n;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L6812', e, stackTrace: st);
+    }
     return 'هذا الجهاز';
   }
 
@@ -6896,7 +7046,9 @@ class Repo {
         try {
           final dec = jsonDecode('${o['payload'] ?? '{}'}');
           if (dec is Map) payload = Map<String, Object?>.from(dec);
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L6900', e, stackTrace: st);
+        }
 
         final uid = (o['user_id'] as num?)?.toInt();
         var actor = '';
@@ -7030,12 +7182,63 @@ class Repo {
     }
     // ملاحظة: المعرّفات (id) صارت عالمية غير متسلسلة، لذلك لم يعد العدّاد
     // يعتمد على MAX(id)؛ الرقم التسلسلي هنا للعرض على الإيصال/إشعار العميل فقط.
+    String invPrefix = '';
+    int invStartNumber = 1;
+    bool invYearlyReset = false;
+    final currentYear = DateTime.now().year;
+
     if (table == 'transactions') {
-      final r = await db.rawQuery(
-          "SELECT MAX(CAST(reference AS INTEGER)) AS m FROM transactions "
-          "WHERE reference GLOB '[0-9]*'");
-      final maxRef = (r.first['m'] as int?) ?? 0;
-      if (maxRef > counter) counter = maxRef;
+      // جميع القراءات هنا عبر المنفّذ الممرر (db = txn) حصراً لتجنب أي deadlock.
+      try {
+        final invRows = await db.query(
+          'settings',
+          columns: ['key', 'value'],
+          where: 'key IN (?, ?, ?, ?)',
+          whereArgs: [
+            kSettingInvoicePrefix,
+            kSettingInvoiceStartNumber,
+            kSettingInvoiceYearlyReset,
+            kSettingInvoiceLastYear,
+          ],
+        );
+        final invMap = <String, String>{
+          for (final r in invRows)
+            '${r['key'] ?? ''}': '${r['value'] ?? ''}',
+        };
+        invPrefix = sanitizeInvoicePrefix(invMap[kSettingInvoicePrefix]);
+        invStartNumber =
+            parseInvoiceStartNumber(invMap[kSettingInvoiceStartNumber]);
+        invYearlyReset = invMap[kSettingInvoiceYearlyReset] == '1';
+        if (invYearlyReset) {
+          final lastYear =
+              int.tryParse((invMap[kSettingInvoiceLastYear] ?? '').trim());
+          if (lastYear != null && lastYear != currentYear) {
+            counter = invStartNumber - 1;
+          }
+          await db.insert(
+            'settings',
+            {'key': kSettingInvoiceLastYear, 'value': '$currentYear'},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError(
+          'repo.next_seq.invoice_settings',
+          e,
+          stackTrace: st,
+        );
+      }
+
+      if (!invYearlyReset) {
+        final r = await db.rawQuery(
+            "SELECT MAX(CAST(reference AS INTEGER)) AS m FROM transactions "
+            "WHERE reference GLOB '[0-9]*'");
+        final maxRef = (r.first['m'] as int?) ?? 0;
+        if (maxRef > counter) counter = maxRef;
+      }
+      if (counter < invStartNumber - 1) {
+        counter = invStartNumber - 1;
+      }
     }
     final nextNum = counter + 1;
     await db.insert('settings', {'key': counterKey, 'value': '$nextNum'},
@@ -7052,12 +7255,6 @@ class Repo {
             limit: 1);
         final mode = WorkspaceMode.parse(
             wm.isEmpty ? null : wm.first['value'] as String?);
-        // (إصلاح طريق مسدود) هذا المسار يعمل داخل معاملة (nextSeq الخاصة
-        // بالتسلسل أو معاملة saveTransaction) — يُمنع هنا استدعاء
-        // settings()/resolveDevicePrefix() لأنها تفتح الاتصال الخام أثناء
-        // معاملة قيد التنفيذ فتعلّقها إلى الأبد في sqflite، وهو ما جمّد
-        // حفظ الفواتير في 3.98.7+321 وعلّق أجزاء اختبار PR #11 كلها.
-        // كل القراءات والكتابة عبر المنفّذ الممرر (db = txn) حصراً.
         final cfgRows = await db.query('settings',
             columns: ['value'],
             where: 'key = ?',
@@ -7090,12 +7287,26 @@ class Repo {
                 conflictAlgorithm: ConflictAlgorithm.replace);
           }
         }
-        if (mode.inGroup || prefix.isNotEmpty) {
-          if (prefix.isEmpty) prefix = 'A';
-          return '$prefix-${'$nextNum'.padLeft(5, '0')}';
-        }
-      } catch (_) {
-        // بيئة اختبار بلا sync_meta — رقم بحت.
+        return formatInvoiceNumber(
+          seq: nextNum,
+          invoicePrefix: invPrefix,
+          devicePrefix: prefix,
+          yearlyReset: invYearlyReset,
+          year: currentYear,
+          inGroup: mode.inGroup,
+        );
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError(
+          'repo.next_seq.format',
+          e,
+          stackTrace: st,
+        );
+        return formatInvoiceNumber(
+          seq: nextNum,
+          invoicePrefix: invPrefix,
+          yearlyReset: invYearlyReset,
+          year: currentYear,
+        );
       }
     }
     return '$nextNum';
@@ -7122,7 +7333,9 @@ class Repo {
         await setSetting('devicePrefix', p);
         return p;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L7185', e, stackTrace: st);
+    }
     return 'A';
   }
 
@@ -7150,7 +7363,9 @@ class Repo {
           return '$prefix-${kind.prefix}-${seq.padLeft(4, '0')}';
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L7213', e, stackTrace: st);
+    }
     return '${kind.prefix}${seq.padLeft(4, '0')}';
   }
 
@@ -7338,7 +7553,9 @@ class Repo {
                 curRates[code] = rate;
               }
             }
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('repo.L7401', e, stackTrace: st);
+          }
 
           var updatedExisting = false;
           if (linkedTxId != null) {
@@ -7923,7 +8140,9 @@ class Repo {
           return parsed;
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L7986', e, stackTrace: st);
+    }
     return null;
   }
 
@@ -7972,7 +8191,9 @@ class Repo {
           otherDeviceAssignedUids.add(uId);
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L8035', e, stackTrace: st);
+    }
 
     if (effective.id != null &&
         otherDeviceAssignedUids.contains(effective.id!) &&
@@ -8018,7 +8239,9 @@ class Repo {
         {'key': _kActiveOperatorMetaKey, 'value': '${uid ?? ''}'},
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L8081', e, stackTrace: st);
+    }
   }
 
   /// قائمة المستخدمين المتاحين لجهاز محدد (أو الجهاز الحالي):
@@ -8053,7 +8276,9 @@ class Repo {
           otherDeviceAssignedUids.add(uId);
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L8116', e, stackTrace: st);
+    }
 
     final ceiling = (mode == 'member' && !isOwner) ? await deviceAssignedUser() : null;
     final out = <AppUser>[];
@@ -8429,7 +8654,9 @@ class Repo {
         await db.update('user_permissions', patch,
             where: 'user_email = ?', whereArgs: [email]);
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L8492', e, stackTrace: st);
+    }
   }
 
   /// يمنع المستخدم غير المصرّح من إجراء حُرج. المدير يمر دائمًا.
@@ -8568,7 +8795,9 @@ class Repo {
             otherDeviceAssignedUids.add(uId);
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L8631', e, stackTrace: st);
+      }
       final countOnDevice = allUsers.where((other) {
         if (other.id != null && other.id == effective.id) return false;
         final oDev = other.deviceId.trim();
@@ -8664,7 +8893,9 @@ class Repo {
             sync: isOwnerNow || wsModeNow != 'member',
             executor: txn,
           );
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L8727', e, stackTrace: st);
+        }
       }
     });
     await logActivity(
@@ -8689,7 +8920,9 @@ class Repo {
               null) {
         return true;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L8752', e, stackTrace: st);
+    }
     return false;
   }
 
@@ -8710,7 +8943,9 @@ class Repo {
           await AccountWorkspace.verifyLocalWorkspacePassword(wsId, clean) == true) {
         return true;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L8773', e, stackTrace: st);
+    }
     return false;
   }
 
@@ -8771,7 +9006,9 @@ class Repo {
         {'key': _kActiveOperatorMetaKey, 'value': '$id'},
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L8834', e, stackTrace: st);
+    }
   }
 
   // ==================== إدارة الأجهزة ====================
@@ -8784,7 +9021,9 @@ class Repo {
     try {
       await db.update('devices', {'workspace_id': ws},
           where: "COALESCE(workspace_id, '') = '' OR workspace_id = 'default'");
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L8847', e, stackTrace: st);
+    }
     try {
       final whereClause = (ws.isEmpty || ws == 'default')
           ? "(d.workspace_id = 'default' OR COALESCE(d.workspace_id, '') = '')"
@@ -9068,7 +9307,9 @@ class Repo {
           where: 'user_id = ? AND user_email != ?',
           whereArgs: [uid, effectiveEm],
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L9131', e, stackTrace: st);
+      }
       await upsertUserPermission(
         email: effectiveEm,
         userId: uid,
@@ -9088,7 +9329,9 @@ class Repo {
       if (cUrl.isNotEmpty && cWs.isNotEmpty && cWs != 'default') {
         unawaited(CloudJoin.syncRoster(this, db, backendUrl: cUrl, workspaceId: cWs));
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L9151', e, stackTrace: st);
+    }
   }
 
   /// هل جهازنا الحالي هو جهاز مالك المساحة (`devices.is_owner = 1`)؟
@@ -9124,7 +9367,9 @@ class Repo {
         {'key': 'selfRenameAtMs:$devId', 'value': '$nowMs'},
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L9187', e, stackTrace: st);
+    }
     await db.update(
       'devices',
       {'name': n, 'updated_at': nowUtc},
@@ -9145,21 +9390,29 @@ class Repo {
             where: 'id = ?',
             whereArgs: [requireWorkspaceId],
           );
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L9208', e, stackTrace: st);
+        }
         try {
           await db.update(
             'google_auth',
             {'display_name': n, 'updated_at': nowUtc},
             where: 'id = 1',
           );
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L9215', e, stackTrace: st);
+        }
       }
       await setSetting('account.name', n);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L9218', e, stackTrace: st);
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(FirebaseAuthRest.prefsUserNameKey, n);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L9222', e, stackTrace: st);
+    }
 
     // تحديث اسم المستخدم الفعلي في جدول users
     final myUser = await currentUser();
@@ -9201,7 +9454,9 @@ class Repo {
               name: n,
               includeSubscription: isOwnerDevice,
             );
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('repo.L9264', e, stackTrace: st);
+          }
           try {
             final savedUid = (await FirebaseAuthRest.savedUid(this)).trim();
             if (savedUid.isNotEmpty && !savedUid.startsWith('email:')) {
@@ -9226,20 +9481,28 @@ class Repo {
                   )
                   .timeout(const Duration(seconds: 8));
             }
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('repo.L9289', e, stackTrace: st);
+          }
           if (isOwnerDevice) {
             try {
               await AccountWorkspace.syncWorkspaceMetaToCloud(this,
                   backendUrl: cUrl);
-            } catch (_) {}
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('repo.L9294', e, stackTrace: st);
+            }
           }
           try {
             await CloudJoin.syncRoster(this, db,
                 backendUrl: cUrl, workspaceId: cWs);
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('repo.L9299', e, stackTrace: st);
+          }
         }());
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L9302', e, stackTrace: st);
+    }
   }
 
   /// تحديث اسم عضو/جهاز موحّد في جدولَي devices وusers ومزامنته.
@@ -9284,7 +9547,9 @@ class Repo {
             opType: OpKind.update,
             payload: Map<String, Object?>.from(urow.first),
           );
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L9347', e, stackTrace: st);
+        }
       }
     }
     try {
@@ -9295,7 +9560,9 @@ class Repo {
         unawaited(
             CloudJoin.syncRoster(this, db, backendUrl: cUrl, workspaceId: cWs));
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L9358', e, stackTrace: st);
+    }
   }
 
   /// إلغاء اقتران/حظر جهاز — يمنعه من المزامنة حتى يُعاد اقترانه.
@@ -9336,7 +9603,9 @@ class Repo {
           where: 'user_id = ?',
           whereArgs: [userId],
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L9399', e, stackTrace: st);
+      }
       try {
         await queueOperation(
           entityType: EntityKind.user,
@@ -9349,7 +9618,9 @@ class Repo {
             'updated_at': now,
           },
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L9412', e, stackTrace: st);
+      }
     }
     try {
       await queueOperation(
@@ -9358,7 +9629,9 @@ class Repo {
         opType: OpKind.settings,
         payload: {'key': 'deviceRevoked:$deviceId', 'value': now},
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L9421', e, stackTrace: st);
+    }
     // حذف أي عمليات في قائمة المزامنة لهذا الجهاز حتى لا يرسل شيئًا.
     await db.delete(
       'sync_queue',
@@ -9461,7 +9734,9 @@ class Repo {
         await CloudJoin.publishRoster(this);
         await CloudJoin.refreshJoinSnapshot(this);
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L9524', e, stackTrace: st);
+    }
   }
 
   // (دفعة 58) حُذفت createPairingToken (اقتران LAN عبر QR بعنوان IP) —
@@ -9527,7 +9802,9 @@ class Repo {
           where: 'user_id = ?',
           whereArgs: [userId],
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L9590', e, stackTrace: st);
+      }
       try {
         await queueOperation(
           entityType: EntityKind.user,
@@ -9540,7 +9817,9 @@ class Repo {
             'expelled_device_id': deviceId,
           },
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L9603', e, stackTrace: st);
+      }
     }
     // تعطيل أي مستخدم ظل يتيم يحمل نفس اسم الجهاز المطرود ولا يرتبط بأي جهاز نشط آخر
     if (name.isNotEmpty) {
@@ -9562,7 +9841,9 @@ class Repo {
           ''',
           [now, now, name],
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L9625', e, stackTrace: st);
+      }
     }
     // إلغاء أي عمليات مزامنة معلقة قد تعيد رفع سجل الجهاز المزال أو إنشائه
     try {
@@ -9578,11 +9859,15 @@ class Repo {
             "(entity_type = 'device' AND entity_id = ?) OR (entity_type = 'user' AND op_type != 'delete' AND entity_id = ?)",
         whereArgs: [deviceId, '${userId ?? ''}'],
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L9641', e, stackTrace: st);
+    }
     // حفظ وسم الطرد محلياً في جدول الإعدادات لمنع إعادة إدراج العضو المطرود من نسخة سحابية قديمة في syncRoster
     try {
       await setSetting('deviceExpelled:$deviceId', now);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L9645', e, stackTrace: st);
+    }
     try {
       await queueOperation(
         entityType: EntityKind.setting,
@@ -9590,7 +9875,9 @@ class Repo {
         opType: OpKind.settings,
         payload: {'key': 'deviceExpelled:$deviceId', 'value': now},
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L9653', e, stackTrace: st);
+    }
     // أثر تدقيقي: الإزالة تبقى موثقة في السجل.
     try {
       await db.insert('activity', {
@@ -9601,7 +9888,9 @@ class Repo {
         'user_name': 'المدير',
         'created_at': now,
       });
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L9664', e, stackTrace: st);
+    }
   }
 
   /// يحذف محادثة القرين الفردية (peer:<deviceId>) ورسائلها بالكامل.
@@ -9847,7 +10136,9 @@ class Repo {
         try {
           await DeviceRegistry.upsertBinding(this,
               backendUrl: url, force: true);
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L9910', e, stackTrace: st);
+        }
       }
       if (url.isNotEmpty) {
         final ws = await activeWorkspaceId();
@@ -9859,8 +10150,9 @@ class Repo {
           previousOwnerDeviceId: _deviceId!,
         );
       }
-    } catch (_) {
+    } catch (e, st) {
       // الشبكة غائبة الآن: العملية السيادية في الطابور ستوصل التغيير.
+      DiagnosticLogger.instance.recordError('repo.c2', e, stackTrace: st);
     }
   }
 
@@ -9895,7 +10187,9 @@ class Repo {
             prev = cand;
             break;
           }
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L9958', e, stackTrace: st);
+        }
       }
     }
     if (prev.isEmpty || prev == _deviceId) {
@@ -10011,7 +10305,9 @@ class Repo {
         opType: OpKind.settings,
         payload: {'key': 'ownershipEpoch', 'value': now},
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L10074', e, stackTrace: st);
+    }
     // تحديث السحابة فوراً: roster يعكس الملكية الجديدة حالاً.
     try {
       await CloudJoin.pushOwnershipToRoster(
@@ -10021,8 +10317,9 @@ class Repo {
         newOwnerDeviceId: _deviceId!,
         previousOwnerDeviceId: curOwner.isEmpty ? _deviceId! : curOwner,
       );
-    } catch (_) {
+    } catch (e, st) {
       // الشبكة غائبة الآن: العملية السيادية في الطابور ستوصل الاسترداد.
+      DiagnosticLogger.instance.recordError('repo.c3', e, stackTrace: st);
     }
   }
 
@@ -10167,7 +10464,9 @@ class Repo {
         opType: OpKind.settings,
         payload: {'key': 'ownershipEpoch', 'value': now},
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L10230', e, stackTrace: st);
+    }
     try {
       final st = await settings();
       final url = effectiveBackendUrl(st['cloudBackendUrl']);
@@ -10181,8 +10480,9 @@ class Repo {
           previousOwnerDeviceId: failedOwner,
         );
       }
-    } catch (_) {
+    } catch (e, st) {
       // الشبكة غائبة: العملية السيادية في الطابور ستوصل الاسترجاع.
+      DiagnosticLogger.instance.recordError('repo.c4', e, stackTrace: st);
     }
   }
 
@@ -10305,7 +10605,9 @@ class Repo {
       if (meta.isNotEmpty && '${meta.first['value'] ?? ''}'.trim() == '1') {
         return true;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L10368', e, stackTrace: st);
+    }
     if (_deviceId == null) return false;
     final me = await ownDeviceRow();
     if (me == null) return false;
@@ -10331,7 +10633,9 @@ class Repo {
       if (meta.isNotEmpty && '${meta.first['value'] ?? ''}'.trim() == '1') {
         return true;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L10394', e, stackTrace: st);
+    }
     if (_deviceId == null) return false;
     final me = await ownDeviceRow();
     if (me == null) return false;
@@ -10797,7 +11101,9 @@ class Repo {
       final st = await settings();
       final custom = int.tryParse(st['chat.retention_days'] ?? '');
       if (custom != null && custom > 0) days = custom;
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L10860', e, stackTrace: st);
+    }
     return purgeExpiredChatMessages(ttl: Duration(days: days));
   }
 
@@ -10857,7 +11163,9 @@ class Repo {
         final st = await settings();
         final days = int.tryParse(st['chat.retention_days'] ?? '');
         if (days != null && days > 0) effectiveTtl = Duration(days: days);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L10920', e, stackTrace: st);
+      }
     }
     final cutoff = DateTime.now().subtract(effectiveTtl).toIso8601String();
     List<Map<String, Object?>> old;
@@ -10880,13 +11188,17 @@ class Repo {
         try {
           final d = jsonDecode(path);
           if (d is Map) path = '${d['path'] ?? ''}'.trim();
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L10943', e, stackTrace: st);
+        }
       }
       if (path.isEmpty) continue;
       try {
         final f = File(MediaPaths.toAbsolute(path));
         if (f.existsSync()) f.deleteSync();
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L10949', e, stackTrace: st);
+      }
     }
     // 2) صفوف الرسائل نفسها (حذف صلب — انتهى عمرها المقرر).
     var n = 0;
@@ -10906,7 +11218,9 @@ class Repo {
               AND q.status IN ('pending', 'syncing')
           )
       ''', [cutoff]);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L10969', e, stackTrace: st);
+    }
     return n;
   }
 
@@ -11171,7 +11485,9 @@ class Repo {
         final dVal = (cr['decimal'] as num?)?.toInt();
         if (cCode.isNotEmpty && dVal != null) curDecs[cCode] = dVal;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L11234', e, stackTrace: st);
+    }
 
     final purTagRe = RegExp(r'\[#pur:(\d+)\]');
     final pretTagRe = RegExp(r'\[#pret:(\d+)\]');
@@ -11251,7 +11567,9 @@ class Repo {
             if (bp.isFinite && bp > 0) fallbackWacFromCreateOp = bp;
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L11314', e, stackTrace: st);
+      }
 
       final records = moves.map(StockLedgerMoveRecord.fromMap).toList();
       final convertedUnitCostById = <int, double>{};
@@ -12405,7 +12723,9 @@ class Repo {
                   exportedSettings.add({'key': 'org.icon.b64', 'value': compact});
                 }
               }
-            } catch (_) {}
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('repo.L12468', e, stackTrace: st);
+            }
           }
           data[t] = exportedSettings;
         } else {
@@ -12552,8 +12872,9 @@ class Repo {
               where: 'status IN (?, ?)', whereArgs: ['pending', 'syncing']);
           await txn.delete('sync_meta',
               where: "key LIKE 'last_synced_cursor%' OR key LIKE 'lastCloudTs:%' OR key LIKE 'lastRosterPush:%'");
-        } catch (_) {
+        } catch (e, st) {
           // قواعد قديمة بلا جداول مزامنة.
+          DiagnosticLogger.instance.recordError('repo.c5', e, stackTrace: st);
         }
 
         // (2026-09-24) معرّفات الأقسام المعروفة: تُستخدم لإفراغ أي مرجع
@@ -12650,13 +12971,17 @@ class Repo {
             txn,
             workspaceId: requireWorkspaceId,
           );
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L12713', e, stackTrace: st);
+        }
         try {
           await AppDatabase.migrateToV36(
             txn,
             workspaceId: requireWorkspaceId,
           );
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L12719', e, stackTrace: st);
+        }
         if (_deviceId != null && _deviceId!.isNotEmpty) {
           await txn.insert(
             'settings',
@@ -12693,7 +13018,9 @@ class Repo {
     } finally {
       try {
         await ensureOrgLogoFileMaterialized();
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L12756', e, stackTrace: st);
+      }
     }
   }
 
@@ -12829,7 +13156,9 @@ class Repo {
           await setSetting('logo', '');
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L12892', e, stackTrace: st);
+    }
     return '';
   }
 
@@ -12904,7 +13233,9 @@ class Repo {
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L12967', e, stackTrace: st);
+      }
 
       final itemRows = await db.query(
         'items',
@@ -13100,8 +13431,9 @@ class Repo {
     for (final file in files) {
       try {
         if (await file.exists()) await file.delete();
-      } catch (_) {
+      } catch (e, st) {
         // لا نغيّر رسالة فشل المعاملة بسبب ملف مؤقت يتعذر حذفه.
+        DiagnosticLogger.instance.recordError('repo.c6', e, stackTrace: st);
       }
     }
   }
@@ -14164,7 +14496,9 @@ class Repo {
             break;
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L14227', e, stackTrace: st);
+      }
       if (isCreate) {
         final newId = newGlobalId();
         final openingQty = StockLedgerMath.roundQty(itemToSave.quantity);
@@ -14187,7 +14521,9 @@ class Repo {
               {'key': 'last_plu:$effectiveWs', 'value': '${itemToSave.plu}'},
               conflictAlgorithm: ConflictAlgorithm.replace,
             );
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('repo.L14250', e, stackTrace: st);
+          }
         }
         // [H4] ترحيل الرصيد الافتتاحي للصنف الجديد إلى المخزن الرئيسي للمنشأة (is_default=1)
         // وليس إلى مخزن الجهاز المحلي المفضل لضمان اتساق الأرصدة عبر كل الأجهزة.
@@ -14345,7 +14681,9 @@ class Repo {
         if (f.existsSync()) {
           await f.delete();
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L14408', e, stackTrace: st);
+      }
     }
     // تنبيه داخلي عند انخفاض المخزون عن حد التنبيه (بعد التزام العملية).
     if (lowStock != null) {
@@ -14731,7 +15069,9 @@ class Repo {
           opType: OpKind.settings,
           payload: {'key': resolved.key, 'value': resolved.toJson()},
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L14794', e, stackTrace: st);
+      }
     });
 
     await logActivity(
@@ -14909,7 +15249,9 @@ class Repo {
           opType: OpKind.settings,
           payload: {'key': resolved.key, 'value': resolved.toJson()},
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L14972', e, stackTrace: st);
+      }
     });
 
     await logActivity(
@@ -14958,7 +15300,9 @@ class Repo {
           opType: OpKind.settings,
           payload: {'key': resolved.key, 'value': resolved.toJson()},
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L15021', e, stackTrace: st);
+      }
     });
 
     await logActivity(
@@ -15052,9 +15396,13 @@ class Repo {
                 );
               }
             }
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('repo.L15115', e, stackTrace: st);
+          }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L15117', e, stackTrace: st);
+      }
     }
 
     if (openingQtyResolved == null ||
@@ -15092,7 +15440,9 @@ class Repo {
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L15155', e, stackTrace: st);
+      }
     }
     final double openingQty = StockLedgerMath.roundQty(openingQtyResolved ?? 0.0);
 
@@ -15125,10 +15475,14 @@ class Repo {
                 }
               }
             }
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('repo.L15188', e, stackTrace: st);
+          }
           deviceByMove[eid] = {'device_id': devId, 'device_name': devName};
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L15191', e, stackTrace: st);
+      }
     }
 
     final deviceNameById = <String, String>{};
@@ -15146,7 +15500,9 @@ class Repo {
         for (final r in devRows) {
           deviceNameById['${r['id'] ?? ''}'] = '${r['name'] ?? ''}';
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L15209', e, stackTrace: st);
+      }
     }
 
     final accountNameById = <int, String>{};
@@ -15168,7 +15524,9 @@ class Repo {
             accountNameById[id] = '${r['name'] ?? ''}'.trim();
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L15231', e, stackTrace: st);
+      }
     }
 
     final warehouseNameById = <int, String>{};
@@ -15190,7 +15548,9 @@ class Repo {
             warehouseNameById[id] = '${r['name'] ?? ''}'.trim();
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L15253', e, stackTrace: st);
+      }
     }
 
     final docNumberRe = RegExp(r'#([^\s\[\]،,]+)');
@@ -15265,7 +15625,9 @@ class Repo {
       if (rows.isNotEmpty) {
         return (rows.first['decimal'] as num?)?.toInt() ?? 2;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L15328', e, stackTrace: st);
+    }
     for (final c in kDefaultCurrencies) {
       if (c.code.toUpperCase() == clean) return c.decimal;
     }
@@ -15288,7 +15650,9 @@ class Repo {
     try {
       final mode = await resolveWorkspaceLedgerProtocolMode(ex, requireWorkspaceId);
       return mode == kLedgerProtocolModeV2Immutable;
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L15351', e, stackTrace: st);
+    }
     return false;
   }
 
@@ -15506,7 +15870,9 @@ class Repo {
           final v = '${devNameRows.first['value'] ?? ''}'.trim();
           if (v.isNotEmpty) moveDevName = v;
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L15569', e, stackTrace: st);
+      }
       final movePayload = Map<String, Object?>.from(moveMap)
         ..['id'] = moveId
         ..['device_name'] = moveDevName;
@@ -15903,7 +16269,9 @@ class Repo {
         final v = '${st.first['value'] ?? ''}'.trim();
         if (v.isNotEmpty) defCode = v.toUpperCase();
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L15966', e, stackTrace: st);
+    }
 
     double toDef(double v, String fromCur, [double txRate = 1.0]) =>
         CurrencyMath.convertWithBaseRate(
@@ -16152,7 +16520,9 @@ class Repo {
             "created_at < ? OR created_at IS NULL OR TRIM(created_at) = '' OR TRIM(created_at) = 'null'",
         whereArgs: [cutoff],
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L16215', e, stackTrace: st);
+    }
   }
 
   /// يضيف إشعارًا داخليًا جديدًا (تنبيه مخزون، اكتمال نسخة، فشل مزامنة…).
@@ -16427,7 +16797,9 @@ class Repo {
                   backendUrl: url, workspaceId: ws)
               .timeout(const Duration(seconds: 6));
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L16490', e, stackTrace: st);
+      }
     }
   }
 
@@ -16481,10 +16853,14 @@ class Repo {
     Map<String, Object?>? liveRec;
     try {
       joinRec = await CloudJoin.getJson('$root/joinSnapshot.json');
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L16544', e, stackTrace: st);
+    }
     try {
       liveRec = await CloudJoin.getJson('$root/snapshot.json');
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L16547', e, stackTrace: st);
+    }
 
     final joinData = extractSnapData(joinRec);
     final liveData = extractSnapData(liveRec);
@@ -16579,7 +16955,9 @@ class Repo {
       } catch (_) {
         try {
           await db.update('operations', {'synced': 1}, where: 'synced = 0');
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('repo.L16642', e, stackTrace: st);
+        }
       }
     }
 
@@ -16596,7 +16974,9 @@ class Repo {
         existingBarrierMs =
             CloudJoin.parseSyncMs(bRows.first['value']);
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L16659', e, stackTrace: st);
+    }
 
     await db.delete('sync_meta',
         where: 'key IN (?, ?, ?, ?)',
@@ -16655,7 +17035,9 @@ class Repo {
     if (engine != null) {
       try {
         await engine.forceSyncNow(deepReconcile: true);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L16718', e, stackTrace: st);
+      }
     }
     SyncDiagnostics.instance.reset();
     return true;
@@ -16922,15 +17304,21 @@ class Repo {
     var mode = 'standalone';
     try {
       mode = await workspaceMode();
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L16985', e, stackTrace: st);
+    }
     var isOwner = mode != 'member';
     try {
       isOwner = await isWorkspaceOwner();
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L16989', e, stackTrace: st);
+    }
     AppUser? me;
     try {
       me = await currentUser();
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L16993', e, stackTrace: st);
+    }
     final isManagerRole = me == null ||
         me.role == UserRole.admin ||
         me.role == UserRole.agent ||
@@ -16951,7 +17339,9 @@ class Repo {
         if (meta.isNotEmpty) {
           myDev = '${meta.first['value'] ?? ''}'.trim();
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L17014', e, stackTrace: st);
+      }
     }
     if (isManager) {
       return (
@@ -16995,7 +17385,9 @@ class Repo {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('repo.L17058', e, stackTrace: st);
+    }
 
     return (
       isManagerScope: false,
@@ -17211,7 +17603,9 @@ class Repo {
               {'key': 'last_plu:$effectiveWs', 'value': '$nextPlu'},
               conflictAlgorithm: ConflictAlgorithm.replace,
             );
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('repo.L17274', e, stackTrace: st);
+          }
           final itemPayload = Map<String, Object?>.from(itemMap)
             ..['id'] = realItemId;
           final b64 = pendingThumbB64[tempId] ?? '';
@@ -17469,7 +17863,9 @@ class Repo {
             curDecs[code] = d;
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L17532', e, stackTrace: st);
+      }
       double? convertCur(double amount, String fromCur, String toCur) {
         final f = fromCur.trim().toUpperCase();
         final to = toCur.trim().toUpperCase();

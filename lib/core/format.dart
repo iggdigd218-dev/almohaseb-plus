@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import 'accounting.dart';
+import 'accounting_settings.dart' as acct_cfg;
 
 /// تنسيق الأرقام والتواريخ.
 class Fmt {
@@ -55,6 +56,14 @@ class Fmt {
         : (decimals > 6 ? 6 : decimals);
     return double.parse(v.toStringAsFixed(d));
   }
+
+  /// تقريب مبلغ مالي وفق أسلوب التقريب المحدد (`nearest | ceil | floor`).
+  static double roundMoneyWithMode(
+    double v, [
+    int decimals = 2,
+    String roundingMode = 'nearest',
+  ]) =>
+      acct_cfg.roundMoneyWithMode(v, decimals, mode: roundingMode);
 
   /// هل المبلغان متساويان حسابيّاً (بتسامح)؟
   static bool sameMoney(double a, double b) => (a - b).abs() <= moneyEpsilon;

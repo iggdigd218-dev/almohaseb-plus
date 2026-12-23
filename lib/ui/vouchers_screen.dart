@@ -17,6 +17,7 @@ import 'desktop_widgets.dart';
 import 'trial_ui.dart' show featureNeedsStamp;
 import 'voucher_doc.dart';
 import 'widgets.dart';
+import 'widgets/first_visit_tip.dart';
 
 class VouchersScreen extends ConsumerWidget {
   const VouchersScreen({super.key});
@@ -67,7 +68,7 @@ class VouchersScreen extends ConsumerWidget {
                     icon: Icons.receipt_outlined,
                     title: 'لا توجد سندات',
                     message:
-                        'أنشئ سند قبض أو صرف أو قيد — بترقيم تلقائي وطباعة A4.',
+                        'ابدأ بأول سند قبض أو صرف لتوثيق دفعاتك بترقيم تلقائي وطباعة جاهزة.',
                     action: FilledButton.icon(
                       onPressed: () => openVoucherForm(context, ref),
                       icon: const Icon(Icons.add),
@@ -256,6 +257,10 @@ class VouchersScreen extends ConsumerWidget {
     return Column(
       children: [
         const _VoucherFilterBar(),
+        const FirstVisitTip(
+          tipId: 'vouchers',
+          message: 'استخدم السندات لتوثيق القبض والصرف بترقيم تلقائي جاهز للطباعة.',
+        ),
         // (قانون 2026-09-19) زر «سند جديد» صريح داخل الشاشة نفسها.
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
@@ -284,7 +289,7 @@ class VouchersScreen extends ConsumerWidget {
                   icon: Icons.receipt_outlined,
                   title: 'لا توجد سندات',
                   message:
-                      'أنشئ سند قبض أو صرف أو قيد — بترقيم تلقائي وطباعة A4.',
+                      'ابدأ بأول سند قبض أو صرف لتوثيق دفعاتك بترقيم تلقائي وطباعة جاهزة.',
                   action: FilledButton.icon(
                     onPressed: () => openVoucherForm(context, ref),
                     icon: const Icon(Icons.add),
