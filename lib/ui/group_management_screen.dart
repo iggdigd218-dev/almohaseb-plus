@@ -1088,6 +1088,7 @@ Future<void> showJoinApprovalSheet(
         ? workspaceId.trim()
         : repo.requireWorkspaceId;
     final deviceId = '${request['deviceId'] ?? ''}';
+    final reqKey = '${request['reqKey'] ?? ''}'.trim();
     final deviceName = '${request['deviceName'] ?? 'مستخدم جديد'}';
     final fp = '${request['fingerprint'] ?? ''}';
     var role = UserRole.cashier;
@@ -1175,7 +1176,8 @@ Future<void> showJoinApprovalSheet(
                             await CloudJoin.rejectJoinRequest(repo,
                                 backendUrl: backendUrl,
                                 deviceId: deviceId,
-                                workspaceId: ws);
+                                workspaceId: ws,
+                                reqKey: reqKey);
                           } catch (_) {}
                           if (ctx.mounted) Navigator.pop(ctx);
                         },
@@ -1209,7 +1211,8 @@ Future<void> showJoinApprovalSheet(
                                           deviceId: deviceId,
                                           deviceName: deviceName,
                                           roleCode: role.code,
-                                          workspaceId: ws)
+                                          workspaceId: ws,
+                                          reqKey: reqKey)
                                       .timeout(approvalTimeout);
                                   unawaited(engine
                                       .broadcastRosterChange()

@@ -174,7 +174,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
   /// مفتاح تفرّد الطلب: معرّف الجهاز + وقت تقديمه (يتغيّر مع كل طلب جديد).
   String _joinRequestKey(Map<String, Object?> r) =>
-      '${r['deviceId'] ?? ''}|${r['requestedAt'] ?? r['created_at'] ?? ''}';
+      '${r['reqKey'] ?? r['deviceId'] ?? ''}|${r['requestedAt'] ?? r['created_at'] ?? ''}';
 
   /// تحميل الطلبات المعالجة سابقاً مع إسقاط ما انقضت مهلته.
   Future<void> _loadHandledJoinRequests() async {
@@ -1227,11 +1227,13 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
         // التحقق من حالة الطلب بعد إغلاق الحوار
         final devId = '${next['deviceId'] ?? ''}'.trim();
+        final reqKey = '${next['reqKey'] ?? ''}'.trim();
         final checkReq = await CloudJoin.pollJoinStatus(
           repo,
           backendUrl: url,
           deviceId: devId,
           workspaceId: effectiveWs,
+          reqKey: reqKey,
         );
         final status = (checkReq['status'] ?? '').trim();
         if (status == 'approved' || status == 'rejected' || status == 'missing') {

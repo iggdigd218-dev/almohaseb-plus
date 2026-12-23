@@ -165,9 +165,12 @@ class JoinRequestWatcher {
   JoinRequestWatcher({
     required this.backendUrl,
     this.workspaceId = 'default',
-    this.nodePath = 'joinRequests',
+    String nodePath = 'joinRequests',
+    String? reqKey,
     required this.onRequestsChanged,
-  });
+  }) : nodePath = (reqKey != null && reqKey.trim().isNotEmpty)
+            ? 'joinRequests/${Uri.encodeComponent(reqKey.trim())}'
+            : (nodePath.trim().isEmpty ? 'joinRequests' : nodePath.trim());
 
   bool _running = false;
   HttpClient? _client;
@@ -1159,10 +1162,11 @@ class CloudJoin {
     Object body, {
     Duration timeout = const Duration(seconds: 60),
     bool refreshOnReject = true,
+    String? overrideToken,
   }) async {
     final safeBody = _sanitizeRtdbValue(body) ?? body;
     final encodedBody = jsonEncode(safeBody);
-    var token = await _ensureToken();
+    var token = await _ensureToken(overrideToken);
     var uri = _authedUrl(url, token);
     var res = await _client
         .put(uri,
@@ -4524,9 +4528,32 @@ class CloudJoin {
     } catch (_) {}
     // (المرحلة 2) هوية الجهاز المنضم (auth.uid) تُسجَّل داخل الطلب ليضيفها
     // المدير إلى /members بالدور الذي يختاره لحظة الموافقة.
-    await FirebaseAuthRest.cloudIdToken();
-    final joinerUid = FirebaseAuthRest.currentUid;
-    await _putJson(requestPath(url, targetWs, ourId), {
+    var joinToken = '';
+    try {
+      joinToken = (await FirebaseAuthRest.cloudIdToken())?.trim() ?? '';
+    } catch (_) {}
+    var joinerUid = FirebaseAuthRest.currentUid.trim();
+    if (joinToken.isEmpty || joinerUid.isEmpty) {
+      try {
+        final refreshed =
+            (await FirebaseAuthRest.forceRefreshToken())?.trim() ?? '';
+        if (refreshed.isNotEmpty) {
+          joinToken = refreshed;
+        } else if (joinToken.isEmpty) {
+          joinToken = (await FirebaseAuthRest.cloudIdToken())?.trim() ?? '';
+        }
+      } catch (_) {}
+      joinerUid = FirebaseAuthRest.currentUid.trim();
+    }
+    if (joinToken.isEmpty || joinerUid.isEmpty) {
+      throw const CloudJoinException(
+        'تعذّر التحقق من هوية الجهاز السحابية (فشل إصدار التوكن أو معرّف الهوية). '
+        'تحقق من اتصال الإنترنت ثم أعد المحاولة.',
+      );
+    }
+
+    var reqKey = ourId;
+    final reqPayload = <String, Object?>{
       'deviceId': ourId,
       'deviceName': deviceName.trim(),
       'kind': 'join',
@@ -4538,11 +4565,45 @@ class CloudJoin {
       'snap_encoding': SnapshotApply.kGzipEncoding,
       'status': 'pending',
       'requestedAt': DateTime.now().toIso8601String(),
-    }, timeout: const Duration(seconds: 20));
-    // حفظ سياق الانتظار محلياً لاستئناف الاستطلاع بعد إعادة التشغيل.
+    };
+    try {
+      await _putJson(
+        requestPath(url, targetWs, reqKey),
+        reqPayload,
+        timeout: const Duration(seconds: 20),
+        overrideToken: joinToken,
+      );
+    } on CloudJoinException catch (e) {
+      final msgLower = e.message.toLowerCase();
+      final isAuthOrRuleDenial = e.message.contains('HTTP 401') ||
+          e.message.contains('HTTP 403') ||
+          msgLower.contains('permission denied');
+      if (!isAuthOrRuleDenial) rethrow;
+      // عند إعادة التثبيت قد يوجد طلب سابق في joinRequests/\$ourId بهوية uid
+      // مختلفة فتمنع قواعد RTDB الكتابة فوقه (401 Permission denied). نُعيد
+      // الإرسال بمفتاح فريد جديد مع الحفاظ على 'deviceId': ourId الأصلي كي
+      // لا يزداد عداد الأجهزة في المنشأة.
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      reqKey = '${ourId}_r$ts';
+      final retryUid = FirebaseAuthRest.currentUid.trim();
+      final effectiveUid = retryUid.isNotEmpty ? retryUid : joinerUid;
+      final retryToken = (FirebaseAuthRest.cachedIdToken ?? joinToken).trim();
+      await _putJson(
+        requestPath(url, targetWs, reqKey),
+        <String, Object?>{
+          ...reqPayload,
+          'reqKey': reqKey,
+          'uid': effectiveUid,
+        },
+        timeout: const Duration(seconds: 20),
+        overrideToken: retryToken.isNotEmpty ? retryToken : joinToken,
+      );
+    }
+    // حفظ سياق الانتظار محلياً (شاملاً مفتاح الطلب الفعلي) لاستئناف الاستطلاع.
     await repo.setSetting('pendingJoin.url', url);
     await repo.setSetting('pendingJoin.ws', targetWs);
     await repo.setSetting('pendingJoin.token', matchedToken);
+    await repo.setSetting('pendingJoin.reqKey', reqKey);
   }
 
   /// فحص هل تم اعتماد الجهاز وتثبيته في سجل الأجهزة السحابي (roster)
@@ -4568,6 +4629,22 @@ class CloudJoin {
     }
   }
 
+  /// يرجع مفتاح الطلب الفعلي المحفوظ في `pendingJoin.reqKey` (أو `deviceId`
+  /// كبديل افتراضي) لمتابعة طلبات إعادة الانضمام ذات المفتاح الفريد.
+  static Future<String> resolvePendingRequestKey(
+    Repo repo, {
+    required String deviceId,
+  }) async {
+    try {
+      final saved = ((await repo.settings())['pendingJoin.reqKey'] ?? '').trim();
+      if (saved.isNotEmpty &&
+          (saved == deviceId || saved.startsWith('${deviceId}_r'))) {
+        return saved;
+      }
+    } catch (_) {}
+    return deviceId;
+  }
+
   /// (الجهاز الجديد — استطلاع الحالة) يعيد: pending | approved | rejected |
   /// missing. عند approved تُعاد أيضاً بيانات الدور المعيّن.
   static Future<Map<String, String>> pollJoinStatus(
@@ -4575,9 +4652,18 @@ class CloudJoin {
     required String backendUrl,
     required String deviceId,
     String workspaceId = 'default',
+    String? reqKey,
   }) async {
+    var targetKey = (reqKey ?? '').trim();
+    if (targetKey.isEmpty) {
+      final ownId = (repo.deviceId ?? '').trim();
+      if (ownId.isEmpty || ownId == deviceId.trim()) {
+        targetKey = await resolvePendingRequestKey(repo, deviceId: deviceId);
+      }
+    }
+    if (targetKey.isEmpty) targetKey = deviceId;
     final rec =
-        await _getJson(requestPath(backendUrl, workspaceId, deviceId));
+        await _getJson(requestPath(backendUrl, workspaceId, targetKey));
     if (rec == null) {
       // ══ (حراسة صلبة 2026-09-29) ══
       // إذا اختفت عقدة الطلب من /joinRequests (بسبب تقليم أو فجوة سباق)،
@@ -4623,6 +4709,7 @@ class CloudJoin {
     String cloudCode = '',
   }) async {
     try {
+      final savedReqKey = ((await repo.settings())['pendingJoin.reqKey'] ?? '').trim();
       await join(repo,
           backendUrl: backendUrl,
           token: token,
@@ -4630,8 +4717,9 @@ class CloudJoin {
           cloudCode: cloudCode,
           preApproved: true);
       final ourId = await ensureDeviceId(repo);
+      final delReqKey = savedReqKey.isNotEmpty ? savedReqKey : ourId;
       try {
-        await _delete(requestPath(backendUrl, workspaceId, ourId));
+        await _delete(requestPath(backendUrl, workspaceId, delReqKey));
       } catch (_) {}
       // (استرداد بصمة العتاد) تسجيل بصمة العضو مربوطة بمساحة المجموعة —
       // حذف التطبيق ثم إعادة تثبيته تعيده عضواً لنفس المجموعة تلقائياً.
@@ -4844,8 +4932,12 @@ class CloudJoin {
     required String backendUrl,
     String workspaceId = 'default',
     required String deviceId,
-  }) =>
-      _delete(requestPath(backendUrl, workspaceId, deviceId));
+    String? reqKey,
+  }) {
+    final targetKey =
+        (reqKey != null && reqKey.trim().isNotEmpty) ? reqKey.trim() : deviceId;
+    return _delete(requestPath(backendUrl, workspaceId, targetKey));
+  }
 
   /// (المدير) اعتماد طلب مغادرة عضو: يوسم الطلب بـ approved ليلتقطه العضو فوراً
   static Future<void> approveLeaveRequest({
@@ -5021,18 +5113,30 @@ class CloudJoin {
         await _getJson('${_root(backendUrl, workspaceId)}/joinRequests.json');
     if (all == null) return const [];
 
-    final out = <Map<String, Object?>>[];
+    final byDevice = <String, Map<String, Object?>>{};
     for (final e in all.entries) {
       final v = e.value;
       if (v is! Map) continue;
       final m = Map<String, Object?>.from(v);
       final status = '${m['status'] ?? 'pending'}';
       if (status != 'pending') continue;
-      final devId = '${m['deviceId'] ?? e.key}';
+      final devId = '${m['deviceId'] ?? e.key}'.trim();
       if (devId.isEmpty) continue;
       m['deviceId'] = devId;
-      out.add(m);
+      m['reqKey'] = e.key;
+      final prev = byDevice[devId];
+      if (prev == null) {
+        byDevice[devId] = m;
+      } else {
+        final prevAt = '${prev['requestedAt'] ?? ''}';
+        final curAt = '${m['requestedAt'] ?? ''}';
+        final cmp = curAt.compareTo(prevAt);
+        if (cmp > 0 || (cmp == 0 && e.key != devId)) {
+          byDevice[devId] = m;
+        }
+      }
     }
+    final out = byDevice.values.toList();
     out.sort((a, b) =>
         '${a['requestedAt']}'.compareTo('${b['requestedAt']}'));
     return out;
@@ -5047,6 +5151,59 @@ class CloudJoin {
   /// الإصلاح الجذري: كتابة approved **أولاً** فوراً (يُخفي الطلب من قائمة
   /// pending ويُنبه العضو لحظياً)، ثم إكمال بقية العمل في الخلفية. حتى لو
   /// فشل roster لاحقاً، الطلب يبقى approved ولن يظهر مرة أخرى كـ pending.
+  static Future<({String reqKey, Map<String, Object?>? req})>
+      _resolveJoinRequestTarget({
+    required String backendUrl,
+    required String workspaceId,
+    required String deviceId,
+    String? reqKey,
+  }) async {
+    final explicitKey = (reqKey ?? '').trim();
+    if (explicitKey.isNotEmpty) {
+      final rec = await _getJson(
+        requestPath(backendUrl, workspaceId, explicitKey),
+      );
+      return (reqKey: explicitKey, req: rec);
+    }
+
+    final directRec = await _getJson(
+      requestPath(backendUrl, workspaceId, deviceId),
+    );
+    try {
+      final all = await _getJson(
+        '${_root(backendUrl, workspaceId)}/joinRequests.json',
+      );
+      if (all != null) {
+        String? bestKey;
+        Map<String, Object?>? bestRec;
+        for (final e in all.entries) {
+          final v = e.value;
+          if (v is! Map) continue;
+          final m = Map<String, Object?>.from(v);
+          if ('${m['status'] ?? 'pending'}' != 'pending') continue;
+          final d = '${m['deviceId'] ?? e.key}'.trim();
+          if (d != deviceId) continue;
+          if (bestRec == null) {
+            bestKey = e.key;
+            bestRec = m;
+          } else {
+            final prevAt = '${bestRec['requestedAt'] ?? ''}';
+            final curAt = '${m['requestedAt'] ?? ''}';
+            final cmp = curAt.compareTo(prevAt);
+            if (cmp > 0 || (cmp == 0 && e.key != deviceId)) {
+              bestKey = e.key;
+              bestRec = m;
+            }
+          }
+        }
+        if (bestKey != null && bestRec != null) {
+          return (reqKey: bestKey, req: bestRec);
+        }
+      }
+    } catch (_) {}
+    return (reqKey: deviceId, req: directRec);
+  }
+
   static Future<void> approveJoinRequest(
     Repo repo, {
     required String backendUrl,
@@ -5054,6 +5211,7 @@ class CloudJoin {
     required String deviceName,
     required String roleCode,
     String workspaceId = 'default',
+    String? reqKey,
   }) async {
     if (!await repo.isWorkspaceOwner()) {
       throw const CloudJoinException(
@@ -5064,15 +5222,22 @@ class CloudJoin {
       throw const CloudJoinException('لا يمكن لجهاز المدير قبول نفسه كعضو في مجموعته.');
     }
     await _ensureSubscriptionAllows(repo);
-    // 1) التحقق من المقاعد وقراءة الطلب الأصلي بالتوازي
+    // 1) التحقق من المقاعد وقراءة الطلب الأصلي بمفتاحه الفعلي بالتوازي
     final preChecks = await Future.wait<Object?>([
       _ensureSeatAvailable(repo,
           backendUrl: backendUrl,
           workspaceId: workspaceId,
           joiningDeviceId: deviceId),
-      _getJson(requestPath(backendUrl, workspaceId, deviceId)),
+      _resolveJoinRequestTarget(
+        backendUrl: backendUrl,
+        workspaceId: workspaceId,
+        deviceId: deviceId,
+        reqKey: reqKey,
+      ),
     ]);
-    final existingReq = preChecks[1] as Map<String, Object?>?;
+    final target = preChecks[1] as ({String reqKey, Map<String, Object?>? req});
+    final effectiveReqKey = target.reqKey;
+    final existingReq = target.req;
 
     // 2) إعداد المستخدم والجهاز محلياً
     final db = await repo.database;
@@ -5239,8 +5404,9 @@ class CloudJoin {
 
     Future<void> writeApprovedSignal() async {
       try {
-        await _putJson(requestPath(backendUrl, workspaceId, deviceId), {
+        await _putJson(requestPath(backendUrl, workspaceId, effectiveReqKey), {
           ...?existingReq,
+          'deviceId': deviceId,
           'kind': 'join',
           'status': 'approved',
           'role': roleCode,
@@ -5253,6 +5419,15 @@ class CloudJoin {
           'expiresAt':
               DateTime.now().add(_approvedRequestTtl).toIso8601String(),
         }, timeout: const Duration(seconds: 15));
+        if (effectiveReqKey != deviceId) {
+          // تنظيف الطلب القديم العالق على المفتاح المباشر إن وُجد بعد اعتماد الطلب الفريد.
+          try {
+            await _delete(
+              requestPath(backendUrl, workspaceId, deviceId),
+              refreshOnReject: false,
+            );
+          } catch (_) {}
+        }
       } catch (e) {
         throw CloudJoinException(
             '❌ فشل الموافقة: تعذر تحديث حالة الطلب في السحابة.\n'
@@ -6903,15 +7078,21 @@ class CloudJoin {
     required String backendUrl,
     required String deviceId,
     String workspaceId = 'default',
+    String? reqKey,
   }) async {
     if (!await repo.isWorkspaceOwner()) {
       throw const CloudJoinException(
           'رفض طلبات الانضمام متاح لمالك المنشأة فقط.');
     }
-    final req =
-        await _getJson(requestPath(backendUrl, workspaceId, deviceId));
-    await _putJson(requestPath(backendUrl, workspaceId, deviceId), {
-      ...?req,
+    final target = await _resolveJoinRequestTarget(
+      backendUrl: backendUrl,
+      workspaceId: workspaceId,
+      deviceId: deviceId,
+      reqKey: reqKey,
+    );
+    await _putJson(requestPath(backendUrl, workspaceId, target.reqKey), {
+      ...?target.req,
+      'deviceId': deviceId,
       'status': 'rejected',
       'rejectedAt': DateTime.now().toIso8601String(),
     }, timeout: const Duration(seconds: 20));
