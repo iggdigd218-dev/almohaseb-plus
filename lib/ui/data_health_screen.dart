@@ -1543,9 +1543,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
+                    const Text(
                       'التحكم بوضع المزامنة للمنشأة — للمالك فقط',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w800,
                       ),

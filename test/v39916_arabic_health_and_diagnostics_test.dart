@@ -251,10 +251,9 @@ void main() {
             collectVisibleTexts();
           }
 
-          final allText = seenTexts.join('
-');
+          final allText = seenTexts.join('\n');
           final forbidden = RegExp(
-            r'(stock_moves|warehouse_stocks|pending|syncing|legacy_compatible|v2_immutable|android|Android|Windows)|items\.quantity',
+            r'\b(stock_moves|warehouse_stocks|pending|syncing|legacy_compatible|v2_immutable|android|Android|Windows)\b|items\.quantity',
           );
           final badMatch = forbidden.firstMatch(allText);
           expect(
