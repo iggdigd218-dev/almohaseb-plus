@@ -290,7 +290,7 @@ class CloudFirebaseTransport implements SyncTransport {
       'orderBy': jsonEncode(indexField),
       'startAt': '$startAtCursor',
       if (forRealtimeStream)
-        'limitToLast': '1'
+        'limitToLast': '5'
       else
         'limitToFirst': '$limit',
     };
@@ -816,6 +816,7 @@ class CloudFirebaseTransport implements SyncTransport {
     final chatOps = <SyncOperation>[];
     final roleOps = <SyncOperation>[];
     final ownershipOps = <SyncOperation>[];
+    _lastPullHadPermissionOrRoleChange = false;
 
     bool hasMore = true;
     int currentCursorMs = lastCursorMs;
@@ -1087,6 +1088,12 @@ class CloudFirebaseTransport implements SyncTransport {
                   op.entityType == EntityKind.message &&
                   op.deviceId != ourId) {
                 chatOps.add(op);
+              }
+              if (ok &&
+                  (op.entityType == EntityKind.user ||
+                      op.entityType == EntityKind.userPermission ||
+                      op.entityType == EntityKind.setting)) {
+                _lastPullHadPermissionOrRoleChange = true;
               }
               if (ok &&
                   op.entityType == EntityKind.user &&
@@ -1570,7 +1577,12 @@ class CloudFirebaseTransport implements SyncTransport {
   HttpClient? _sseClient;
   bool _listening = false;
   bool _sseConnected = false;
+  bool _lastPullHadPermissionOrRoleChange = false;
   int _sseRetrySeconds = 2;
+
+  /// يشير إن كانت آخر دورة pull() قد طبّقت عمليات مستخدم/صلاحيات/إعدادات أو دوراً.
+  bool get lastPullHadPermissionOrRoleChange =>
+      _lastPullHadPermissionOrRoleChange;
 
   /// يُستدعى عند وصول إشعار بتغيير في السحابة — يشغّل pull فوراً.
   void Function()? onCloudChanged;
@@ -1635,6 +1647,7 @@ class CloudFirebaseTransport implements SyncTransport {
   }
 
   Future<void> _sseLoop() async {
+    var needsReconnectPull = false;
     while (_listening) {
       try {
         final host = Uri.parse(backendUrl).host;
@@ -1672,12 +1685,24 @@ class CloudFirebaseTransport implements SyncTransport {
           req.headers.set('Cache-Control', 'no-cache');
           resp = await req.close().timeout(const Duration(seconds: 20));
         }
+        if (resp.statusCode == 401 || resp.statusCode == 403) {
+          await FirebaseAuthRest.forceRefreshToken();
+          needsReconnectPull = true;
+          throw StateError('sse-http-${resp.statusCode}');
+        }
         if (resp.statusCode < 200 || resp.statusCode >= 300) {
+          needsReconnectPull = true;
           throw StateError('sse-http-${resp.statusCode}');
         }
         _sseConnected = true;
         _sseRetrySeconds = 2; // الاتصال نجح — صفّر التراجع.
         DesktopNet.clearError(); // الشبكة سليمة — امسح أي خطأ معروض.
+        if (needsReconnectPull) {
+          needsReconnectPull = false;
+          try {
+            onCloudChanged?.call();
+          } catch (_) {}
+        }
         String? eventName;
         var skippedInitial = false;
         await for (final line in resp
@@ -1706,11 +1731,14 @@ class CloudFirebaseTransport implements SyncTransport {
                 } catch (_) {}
               }
             } else if (eventName == 'auth_revoked') {
+              needsReconnectPull = true;
+              await FirebaseAuthRest.forceRefreshToken();
               break; // أعد الاتصال بتوكن جديد.
             }
           }
         }
       } catch (e) {
+        needsReconnectPull = true;
         // انقطاع شبكة/خادم — سنعيد المحاولة بعد المهلة، مع تسجيل
         // الخطأ الدقيق (SocketException/HandshakeException/مهلة...)
         // ليُعرض في واجهة المزامنة بدل الفشل الصامت.

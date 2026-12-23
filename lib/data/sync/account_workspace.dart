@@ -5136,6 +5136,7 @@ class AccountWorkspace {
     await FirebaseAuthRest.syncSessionOnWorkspaceSwitch(
       repo,
       expectedEmail: finalEmail,
+      workspaceId: target,
     );
     if (finalEmail.isNotEmpty) {
       await repo.setSetting('account.email', finalEmail);

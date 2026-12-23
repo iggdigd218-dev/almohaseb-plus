@@ -21,6 +21,8 @@ import '../repository.dart';
 import 'device_id.dart';
 import 'google_auth_service.dart';
 
+enum _AnonRefreshOutcome { ok, transientFailure, permanentFailure }
+
 /// واجهة متوافقة مع `FirebaseAuth.instance.signOut()` لإنهاء جلسة Firebase Auth بالكامل.
 class FirebaseAuth {
   FirebaseAuth._();
@@ -943,17 +945,30 @@ class FirebaseAuthRest {
       !_isJwtExpired(_anonIdToken);
 
   /// (للاختبارات) حقن توكن وهمي لتفادي حظر الشبكة والـ 401.
-  static void setMockTokenForTest({String? token, String? uid}) {
+  static void setMockTokenForTest({
+    String? token,
+    String? uid,
+    String? refreshToken,
+    int? expiryMs,
+  }) {
     _anonIdToken = token ?? 'TOK-QA';
     _anonUid = uid ?? 'UID-QA';
-    _anonExpiryMs = DateTime.now().millisecondsSinceEpoch + 86400000;
+    if (refreshToken != null) _anonRefreshToken = refreshToken;
+    _anonExpiryMs = expiryMs ?? (DateTime.now().millisecondsSinceEpoch + 86400000);
     _activeTokenUid = _anonUid;
   }
+
+  /// (للاختبارات) قراءة _anonUid الفعلي في الذاكرة للتحقق من عدم تغيّره.
+  static String? get debugAnonUid => _anonUid;
+
+  /// (للاختبارات) قراءة _anonRefreshToken الفعلي في الذاكرة.
+  static String? get debugAnonRefreshToken => _anonRefreshToken;
 
   /// (للاختبارات) تنظيف التوكنات المحقونة.
   static void clearMockForTest() {
     _anonIdToken = null;
     _anonUid = null;
+    _anonRefreshToken = null;
     _anonExpiryMs = 0;
     _anonProviderDisabledUntilMs = 0;
     _accountIdToken = null;
@@ -962,6 +977,7 @@ class FirebaseAuthRest {
     _accountExpiryMs = 0;
     _activeTokenUid = null;
     _anonStarted = false;
+    _forceRefreshInFlight = null;
   }
 
   /// التوكن الصالح لإرفاقه بطلبات RTDB (`?auth=`) — يجدّده عند الحاجة.
@@ -1034,12 +1050,21 @@ class FirebaseAuthRest {
         _accountExpiryMs = 0;
       }
     }
+    final prevUid = _anonUid;
+    final prevActiveUid = _activeTokenUid;
     _anonExpiryMs = 0;
     _anonProviderDisabledUntilMs = 0;
     await _ensureFreshToken();
     if (hasValidToken) {
       _activeTokenUid = _anonUid;
       return _anonIdToken;
+    }
+    // عند أخطاء الشبكة العابرة: نبقي _anonUid والهوية المعتمدة محفوظين لإعادة المحاولة.
+    if ((_anonUid == null || _anonUid!.isEmpty) &&
+        prevUid != null &&
+        prevUid.isNotEmpty) {
+      _anonUid = prevUid;
+      _activeTokenUid = prevActiveUid ?? prevUid;
     }
     return null;
   }
@@ -1049,6 +1074,7 @@ class FirebaseAuthRest {
   static Future<void> syncSessionOnWorkspaceSwitch(
     Repo repo, {
     String? expectedEmail,
+    String? workspaceId,
   }) async {
     _repo = repo;
     final cleanExpected = (expectedEmail ?? '').trim().toLowerCase();
@@ -1064,11 +1090,11 @@ class FirebaseAuthRest {
         (targetEmail.isEmpty ||
             currentEmail.isEmpty ||
             targetEmail == currentEmail)) {
-      await persistActiveSession(repo);
+      await persistActiveSession(repo, workspaceId: workspaceId);
       return;
     }
     if (hasValidToken && _anonUid != null && _anonUid!.isNotEmpty) {
-      await persistActiveSession(repo);
+      await persistActiveSession(repo, workspaceId: workspaceId);
       return;
     }
     await initSilentAuth(repo, forceReload: true);
@@ -1130,9 +1156,25 @@ class FirebaseAuthRest {
   static Future<void> _ensureFreshToken() async {
     final key = effectiveFirebaseApiKey;
     if (key.isEmpty) return;
-    final refresh = _anonRefreshToken;
-    if (refresh != null && refresh.isNotEmpty && await _refreshAnonymous(key)) {
-      return;
+    final refresh = (_anonRefreshToken ?? '').trim();
+    final hasSavedIdentity =
+        (_anonUid ?? '').trim().isNotEmpty && refresh.isNotEmpty;
+    if (refresh.isNotEmpty) {
+      final outcome = await _refreshAnonymous(key);
+      if (outcome == _AnonRefreshOutcome.ok) return;
+      if (hasSavedIdentity && outcome != _AnonRefreshOutcome.permanentFailure) {
+        // يُحظر استبدال الهوية المعتمدة للعضو أو استدعاء _createAnonymous
+        // عند أخطاء الشبكة أو المهلة أو 5xx — نحتفظ بـ _anonUid و refresh_token
+        // لإعادة المحاولة عند استقرار الاتصال.
+        return;
+      }
+      if (outcome == _AnonRefreshOutcome.permanentFailure) {
+        // رفض نهائي صريح من خادم Google (INVALID_REFRESH_TOKEN / TOKEN_EXPIRED / ...).
+        _anonIdToken = null;
+        _anonRefreshToken = null;
+        _anonExpiryMs = 0;
+        await _persist();
+      }
     }
     await _createAnonymous(key);
   }
@@ -1237,8 +1279,11 @@ class FirebaseAuthRest {
     }
   }
 
-  /// تحديث التوكن عبر `securetoken` باستخدام الـ refresh token.
-  static Future<bool> _refreshAnonymous(String key) async {
+  /// تحديث التوكن عبر `securetoken` باستخدام الـ refresh token، مع تمييز
+  /// الرفض النهائي الصريح مقابل الفشل المؤقت (شبكة/مهلة/5xx) حمايةً لهوية العضو.
+  static Future<_AnonRefreshOutcome> _refreshAnonymous(String key) async {
+    final currentRefresh = (_anonRefreshToken ?? '').trim();
+    if (currentRefresh.isEmpty) return _AnonRefreshOutcome.transientFailure;
     try {
       final res = await http
           .post(
@@ -1247,14 +1292,26 @@ class FirebaseAuthRest {
               'Content-Type': 'application/x-www-form-urlencoded',
             },
             body: 'grant_type=refresh_token&refresh_token='
-                '${Uri.encodeComponent(_anonRefreshToken ?? '')}',
+                '${Uri.encodeComponent(currentRefresh)}',
           )
           .timeout(const Duration(seconds: 15));
-      if (res.statusCode < 200 || res.statusCode >= 300) return false;
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        final bodyUpper = res.body.toUpperCase();
+        final isPermanentRejection =
+            (res.statusCode == 400 || res.statusCode == 401) &&
+                (bodyUpper.contains('INVALID_REFRESH_TOKEN') ||
+                    bodyUpper.contains('TOKEN_EXPIRED') ||
+                    bodyUpper.contains('USER_DISABLED') ||
+                    bodyUpper.contains('USER_NOT_FOUND') ||
+                    bodyUpper.contains('INVALID_GRANT'));
+        return isPermanentRejection
+            ? _AnonRefreshOutcome.permanentFailure
+            : _AnonRefreshOutcome.transientFailure;
+      }
       final m = jsonDecode(utf8.decode(res.bodyBytes));
-      if (m is! Map) return false;
+      if (m is! Map) return _AnonRefreshOutcome.transientFailure;
       final tok = '${m['id_token'] ?? ''}'.trim();
-      if (tok.isEmpty) return false;
+      if (tok.isEmpty) return _AnonRefreshOutcome.transientFailure;
       _anonIdToken = tok;
       final uid = '${m['user_id'] ?? ''}'.trim();
       if (uid.isNotEmpty) _anonUid = uid;
@@ -1262,9 +1319,9 @@ class FirebaseAuthRest {
       if (refresh.isNotEmpty) _anonRefreshToken = refresh;
       _setExpiry(int.tryParse('${m['expires_in'] ?? ''}') ?? 3600);
       await _persist();
-      return true;
+      return _AnonRefreshOutcome.ok;
     } catch (_) {
-      return false;
+      return _AnonRefreshOutcome.transientFailure;
     }
   }
 
@@ -1344,7 +1401,21 @@ class FirebaseAuthRest {
         const Duration(minutes: 1).inMilliseconds;
   }
 
-  static Future<void> _persist() async {
+  static Future<String> _resolvePersistWorkspaceId(Repo repo) async {
+    try {
+      final st = await repo.settings();
+      final explicit =
+          (st['sync.workspaceId'] ?? st['sync.groupId'] ?? '').trim();
+      if (explicit.isNotEmpty) return explicit;
+    } catch (_) {}
+    try {
+      final active = (await repo.activeWorkspaceId()).trim();
+      if (active.isNotEmpty) return active;
+    } catch (_) {}
+    return '';
+  }
+
+  static Future<void> _persist({String? workspaceId}) async {
     final repo = _repo;
     if (repo == null) return;
     try {
@@ -1356,13 +1427,28 @@ class FirebaseAuthRest {
       await repo.setSetting(_anonIdTokenKey, encTok);
       await repo.setSetting(_anonRefreshKey, encRef);
       await repo.setSetting(_anonExpiryKey, '$_anonExpiryMs');
+      if ((_anonUid ?? '').trim().isNotEmpty) {
+        final ws = (workspaceId ?? '').trim().isNotEmpty
+            ? workspaceId!.trim()
+            : await _resolvePersistWorkspaceId(repo);
+        if (ws.isNotEmpty) {
+          final devId = await ensureDeviceId(repo);
+          if (devId.trim().isNotEmpty) {
+            await repo.setSetting(_anonScopeKey, '$ws|$devId');
+          }
+        }
+      }
     } catch (_) {}
   }
 
   /// حفظ الجلسة النشطة في قاعدة بيانات المستودع المحددة (مهم بعد openForWorkspace)
-  static Future<void> persistActiveSession(Repo repo) async {
+  /// مع تثبيت نطاق الهوية المجهولة `cloud.anon.scope` لمنع مسح جلسة العضو المعتمدة.
+  static Future<void> persistActiveSession(
+    Repo repo, {
+    String? workspaceId,
+  }) async {
     _repo = repo;
-    await _persist();
+    await _persist(workspaceId: workspaceId);
     if (hasAccountSession) {
       await _persistAccount();
     }
