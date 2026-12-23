@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/diagnostic_logger.dart';
+import '../../core/models.dart';
 import '../../core/theme.dart';
 import '../../data/providers.dart';
 import '../../data/services/onboarding_demo_service.dart';
@@ -9,7 +10,7 @@ import '../home_shell.dart' show AppScreen;
 import '../widgets.dart' show showSnack;
 import 'first_visit_tip.dart';
 
-/// حالة خطوات «بدايتك السريعة» المقروءة حياً من المستودع.
+/// حالة خطوات «بدايتك السريعة» المقروءة حياً من المزوّدات التفاعلية.
 class QuickStartProgress {
   final bool hasAccount;
   final bool hasItem;
@@ -38,6 +39,7 @@ class QuickStartProgress {
 
 /// بطاقة «بدايتك السريعة» على لوحة التحكم للمستخدمين الجدد فقط.
 ///
+/// - تقرأ الحالة مباشرة من المزوّدات القائمة (دون استعلامات SQLite إضافية في initState).
 /// - قابلة للإغلاق بضغطة واحدة.
 /// - تختفي تلقائياً عند اكتمال الخطوات الأربع.
 /// - لا تزعج المستخدمين القدامى أو قواعد البيانات المليئة بالسجلات.
@@ -54,68 +56,25 @@ class QuickStartCard extends ConsumerStatefulWidget {
 class _QuickStartCardState extends ConsumerState<QuickStartCard> {
   bool _dismissed = true;
   bool _clearingDemo = false;
-  QuickStartProgress? _progress;
-  int _lastRefresh = -1;
 
   @override
   void initState() {
     super.initState();
-    FirstVisitTips.revision.addListener(_load);
-    _load();
+    FirstVisitTips.revision.addListener(_reloadDismissed);
+    _reloadDismissed();
   }
 
   @override
   void dispose() {
-    FirstVisitTips.revision.removeListener(_load);
+    FirstVisitTips.revision.removeListener(_reloadDismissed);
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _reloadDismissed() async {
     final dismissed = await FirstVisitTips.isQuickStartDismissed();
-    if (dismissed) {
-      if (mounted) setState(() => _dismissed = true);
-      return;
-    }
-
-    try {
-      final repo = ref.read(repoProvider);
-      final st = await repo.settings();
-      final accounts =
-          await repo.accounts(includeArchived: false, includeDeleted: false);
-      final items =
-          await repo.items(includeArchived: false, includeDeleted: false);
-      final txs = await repo.transactions();
-      final wsMode = await repo.workspaceMode();
-      final demoActive = st[OnboardingDemoService.kDemoActiveKey] == '1';
-      final hasBackup = (st['lastBackupAt'] ?? '').trim().isNotEmpty ||
-          (st['drive.lastBackupAt'] ?? '').trim().isNotEmpty ||
-          (st['drive.autoBackup'] ?? '0') == '1';
-      final hasGroup = wsMode != 'standalone';
-
-      // تظهر فقط للمستخدم الجديد القابل للإرشاد: أكمل الإعداد الأول أو قاعدته
-      // صغيرة جداً (أو في وضع التجربة).
-      final isMatureWorkspace =
-          !demoActive && accounts.length > 3 && txs.length >= 5;
-      final eligible = !isMatureWorkspace;
-
-      if (!mounted) return;
-      setState(() {
-        _dismissed = false;
-        _progress = QuickStartProgress(
-          hasAccount: accounts.isNotEmpty,
-          hasItem: items.isNotEmpty,
-          hasTransaction: txs.isNotEmpty,
-          hasBackupOrGroup: hasBackup || hasGroup,
-          demoActive: demoActive,
-          eligibleForNewUser: eligible,
-        );
-      });
-    } catch (e, st) {
-      DiagnosticLogger.instance.recordError(
-        'quick_start.load',
-        e,
-        stackTrace: st,
-      );
+    if (!mounted) return;
+    if (_dismissed != dismissed) {
+      setState(() => _dismissed = dismissed);
     }
   }
 
@@ -129,7 +88,6 @@ class _QuickStartCardState extends ConsumerState<QuickStartCard> {
       if (mounted) {
         showSnack(context, 'تم حذف البيانات التجريبية بأمان ($count سجل)');
       }
-      await _load();
     } catch (e, st) {
       DiagnosticLogger.instance.recordError(
         'quick_start.clear_demo',
@@ -146,16 +104,40 @@ class _QuickStartCardState extends ConsumerState<QuickStartCard> {
 
   @override
   Widget build(BuildContext context) {
-    final tick = ref.watch(refreshProvider);
-    if (tick != _lastRefresh) {
-      _lastRefresh = tick;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _load();
-      });
+    if (_dismissed) return const SizedBox.shrink();
+
+    final stAsync = ref.watch(settingsProvider);
+    final accAsync = ref.watch(allAccountsProvider);
+    final itemsAsync = ref.watch(itemsProvider);
+    final txAsync = ref.watch(recentTxProvider);
+    final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
+
+    final st = stAsync.valueOrNull;
+    final accounts = accAsync.valueOrNull;
+    if (st == null || accounts == null) {
+      return const SizedBox.shrink();
     }
 
-    final p = _progress;
-    if (_dismissed || p == null || !p.eligibleForNewUser || p.isComplete) {
+    final items = itemsAsync.valueOrNull ?? const <Item>[];
+    final txs = txAsync.valueOrNull ?? const <Tx>[];
+    final demoActive = st[OnboardingDemoService.kDemoActiveKey] == '1';
+    final hasBackup = (st['lastBackupAt'] ?? '').trim().isNotEmpty ||
+        (st['drive.lastBackupAt'] ?? '').trim().isNotEmpty ||
+        (st['drive.autoBackup'] ?? '0') == '1';
+    final hasGroup = wsMode != 'standalone';
+    final isMatureWorkspace =
+        !demoActive && accounts.length > 3 && txs.length >= 5;
+
+    final p = QuickStartProgress(
+      hasAccount: accounts.isNotEmpty,
+      hasItem: items.isNotEmpty,
+      hasTransaction: txs.isNotEmpty,
+      hasBackupOrGroup: hasBackup || hasGroup,
+      demoActive: demoActive,
+      eligibleForNewUser: !isMatureWorkspace,
+    );
+
+    if (!p.eligibleForNewUser || p.isComplete) {
       return const SizedBox.shrink();
     }
 
