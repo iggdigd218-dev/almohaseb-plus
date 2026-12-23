@@ -220,15 +220,16 @@ void main() {
         await _settle(tester);
         expect(inDrawer('إدارة الأجهزة'), findsNothing,
             reason: 'أُزيل تكرار إدارة الأجهزة من الدرج الأيمن');
-        await tester.tapAt(const Offset(760, 800));
+        Navigator.of(tester.element(find.byType(Drawer))).pop();
+        await _waitDrawer(tester, open: false);
         await _settle(tester);
 
         // بلا حساب جوجل: بوابة الأمان تخفي إدارة الأجهزة من قائمة النظام (⋮).
-        await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+        await tester.tap(find.byKey(const ValueKey('home_more_menu_btn')));
         await _settle(tester);
         expect(find.text('إدارة الأجهزة'), findsNothing,
             reason: 'لا إدارة أجهزة قبل ربط حساب جوجل');
-        await tester.tapAt(const Offset(760, 800));
+        Navigator.of(tester.element(find.text('تحديث والتحقق من الإصدار'))).pop();
         await _settle(tester);
 
         // اربط حساب جوجل وأعد فتح قائمة النظام (⋮).
@@ -244,7 +245,7 @@ void main() {
           ..invalidate(googleLinkedProvider)
           ..invalidate(drawerPhotoProvider);
         await _settle(tester);
-        await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+        await tester.tap(find.byKey(const ValueKey('home_more_menu_btn')));
         await _settle(tester);
         expect(find.text('إدارة الأجهزة'), findsOneWidget,
             reason: 'بعد إنشاء/ربط حساب جوجل تظهر إدارة الأجهزة في قائمة النظام');

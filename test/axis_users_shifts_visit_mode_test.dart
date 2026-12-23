@@ -1553,7 +1553,7 @@ void main() {
         await settle(tester);
 
         await tester.tap(find.byKey(ValueKey('switch_close_shift_$ownerId')));
-        await settle(tester);
+        await waitForFinder(tester, find.byType(TextField));
         await tester.enterText(find.byType(TextField).last, '1357');
         await tester.tap(find.text('تأكيد'));
         await settle(tester);
