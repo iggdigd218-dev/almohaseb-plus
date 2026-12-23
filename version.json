@@ -1,10 +1,10 @@
 {
-  "version": "3.99.14+429",
+  "version": "3.99.15+430",
   "minSupported": "3.13.0",
-  "sha256": "92bd55a9c55485f8cbc59c47b52b54b6865274710a4967ed5fc771c0cc084aec",
+  "sha256": "df248b540a7474962737541f1b613a6ea4d3d659e236a7d4448641049ffded60",
   "sha256Variants": {
-    "arm64": "92bd55a9c55485f8cbc59c47b52b54b6865274710a4967ed5fc771c0cc084aec",
-    "armv7": "2edf4381b92873758d52ad53f38b967d13953871ccd68bf3c7b032c551356163"
+    "arm64": "df248b540a7474962737541f1b613a6ea4d3d659e236a7d4448641049ffded60",
+    "armv7": "add5730b33895fb1ad8bb2a0df8feee4bddd59aa9f4ca1e9b4e6dc25cfd18ffd"
   },
   "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
   "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.14-429/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.15-430/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.14-429/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.14-429/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.15-430/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.15-430/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.14-429/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.15-430/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-22T22:59:06Z",
-  "notes": "• إصلاح ثبات موضع التمرير في شاشة «فحص صحة البيانات» أثناء التحديثات الخلفية وتحسين عرض عداد الصناديق.\n• فصل «رصيد تأسيسي بلا دفتر حركات» عن الأخطاء الفعلية وإضافة أداة المالك الاختيارية لتأسيس قيود الافتتاحي دون تعديل الأرصدة.\n• عرض تفاصيل الحجر الصحي وزر المراجعة المباشر، وإضافة مزامنة وتبديل بروتوكول v2_immutable المعزول لكل منشأة مع تراجع فوري إلى legacy_compatible."
+  "publishedAt": "2026-12-23T00:59:45Z",
+  "notes": "• إصلاح مزامنة إصدار التطبيق ومنصة الجهاز (app_version وplatform) بين الأجهزة والسحابة حتى لا يظهر الأعضاء «غير معروف».\n• تصنيف الأصناف التاريخية المتطابقة التي ينقصها قيد افتتاحي (مثل الدفتر -1 والمخزن 1) مع عرض قيمة القيد الافتتاحي المفقود ودعم استكماله بأمان بتاريخ يسبق أقدم حركة.\n• تقييد زر إغلاق سجلات الحجر الصحي بعد المراجعة بحساب المالك/المدير فقط."
 }
