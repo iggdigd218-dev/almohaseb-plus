@@ -1643,10 +1643,9 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
               builder: (context) {
                 final sub = SubscriptionGuard.lastState;
                 final isLifetime = sub.status == 'active' &&
-                    (sub.expiresAtMs <= 0 ||
+                    (sub.planType == 'lifetime' ||
                         sub.expiresAtMs >=
-                            DateTime(2090).millisecondsSinceEpoch ||
-                        sub.planType == 'lifetime');
+                            DateTime(2090).millisecondsSinceEpoch);
                 if (isLifetime) return const SizedBox.shrink();
                 return Container(
                   padding: const EdgeInsets.all(14),
@@ -1965,9 +1964,8 @@ Future<bool> ensureFeatureUnlocked(
 Future<void> showVoucherRedeemDialog(BuildContext context) async {
   final current = SubscriptionGuard.lastState;
   final isLifetime = current.status == 'active' &&
-      (current.expiresAtMs <= 0 ||
-          current.expiresAtMs >= DateTime(2090).millisecondsSinceEpoch ||
-          current.planType == 'lifetime');
+      (current.planType == 'lifetime' ||
+          current.expiresAtMs >= DateTime(2090).millisecondsSinceEpoch);
   if (isLifetime) {
     if (context.mounted) {
       showSnack(

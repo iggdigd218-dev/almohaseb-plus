@@ -10,6 +10,7 @@ import '../../core/auth_config.dart';
 import '../../core/business_activity.dart';
 import '../../core/database.dart';
 import '../../core/device_names.dart';
+import '../../core/diagnostic_logger.dart';
 import '../../core/format.dart';
 import '../../core/ids.dart';
 import '../../core/item_conflict.dart';
@@ -5189,11 +5190,16 @@ extension ApplyRemoteOp on Repo {
     bool automatic = false,
     bool managerApproved = false,
     int maxAutoItems = StockCircuitBreaker.defaultMaxAutoItems,
+    Set<int>? allowedItemIds,
   }) async {
+    if (allowedItemIds != null && allowedItemIds.isEmpty) {
+      return 0;
+    }
     if (automatic && !managerApproved) {
       final preview = await _computeInventoryReconciliation(
         db,
         applyWrites: false,
+        allowedItemIds: allowedItemIds,
       );
       if (preview.isEmpty) return 0;
       final verdict = StockCircuitBreaker.evaluate(
@@ -5211,8 +5217,65 @@ extension ApplyRemoteOp on Repo {
       db,
       applyWrites: true,
       onChanged: onChanged,
+      allowedItemIds: allowedItemIds,
     );
     return changes.length;
+  }
+
+  static Future<List<Map<String, Object?>>> _queryItemStockMovesForReconcile(
+    DatabaseExecutor db, {
+    required int itemId,
+    required String workspaceId,
+  }) async {
+    try {
+      return await db.query(
+        'stock_moves',
+        columns: const [
+          'id',
+          'item_id',
+          'warehouse_id',
+          'kind',
+          'quantity',
+          'unit_price',
+          'unit_cost',
+          'reverses_move_id',
+          'move_uid',
+          'notes',
+          'date',
+          'created_at',
+          'deleted_at',
+        ],
+        where:
+            "item_id = ? AND (workspace_id = ? OR workspace_id IS NULL OR workspace_id = '') AND (deleted_at IS NULL OR deleted_at = '')",
+        whereArgs: [itemId, workspaceId],
+        orderBy: 'date ASC, created_at ASC, id ASC',
+      );
+    } on DatabaseException catch (e) {
+      final s = '$e';
+      if (s.contains('move_uid') || s.contains('workspace_id')) {
+        return db.query(
+          'stock_moves',
+          columns: const [
+            'id',
+            'item_id',
+            'warehouse_id',
+            'kind',
+            'quantity',
+            'unit_price',
+            'unit_cost',
+            'reverses_move_id',
+            'notes',
+            'date',
+            'created_at',
+            'deleted_at',
+          ],
+          where: "item_id = ? AND (deleted_at IS NULL OR deleted_at = '')",
+          whereArgs: [itemId],
+          orderBy: 'date ASC, created_at ASC, id ASC',
+        );
+      }
+      rethrow;
+    }
   }
 
   static Future<List<InventoryReconcilePreviewItem>>
@@ -5220,8 +5283,12 @@ extension ApplyRemoteOp on Repo {
     DatabaseExecutor db, {
     required bool applyWrites,
     void Function(int itemId, double prevQty, double newQty)? onChanged,
+    Set<int>? allowedItemIds,
   }) async {
     final results = <InventoryReconcilePreviewItem>[];
+    if (allowedItemIds != null && allowedItemIds.isEmpty) {
+      return results;
+    }
     try {
       int parseSyncMs(Object? v) {
         if (v is int && v > 0) return v;
@@ -5257,7 +5324,9 @@ extension ApplyRemoteOp on Repo {
             barrierByWs[wsKey] = ms;
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        DiagnosticLogger.instance.recordError('apply_remote.reconcile.barrier_meta', e);
+      }
 
       final itemRows = await db.query(
         'items',
@@ -5271,6 +5340,9 @@ extension ApplyRemoteOp on Repo {
       for (final itemRow in itemRows) {
         final itemId = itemRow['id'] as int?;
         if (itemId == null) continue;
+        if (allowedItemIds != null && !allowedItemIds.contains(itemId)) {
+          continue;
+        }
         final itemName = '${itemRow['name'] ?? 'صنف #$itemId'}'.trim();
         final itemUnit = '${itemRow['unit'] ?? ''}'.trim();
         final currentQty = (itemRow['quantity'] as num?)?.toDouble() ?? 0.0;
@@ -5331,16 +5403,21 @@ extension ApplyRemoteOp on Repo {
               }
             }
           }
-        } catch (_) {}
+        } catch (e) {
+          DiagnosticLogger.instance.recordError('apply_remote.reconcile.item_ops', e);
+        }
 
         // [R3-C07] إذا كان الصنف موزعاً على صفوف warehouse_stocks نشطة،
         // نطوي دفتر الأستاذ لكل زوج (item_id, warehouse_id) عبر StockLedgerFoldResult.foldPair
         // مع دعم قيود opening و reversal ودقة التقريب الصارمة.
+        final effectiveItemWs = itemWs.isEmpty ? 'default' : itemWs;
         var handledMultiWh = false;
+        var duplicateWhSkippedNote = false;
+        var droppedDefaultWhIds = const <int>{};
         try {
-          final effectiveItemWs = itemWs.isEmpty ? 'default' : itemWs;
-          final whStockRows = await db.rawQuery('''
-            SELECT ws.id, ws.warehouse_id, ws.quantity
+          final rawWhStockRows = await db.rawQuery('''
+            SELECT ws.id, ws.warehouse_id, ws.quantity, ws.updated_at,
+                   COALESCE(w.is_default, 0) AS is_default
             FROM warehouse_stocks ws
             INNER JOIN warehouses w ON w.id = ws.warehouse_id
             WHERE ws.item_id = ?
@@ -5348,32 +5425,21 @@ extension ApplyRemoteOp on Repo {
               AND w.workspace_id = ?
               AND COALESCE(TRIM(w.deleted_at), '') = ''
           ''', [itemId, effectiveItemWs, effectiveItemWs]);
+          final whDedup = WarehouseStockDedupResult.deduplicate(rawWhStockRows);
+          duplicateWhSkippedNote = whDedup.hadDuplicates;
+          droppedDefaultWhIds = whDedup.droppedWarehouseIds;
+          final whStockRows = whDedup.rows;
           if (whStockRows.length > 1) {
-            final whMovesRaw = await db.query(
-              'stock_moves',
-              columns: const [
-                'id',
-                'item_id',
-                'warehouse_id',
-                'kind',
-                'quantity',
-                'unit_price',
-                'unit_cost',
-                'reverses_move_id',
-                'notes',
-                'date',
-                'created_at',
-                'deleted_at',
-              ],
-              where:
-                  "item_id = ? AND (deleted_at IS NULL OR deleted_at = '')",
-              whereArgs: [itemId],
-              orderBy: 'date ASC, created_at ASC, id ASC',
+            final whMovesRaw = await _queryItemStockMovesForReconcile(
+              db,
+              itemId: itemId,
+              workspaceId: effectiveItemWs,
             );
             final allWhRecords =
                 whMovesRaw.map(StockLedgerMoveRecord.fromMap).toList();
             var whSum = 0.0;
             var whAdjusted = false;
+            var skippedOpeningsInWh = 0;
             for (final wr in whStockRows) {
               final whRowId = wr['id'];
               final whId = (wr['warehouse_id'] as num?)?.toInt();
@@ -5391,6 +5457,7 @@ extension ApplyRemoteOp on Repo {
                           ? barrierMs
                           : 0,
                 );
+                skippedOpeningsInWh += fold.duplicateOpeningsSkipped;
                 if (fold.hasAdjust &&
                     (curWhQty - fold.balanceQty).abs() > 0.0001) {
                   nextWhQty = StockLedgerMath.roundQty(fold.balanceQty);
@@ -5432,44 +5499,42 @@ extension ApplyRemoteOp on Repo {
                 );
                 onChanged?.call(itemId, currentQty, whSum);
               }
+              final baseReason = whAdjusted
+                  ? 'مطابقة دفتر الأستاذ مع مجموع المخازن النشطة'
+                  : 'مجموع أرصدة المخازن النشطة (${whStockRows.length} مخازن)';
+              final suffix = (duplicateWhSkippedNote || skippedOpeningsInWh > 0)
+                  ? ' (بعد تجاهل تكرار مخزن أو قيد افتتاحي)'
+                  : '';
               results.add(InventoryReconcilePreviewItem(
                 itemId: itemId,
                 itemName: itemName.isEmpty ? 'صنف #$itemId' : itemName,
                 unit: itemUnit,
                 currentQty: StockLedgerMath.roundQty(currentQty),
                 proposedQty: whSum,
-                reason: whAdjusted
-                    ? 'مطابقة دفتر الأستاذ مع مجموع المخازن'
-                    : 'مجموع أرصدة المخازن المتعددة',
+                reason: '$baseReason$suffix',
               ));
             }
             handledMultiWh = true;
           }
-        } catch (_) {}
+        } catch (e) {
+          DiagnosticLogger.instance.recordError('apply_remote.reconcile.multi_wh', e);
+        }
         if (handledMultiWh) continue;
 
-        // 2. طيّ دفتر أستاذ المخزون الموحد عبر StockLedgerFoldResult (opening + reversal + adjust)
-        final moves = await db.query(
-          'stock_moves',
-          columns: const [
-            'id',
-            'item_id',
-            'warehouse_id',
-            'kind',
-            'quantity',
-            'unit_price',
-            'unit_cost',
-            'reverses_move_id',
-            'notes',
-            'date',
-            'created_at',
-            'deleted_at',
-          ],
-          where:
-              "item_id = ? AND (deleted_at IS NULL OR deleted_at = '')",
-          whereArgs: [itemId],
-          orderBy: 'date ASC, created_at ASC, id ASC',
+        // 2. طيّ دفتر أستاذ المخزون الموحد عبر StockLedgerFoldResult (opening + reversal + adjust + منع تكرار الافتتاحي)
+        final rawMoves = await _queryItemStockMovesForReconcile(
+          db,
+          itemId: itemId,
+          workspaceId: effectiveItemWs,
         );
+        final moves = droppedDefaultWhIds.isEmpty
+            ? rawMoves
+            : rawMoves
+                .where((m) {
+                  final whId = (m['warehouse_id'] as num?)?.toInt();
+                  return whId == null || !droppedDefaultWhIds.contains(whId);
+                })
+                .toList(growable: false);
         final moveRecords = moves.map(StockLedgerMoveRecord.fromMap).toList();
         final fold = StockLedgerFoldResult.foldPair(
           moveRecords,
@@ -5488,7 +5553,8 @@ extension ApplyRemoteOp on Repo {
         double txReturned = 0.0;
         try {
           final txLines = await db.rawQuery('''
-            SELECT ti.quantity AS qty,
+            SELECT ti.id AS ti_id,
+                   ti.quantity AS qty,
                    COALESCE(ti.unit_factor, 1) AS unit_factor,
                    t.type AS tx_type,
                    COALESCE(t.doc_kind, '') AS doc_kind,
@@ -5500,10 +5566,16 @@ extension ApplyRemoteOp on Repo {
             FROM transaction_items ti
             JOIN transactions t ON t.id = ti.tx_id
             WHERE ti.item_id = ?
+              AND (t.workspace_id = ? OR t.workspace_id IS NULL OR t.workspace_id = '')
               AND (t.deleted_at IS NULL OR t.deleted_at = '')
               AND COALESCE(t.status, 'done') != 'cancelled'
-          ''', [itemId]);
+          ''', [itemId, effectiveItemWs]);
+          final seenTxItemIds = <int>{};
           for (final tl in txLines) {
+            final tiId = (tl['ti_id'] as num?)?.toInt();
+            if (tiId != null && !seenTxItemIds.add(tiId)) {
+              continue;
+            }
             final docKind = '${tl['doc_kind'] ?? ''}'.trim();
             final accKind = '${tl['acc_kind'] ?? ''}'.trim();
             if (docKind == 'purchase' ||
@@ -5538,7 +5610,9 @@ extension ApplyRemoteOp on Repo {
               txSold = StockLedgerMath.roundQty(txSold + q);
             }
           }
-        } catch (_) {}
+        } catch (e) {
+          DiagnosticLogger.instance.recordError('apply_remote.reconcile.tx_lines', e);
+        }
 
         final missingSold =
             (txSold - moveSalesSum) > 0 ? StockLedgerMath.roundQty(txSold - moveSalesSum) : 0.0;
@@ -5554,11 +5628,15 @@ extension ApplyRemoteOp on Repo {
             );
             if ((currentQty - target).abs() > 0.0001) {
               reconciledQty = target;
-              reason = (missingSold > 0.0001 || missingReturned > 0.0001)
-                  ? 'طيّ حركات المخزون مع فواتير غير مغطاة'
+              final baseReason = (missingSold > 0.0001 || missingReturned > 0.0001)
+                  ? 'طيّ حركات المخزون مع فواتير بيع/مرتجع غير مسجّلة كحركات'
                   : (hasAdjust
                       ? 'طيّ حركات المخزون من آخر جرد مطلق'
-                      : 'الافتتاحية + حركات المخزون');
+                      : 'الرصيد الافتتاحي + صافي حركات المخزون');
+              final suffix = (fold.duplicateOpeningsSkipped > 0 || duplicateWhSkippedNote)
+                  ? ' (تم تجاهل تكرار رصيد افتتاحي/مخزن رئيسي)'
+                  : '';
+              reason = '$baseReason$suffix';
             }
           }
         } else if (initialCreateQty != null &&
@@ -5581,7 +5659,6 @@ extension ApplyRemoteOp on Repo {
 
         if (reconciledQty != null &&
             (currentQty - reconciledQty).abs() > 0.0001) {
-          final effectiveItemWs = itemWs.isEmpty ? 'default' : itemWs;
           if (applyWrites) {
             await db.update(
               'items',
@@ -5616,7 +5693,9 @@ extension ApplyRemoteOp on Repo {
           ));
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      DiagnosticLogger.instance.recordError('apply_remote.reconcile.compute', e);
+    }
     return results;
   }
 

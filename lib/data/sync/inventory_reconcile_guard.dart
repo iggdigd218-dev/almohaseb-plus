@@ -168,3 +168,98 @@ class StockCircuitBreaker {
     );
   }
 }
+
+/// نتيجة إزالة تكرار صفوف `warehouse_stocks` وتكرار المخزن الرئيسي (`is_default = 1`).
+class WarehouseStockDedupResult {
+  final List<Map<String, Object?>> rows;
+  final int duplicateWhRowCount;
+  final int duplicateDefaultWhCount;
+  final Set<int> droppedWarehouseIds;
+
+  const WarehouseStockDedupResult({
+    required this.rows,
+    this.duplicateWhRowCount = 0,
+    this.duplicateDefaultWhCount = 0,
+    this.droppedWarehouseIds = const <int>{},
+  });
+
+  bool get hadDuplicates => duplicateWhRowCount > 0 || duplicateDefaultWhCount > 0;
+
+  /// يزيل:
+  /// 1) أي صفوف مكررة لنفس `warehouse_id` (يُبقي الأحدث `updated_at` / الأعلى `id`).
+  /// 2) أي صفوف مرآة مكررة لمخازن رئيسية متعددة (`is_default = 1`) تحمل نفس الكمية
+  ///    قبل دمج المخزن الرئيسي، منعاً لمضاعفة الرصيد المقترح (4→8، 3→6، إلخ).
+  static WarehouseStockDedupResult deduplicate(
+    List<Map<String, Object?>> rawRows,
+  ) {
+    if (rawRows.length <= 1) {
+      return WarehouseStockDedupResult(rows: List<Map<String, Object?>>.from(rawRows));
+    }
+
+    // 1) إزالة تكرار warehouse_id نفسه.
+    final byWhId = <int, Map<String, Object?>>{};
+    var dupRows = 0;
+    for (final row in rawRows) {
+      final whId = (row['warehouse_id'] as num?)?.toInt();
+      if (whId == null) continue;
+      final existing = byWhId[whId];
+      if (existing == null) {
+        byWhId[whId] = row;
+      } else {
+        dupRows++;
+        final prevTs = '${existing['updated_at'] ?? ''}'.trim();
+        final curTs = '${row['updated_at'] ?? ''}'.trim();
+        final prevId = (existing['id'] as num?)?.toInt() ?? 0;
+        final curId = (row['id'] as num?)?.toInt() ?? 0;
+        if (curTs.compareTo(prevTs) > 0 ||
+            (curTs == prevTs && curId > prevId)) {
+          byWhId[whId] = row;
+        }
+      }
+    }
+
+    final uniqueByWh = byWhId.values.toList()
+      ..sort((a, b) =>
+          ((a['warehouse_id'] as num?)?.toInt() ?? 0)
+              .compareTo((b['warehouse_id'] as num?)?.toInt() ?? 0));
+
+    // 2) كشف تكرار المخزن الرئيسي (is_default = 1) بصفوف متطابقة الكمية.
+    final defaults = uniqueByWh
+        .where((r) => ((r['is_default'] as num?)?.toInt() ?? 0) == 1)
+        .toList();
+    if (defaults.length <= 1) {
+      return WarehouseStockDedupResult(
+        rows: uniqueByWh,
+        duplicateWhRowCount: dupRows,
+      );
+    }
+
+    final kept = <Map<String, Object?>>[];
+    final seenDefaultQtyKeys = <String>{};
+    final droppedIds = <int>{};
+    var dupDefaults = 0;
+    for (final row in uniqueByWh) {
+      final isDef = ((row['is_default'] as num?)?.toInt() ?? 0) == 1;
+      if (!isDef) {
+        kept.add(row);
+        continue;
+      }
+      final q = ((row['quantity'] as num?)?.toDouble() ?? 0.0);
+      final qKey = q.toStringAsFixed(4);
+      if (!seenDefaultQtyKeys.add(qKey)) {
+        dupDefaults++;
+        final whId = (row['warehouse_id'] as num?)?.toInt();
+        if (whId != null) droppedIds.add(whId);
+        continue;
+      }
+      kept.add(row);
+    }
+
+    return WarehouseStockDedupResult(
+      rows: kept,
+      duplicateWhRowCount: dupRows,
+      duplicateDefaultWhCount: dupDefaults,
+      droppedWarehouseIds: droppedIds,
+    );
+  }
+}

@@ -27,6 +27,7 @@ import 'onboarding_screen.dart';
 import '../services/floating_pos_service.dart';
 import 'splash.dart' show SplashScreen;
 import 'trial_ui.dart' show SubscriptionDetailsSection;
+import 'dialogs/inventory_reconcile_dialog.dart';
 import 'update_section.dart';
 import 'account_section.dart';
 import 'profile_dialog.dart' show showAccountProfileDialog;
@@ -3572,13 +3573,6 @@ class _DataHealthCard extends StatelessWidget {
 class _InventoryMaintenanceCard extends ConsumerWidget {
   const _InventoryMaintenanceCard();
 
-  static String _fmtQty(double v) {
-    if ((v - v.roundToDouble()).abs() < 0.0001) {
-      return v.round().toString();
-    }
-    return v.toStringAsFixed(2);
-  }
-
   Future<void> _run(BuildContext context, WidgetRef ref) async {
     if (ref.read(isVisitModeProvider) || ref.read(repoProvider).isVisitMode) {
       showSnack(
@@ -3599,156 +3593,24 @@ class _InventoryMaintenanceCard extends ConsumerWidget {
         return;
       }
 
-      final dangerousCount =
-          preview.where((p) => p.dropsPositiveToZeroOrNegative).length;
-
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text('معاينة فروقات المخزون (${preview.length} صنف)'),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  isOwner
-                      ? 'هذه معاينة فقط — لم يتم تعديل أي بيانات بعد. عند الاعتماد ستُؤخذ لقطة أمان مسبقة قبل التطبيق والرفع للسحابة.'
-                      : 'هذه معاينة فقط — اعتماد وتطبيق المصالحة الجماعية متاح لحساب المالك/المدير فقط.',
-                  style: const TextStyle(fontSize: 12.5, height: 1.45),
-                ),
-                if (dangerousCount > 0) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEF2F2),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFFFCA5A5)),
-                    ),
-                    child: Text(
-                      'تنبيه: يوجد $dangerousCount صنف سيتحوّل من رصيد موجب إلى صفر أو سالب — راجع الجدول بدقة قبل الاعتماد.',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF991B1B),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 10),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: DataTable(
-                        columnSpacing: 14,
-                        headingRowHeight: 36,
-                        dataRowMinHeight: 34,
-                        dataRowMaxHeight: 48,
-                        columns: const [
-                          DataColumn(label: Text('الاسم')),
-                          DataColumn(label: Text('الحالي'), numeric: true),
-                          DataColumn(label: Text('المقترح'), numeric: true),
-                          DataColumn(label: Text('الفرق'), numeric: true),
-                          DataColumn(label: Text('السبب')),
-                        ],
-                        rows: preview.map((item) {
-                          final delta = item.delta;
-                          final deltaStr = delta >= 0
-                              ? '+${_fmtQty(delta)}'
-                              : _fmtQty(delta);
-                          final isDrop = item.dropsPositiveToZeroOrNegative;
-                          return DataRow(
-                            color: isDrop
-                                ? WidgetStateProperty.all(
-                                    const Color(0xFFFFF1F2),
-                                  )
-                                : null,
-                            cells: [
-                              DataCell(
-                                Text(
-                                  item.unit.isNotEmpty
-                                      ? '${item.itemName} (${item.unit})'
-                                      : item.itemName,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              DataCell(
-                                Text(
-                                  _fmtQty(item.currentQty),
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              ),
-                              DataCell(
-                                Text(
-                                  _fmtQty(item.proposedQty),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: isDrop
-                                        ? const Color(0xFFB91C1C)
-                                        : null,
-                                  ),
-                                ),
-                              ),
-                              DataCell(
-                                Text(
-                                  deltaStr,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: delta < 0
-                                        ? const Color(0xFFB91C1C)
-                                        : const Color(0xFF047857),
-                                  ),
-                                ),
-                              ),
-                              DataCell(
-                                Text(
-                                  item.reason,
-                                  style: const TextStyle(fontSize: 11.5),
-                                ),
-                              ),
-                            ],
-                          );
-                        }).toList(growable: false),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء'),
-            ),
-            if (isOwner)
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('اعتماد وتطبيق'),
-              ),
-          ],
-        ),
+      final selectedIds = await InventoryReconcileDialog.show(
+        context,
+        preview: preview,
+        isOwner: isOwner,
       );
-      if (confirmed != true || !isOwner) return;
+      if (selectedIds == null || selectedIds.isEmpty || !isOwner) return;
 
       final fixed = await repo.reconcileInventory(
         pushToCloud: true,
         managerApproved: true,
         createSafetySnapshot: true,
+        selectedItemIds: selectedIds,
       );
       if (!context.mounted) return;
       showSnack(
         context,
         fixed > 0
-            ? 'تم أخذ لقطة أمان وتطبيق المطابقة: صُحّح $fixed صنفاً ورُفعت الأرصدة للسحابة'
+            ? 'تم أخذ لقطة أمان وتطبيق المطابقة للمحدد: صُحّح $fixed صنفاً ورُفعت الأرصدة للسحابة'
             : 'المخزون مطابق بالفعل — لا حاجة لأي تصحيح',
       );
     } catch (e) {
