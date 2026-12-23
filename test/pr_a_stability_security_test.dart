@@ -171,17 +171,21 @@ void main() {
     test('expelMemberCompletely keeps uid even when called twice after deletes',
         () async {
       await adoptCanonicalDeviceId(repo, 'DEV-OWNER');
-      await db.insert('devices', {
-        'id': 'DEV-OWNER',
-        'workspace_id': wsId,
-        'name': 'المالك',
-        'is_paired': 1,
-        'is_owner': 1,
-        'revoked_at': '',
-        'expelled_at': '',
-        'created_at': DateTime.now().toIso8601String(),
-        'updated_at': DateTime.now().toIso8601String(),
-      });
+      await db.insert(
+        'devices',
+        {
+          'id': 'DEV-OWNER',
+          'workspace_id': wsId,
+          'name': 'المالك',
+          'is_paired': 1,
+          'is_owner': 1,
+          'revoked_at': '',
+          'expelled_at': '',
+          'created_at': DateTime.now().toIso8601String(),
+          'updated_at': DateTime.now().toIso8601String(),
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
       FirebaseAuthRest.setMockTokenForTest();
 
       final cloud = _InMemoryRtdb();
@@ -375,18 +379,22 @@ void main() {
       });
       final uRows = await db.query('users', where: 'is_me = 1', limit: 1);
       final userId = uRows.first['id'] as int;
-      await db.insert('devices', {
-        'id': 'DEV-MEMBER-ONLY',
-        'workspace_id': wsId,
-        'name': 'هاتف الموظف',
-        'is_paired': 1,
-        'is_owner': 0,
-        'user_id': userId,
-        'revoked_at': '',
-        'expelled_at': '',
-        'created_at': now,
-        'updated_at': now,
-      });
+      await db.insert(
+        'devices',
+        {
+          'id': 'DEV-MEMBER-ONLY',
+          'workspace_id': wsId,
+          'name': 'هاتف الموظف',
+          'is_paired': 1,
+          'is_owner': 0,
+          'user_id': userId,
+          'revoked_at': '',
+          'expelled_at': '',
+          'created_at': now,
+          'updated_at': now,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
       await repo.setSetting(Repo.accountEmailKey, 'member@example.com');
 
       await repo.ensureSelfUserEmail();

@@ -1639,10 +1639,9 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
             const SizedBox(height: 18),
 
             // بطاقة شحن كود التمديد أو الترقية — مخفية تماماً لاشتراكات مدى الحياة
-            Consumer(
-              builder: (context, rref, _) {
-                final sub = rref.watch(subscriptionProvider).valueOrNull ??
-                    SubscriptionGuard.lastState;
+            Builder(
+              builder: (context) {
+                final sub = SubscriptionGuard.lastState;
                 final isLifetime = sub.status == 'active' &&
                     (sub.expiresAtMs <= 0 ||
                         sub.expiresAtMs >=
