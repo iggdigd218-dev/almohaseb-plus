@@ -352,10 +352,15 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
       final repo = ref.read(repoProvider);
       final ourId = await ensureDeviceId(repo);
       if (!mounted || ourId.isEmpty) return;
+      final reqKey = await CloudJoin.resolvePendingRequestKey(
+        repo,
+        deviceId: ourId,
+      );
+      if (!mounted || reqKey.isEmpty) return;
       final watcher = JoinRequestWatcher(
         backendUrl: _joinUrl,
         workspaceId: _joinWs,
-        nodePath: 'joinRequests/${Uri.encodeComponent(ourId)}',
+        reqKey: reqKey,
         onRequestsChanged: () {
           if (mounted) _pollOnce();
         },
@@ -373,11 +378,16 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
     try {
       final repo = ref.read(repoProvider);
       final ourId = await ensureDeviceId(repo);
+      final reqKey = await CloudJoin.resolvePendingRequestKey(
+        repo,
+        deviceId: ourId,
+      );
       final st = await CloudJoin.pollJoinStatus(
         repo,
         backendUrl: _joinUrl,
         deviceId: ourId,
         workspaceId: _joinWs,
+        reqKey: reqKey,
       );
       final status = st['status'];
       if (status == 'approved') {
@@ -569,10 +579,15 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
       final repo = ref.read(repoProvider);
       final ourId = await ensureDeviceId(repo);
       if (ourId.isEmpty) return;
+      final reqKey = await CloudJoin.resolvePendingRequestKey(
+        repo,
+        deviceId: ourId,
+      );
       await CloudJoin.deleteJoinRequest(
         backendUrl: _joinUrl,
         workspaceId: _joinWs,
         deviceId: ourId,
+        reqKey: reqKey,
       );
     } catch (_) {
       // غير حرج: العقدة مُرشَّحة من قائمة الانتظار بحالتها أصلاً.
