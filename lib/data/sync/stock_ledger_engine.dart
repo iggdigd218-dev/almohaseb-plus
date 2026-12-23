@@ -82,6 +82,7 @@ class StockLedgerMoveRecord {
   final double unitPrice;
   final double unitCost;
   final int? reversesMoveId;
+  final String moveUid;
   final String notes;
   final int dateMs;
   final int createdAtMs;
@@ -96,6 +97,7 @@ class StockLedgerMoveRecord {
     this.unitPrice = 0,
     this.unitCost = 0,
     this.reversesMoveId,
+    this.moveUid = '',
     this.notes = '',
     this.dateMs = 0,
     this.createdAtMs = 0,
@@ -116,6 +118,7 @@ class StockLedgerMoveRecord {
       unitPrice: ((m['unit_price'] ?? 0) as num).toDouble(),
       unitCost: ((m['unit_cost'] ?? 0) as num).toDouble(),
       reversesMoveId: (m['reverses_move_id'] as num?)?.toInt(),
+      moveUid: '${m['move_uid'] ?? ''}'.trim(),
       notes: '${m['notes'] ?? ''}',
       dateMs: d?.millisecondsSinceEpoch ?? 0,
       createdAtMs: c?.millisecondsSinceEpoch ?? 0,
@@ -456,6 +459,7 @@ class StockLedgerFoldResult {
   final int lastAdjustMs;
   final double moveSalesSum;
   final double moveReturnsSum;
+  final int duplicateOpeningsSkipped;
 
   const StockLedgerFoldResult({
     required this.balanceQty,
@@ -465,7 +469,88 @@ class StockLedgerFoldResult {
     required this.lastAdjustMs,
     required this.moveSalesSum,
     required this.moveReturnsSum,
+    this.duplicateOpeningsSkipped = 0,
   });
+
+  static bool _isSystemOpeningMove(StockLedgerMoveRecord m) {
+    final uid = m.moveUid.trim().toLowerCase();
+    if (uid.startsWith('opening_backfill_') || uid.startsWith('opening_init_')) {
+      return true;
+    }
+    final n = m.notes.trim().toLowerCase();
+    return n.contains('رصيد افتتاحي عند إنشاء الصنف') ||
+        n.contains('تأسيس قيد رصيد افتتاحي') ||
+        n.contains('استكمال قيد رصيد افتتاحي') ||
+        n.contains('opening balance');
+  }
+
+  /// يزيل قيود الرصيد الافتتاحي المكررة (نفس `move_uid`، أو تكرار قيد التأسيس/
+  /// الاستكمال لنفس الصنف والمخزن، أو تكرار نفس الكمية والملاحظة) لمنع مضاعفة
+  /// الرصيد المقترح (مثل 4→8، 3→6، 6→12، 8→16).
+  static ({List<StockLedgerMoveRecord> moves, int skippedCount})
+      deduplicateOpeningMoves(List<StockLedgerMoveRecord> sortedActive) {
+    final seenMoveUids = <String>{};
+    final systemOpeningWarehouses = <int>{};
+    final openingQtyNoteKeys = <String>{};
+    final concreteOpeningQtyKeys = <String>{};
+    final out = <StockLedgerMoveRecord>[];
+    var skipped = 0;
+
+    // نمر على القيود ذات warehouse_id المحدد أولاً حتى تُكتشف قيود warehouse_id = null المكررة.
+    for (final m in sortedActive) {
+      if (m.kind == StockKind.opening && m.warehouseId != null) {
+        final normNote = m.notes.trim().toLowerCase();
+        final qKey = StockLedgerMath.roundQty(m.quantity).toStringAsFixed(6);
+        final isSys = _isSystemOpeningMove(m);
+        concreteOpeningQtyKeys.add('$qKey|${isSys ? "__sys__" : normNote}');
+      }
+    }
+
+    for (final m in sortedActive) {
+      if (m.kind != StockKind.opening) {
+        out.add(m);
+        continue;
+      }
+
+      final uid = m.moveUid.trim();
+      if (uid.isNotEmpty) {
+        if (!seenMoveUids.add(uid)) {
+          skipped++;
+          continue;
+        }
+      }
+
+      final whKey = m.warehouseId ?? -1;
+      final isSys = _isSystemOpeningMove(m);
+      final qKey = StockLedgerMath.roundQty(m.quantity).toStringAsFixed(6);
+      final normNote = m.notes.trim().toLowerCase();
+
+      // قيد افتتاحي بلا warehouse_id يطابق قيداً موجوداً بالفعل داخل مخزن محدد ⇒ مكرر تاريخي.
+      if (m.warehouseId == null &&
+          concreteOpeningQtyKeys
+              .contains('$qKey|${isSys ? "__sys__" : normNote}')) {
+        skipped++;
+        continue;
+      }
+
+      if (isSys) {
+        if (!systemOpeningWarehouses.add(whKey)) {
+          skipped++;
+          continue;
+        }
+      }
+
+      final dupKey = '$whKey|$qKey|$normNote';
+      if (!openingQtyNoteKeys.add(dupKey)) {
+        skipped++;
+        continue;
+      }
+
+      out.add(m);
+    }
+
+    return (moves: out, skippedCount: skipped);
+  }
 
   /// طيّ قائمة حركات لزوج `(item_id, warehouse_id)` من الأقدم للأحدث بدقة صارمة.
   static StockLedgerFoldResult foldPair(
@@ -473,7 +558,7 @@ class StockLedgerFoldResult {
     double? legacyInitialQty,
     int ignoreAtOrBeforeMs = 0,
   }) {
-    final active = moves.where((m) => !m.isSoftDeleted).toList()
+    final sortedActive = moves.where((m) => !m.isSoftDeleted).toList()
       ..sort((a, b) {
         final c1 = a.dateMs.compareTo(b.dateMs);
         if (c1 != 0) return c1;
@@ -481,6 +566,8 @@ class StockLedgerFoldResult {
         if (c2 != 0) return c2;
         return (a.id ?? 0).compareTo(b.id ?? 0);
       });
+    final dedup = deduplicateOpeningMoves(sortedActive);
+    final active = dedup.moves;
 
     var hasExplicitOpening = false;
     var explicitOpeningTotal = 0.0;
@@ -552,6 +639,7 @@ class StockLedgerFoldResult {
       lastAdjustMs: lastAdjustMs,
       moveSalesSum: moveSalesSum,
       moveReturnsSum: moveReturnsSum,
+      duplicateOpeningsSkipped: dedup.skippedCount,
     );
   }
 }

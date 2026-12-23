@@ -15815,6 +15815,7 @@ class Repo {
     bool managerApproved = false,
     bool createSafetySnapshot = false,
     Future<void> Function()? onBeforeApply,
+    Set<int>? selectedItemIds,
   }) async {
     await _ensureCan('manage_backup');
     if (pushToCloud) {
@@ -15828,10 +15829,16 @@ class Repo {
     if (!managerApproved) {
       return 0;
     }
+    if (selectedItemIds != null && selectedItemIds.isEmpty) {
+      return 0;
+    }
 
     final db = await _db;
     final preview = await ApplyRemoteOp.previewInventoryReconciliation(db);
-    if (preview.isEmpty) return 0;
+    final targetedPreview = selectedItemIds == null
+        ? preview
+        : preview.where((p) => selectedItemIds.contains(p.itemId)).toList();
+    if (targetedPreview.isEmpty) return 0;
 
     // أخذ لقطة الأمان خارج معاملة SQLite لتجنب حجز قفل قاعدة البيانات أثناء الضغط والتصدير.
     if (onBeforeApply != null) {
@@ -15846,6 +15853,7 @@ class Repo {
       fixed = await ApplyRemoteOp.reconcileInventoryQuantities(
         txn,
         managerApproved: true,
+        allowedItemIds: selectedItemIds,
         onChanged: (itemId, prevQty, newQty) =>
             changes.add({'id': itemId, 'prev': prevQty, 'new': newQty}),
       );
