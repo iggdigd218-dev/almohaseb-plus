@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../data/providers.dart';
 import '../../data/sync/error_localization_mapper.dart';
 import '../../data/sync/sync_diagnostics.dart';
+import '../../data/sync/quarantine_presenter.dart';
 import '../../data/sync/sync_quarantine.dart';
 import '../widgets.dart' show confirmDialog, showSnack;
 
@@ -41,6 +42,7 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
   bool _actionInProgress = false;
   List<Map<String, Object?>> _unsyncedOps = [];
   List<Map<String, Object?>> _quarantinedOps = [];
+  bool _quarantineExpanded = false;
 
   @override
   void initState() {
@@ -67,21 +69,6 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
       }
     } catch (e) {
       if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  String _quarantineReasonLabel(String reason) {
-    switch (reason) {
-      case SyncQuarantineStore.kReasonMissingParentFk:
-        return 'بانتظار وصول السجل الأب (مرجع غير مكتمل بعد)';
-      case SyncQuarantineStore.kReasonSovereignViolation:
-        return 'محجوب أمنياً: تعديل سيادي مرفوض من جهاز غير مخوّل';
-      case SyncQuarantineStore.kReasonMemberItemCollision:
-        return 'تعارض ترقيم/باركود صنف من جهاز فرعي — محجوز لمراجعة المدير';
-      case SyncQuarantineStore.kReasonWorkspaceMismatch:
-        return 'اختلاف معرف المنشأة عن المنشأة النشطة';
-      default:
-        return reason.isNotEmpty ? reason : 'معزولة للمراجعة';
     }
   }
 
@@ -444,8 +431,70 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                             ),
                             const SizedBox(height: 10),
                           ],
+                        ] else if (_quarantinedOps.isNotEmpty) ...[
+                          // (Note #4) لا نعرض الشارة الخضراء «نظيف» طالما توجد سجلات في الحجر الصحي.
+                          Builder(
+                            builder: (context) {
+                              final grouped = QuarantinePresenter.groupRawRows(
+                                _quarantinedOps,
+                              );
+                              final hasSecurity =
+                                  grouped.any((g) => g.isSecurityRejected);
+                              final warnColor = hasSecurity
+                                  ? Colors.red
+                                  : Colors.orange.shade800;
+                              return Container(
+                                padding: const EdgeInsets.all(14),
+                                decoration: BoxDecoration(
+                                  color: warnColor.withValues(alpha: 0.08),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: warnColor.withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      hasSecurity
+                                          ? Icons.shield_outlined
+                                          : Icons.warning_amber_rounded,
+                                      color: warnColor,
+                                      size: 26,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            hasSecurity
+                                                ? 'توجد محاولات مرفوضة أمنياً في الحجر الصحي'
+                                                : 'توجد عمليات محجوزة تحتاج مراجعة',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13.5,
+                                              color: warnColor,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'طابور الإرسال نفسه خالٍ، لكن يوجد ${_quarantinedOps.length} سجل في الحجر الصحي (${grouped.length} مجموعة).',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: AppColors.text2Of(context),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
                         ] else ...[
-                          // لا توجد عمليات عالقة
+                          // لا توجد عمليات عالقة ولا سجلات حجر صحي
                           Container(
                             padding: const EdgeInsets.all(16),
                             decoration: BoxDecoration(
@@ -497,130 +546,228 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
 
                         if (_quarantinedOps.isNotEmpty) ...[
                           const SizedBox(height: 14),
-                          Text(
-                            'العمليات المعزولة في الحجر الصحي (${_quarantinedOps.length})',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          for (final q in _quarantinedOps.take(25)) ...[
-                            Container(
-                              margin: const EdgeInsets.only(bottom: 8),
-                              padding: const EdgeInsets.all(11),
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? const Color(0xFF0F172A)
-                                    : const Color(0xFFFFFBEB),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: '${q['status'] ?? ''}' ==
-                                          SyncQuarantineStore.kStatusFailedManual
-                                      ? Colors.red.withValues(alpha: 0.45)
-                                      : Colors.orange.withValues(alpha: 0.4),
-                                ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                          Builder(
+                            builder: (context) {
+                              final grouped = QuarantinePresenter.groupRawRows(
+                                _quarantinedOps,
+                              );
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 6,
-                                    crossAxisAlignment: WrapCrossAlignment.center,
-                                    children: [
-                                      Text(
-                                        '${_entityLabel('${q['entity_type'] ?? ''}')} · ${_opLabel('${q['op_type'] ?? ''}')} · #${q['entity_id'] ?? ''}',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          fontSize: 12.5,
-                                        ),
+                                  InkWell(
+                                    borderRadius: BorderRadius.circular(8),
+                                    onTap: () => setState(
+                                      () => _quarantineExpanded =
+                                          !_quarantineExpanded,
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 4,
                                       ),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 7,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: '${q['status'] ?? ''}' ==
-                                                  SyncQuarantineStore
-                                                      .kStatusFailedManual
-                                              ? Colors.red.withValues(alpha: 0.14)
-                                              : Colors.orange.withValues(alpha: 0.14),
-                                          borderRadius: BorderRadius.circular(6),
-                                        ),
-                                        child: Text(
-                                          '${q['status'] ?? ''}' ==
-                                                  SyncQuarantineStore
-                                                      .kStatusFailedManual
-                                              ? 'مراجعة يدوية'
-                                              : 'قيد الانتظار',
-                                          style: TextStyle(
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: '${q['status'] ?? ''}' ==
-                                                    SyncQuarantineStore
-                                                        .kStatusFailedManual
-                                                ? Colors.red.shade700
-                                                : Colors.orange.shade900,
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              'سجلات الحجر الصحي (${_quarantinedOps.length} · ${grouped.length} مجموعة)',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 13.5,
+                                              ),
+                                            ),
                                           ),
+                                          Text(
+                                            _quarantineExpanded
+                                                ? 'إخفاء'
+                                                : 'عرض التفاصيل',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.primaryOf(context),
+                                            ),
+                                          ),
+                                          Icon(
+                                            _quarantineExpanded
+                                                ? Icons.expand_less
+                                                : Icons.expand_more,
+                                            size: 20,
+                                            color: AppColors.primaryOf(context),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  if (_quarantineExpanded) ...[
+                                    const SizedBox(height: 8),
+                                    for (final g in grouped.take(25)) ...[
+                                      Container(
+                                        margin: const EdgeInsets.only(bottom: 8),
+                                        padding: const EdgeInsets.all(11),
+                                        decoration: BoxDecoration(
+                                          color: isDark
+                                              ? const Color(0xFF0F172A)
+                                              : (g.isSecurityRejected
+                                                  ? const Color(0xFFFEF2F2)
+                                                  : const Color(0xFFFFFBEB)),
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                          border: Border.all(
+                                            color: (g.isSecurityRejected ||
+                                                    g.status ==
+                                                        SyncQuarantineStore
+                                                            .kStatusFailedManual)
+                                                ? Colors.red
+                                                    .withValues(alpha: 0.45)
+                                                : Colors.orange
+                                                    .withValues(alpha: 0.4),
+                                          ),
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Wrap(
+                                              spacing: 8,
+                                              runSpacing: 6,
+                                              crossAxisAlignment:
+                                                  WrapCrossAlignment.center,
+                                              children: [
+                                                Text(
+                                                  '${_entityLabel(g.entityType)} · ${_opLabel(g.opType)} · ${g.summary}',
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 12.5,
+                                                  ),
+                                                ),
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: 7,
+                                                    vertical: 2,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: (g.isSecurityRejected ||
+                                                            g.status ==
+                                                                SyncQuarantineStore
+                                                                    .kStatusFailedManual)
+                                                        ? Colors.red.withValues(
+                                                            alpha: 0.14)
+                                                        : Colors.orange
+                                                            .withValues(
+                                                                alpha: 0.14),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            6),
+                                                  ),
+                                                  child: Text(
+                                                    g.badgeLabel,
+                                                    style: TextStyle(
+                                                      fontSize: 10.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: (g.isSecurityRejected ||
+                                                              g.status ==
+                                                                  SyncQuarantineStore
+                                                                      .kStatusFailedManual)
+                                                          ? Colors.red.shade700
+                                                          : Colors
+                                                              .orange.shade900,
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (g.count > 1)
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 2,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: Colors.red
+                                                          .withValues(
+                                                              alpha: 0.12),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              6),
+                                                    ),
+                                                    child: Text(
+                                                      '×${g.count}',
+                                                      style: TextStyle(
+                                                        fontSize: 10.5,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        color:
+                                                            Colors.red.shade700,
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              g.localizedReason,
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                color: g.isSecurityRejected
+                                                    ? Colors.red.shade700
+                                                    : (isDark
+                                                        ? AppColors.dAccent
+                                                        : Colors
+                                                            .orange.shade900),
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            if (g.missingParentTable
+                                                .isNotEmpty) ...[
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                'المرجع الناقص: ${_entityLabel(g.missingParentTable)}',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: AppColors.text2Of(
+                                                      context),
+                                                ),
+                                              ),
+                                            ],
+                                            if (g.localizedDetails
+                                                .isNotEmpty) ...[
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                'التفاصيل: ${g.localizedDetails}',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: AppColors.text2Of(
+                                                      context),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
                                         ),
                                       ),
                                     ],
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    _quarantineReasonLabel('${q['reason'] ?? ''}'),
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: isDark
-                                          ? AppColors.dAccent
-                                          : Colors.orange.shade900,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  if ('${q['missing_parent_table'] ?? ''}'.isNotEmpty) ...[
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'المرجع الناقص: ${q['missing_parent_table']} #${q['missing_parent_id']}',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.text2Of(context),
-                                      ),
-                                    ),
                                   ],
-                                  if ('${q['details'] ?? ''}'.trim().isNotEmpty) ...[
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'التفاصيل: ${q['details']}',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: AppColors.text2Of(context),
+                                  if (!isVisit && isOwnerOrStandalone) ...[
+                                    const SizedBox(height: 4),
+                                    Align(
+                                      alignment:
+                                          AlignmentDirectional.centerStart,
+                                      child: TextButton.icon(
+                                        onPressed: _actionInProgress
+                                            ? null
+                                            : _handleDismissQuarantine,
+                                        icon: const Icon(
+                                          Icons.cleaning_services_outlined,
+                                          size: 16,
+                                        ),
+                                        label: const Text(
+                                          'إغلاق سجلات الحجر الصحي بعد المراجعة',
+                                        ),
                                       ),
                                     ),
                                   ],
                                 ],
-                              ),
-                            ),
-                          ],
-                          if (!isVisit &&
-                              isOwnerOrStandalone &&
-                              _quarantinedOps.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: TextButton.icon(
-                                onPressed: _actionInProgress
-                                    ? null
-                                    : _handleDismissQuarantine,
-                                icon: const Icon(
-                                  Icons.cleaning_services_outlined,
-                                  size: 16,
-                                ),
-                                label: const Text('إغلاق سجلات الحجر الصحي بعد المراجعة'),
-                              ),
-                            ),
-                          ],
+                              );
+                            },
+                          ),
                         ],
 
                         // خطأ الاتصال العام إن وُجد

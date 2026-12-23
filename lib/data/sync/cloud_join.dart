@@ -22,6 +22,7 @@ import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/database.dart';
+import '../../core/diagnostic_logger.dart';
 import '../../core/device_names.dart';
 import '../../core/factory_reset.dart';
 import '../../core/ids.dart';
@@ -278,9 +279,23 @@ const Duration kCloudSnapshotUploadTimeout = Duration(minutes: 3);
 /// المهلة الكلية لإنشاء دعوة انضمام من الواجهة بعد فصل رفع اللقطة عن توليد الرمز.
 const Duration kCloudInviteTimeout = Duration(seconds: 40);
 
+/// نتيجة فحص إشارة الطرد/المغادرة مع التمييز الصريح بين رفض الصلاحية (401/403)
+/// وأعطال الشبكة العابرة.
+class EvictionProbeResult {
+  final String kind;
+  final bool authDenied;
+  final bool networkError;
+  const EvictionProbeResult({
+    required this.kind,
+    this.authDenied = false,
+    this.networkError = false,
+  });
+}
+
 class CloudJoinException implements Exception {
   final String message;
-  const CloudJoinException(this.message);
+  final int? statusCode;
+  const CloudJoinException(this.message, {this.statusCode});
   @override
   String toString() => message;
 }
@@ -1379,14 +1394,20 @@ class CloudJoin {
       }
     }
     if (res.statusCode == 401 || res.statusCode == 403) {
-      throw CloudJoinException(_cloudRejectedMessage(
-        res.statusCode,
-        node: _nodeName(url),
-        responseBody: res.body,
-      ));
+      throw CloudJoinException(
+        _cloudRejectedMessage(
+          res.statusCode,
+          node: _nodeName(url),
+          responseBody: res.body,
+        ),
+        statusCode: res.statusCode,
+      );
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw CloudJoinException('تعذّر الاتصال بالسحابة (HTTP ${res.statusCode})');
+      throw CloudJoinException(
+        'تعذّر الاتصال بالسحابة (HTTP ${res.statusCode})',
+        statusCode: res.statusCode,
+      );
     }
     final t = res.body.trim();
     if (t.isEmpty || t == 'null') return null;
@@ -1708,12 +1729,24 @@ class CloudJoin {
   }
 
   /// يستخرج أحدث طابع زمني بالملي ثانية من سجل طرد أو حظر سحابي (بغض النظر عن اسم المفتاح).
+  /// يستخرج طابع زمن الطرد/الحظر بالاعتماد أولاً على ختم الخادم (`server_ts` /
+  /// `server_time`) لمنع تلاعب ساعة الجهاز أو انحرافها؛ ولا يرجع إلى الطوابع
+  /// المحلية إلا عند غياب ختم خادم صالح.
   static int extractEvictionTimeMs(Map<dynamic, dynamic> map) {
-    final rawCandidates = <Object?>[
-      map['evictedAtMs'],
-      map['revokedAtMs'],
+    final serverCandidates = <Object?>[
       map['server_ts'],
       map['server_time'],
+    ];
+    var serverBest = 0;
+    for (final raw in serverCandidates) {
+      final ms = parseSyncMs(raw);
+      if (ms > serverBest) serverBest = ms;
+    }
+    if (serverBest > 0) return serverBest;
+
+    final localCandidates = <Object?>[
+      map['evictedAtMs'],
+      map['revokedAtMs'],
       map['timestamp'],
       map['ejected_at'],
       map['evictedAt'],
@@ -1722,12 +1755,73 @@ class CloudJoin {
       map['revoked_at'],
       map['updated_at'],
     ];
-    var best = 0;
-    for (final raw in rawCandidates) {
+    var localBest = 0;
+    for (final raw in localCandidates) {
       final ms = parseSyncMs(raw);
-      if (ms > best) best = ms;
+      if (ms > localBest) localBest = ms;
     }
-    return best;
+    return localBest;
+  }
+
+  /// يبني حمولة اعتماد طلب المغادرة مع ضمان الحفاظ على `uid` و`kind: 'leave'`
+  /// وختم الخادم الذري.
+  @visibleForTesting
+  static Map<String, dynamic> buildApprovedLeavePayload(
+    Map<dynamic, dynamic>? existingReq, {
+    required String deviceId,
+    String fallbackUid = '',
+    required String approvedAtIso,
+  }) {
+    final out = <String, dynamic>{
+      if (existingReq != null)
+        for (final e in existingReq.entries) '${e.key}': e.value,
+    };
+    final existingUid = '${out['uid'] ?? ''}'.trim();
+    final fbUid = fallbackUid.trim();
+    if (existingUid.isEmpty && fbUid.isNotEmpty && !fbUid.startsWith('email:')) {
+      out['uid'] = fbUid;
+    }
+    out['deviceId'] = '${out['deviceId'] ?? deviceId}'.trim().isEmpty
+        ? deviceId
+        : '${out['deviceId'] ?? deviceId}'.trim();
+    out['kind'] = 'leave';
+    out['status'] = 'approved';
+    out['approvedAt'] = approvedAtIso;
+    out['server_ts'] = {'.sv': 'timestamp'};
+    return out;
+  }
+
+  /// يدمج حمولة شاهد الطرد مع الحفاظ دائماً على أي `uid` غير فارغ سابقاً حتى
+  /// لا يُمسح عند إعادة البث أو الحذف اللاحق لسجل العضو.
+  @visibleForTesting
+  static Map<String, dynamic> mergeEvictionPayload({
+    required String deviceId,
+    String targetUid = '',
+    Map<dynamic, dynamic>? existingEviction,
+    required String reason,
+    required int nowMs,
+    required String nowIso,
+  }) {
+    final existingUid = '${existingEviction?['uid'] ?? ''}'.trim();
+    final candidateUid = targetUid.trim();
+    final effectiveUid = (candidateUid.isNotEmpty && !candidateUid.startsWith('email:'))
+        ? candidateUid
+        : (existingUid.isNotEmpty && !existingUid.startsWith('email:')
+            ? existingUid
+            : '');
+    final cleanReason = reason.trim();
+    return <String, dynamic>{
+      'deviceId': deviceId,
+      if (effectiveUid.isNotEmpty) 'uid': effectiveUid,
+      'status': 'expelled',
+      'ack_by_member': false,
+      'evictedAt': nowIso,
+      'evictedAtMs': nowMs,
+      'expelled_at': nowIso,
+      'revoked_at': nowIso,
+      'server_ts': {'.sv': 'timestamp'},
+      'reason': cleanReason.isEmpty ? 'expelled_by_manager' : cleanReason,
+    };
   }
 
   /// يفحص بأمان هل قيمة `is_paired` تمثل فك الاقتران (0 أو false) دون خطأ تحويل أنواع.
@@ -5070,19 +5164,52 @@ class CloudJoin {
     return _delete(requestPath(backendUrl, workspaceId, targetKey));
   }
 
-  /// (المدير) اعتماد طلب مغادرة عضو: يوسم الطلب بـ approved ليلتقطه العضو فوراً
+  /// (المدير) اعتماد طلب مغادرة عضو: يوسم الطلب بـ approved مع حفظ `uid`
+  /// و`kind: 'leave'` وختم الخادم الذري ليلتقطه العضو فوراً حتى بعد حذفه من `/members`.
   static Future<void> approveLeaveRequest({
     required String backendUrl,
     required String workspaceId,
     required String deviceId,
+    String? targetUid,
   }) async {
     final path = requestPath(backendUrl, workspaceId, deviceId);
+    final root = _root(backendUrl, workspaceId);
+    final enc = Uri.encodeComponent(deviceId);
     final req = await _getJson(path);
-    await _putJson(path, {
-      ...?req,
-      'status': 'approved',
-      'approvedAt': DateTime.now().toIso8601String(),
-    }, timeout: const Duration(seconds: 15));
+    var resolvedUid = (targetUid ?? '').trim();
+    if (resolvedUid.isEmpty) {
+      resolvedUid = '${req?['uid'] ?? ''}'.trim();
+    }
+    if (resolvedUid.isEmpty || resolvedUid.startsWith('email:')) {
+      resolvedUid = '';
+      for (final nodeUrl in <String>[
+        '$root/roster/$enc.json',
+        '$root/devices/$enc.json',
+        '$root/evictions/$enc.json',
+      ]) {
+        try {
+          final rec = await _getJson(nodeUrl);
+          final ru = '${rec?['uid'] ?? ''}'.trim();
+          if (ru.isNotEmpty && !ru.startsWith('email:')) {
+            resolvedUid = ru;
+            break;
+          }
+        } catch (e) {
+          DiagnosticLogger.instance.recordError(
+            'cloud_join.approveLeaveRequest.uid_probe',
+            e,
+            statusCode: e is CloudJoinException ? e.statusCode : null,
+          );
+        }
+      }
+    }
+    final payload = buildApprovedLeavePayload(
+      req,
+      deviceId: deviceId,
+      fallbackUid: resolvedUid,
+      approvedAtIso: DateTime.now().toIso8601String(),
+    );
+    await _putJson(path, payload, timeout: const Duration(seconds: 15));
   }
 
   /// (العضو) فحص هل تمت الموافقة على المغادرة أو طرد الجهاز من السجل السحابي
@@ -5112,10 +5239,38 @@ class CloudJoin {
     required String workspaceId,
     required String deviceId,
     int? joinedAtMs,
+  }) async =>
+      (await probeEviction(
+        backendUrl: backendUrl,
+        workspaceId: workspaceId,
+        deviceId: deviceId,
+        joinedAtMs: joinedAtMs,
+      ))
+          .kind;
+
+  /// فحص تفصيلي لشواهد الطرد/المغادرة مع تصنيف أخطاء 401/403 مقابل أعطال الشبكة
+  /// العابرة (لا يُنفَّذ أي طرد كاذب عند انقطاع الإنترنت).
+  static Future<EvictionProbeResult> probeEviction({
+    required String backendUrl,
+    required String workspaceId,
+    required String deviceId,
+    int? joinedAtMs,
   }) async {
     final root = _root(backendUrl, workspaceId);
     final enc = Uri.encodeComponent(deviceId);
     final joinedMs = joinedAtMs ?? 0;
+    var authDenied = false;
+    var networkError = false;
+
+    void classifyProbeError(String scope, Object e) {
+      final sc = e is CloudJoinException ? e.statusCode : null;
+      DiagnosticLogger.instance.recordError(scope, e, statusCode: sc);
+      if (DiagnosticLogger.isAuth401Or403(e, statusCode: sc)) {
+        authDenied = true;
+      } else if (DiagnosticLogger.isTransientNetworkError(e)) {
+        networkError = true;
+      }
+    }
 
     // 1) فحص طلب المغادرة أولاً (يبقى مقروءاً للعضو بفضل uid حتى بعد حذف /members/$uid)
     try {
@@ -5123,10 +5278,10 @@ class CloudJoin {
       if (req != null &&
           '${req['status'] ?? ''}' == 'approved' &&
           '${req['kind'] ?? ''}' == 'leave') {
-        return 'expelled';
+        return const EvictionProbeResult(kind: 'expelled');
       }
     } catch (e) {
-      debugPrint('evictionKind joinRequests probe warning ($deviceId): $e');
+      classifyProbeError('cloud_join.eviction.joinRequests', e);
     }
 
     // 2) فحص شاهدة الطرد الصريحة (evictions) بمعزل عن بقية الفحوصات
@@ -5140,13 +5295,19 @@ class CloudJoin {
             await _delete('$root/evictions/$enc.json');
             await _delete('$root/revoked_devices/$enc.json');
             await _delete('$root/ejected_devices/$enc.json');
-          } catch (_) {}
+          } catch (e) {
+            DiagnosticLogger.instance.recordError(
+              'cloud_join.eviction.stale_cleanup',
+              e,
+              statusCode: e is CloudJoinException ? e.statusCode : null,
+            );
+          }
         } else {
-          return 'expelled';
+          return const EvictionProbeResult(kind: 'expelled');
         }
       }
     } catch (e) {
-      debugPrint('evictionKind evictions probe warning ($deviceId): $e');
+      classifyProbeError('cloud_join.eviction.evictions', e);
     }
 
     // 3) فحص عقدة السجل (roster) بمعزل عن بقية الفحوصات
@@ -5173,20 +5334,30 @@ class CloudJoin {
                 'is_paired': 1,
                 'last_seen': DateTime.now().millisecondsSinceEpoch,
               });
-            } catch (_) {}
+            } catch (e) {
+              DiagnosticLogger.instance.recordError(
+                'cloud_join.eviction.roster_heal',
+                e,
+                statusCode: e is CloudJoinException ? e.statusCode : null,
+              );
+            }
           } else if (expelled) {
-            return 'expelled';
+            return const EvictionProbeResult(kind: 'expelled');
           } else {
-            return 'revoked';
+            return const EvictionProbeResult(kind: 'revoked');
           }
         }
       }
     } catch (e) {
-      debugPrint('evictionKind roster probe warning ($deviceId): $e');
+      classifyProbeError('cloud_join.eviction.roster', e);
     }
 
     // غياب السجل أو تأخره لا يعني أبداً الطرد — لا طرد بالظن أو بالغياب المؤقت
-    return 'none';
+    return EvictionProbeResult(
+      kind: 'none',
+      authDenied: authDenied,
+      networkError: networkError,
+    );
   }
 
   /// (العضو) تأكيد وجود الجهاز في سجل الأجهزة السحابي (roster)
@@ -6077,6 +6248,7 @@ class CloudJoin {
     String workspaceId = 'default',
     String reason = 'expelled_by_manager',
     bool keepLeaveApprovalSignal = false,
+    String? targetUid,
   }) async {
     final ourId = (repo.deviceId ?? '').trim();
     final isSelfLeave = ourId.isNotEmpty && deviceId.trim() == ourId;
@@ -6094,8 +6266,11 @@ class CloudJoin {
     final directIndexKeys = <String>{
       deviceId.replaceAll(RegExp(r'[.#$\[\]/]'), '_'),
     };
-    String targetUid = '';
+    String resolvedUid = (targetUid ?? '').trim();
+    if (resolvedUid.startsWith('email:')) resolvedUid = '';
+    Map<String, dynamic>? existingEviction;
     for (final nodeUrl in <String>[
+      '$root/evictions/$enc.json',
       '$root/roster/$enc.json',
       '$root/devices/$enc.json',
       requestPath(backendUrl, workspaceId, deviceId),
@@ -6103,9 +6278,12 @@ class CloudJoin {
       try {
         final rec = await _getJson(nodeUrl);
         if (rec != null) {
+          if (nodeUrl.endsWith('/evictions/$enc.json')) {
+            existingEviction = rec;
+          }
           final ru = '${rec['uid'] ?? ''}'.trim();
-          if (targetUid.isEmpty && ru.isNotEmpty && !ru.startsWith('email:')) {
-            targetUid = ru;
+          if (resolvedUid.isEmpty && ru.isNotEmpty && !ru.startsWith('email:')) {
+            resolvedUid = ru;
           }
           for (final k in const [
             'fingerprint',
@@ -6117,32 +6295,57 @@ class CloudJoin {
             if (v.isNotEmpty) directIndexKeys.add(v);
           }
         }
-      } catch (_) {}
+      } catch (e) {
+        DiagnosticLogger.instance.recordError(
+          'cloud_join.expel.probe',
+          e,
+          statusCode: e is CloudJoinException ? e.statusCode : null,
+        );
+      }
     }
-    // 0) بث شاهدة الطرد الصريحة في /evictions مع حفظ uid ليتمكن العضو من قراءتها حتى بعد إزالته من /members
+    // 0) بث شاهدة الطرد الصريحة في /evictions مع الحفاظ الدائم على uid ليتمكن العضو من قراءتها حتى بعد إزالته من /members
+    final evictionPayload = mergeEvictionPayload(
+      deviceId: deviceId,
+      targetUid: resolvedUid,
+      existingEviction: existingEviction,
+      reason: reason,
+      nowMs: nowMs,
+      nowIso: nowIso,
+    );
     try {
-      await _putJson('$root/evictions/$enc.json', {
-        'deviceId': deviceId,
-        if (targetUid.isNotEmpty) 'uid': targetUid,
-        'status': 'expelled',
-        'ack_by_member': false,
-        'evictedAt': nowIso,
-        'evictedAtMs': nowMs,
-        'expelled_at': nowIso,
-        'revoked_at': nowIso,
-        'server_ts': {'.sv': 'timestamp'},
-        'reason': reason.trim().isEmpty ? 'expelled_by_manager' : reason.trim(),
-      }, timeout: const Duration(seconds: 15));
-    } catch (_) {}
+      await _putJson(
+        '$root/evictions/$enc.json',
+        evictionPayload,
+        timeout: const Duration(seconds: 15),
+      );
+    } catch (e) {
+      DiagnosticLogger.instance.recordError(
+        'cloud_join.expel.write_eviction',
+        e,
+        statusCode: e is CloudJoinException ? e.statusCode : null,
+      );
+    }
     // 1) حذف عقدة السجل (roster) نهائياً (مع بقاء الشاهدة في /evictions لمنع إعادة الرفع)
     try {
       await _delete('$root/roster/$enc.json');
-    } catch (_) {}
+    } catch (e) {
+      DiagnosticLogger.instance.recordError(
+        'cloud_join.expel.delete_roster',
+        e,
+        statusCode: e is CloudJoinException ? e.statusCode : null,
+      );
+    }
     // 2) طلبات الانضمام: نحفظ طلب المغادرة المعتمد حتى يقرأه العضو ويؤكد استهلاكه (ACK).
     if (!preserveLeaveSignal) {
       try {
         await _delete(requestPath(backendUrl, workspaceId, deviceId));
-      } catch (_) {}
+      } catch (e) {
+        DiagnosticLogger.instance.recordError(
+          'cloud_join.expel.delete_request',
+          e,
+          statusCode: e is CloudJoinException ? e.statusCode : null,
+        );
+      }
       await _deleteMatching(root, 'joinRequests', deviceId);
     }
     // 3) عضوية المستخدم المرتبطة بهذا الجهاز.
@@ -6153,7 +6356,13 @@ class CloudJoin {
       try {
         await _delete('$base/workspaces/_registry/device_index/'
             '${Uri.encodeComponent(idxKey)}.json');
-      } catch (_) {}
+      } catch (e) {
+        DiagnosticLogger.instance.recordError(
+          'cloud_join.expel.delete_device_index',
+          e,
+          statusCode: e is CloudJoinException ? e.statusCode : null,
+        );
+      }
     }
     try {
       final devIdxUrl = '$base/workspaces/_registry/device_index.json';
@@ -6162,7 +6371,12 @@ class CloudJoin {
         final q = Uri.encodeQueryComponent('"$deviceId"');
         idx = await _getJson(
             '$devIdxUrl?orderBy=%22device_id%22&equalTo=$q');
-      } catch (_) {
+      } catch (e) {
+        DiagnosticLogger.instance.recordError(
+          'cloud_join.expel.query_device_index',
+          e,
+          statusCode: e is CloudJoinException ? e.statusCode : null,
+        );
         idx = await _getJson(devIdxUrl);
       }
       if (idx != null) {
@@ -6173,19 +6387,43 @@ class CloudJoin {
             try {
               await _delete('$base/workspaces/_registry/device_index/'
                   '${Uri.encodeComponent(e.key)}.json');
-            } catch (_) {}
+            } catch (delErr) {
+              DiagnosticLogger.instance.recordError(
+                'cloud_join.expel.delete_device_index_entry',
+                delErr,
+                statusCode: delErr is CloudJoinException ? delErr.statusCode : null,
+              );
+            }
           }
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      DiagnosticLogger.instance.recordError(
+        'cloud_join.expel.scan_device_index',
+        e,
+        statusCode: e is CloudJoinException ? e.statusCode : null,
+      );
+    }
     // 5) محادثته الخاصة.
     try {
       await _delete('$root/chat/$enc.json');
-    } catch (_) {}
+    } catch (e) {
+      DiagnosticLogger.instance.recordError(
+        'cloud_join.expel.delete_chat',
+        e,
+        statusCode: e is CloudJoinException ? e.statusCode : null,
+      );
+    }
     // 6) نبض وسجل الجهاز تحت devices.
     try {
       await _delete('$root/devices/$enc.json');
-    } catch (_) {}
+    } catch (e) {
+      DiagnosticLogger.instance.recordError(
+        'cloud_join.expel.delete_device',
+        e,
+        statusCode: e is CloudJoinException ? e.statusCode : null,
+      );
+    }
   }
 
   /// يحذف كل العقد المطابقة تحت `node` التي يشير حقل `deviceId` فيها

@@ -20,6 +20,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import '../core/cloud_config.dart';
 import '../core/database.dart';
+import '../core/diagnostic_logger.dart';
 import '../core/factory_reset.dart';
 import '../core/models.dart';
 import '../core/security.dart';
@@ -1041,7 +1042,9 @@ class _LogoutRequestsSheetState extends State<LogoutRequestsSheet> {
               workspaceId: widget.workspaceId,
               deviceId: targetDevId,
             );
-          } catch (_) {}
+          } catch (e) {
+            DiagnosticLogger.instance.recordError('logout_flow.approve_leave', e);
+          }
           try {
             await CloudJoin.expelMemberCompletely(
               widget.repo,
@@ -1051,14 +1054,20 @@ class _LogoutRequestsSheetState extends State<LogoutRequestsSheet> {
               reason: 'leave_approved',
               keepLeaveApprovalSignal: true,
             );
-          } catch (_) {}
+          } catch (e) {
+            DiagnosticLogger.instance.recordError('logout_flow.expel_on_leave', e);
+          }
           // لا نحذف شاهدة /evictions أو طلب /joinRequests لحظة الاعتماد حتى يقرأها العضو ويخرج بأمان.
           try {
             await widget.repo.expelDevice(targetDevId);
-          } catch (_) {}
+          } catch (e) {
+            DiagnosticLogger.instance.recordError('logout_flow.local_expel', e);
+          }
           try {
             await widget.repo.purgeDeviceRecord(targetDevId);
-          } catch (_) {}
+          } catch (e) {
+            DiagnosticLogger.instance.recordError('logout_flow.local_purge', e);
+          }
         }
         try {
           final db = await widget.repo.database;

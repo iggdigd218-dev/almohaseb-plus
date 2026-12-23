@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/app_version.dart';
 import '../../core/cloud_config.dart';
 import '../../core/device_names.dart';
+import '../../core/diagnostic_logger.dart';
 import '../../core/license_model.dart';
 import '../../core/sfx.dart';
 import '../repository.dart';
@@ -425,7 +426,12 @@ class CloudControlService {
                 '$base/workspaces/$encWs/revoked_devices/$encDev.json');
             await _deleteUrl(
                 '$base/workspaces/$encWs/evictions/$encDev.json');
-          } catch (_) {}
+          } catch (e) {
+            DiagnosticLogger.instance.recordError(
+              'cloud_control.stale_eviction_cleanup',
+              e,
+            );
+          }
         }
       }
 
@@ -900,6 +906,32 @@ class CloudControlService {
     } catch (_) {}
   }
 
+  /// يحدد بدقة إن كان سجل الاشتراك يمثّل تفعيل مدى الحياة (Lifetime)؛
+  /// لمنع استهلاك كود شحن جديد أو تخفيض تاريخ الانتهاء.
+  @visibleForTesting
+  static bool isSubscriptionLifetimeMap(Map<dynamic, dynamic> sub) {
+    final status = '${sub['status'] ?? ''}'.trim().toLowerCase();
+    if (status != 'active') return false;
+    final planType =
+        '${sub['plan_type'] ?? sub['planType'] ?? ''}'.trim().toLowerCase();
+    final isLifetimeFlag =
+        sub['is_lifetime'] == true || sub['isLifetime'] == true;
+    final exp = _asInt(sub['expires_at'] ?? sub['expiryDate']);
+    return planType == 'lifetime' ||
+        isLifetimeFlag ||
+        exp >= DateTime(2090).millisecondsSinceEpoch;
+  }
+
+  /// يتحقق قبل استهلاك أي كود شحن من عدم كون المنشأة مفعّلة مدى الحياة.
+  @visibleForTesting
+  static void assertVoucherAllowedForSubscription(Map<dynamic, dynamic> sub) {
+    if (isSubscriptionLifetimeMap(sub)) {
+      throw StateError(
+        'اشتراك هذه المنشأة مفعّل مدى الحياة بالفعل؛ لا يمكن شحن كود جديد أو تقليص الصلاحية.',
+      );
+    }
+  }
+
   /// شحن وتفعيل كود الترخيص الذاتي (Voucher Key).
   /// يمدد الاشتراك فورياً ويحدّث حالة الكود في السيرفر إلى "مستخدم".
   Future<VoucherModel> redeemVoucherKey(
@@ -931,10 +963,11 @@ class CloudControlService {
     final devId = await ensureDeviceId(repo);
     final nowMs = await SubscriptionGuard.serverNowMs(backendUrl);
 
-    // قراءة الاشتراك الحالي لحساب المدة التراكمية
+    // قراءة الاشتراك الحالي والتحقق الصارم قبل تعليم الكود كمستخدم
     final subUrl =
         '$base/workspaces/${Uri.encodeComponent(workspaceId)}/subscription.json';
     final currentSub = await _getJson(subUrl) ?? {};
+    assertVoucherAllowedForSubscription(currentSub);
     final currentExp = _asInt(currentSub['expires_at'] ?? currentSub['expiryDate']);
 
     int newExpMs;

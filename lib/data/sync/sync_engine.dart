@@ -12,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/database.dart';
+import '../../core/diagnostic_logger.dart';
 import '../../core/token_cipher.dart';
 import 'account_workspace.dart';
 import 'auto_backup.dart';
@@ -636,7 +637,9 @@ class SyncEngine {
       final revoked = '${me['revoked_at'] ?? ''}'.trim().isNotEmpty;
       final unpaired = ((me['is_paired'] as int?) ?? 1) == 0;
       if (revoked || unpaired) return 'revoked';
-    } catch (_) {}
+    } catch (e) {
+      DiagnosticLogger.instance.recordError('sync_engine.local_eviction_kind', e);
+    }
     return 'none';
   }
 
@@ -686,7 +689,7 @@ class SyncEngine {
         //    تلقائياً دون أي فقدان.
         var kind = await _localEvictionKind();
         if (kind == 'none' && url.isNotEmpty && wsToCheck.isNotEmpty) {
-          kind = await CloudJoin.evictionKind(
+          final probe = await CloudJoin.probeEviction(
             backendUrl: url,
             workspaceId: wsToCheck,
             deviceId: ourId,
@@ -694,6 +697,14 @@ class SyncEngine {
             // انضمام ناجح — الأثر الأقدم يُتجاهل ويُمسح ذاتياً.
             joinedAtMs: int.tryParse(st['sync.joinedAtMs'] ?? ''),
           );
+          kind = probe.kind;
+          if (kind == 'none' && probe.authDenied) {
+            DiagnosticLogger.instance.recordError(
+              'sync_engine.member_permissions.auth_denied',
+              'Cloud eviction probe returned HTTP 401/403',
+              statusCode: 403,
+            );
+          }
         }
         // استطلاع طلب الخروج المعلق في الخلفية حتى لو أغلق العضو نافذة الانتظار
         final pendingLogoutReqId = (st['logout.requestId'] ?? '').trim();
@@ -737,7 +748,13 @@ class SyncEngine {
               await CloudJoin.deleteNode('$root/evictions/$encOur.json');
               await CloudJoin.deleteNode('$root/joinRequests/$encOur.json');
               await CloudJoin.deleteNode('$root/roster/$encOur.json');
-            } catch (_) {}
+            } catch (e) {
+              DiagnosticLogger.instance.recordError(
+                'sync_engine.eviction_ack_cleanup',
+                e,
+                statusCode: e is CloudJoinException ? e.statusCode : null,
+              );
+            }
           }
           await repo.resetToStandaloneAfterExpulsion();
           await AccountWorkspace.removeWorkspaceFromLocalRegistry(
@@ -751,10 +768,14 @@ class SyncEngine {
           try {
             final db = await repo.database;
             await GoogleAuthService(db).signOut();
-          } catch (_) {}
+          } catch (e) {
+            DiagnosticLogger.instance.recordError('sync_engine.eviction_google_signout', e);
+          }
           try {
             onSelfRevoked?.call();
-          } catch (_) {}
+          } catch (e) {
+            DiagnosticLogger.instance.recordError('sync_engine.on_self_revoked', e);
+          }
           rootNavigatorKey.currentState?.pushAndRemoveUntil(
             MaterialPageRoute(
               builder: (_) => const OnboardingScreen(
@@ -781,10 +802,20 @@ class SyncEngine {
                 deviceRow: own.first,
               );
             }
-          } catch (_) {}
+          } catch (e) {
+            DiagnosticLogger.instance.recordError(
+              'sync_engine.ensure_roster_presence',
+              e,
+              statusCode: e is CloudJoinException ? e.statusCode : null,
+            );
+          }
         }
-      } catch (_) {}
-    } catch (_) {}
+      } catch (e) {
+        DiagnosticLogger.instance.recordError('sync_engine.check_member_eviction', e);
+      }
+    } catch (e) {
+      DiagnosticLogger.instance.recordError('sync_engine.check_member_permissions', e);
+    }
   }
 
   Future<void> _periodicCloudPull() async {
@@ -867,6 +898,13 @@ class SyncEngine {
       final sseHealthy = _cloudTransport!.isSseHealthy;
       final pullMinGap =
           sseHealthy ? const Duration(seconds: 30) : const Duration(seconds: 12);
+      // (Note #1) في وضع العضو: نفحص إشارات الطرد والمغادرة المعتمدة قبل السحب؛
+      // لأن حذف /members/{uid} يجعل transport.pull يرمي HTTP 401/403 مباشرة.
+      final currentMode = await repo.workspaceMode();
+      if (currentMode == 'member') {
+        await _checkMemberPermissions();
+        if (!_started || _cloudTransport == null) return;
+      }
       final shouldPullNow =
           _lastPeriodicPullAt.millisecondsSinceEpoch == 0 ||
               now.difference(_lastPeriodicPullAt) >= pullMinGap;
@@ -891,8 +929,10 @@ class SyncEngine {
           context: '_periodicCloudPull → SSE healthy (throttled)',
         );
       }
-      // (3.71.0) الصلاحيات المنتدبة وحالة المغادرة/الطرد تُفحص دورياً بعقدة خفيفة.
-      await _checkMemberPermissions();
+      // (3.71.0) إعادة فحص خفيفة للصلاحيات المنتدبة بعد السحب عند الحاجة.
+      if (currentMode != 'member') {
+        await _checkMemberPermissions();
+      }
       // سجل الأجهزة السحابي (3 عقد كاملة): يُقيّد زمنياً إلى 120 ثانية عند استقرار SSE
       // (أو 60 ثانية عند انقطاعها) بدلاً من جلبه كل 20 ثانية في المنشآت الخاملة.
       final rosterMinGap =
@@ -946,11 +986,32 @@ class SyncEngine {
     } catch (e) {
       // شبكة غائبة/خادم بعيد — المحاولة القادمة بعد الدورة التالية.
       // (3.71.0) تشخيص: استثناء السحب يُصنَّف (كود/سحابة/شبكة) ويُعرض.
+      DiagnosticLogger.instance.recordError(
+        'sync_engine.periodic_pull',
+        e,
+        statusCode: e is CloudJoinException ? e.statusCode : null,
+      );
       SyncDiagnostics.instance.pullFinished(
         ok: false,
         error: e,
         context: '_periodicCloudPull → transport.pull',
       );
+      // عند رفض 401/403 أثناء السحب، لا نتخطى فحص الطرد/المغادرة لوضع العضو.
+      if (DiagnosticLogger.isAuth401Or403(
+        e,
+        statusCode: e is CloudJoinException ? e.statusCode : null,
+      )) {
+        try {
+          if ((await repo.workspaceMode()) == 'member') {
+            await _checkMemberPermissions();
+          }
+        } catch (permErr) {
+          DiagnosticLogger.instance.recordError(
+            'sync_engine.periodic_pull.post_auth_check',
+            permErr,
+          );
+        }
+      }
     } finally {
       _cloudPulling = false;
       if (pullDiagnosticActive) {
@@ -1413,8 +1474,11 @@ class SyncEngine {
   /// يبث شاهدة الإقصاء/الحظر في السحابة (`/evictions/{deviceId}`) ويحذف عضوية
   /// الجهاز من السجل السحابي (`/roster`) وفهرس الأجهزة؛ ليُقصى جهاز العضو
   /// فور اتصاله وتُحذف بيانات المجموعة من جهازه.
-  Future<void> broadcastEviction(String targetDeviceId,
-      {String reason = 'revoked_by_manager'}) async {
+  Future<void> broadcastEviction(
+    String targetDeviceId, {
+    String reason = 'revoked_by_manager',
+    bool keepLeaveApprovalSignal = false,
+  }) async {
     try {
       if (!await repo.isWorkspaceOwner()) return;
       final st = await repo.settings();
@@ -1429,11 +1493,17 @@ class SyncEngine {
         deviceId: targetDeviceId,
         workspaceId: ws,
         reason: reason,
+        keepLeaveApprovalSignal: keepLeaveApprovalSignal,
       );
       notifyNewOperation();
-    } catch (_) {
+    } catch (e) {
       // الشبكة غائبة — المصافحة الدورية لدى المستهدف تلتقط الطرد لاحقاً
       // عبر شواهد السحابة أو فحص العضوية عند عودة الاتصال.
+      DiagnosticLogger.instance.recordError(
+        'sync_engine.broadcast_eviction',
+        e,
+        statusCode: e is CloudJoinException ? e.statusCode : null,
+      );
     }
   }
 

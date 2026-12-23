@@ -470,6 +470,10 @@ void main() {
             ),
           );
           await drain();
+          final memberExpand = find.text('عرض التفاصيل');
+          await tester.ensureVisible(memberExpand);
+          await tester.tap(memberExpand);
+          await tester.pumpAndSettle();
           expect(find.textContaining('بانتظار الصنف الأب'), findsOneWidget);
           expect(find.text('إغلاق سجلات الحجر الصحي بعد المراجعة'), findsNothing);
 
@@ -489,6 +493,10 @@ void main() {
             ),
           );
           await drain();
+          final ownerExpand = find.text('عرض التفاصيل');
+          await tester.ensureVisible(ownerExpand);
+          await tester.tap(ownerExpand);
+          await tester.pumpAndSettle();
           expect(find.textContaining('بانتظار الصنف الأب'), findsOneWidget);
           final dismissFinder = find.text('إغلاق سجلات الحجر الصحي بعد المراجعة');
           if (dismissFinder.evaluate().isEmpty) {

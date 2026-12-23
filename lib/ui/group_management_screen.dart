@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/desktop.dart';
 import '../core/device_names.dart';
+import '../core/diagnostic_logger.dart';
 import '../core/l10n.dart';
 import '../core/models.dart';
 import '../core/theme.dart';
@@ -860,26 +861,17 @@ class _DevicesTabState extends ConsumerState<_DevicesTab> {
                               }
                               safeBump();
                               try {
-                                final stExpel = await repo.settings();
-                                final bUrl = effectiveBackendUrl(
-                                    stExpel['cloudBackendUrl']);
-                                final wsExpel = await repo.activeWorkspaceId();
-                                if (bUrl.isNotEmpty) {
-                                  await CloudJoin.expelMemberCompletely(
-                                    repo,
-                                    backendUrl: bUrl,
-                                    deviceId: targetDevId,
-                                    workspaceId: wsExpel,
-                                    reason: 'removed_by_manager',
-                                  );
-                                }
+                                // نداء وحيد للطرد السحابي الكامل لتفادي مسح uid أو تكرار الكتابة على /evictions.
                                 await engine.broadcastEviction(
                                   targetDevId,
                                   reason: 'removed_by_manager',
                                 );
                                 await engine.broadcastRosterChange();
                               } catch (e) {
-                                debugPrint('Cloud expel broadcast warning: $e');
+                                DiagnosticLogger.instance.recordError(
+                                  'group_management.expel_broadcast',
+                                  e,
+                                );
                               }
                               Sfx.success();
                               if (mounted) {
@@ -1306,21 +1298,18 @@ Future<void> showLeaveApprovalDialog(
     return;
   }
 
-  // 1) أولاً: اعتماد الطلب في السحابة ليلتقطه جهاز العضو فوراً
+  // 1) أولاً: اعتماد الطلب في السحابة مع حفظ uid وkind=leave ليلتقطه جهاز العضو فوراً
   try {
     await CloudJoin.approveLeaveRequest(
       backendUrl: backendUrl,
       workspaceId: ws,
       deviceId: deviceId,
     );
-  } catch (_) {}
+  } catch (e) {
+    DiagnosticLogger.instance.recordError('group_management.approve_leave', e);
+  }
 
-  // 2) بث شاهدة الإبطال
-  try {
-    await engine.broadcastEviction(deviceId, reason: 'leave_approved');
-  } catch (_) {}
-
-  // 3) إنهاء العضوية مع إبقاء شاهدة /evictions وطلب المغادرة المعتمد مقروءين حتى يستهلكهما العضو (ACK)
+  // 2) نداء وحيد لإنهاء العضوية مع إبقاء شاهدة /evictions وطلب المغادرة المعتمد مقروءين حتى يستهلكهما العضو (ACK)
   try {
     await CloudJoin.expelMemberCompletely(
       repo,
@@ -1330,18 +1319,25 @@ Future<void> showLeaveApprovalDialog(
       reason: 'leave_approved',
       keepLeaveApprovalSignal: true,
     );
-  } catch (_) {}
+    engine.notifyNewOperation();
+  } catch (e) {
+    DiagnosticLogger.instance.recordError('group_management.expel_on_leave', e);
+  }
 
-  // 4) حذف الجهاز نهائياً ومحلياً من قاعدة بيانات المدير
+  // 3) حذف الجهاز نهائياً ومحلياً من قاعدة بيانات المدير
   try {
     await repo.expelDevice(deviceId);
     await repo.purgeDeviceRecord(deviceId);
-  } catch (_) {}
+  } catch (e) {
+    DiagnosticLogger.instance.recordError('group_management.local_purge_on_leave', e);
+  }
 
-  // 5) بث تحديث السجل وتحديث الشاشة فوراً
+  // 4) بث تحديث السجل وتحديث الشاشة فوراً
   try {
     await engine.broadcastRosterChange();
-  } catch (_) {}
+  } catch (e) {
+    DiagnosticLogger.instance.recordError('group_management.roster_broadcast_on_leave', e);
+  }
 
   if (context.mounted) {
     bump(ref);
