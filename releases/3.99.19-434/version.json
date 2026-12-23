@@ -4,7 +4,8 @@
   "sha256": "a19c429d5ccf9194e423aa9432cbfcedc4fc68592e5ecb9717ac6e4a007a51c1",
   "sha256Variants": {
     "arm64": "a19c429d5ccf9194e423aa9432cbfcedc4fc68592e5ecb9717ac6e4a007a51c1",
-    "armv7": "dde5570e20acc7c859a3deb5a35842cb39edbad4b7fb51112a3eff2a2b75a978"
+    "armv7": "dde5570e20acc7c859a3deb5a35842cb39edbad4b7fb51112a3eff2a2b75a978",
+    "windows": "2c526bff24b737aa949f3de308c7084a1dc7fa993cff050a33f60e99d46d82e0"
   },
   "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
   "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +33,11 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-23T20:24:22Z",
-  "notes": "• إصلاح إخراج العضو المطرود أو المغادر: تفضيل ختم الخادم، حفظ uid و kind=leave، منع مسح uid عند التكرار، وفحص الطرد قبل السحب الدوري وعند أخطاء 401/403.\n• إخفاء وحظر شحن أكواد التفعيل والقسائم لاشتراكات مدى الحياة (واجهة وسحابة) قبل وسم الكود كمستخدم.\n• منع أجهزة الأعضاء غير المالكين من بث تعديلات سيادية على جدول المستخدمين، وتجميع وتعريب سجلات الحجر الصحي بشارة «مرفوض أمنياً» وطيّها افتراضياً، مع إضافة مسجّل تشخيصي خفيف وتنظيف كتل الصمت الحرجة."
+  "publishedAt": "2026-12-23T20:37:09Z",
+  "notes": "• إصلاح إخراج العضو المطرود أو المغادر: تفضيل ختم الخادم، حفظ uid و kind=leave، منع مسح uid عند التكرار، وفحص الطرد قبل السحب الدوري وعند أخطاء 401/403.\n• إخفاء وحظر شحن أكواد التفعيل والقسائم لاشتراكات مدى الحياة (واجهة وسحابة) قبل وسم الكود كمستخدم.\n• منع أجهزة الأعضاء غير المالكين من بث تعديلات سيادية على جدول المستخدمين، وتجميع وتعريب سجلات الحجر الصحي بشارة «مرفوض أمنياً» وطيّها افتراضياً، مع إضافة مسجّل تشخيصي خفيف وتنظيف كتل الصمت الحرجة.",
+  "mirror": {
+    "provider": "github-pages",
+    "baseUrl": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.19-434",
+    "reason": "github-primary"
+  }
 }
