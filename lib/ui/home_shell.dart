@@ -2881,10 +2881,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                       showAccountProfileDialog(context, ref);
                     } else if (val == 'users_switch') {
                       await openUsersSwitcherSheet(context, ref);
-                    } else if (val == 'gemini') {
-                      if (context.mounted) {
-                        await openGeminiAssistantSheet(context, ref);
-                      }
+
                     } else if (val == 'toggle_accounting') {
                       await _toggleRestaurantAccountingMode();
                     } else if (val.startsWith('screen:')) {
@@ -2938,27 +2935,6 @@ class _HomeShellState extends ConsumerState<HomeShell>
                           Flexible(
                             child: Text(
                               'المستخدمون والورديات',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const PopupMenuItem<String>(
-                      value: 'gemini',
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.smart_toy_rounded,
-                            size: 19,
-                            color: Color(0xFF059669),
-                          ),
-                          SizedBox(width: 10),
-                          Flexible(
-                            child: Text(
-                              'المساعد الذكي (Gemini)',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -5089,7 +5065,6 @@ class _Drawer extends ConsumerWidget {
                         AppScreen.pos,
                         AppScreen.inventory,
                         AppScreen.transactions,
-                        AppScreen.reports,
                         AppScreen.reminders,
                       ],
                       items,
@@ -5119,7 +5094,7 @@ class _Drawer extends ConsumerWidget {
                       isRestaurant: isRestaurant,
                     ),
                   ] else ...[
-                    // وضع المحاسبة: الحسابات، الموردون، المشتريات، السندات، العملات، التقارير والتذكيرات
+                    // وضع المحاسبة: الحسابات، الموردون، المشتريات، السندات، العملات والتذكيرات
                     ..._drawerSection(
                       context,
                       'الدفاتر والمحاسبة',
@@ -5129,7 +5104,6 @@ class _Drawer extends ConsumerWidget {
                         AppScreen.purchases,
                         AppScreen.vouchers,
                         AppScreen.currencies,
-                        AppScreen.reports,
                         AppScreen.reminders,
                       ],
                       items,
@@ -5138,83 +5112,6 @@ class _Drawer extends ConsumerWidget {
                       dark,
                       onSelect,
                       isRestaurant: isRestaurant,
-                    ),
-                  ],
-                  ..._drawerSection(
-                    context,
-                    'المنشأة والنظام',
-                    const [
-                      AppScreen.group,
-                      AppScreen.backup,
-                      AppScreen.trash,
-                      AppScreen.activity,
-                      AppScreen.settings,
-                    ],
-                    items,
-                    allowGroupInDrawer,
-                    current,
-                    dark,
-                    onSelect,
-                    isRestaurant: isRestaurant,
-                  ),
-                  if (ref.watch(subscriptionProvider).valueOrNull?.isSubscribed == true) ...[
-                    // مع توفير وصول مباشر لـ «المستخدمون والورديات» من الدرج (للمشتركين فقط).
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                      child: Text(
-                        context.tr('الموظفون والورديات'),
-                        style: TextStyle(
-                          color: AppColors.text3Of(context),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: .2,
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: Material(
-                        color: Colors.transparent,
-                        borderRadius: BorderRadius.circular(14),
-                        child: InkWell(
-                          key: const ValueKey('drawer_users_tile'),
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: () {
-                            Navigator.pop(context);
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const UsersScreen(),
-                              ),
-                            );
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 11,
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.badge_outlined,
-                                  color: Color(0xFF0284C7),
-                                  size: 22,
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Text(
-                                    context.tr('المستخدمون والورديات'),
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.textOf(context),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
                     ),
                   ],
                   if (isMasterAdmin)
@@ -5256,7 +5153,7 @@ class _Drawer extends ConsumerWidget {
                                 const SizedBox(width: 14),
                                 Expanded(
                                   child: Text(
-                                    context.tr('المساعد الذكي (Gemini)'),
+                                    context.tr('المساعد الذكي'),
                                     style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w800,
@@ -5283,138 +5180,6 @@ class _Drawer extends ConsumerWidget {
               ),
             ),
             const Divider(height: 1),
-            // ---------- التحديثات (الإصدار وسجل التغييرات 3 أسطر) ----------
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-              child: Consumer(
-                builder: (ctx, rref, _) {
-                  final updateAsync = rref.watch(updateCheckProvider);
-                  final info = updateAsync.valueOrNull;
-                  final hasUpdate = info?.hasUpdate ?? false;
-                  return Material(
-                    color: hasUpdate
-                        ? AppColors.accentSoftOf(context)
-                        : AppColors.surface2Of(context),
-                    borderRadius: BorderRadius.circular(16),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: () {
-                        Navigator.pop(context);
-                        showModalBottomSheet(
-                          context: context,
-                          isScrollControlled: true,
-                          backgroundColor: Colors.transparent,
-                          builder: (sheetCtx) => ScaffoldMessenger(
-                            child: Scaffold(
-                              backgroundColor: Colors.transparent,
-                              body: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () => Navigator.pop(sheetCtx),
-                                child: Align(
-                                  alignment: Alignment.bottomCenter,
-                                  child: GestureDetector(
-                                    onTap: () {},
-                                    child: DraggableScrollableSheet(
-                                      initialChildSize: .58,
-                                      minChildSize: .36,
-                                      maxChildSize: .88,
-                                      expand: false,
-                                      builder: (c, s) => SingleChildScrollView(
-                                        controller: s,
-                                        child: const Padding(
-                                          padding: EdgeInsets.all(16),
-                                          child: UpdateSection(),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: hasUpdate
-                                    ? AppColors.accentOf(context)
-                                    : AppColors.primaryOf(context).withValues(alpha: .14),
-                                borderRadius: BorderRadius.circular(11),
-                              ),
-                              child: Icon(
-                                hasUpdate
-                                    ? Icons.system_update_rounded
-                                    : Icons.system_update_alt_rounded,
-                                color: hasUpdate
-                                    ? (Theme.of(context).brightness == Brightness.dark
-                                        ? AppColors.dBg
-                                        : Colors.white)
-                                    : AppColors.primaryOf(context),
-                                size: 20,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    ctx.tr('التحديثات'),
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 13.5,
-                                    ),
-                                  ),
-                                  Text(
-                                    hasUpdate
-                                        ? ctx.tr(
-                                            'يتوفر تحديث جديد: ${info?.latest}',
-                                            'New update available: ${info?.latest}',
-                                          )
-                                        : ctx.tr(
-                                            '$appVersionLabel (محدث)',
-                                            '$appVersionLabel (Up to date)',
-                                          ),
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: hasUpdate
-                                          ? const Color(0xFFB45309)
-                                          : AppColors.text3Of(context),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (hasUpdate)
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFF59E0B),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  ctx.tr('تحديث'),
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w900,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(
@@ -5581,6 +5346,14 @@ class DrawerItems {
   /// العناصر المتبقية في جسم القائمة الجانبية / التبويبات بعد استبعاد عناصر قائمة (⋮).
   static List<AppScreen> drawerBodyScreens(List<AppScreen> allowed) =>
       allowed.where((s) => !systemMenuOrder.contains(s)).toList();
+
+  /// شاشات العمليات اليومية المسموح بعرضها في الدرج الأيمن بلا أي تداخل مع
+  /// قائمة الإدارة اليسرى (⋮) أو شريط التنقل السفلي («التقارير»).
+  static List<AppScreen> rightDrawerOperationalScreens(List<AppScreen> allowed) =>
+      allowed
+          .where((s) =>
+              !systemMenuOrder.contains(s) && s != AppScreen.reports)
+          .toList();
 
   static List<AppScreen> of({
     AppUser? user,

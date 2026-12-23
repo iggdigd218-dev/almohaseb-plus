@@ -63,12 +63,16 @@ class _State extends ConsumerState<GroupManagementScreen> {
           backendUrl: url,
           workspaceId: ws,
         );
-      } catch (_) {}
+      } catch (e) {
+        DiagnosticLogger.instance.recordError('group_mgmt.sync_roster_init', e);
+      }
       final fixed =
           await CloudJoin.reconcileRosterWithLocal(repo,
               backendUrl: url, workspaceId: ws);
       if (fixed > 0 && mounted) bump(ref);
-    } catch (_) {}
+    } catch (e) {
+      DiagnosticLogger.instance.recordError('group_mgmt.reconcile_roster', e);
+    }
   }
 
   @override
@@ -107,27 +111,42 @@ class _State extends ConsumerState<GroupManagementScreen> {
         }
         final actionRow = [
           const Center(child: SeatUsageBadge()),
-          IconButton(
-            tooltip: context.tr('ربط جهاز جديد'),
-            icon: const Icon(Icons.qr_code_2),
-            onPressed: () async {
-              if (!(await _ensureGoogleLinked(context)) || !context.mounted) {
-                return;
-              }
-              final ok = await ensureFeatureUnlocked(
-                context,
-                ref,
-                featureKey: 'multi_device',
-                featureName: 'تعدد الأجهزة وربط الموظفين',
-                description:
-                    'التجربة المجانية تشمل جهازاً واحداً فقط ضمن المنشأة. فعّل الاشتراك المدفوع لربط أجهزة إضافية وإدارة الموظفين.',
-              );
-              if (ok && context.mounted) {
-                _showPairHub(context);
-              }
-            },
+          const SizedBox(width: 8),
+          Center(
+            child: FilledButton.tonalIcon(
+              key: const ValueKey('group_add_device_button'),
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: const Icon(Icons.qr_code_2_rounded, size: 17),
+              label: Text(
+                context.tr('إضافة جهاز'),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              onPressed: () async {
+                if (!(await _ensureGoogleLinked(context)) || !context.mounted) {
+                  return;
+                }
+                final ok = await ensureFeatureUnlocked(
+                  context,
+                  ref,
+                  featureKey: 'multi_device',
+                  featureName: 'تعدد الأجهزة وربط الموظفين',
+                  description:
+                      'التجربة المجانية تشمل جهازاً واحداً فقط ضمن المنشأة. فعّل الاشتراك المدفوع لربط أجهزة إضافية وإدارة الموظفين.',
+                );
+                if (ok && context.mounted) {
+                  _showPairHub(context);
+                }
+              },
+            ),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 6),
         ];
         final isDesktop = isDesktopLayout(context);
         final bodyContent = widget.embedded
@@ -241,7 +260,9 @@ class _State extends ConsumerState<GroupManagementScreen> {
         );
         return true;
       }
-    } catch (_) {}
+    } catch (e) {
+      DiagnosticLogger.instance.recordError('group_mgmt.ensure_google_linked', e);
+    }
     if (!context.mounted) return false;
     final goLogin = await showDialog<bool>(
       context: context,
@@ -584,18 +605,7 @@ class _DevicesTabState extends ConsumerState<_DevicesTab> {
                       ),
                     ],
                   ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      context.tr(
-                        'العداد العلوي يشمل جميع أجهزة المنشأة النشطة (المالك وأجهزته المرتبطة + الأعضاء)',
-                      ),
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.text3Of(context),
-                      ),
-                    ),
-                  ),
+
                   const SizedBox(height: 8),
 
                   if (memberDevices.isEmpty)
@@ -791,7 +801,9 @@ class _DevicesTabState extends ConsumerState<_DevicesTab> {
                                   reason: 'revoked_by_manager',
                                 );
                                 await engine.broadcastRosterChange();
-                              } catch (_) {}
+                              } catch (e) {
+                                DiagnosticLogger.instance.recordError('group_mgmt.revoke_broadcast', e);
+                              }
                               Sfx.success();
                               safeBump();
                               if (context.mounted) {
@@ -822,7 +834,9 @@ class _DevicesTabState extends ConsumerState<_DevicesTab> {
                               await engine
                                   .clearEvictionBroadcast(d['id'] as String);
                               await engine.broadcastRosterChange();
-                            } catch (_) {}
+                            } catch (e) {
+                              DiagnosticLogger.instance.recordError('group_mgmt.restore_broadcast', e);
+                            }
                             Sfx.success();
                             safeBump();
                             if (context.mounted) {
@@ -1170,7 +1184,9 @@ Future<void> showJoinApprovalSheet(
                                 deviceId: deviceId,
                                 workspaceId: ws,
                                 reqKey: reqKey);
-                          } catch (_) {}
+                          } catch (e) {
+                            DiagnosticLogger.instance.recordError('group_mgmt.cancel_join_req', e);
+                          }
                           if (ctx.mounted) Navigator.pop(ctx);
                         },
                       ),
@@ -1212,7 +1228,9 @@ Future<void> showJoinApprovalSheet(
                                   Sfx.pair();
                                   try {
                                     bump(ref);
-                                  } catch (_) {}
+                                  } catch (e) {
+                                    DiagnosticLogger.instance.recordError('group_mgmt.approve_bump', e);
+                                  }
                                   if (ctx.mounted) Navigator.pop(ctx);
                                   return;
                                 } on TimeoutException catch (_) {
@@ -1294,7 +1312,9 @@ Future<void> showLeaveApprovalDialog(
     try {
       await CloudJoin.rejectJoinRequest(repo,
           backendUrl: backendUrl, deviceId: deviceId, workspaceId: ws);
-    } catch (_) {}
+    } catch (e) {
+      DiagnosticLogger.instance.recordError('group_mgmt.reject_join_req', e);
+    }
     return;
   }
 

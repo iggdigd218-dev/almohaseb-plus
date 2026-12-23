@@ -431,8 +431,8 @@ void main() {
           await tester.pump(const Duration(milliseconds: 80));
         }
 
-        expect(find.byKey(const ValueKey('settings_language_card')), findsOneWidget);
-        expect(find.text('المظهر والأصوات'), findsOneWidget);
+        expect(find.byKey(const ValueKey('settings_language_card')), findsNothing);
+        expect(find.text('المظهر واللغة'), findsOneWidget);
         expect(find.text('جهاز العمل والتحديثات'), findsOneWidget);
 
         expect(find.text('بيانات المؤسسة'), findsNothing);

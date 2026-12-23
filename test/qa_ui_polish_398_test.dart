@@ -36,7 +36,7 @@ void main() {
       for (final title in const [
         'بيانات المؤسسة',
         'الفواتير والبيع',
-        'المظهر والأصوات',
+        'المظهر واللغة',
         'الأمان',
         'النظام والمزامنة',
       ]) {
@@ -111,8 +111,9 @@ void main() {
       expect(home, contains('class _CenterOperationButton'));
       expect(home, contains("'عملية'"));
       expect(home, isNot(contains('class _MarkedGearIcon')));
-      expect(home, contains('المساعد الذكي (Gemini)'));
-      expect(settings, contains('المساعد الذكي (Gemini)'));
+      expect(home, contains("context.tr('المساعد الذكي')"));
+      expect(home, isNot(contains('المساعد الذكي (Gemini)')));
+      expect(settings, isNot(contains('المساعد الذكي (Gemini)')));
     });
 
     test('UI-13 دائرة المزامنة بقوسين متناظرين وألوان فاتحة وحركات دوران ونبض', () {

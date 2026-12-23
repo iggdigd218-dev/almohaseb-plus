@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/device_names.dart';
@@ -73,153 +74,113 @@ class DeviceCard extends StatelessWidget {
             ? null
             : UserRole.fromCode(userRole));
 
-    final Widget statusBadge;
-    if (expelled) {
-      statusBadge = Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(
-          color: Colors.red.shade900.withValues(alpha: .15),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(
-          context.tr('مطرود'),
-          style: const TextStyle(
-            fontSize: 10,
-            color: Colors.red,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      );
-    } else if (revoked) {
-      statusBadge = Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(
-          color: Colors.orange.withValues(alpha: .12),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(
-          context.tr('محظور'),
-          style: const TextStyle(
-            fontSize: 10,
-            color: Colors.deepOrange,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      );
-    } else if (staleForMonth) {
-      statusBadge = Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(
-          color: Colors.red.withValues(alpha: .08),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(
-          context.tr('خامل ⚠️'),
-          style: const TextStyle(
-            fontSize: 10,
-            color: Colors.redAccent,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      );
-    } else {
-      statusBadge = Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(
-          color: (cloudOnline || isSelf ? Colors.green : Colors.blueGrey)
-              .withValues(alpha: .12),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(
-          cloudOnline || isSelf
-              ? context.tr('متصل سحابياً ☁️')
-              : context.tr('غائب (غير متصل)'),
-          style: TextStyle(
-            fontSize: 10,
-            color: cloudOnline || isSelf ? Colors.green : Colors.blueGrey,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      );
-    }
+    final (statusColor, statusLabel) = expelled
+        ? (Colors.red, context.tr('مطرود'))
+        : revoked
+            ? (Colors.deepOrange, context.tr('محظور'))
+            : staleForMonth
+                ? (Colors.redAccent, context.tr('خامل'))
+                : (cloudOnline || isSelf)
+                    ? (const Color(0xFF10B981), context.tr('متصل'))
+                    : (Colors.blueGrey, context.tr('غير متصل'));
+
+    final lastSeenLabel = lastSeen.isEmpty
+        ? ''
+        : (safeParseNullableDateTime(lastSeen) == null
+            ? lastSeen
+            : context.tr(Fmt.relative(safeParseNullableDateTime(lastSeen))));
+    final rawLastSync = '${data['last_sync_at'] ?? ''}'.trim();
+    final lastSyncLabel = rawLastSync.isEmpty
+        ? ''
+        : (safeParseNullableDateTime(rawLastSync) == null
+            ? rawLastSync
+            : context.tr(Fmt.relative(safeParseNullableDateTime(rawLastSync))));
+
+    final canTapRole =
+        !inactive && !isSelf && !isOwnerRow && canManageMembers && onPermissions != null;
 
     final metadataItems = <Widget>[
-      _smallLabel(
-        context,
-        context.tr('البصمة'),
-        (data['id'] as String? ?? '').length > 10
-            ? (data['id'] as String).substring(0, 10)
-            : (data['id'] as String? ?? '—'),
-      ),
-      if (lastSeen.isNotEmpty)
-        _smallLabel(
-          context,
-          context.tr('آخر ظهور'),
-          safeParseNullableDateTime(lastSeen) == null
-              ? lastSeen
-              : context.tr(Fmt.relative(safeParseDateTime(lastSeen))),
-        ),
-      if ('${data['last_sync_at'] ?? ''}'.isNotEmpty)
-        _smallLabel(
-          context,
-          context.tr('آخر مزامنة ☁️'),
-          safeParseNullableDateTime(data['last_sync_at']) == null
-              ? '${data['last_sync_at']}'
-              : context.tr(Fmt.relative(safeParseDateTime(data['last_sync_at']))),
-        ),
+      if (lastSeenLabel.isNotEmpty)
+        _smallLabel(context, context.tr('آخر ظهور'), lastSeenLabel),
+      if (lastSyncLabel.isNotEmpty)
+        _smallLabel(context, context.tr('آخر مزامنة'), lastSyncLabel),
+      if (lastSeenLabel.isEmpty && lastSyncLabel.isEmpty)
+        _smallLabel(context, context.tr('الحالة'), statusLabel),
     ];
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Icon(_iconFor(platform), size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      name,
-                      softWrap: true,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15,
-                      ),
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Container(
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.dSurface : Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: Theme.of(context).dividerColor.withValues(alpha: 0.45),
+          ),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // السطر 1: نقطة الحالة + الاسم + شارة الدور القابلة للنقر + قائمة الإجراءات
+            Row(
+              children: [
+                Tooltip(
+                  message: statusLabel,
+                  child: Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(
+                      color: statusColor,
+                      shape: BoxShape.circle,
                     ),
                   ),
-                  if (!inactive && (canManageMembers || isSelf))
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
-                      ),
-                      padding: EdgeInsets.zero,
-                      tooltip: context.tr('تعديل اسم العضو'),
-                      icon: const Icon(Icons.edit_outlined, size: 17),
-                      onPressed: onRename,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
                     ),
+                  ),
+                ),
+                if (role != null) ...[
+                  const SizedBox(width: 6),
+                  InkWell(
+                    key: ValueKey('device_role_badge_${data['id'] ?? name}'),
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: canTapRole ? onPermissions : null,
+                    child: _RoleBadge(role: role),
+                  ),
                 ],
-              ),
-              const SizedBox(height: 6),
-              Wrap(
+                const SizedBox(width: 2),
+                _buildActionsMenu(
+                  context,
+                  expelled: expelled,
+                  revoked: revoked,
+                  inactive: inactive,
+                  name: name,
+                  platform: platform,
+                  statusLabel: statusLabel,
+                  lastSeenLabel: lastSeenLabel,
+                  lastSyncLabel: lastSyncLabel,
+                  roleLabel: role == null ? '—' : context.tr(role.label),
+                ),
+              ],
+            ),
+            // السطر 2: آخر ظهور + آخر مزامنة بشكل مضغوط
+            const SizedBox(height: 3),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 17),
+              child: Wrap(
                 spacing: 6,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (role != null) _RoleBadge(role: role),
-                  statusBadge,
-                ],
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
+                runSpacing: 2,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   for (var i = 0; i < metadataItems.length; i++) ...[
@@ -227,7 +188,7 @@ class DeviceCard extends StatelessWidget {
                       Text(
                         '•',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 10.5,
                           color: AppColors.text3Of(context),
                           fontWeight: FontWeight.w700,
                         ),
@@ -236,47 +197,8 @@ class DeviceCard extends StatelessWidget {
                   ],
                 ],
               ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  if (!isSelf && !isOwnerRow && canManageMembers && onPermissions != null)
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          alignment: AlignmentDirectional.centerStart,
-                        ),
-                        onPressed: inactive ? null : onPermissions,
-                        icon: const Icon(Icons.verified_user_outlined, size: 18),
-                        label: Text(
-                          role != null
-                              ? '${context.tr('تعيين الدور والصلاحيات')} (${context.tr(role.label)})'
-                              : context.tr('تعيين الدور والصلاحيات'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    )
-                  else
-                    const Spacer(),
-                  const SizedBox(width: 6),
-                  _buildActionsMenu(
-                    context,
-                    expelled: expelled,
-                    revoked: revoked,
-                    inactive: inactive,
-                  ),
-                ],
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -287,6 +209,12 @@ class DeviceCard extends StatelessWidget {
     required bool expelled,
     required bool revoked,
     required bool inactive,
+    required String name,
+    required String platform,
+    required String statusLabel,
+    required String lastSeenLabel,
+    required String lastSyncLabel,
+    required String roleLabel,
   }) {
     final items = <PopupMenuEntry<String>>[];
 
@@ -322,6 +250,8 @@ class DeviceCard extends StatelessWidget {
           context.tr('تعديل اسم العضو'),
           enabled: !inactive);
     }
+    add('details', Icons.info_outline_rounded, const Color(0xFF0284C7),
+        context.tr('تفاصيل الجهاز'));
     if (!expelled && !isOwnerRow) {
       if (revoked) {
         add('restore', Icons.verified_user_outlined, Colors.green,
@@ -355,10 +285,22 @@ class DeviceCard extends StatelessWidget {
 
     return PopupMenuButton<String>(
       tooltip: context.tr('إجراءات الجهاز'),
-      icon: const Icon(Icons.more_vert, size: 22),
+      icon: const Icon(Icons.more_vert, size: 20),
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
       itemBuilder: (_) => items,
       onSelected: (v) {
         switch (v) {
+          case 'details':
+            _showDetailsDialog(
+              context,
+              name: name,
+              platform: platform,
+              statusLabel: statusLabel,
+              lastSeenLabel: lastSeenLabel,
+              lastSyncLabel: lastSyncLabel,
+              roleLabel: roleLabel,
+            );
           case 'perms':
             onPermissions?.call();
           case 'rename':
@@ -377,6 +319,101 @@ class DeviceCard extends StatelessWidget {
       },
     );
   }
+
+  Future<void> _showDetailsDialog(
+    BuildContext context, {
+    required String name,
+    required String platform,
+    required String statusLabel,
+    required String lastSeenLabel,
+    required String lastSyncLabel,
+    required String roleLabel,
+  }) {
+    final fullId = '${data['id'] ?? '—'}';
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(_iconFor(platform), size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                name,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _detailRow(ctx, 'الحالة', statusLabel),
+            _detailRow(ctx, 'الدور', roleLabel),
+            if (platform.isNotEmpty) _detailRow(ctx, 'المنصة', platform),
+            if (lastSeenLabel.isNotEmpty) _detailRow(ctx, 'آخر ظهور', lastSeenLabel),
+            if (lastSyncLabel.isNotEmpty) _detailRow(ctx, 'آخر مزامنة', lastSyncLabel),
+            const SizedBox(height: 8),
+            const Divider(height: 1),
+            const SizedBox(height: 8),
+            Text(
+              'بصمة الجهاز:',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.text2Of(ctx),
+              ),
+            ),
+            const SizedBox(height: 4),
+            SelectableText(
+              fullId,
+              textDirection: TextDirection.ltr,
+              style: const TextStyle(fontSize: 11.5, fontFamily: 'monospace'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: fullId));
+              if (ctx.mounted) {
+                showSnack(ctx, 'تم نسخ بصمة الجهاز');
+              }
+            },
+            icon: const Icon(Icons.copy_rounded, size: 16),
+            label: const Text('نسخ البصمة'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إغلاق'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _detailRow(BuildContext context, String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          children: [
+            Text(
+              '$label: ',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.text2Of(context),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                value,
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+      );
 
   IconData _iconFor(String p) => switch (p) {
         'android' => Icons.phone_android,
