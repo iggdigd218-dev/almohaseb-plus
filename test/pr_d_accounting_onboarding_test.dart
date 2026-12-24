@@ -29,9 +29,9 @@ void main() {
   databaseFactory = databaseFactoryFfi;
 
   group('Item A — إعدادات الفواتير والمحاسبة (نقية)', () {
-    test('الإصدار محدّث إلى 3.99.22+437', () {
-      expect(kAppVersion, '3.99.22');
-      expect(kAppBuild, 437);
+    test('الإصدار محدّث إلى 3.99.23+438', () {
+      expect(kAppVersion, '3.99.23');
+      expect(kAppBuild, 438);
     });
 
     test('AccountingSettingsConfig يعيد استخدام voucherFooter و pos.master_pin و warehouse.defaultId', () {
