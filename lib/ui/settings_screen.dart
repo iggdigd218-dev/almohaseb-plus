@@ -452,6 +452,84 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
       data: (st) {
         _hydrate(st);
+        return Stack(
+          children: [
+            _SettingsHome(
+              pageCount: 6,
+              pageBuilder: (subCtx, subRef, index) => _buildSettingsPage(
+                subCtx,
+                subRef,
+                index,
+                fallbackSettings: st,
+              ),
+              onSave: isVisit ? null : _saveAll,
+              saving: _saving,
+              isSaving: () => _saving,
+            ),
+            // شريط حفظ عائم يظهر فور أي تعديل غير محفوظ.
+            if (_dirty && !isVisit)
+              Positioned(
+                left: 12,
+                right: 12,
+                bottom: 12,
+                child: Material(
+                  elevation: 6,
+                  borderRadius: BorderRadius.circular(16),
+                  color: AppColors.primaryOf(context),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: _saving ? null : _saveAll,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.save_outlined, color: Colors.white),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                              'لديك تعديلات غير محفوظة',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            _saving ? 'جارٍ الحفظ…' : 'حفظ الآن',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// (Fix 2) يبني القسم الفرعي المطلوب حيّاً داخل Consumer خاص بالصفحة الفرعية
+  /// حتى ينعكس كل تبديل Switch/خيار فوراً دون الخروج من الصفحة والعودة.
+  Widget _buildSettingsPage(
+    BuildContext context,
+    WidgetRef ref,
+    int pageIndex, {
+    required Map<String, String> fallbackSettings,
+  }) {
+        ref.watch(appLocaleProvider);
+        ref.watch(currentUserProvider);
+        ref.watch(restaurantAccountingModeProvider);
+        final isVisit = ref.watch(isVisitModeProvider);
+        final st = ref.watch(settingsProvider).valueOrNull ?? fallbackSettings;
+        final currencies = ref.watch(currenciesProvider).valueOrNull ?? [];
         final isRestaurant =
             isRestaurantBusinessActivity(st['businessActivity']);
         // جهاز العضو داخل مجموعة لا يعدّل بيانات المؤسسة — المجموعة حساب
@@ -1622,62 +1700,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           enabled: !isVisit,
                         ),
         ];
-        return Stack(
-          children: [
-            _SettingsHome(
-              pages: pageBodies,
-              onSave: isVisit ? null : _saveAll,
-              saving: _saving,
-            ),
-              // شريط حفظ عائم يظهر فور أي تعديل غير محفوظ.
-              if (_dirty && !isVisit)
-                Positioned(
-                  left: 12,
-                  right: 12,
-                  bottom: 12,
-                  child: Material(
-                    elevation: 6,
-                    borderRadius: BorderRadius.circular(16),
-                    color: AppColors.primaryOf(context),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(16),
-                      onTap: _saving ? null : _saveAll,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 14,
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.save_outlined,
-                                color: Colors.white),
-                            const SizedBox(width: 10),
-                            const Expanded(
-                              child: Text(
-                                'لديك تعديلات غير محفوظة',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              _saving ? 'جارٍ الحفظ…' : 'حفظ الآن',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-          ],
-        );
-      },
-    );
+        if (pageIndex < 0 || pageIndex >= pageBodies.length) {
+          return const SizedBox.shrink();
+        }
+        return pageBodies[pageIndex];
   }
 
   /// (3.70.0) صفحة تبويب: بطاقات مستقلة دائمة الظهور — وإن حجبت
@@ -2099,13 +2125,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 /// (3.98.34) الشاشة الرئيسية للإعدادات: قائمة بطاقات عمودية، كل بطاقة
 /// تفتح صفحة مستقلة (لا تبويبات أفقية ولا تكرار لبطاقات المظهر).
 class _SettingsHome extends ConsumerWidget {
-  final List<Widget> pages;
+  final int pageCount;
+  final Widget Function(BuildContext context, WidgetRef ref, int index)
+      pageBuilder;
   final VoidCallback? onSave;
   final bool saving;
+  final bool Function()? isSaving;
   const _SettingsHome({
-    required this.pages,
+    required this.pageCount,
+    required this.pageBuilder,
     this.onSave,
     this.saving = false,
+    this.isSaving,
   });
 
   static const _items = <(String, String, IconData, Color, int)>[
@@ -2203,29 +2234,34 @@ class _SettingsHome extends ConsumerWidget {
         );
         return;
       }
-      if (it.$5 >= pages.length) return;
+      if (it.$5 >= pageCount) return;
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (subCtx) => Scaffold(
-            backgroundColor: Theme.of(subCtx).brightness == Brightness.dark
-                ? AppColors.dBg
-                : Colors.white,
-            appBar: AppBar(
-              backgroundColor: Theme.of(subCtx).brightness == Brightness.dark
-                  ? AppColors.dSurface
-                  : Colors.white,
-              surfaceTintColor: Colors.transparent,
-              title: Text(context.tr(it.$1)),
-              actions: [
-                if (onSave != null && (it.$5 == 0 || it.$5 == 1))
-                  IconButton(
-                    tooltip: context.tr('حفظ التعديلات'),
-                    icon: const Icon(Icons.save_outlined),
-                    onPressed: saving ? null : onSave,
-                  ),
-              ],
-            ),
-            body: pages[it.$5],
+          builder: (subCtx) => Consumer(
+            builder: (subCtx, subRef, _) {
+              final savingNow = isSaving?.call() ?? saving;
+              return Scaffold(
+                backgroundColor: Theme.of(subCtx).brightness == Brightness.dark
+                    ? AppColors.dBg
+                    : Colors.white,
+                appBar: AppBar(
+                  backgroundColor: Theme.of(subCtx).brightness == Brightness.dark
+                      ? AppColors.dSurface
+                      : Colors.white,
+                  surfaceTintColor: Colors.transparent,
+                  title: Text(subCtx.tr(it.$1)),
+                  actions: [
+                    if (onSave != null && (it.$5 == 0 || it.$5 == 1))
+                      IconButton(
+                        tooltip: subCtx.tr('حفظ التعديلات'),
+                        icon: const Icon(Icons.save_outlined),
+                        onPressed: savingNow ? null : onSave,
+                      ),
+                  ],
+                ),
+                body: pageBuilder(subCtx, subRef, it.$5),
+              );
+            },
           ),
         ),
       );
@@ -3590,11 +3626,27 @@ class _InventoryMaintenanceCard extends ConsumerWidget {
         return;
       }
 
+      var baselinedCount = 0;
       final selectedIds = await InventoryReconcileDialog.show(
         context,
         preview: preview,
         isOwner: isOwner,
+        onBaselineCurrentInventory: isOwner
+            ? () async {
+                baselinedCount = await repo.baselineCurrentInventoryAsTruth(
+                  createSafetySnapshot: true,
+                );
+              }
+            : null,
       );
+      if (baselinedCount > 0) {
+        if (!context.mounted) return;
+        showSnack(
+          context,
+          'تم أخذ لقطة أمان واعتماد المخزون الحالي كخط أساس موثّق لـ $baselinedCount صنفاً دون تغيير أي كمية.',
+        );
+        return;
+      }
       if (selectedIds == null || selectedIds.isEmpty || !isOwner) return;
 
       final fixed = await repo.reconcileInventory(

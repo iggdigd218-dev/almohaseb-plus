@@ -1213,8 +1213,16 @@ class _HomeShellState extends ConsumerState<HomeShell>
       final key = _joinRequestKey(next);
       _joinSheetShowing = true;
       try {
-        // فوق أي شاشة: نستخدم سياق جذر الملاحة لا سياق الشاشة الحالية.
-        final rootCtx = Navigator.of(context, rootNavigator: true).context;
+        // فوق أي شاشة: ننتظر نهاية الإطار الحالي ونتحقق من سلامة جذر الملاحة قبل فتح الشريحة.
+        final frameCompleter = Completer<void>();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!frameCompleter.isCompleted) frameCompleter.complete();
+        });
+        await frameCompleter.future;
+        if (!mounted) return;
+        final rootNav = Navigator.maybeOf(context, rootNavigator: true);
+        if (rootNav == null || !rootNav.mounted) return;
+        final rootCtx = rootNav.context;
         if (!rootCtx.mounted) return;
         Sfx.notify();
         await showJoinApprovalSheet(

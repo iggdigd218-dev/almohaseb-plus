@@ -760,37 +760,30 @@ void main() {
           await tester.tap(enableBtn);
           await tester.pumpAndSettle();
 
-          // حوار التحذير الإلزامي بالنص المحدد.
+          // حوار التحذير الإلزامي بدون خيار التراجع للوضع القديم.
           expect(
             find.textContaining(
-              'تأكد من تحديث جميع أجهزة المنشأة وعدم وجود جهاز على الإصدار الأقدم قبل التفعيل. '
-              'يمكنك التراجع إلى الوضع المتوافق القديم في أي وقت.',
+              'تأكد من تحديث جميع أجهزة المنشأة وعدم وجود جهاز على الإصدار الأقدم قبل التفعيل.',
             ),
             findsOneWidget,
           );
-          final rollbackBtn = find.text('التراجع الفوري إلى الوضع المتوافق القديم');
+          expect(
+            find.textContaining('يمكنك التراجع إلى الوضع المتوافق القديم في أي وقت'),
+            findsNothing,
+          );
+          final approvedBadge = find.text('البروتوكول الموحّد المعتمد');
           await tester.tap(find.text('اعتماد وتفعيل الوضع الموحّد السريع'));
-          await drainAsync(untilFound: rollbackBtn);
+          await drainAsync(untilFound: approvedBadge);
           expect(
             await tester.runAsync(
               () => resolveWorkspaceLedgerProtocolMode(node.db, wsId),
             ),
             equals(kLedgerProtocolModeV2Immutable),
           );
-
-          // التراجع الفوري بضغطة واحدة إلى legacy_compatible.
-          if (rollbackBtn.evaluate().isEmpty) {
-            await tester.scrollUntilVisible(rollbackBtn, 150, scrollable: scrollable);
-          }
-          await tester.ensureVisible(rollbackBtn);
-          await tester.pumpAndSettle();
-          await tester.tap(rollbackBtn);
-          await drainAsync(untilFound: enableBtn);
+          // (Fix 5) التأكد من عدم وجود زر التراجع الفوري للوضع المتوافق القديم.
           expect(
-            await tester.runAsync(
-              () => resolveWorkspaceLedgerProtocolMode(node.db, wsId),
-            ),
-            equals(kLedgerProtocolModeLegacy),
+            find.text('التراجع الفوري إلى الوضع المتوافق القديم'),
+            findsNothing,
           );
 
           // التحقق من فتح نافذة مراجعة الحجر الصحي عبر الزر المباشر.

@@ -6776,6 +6776,7 @@ class Repo {
   }) async {
     await _ensureOwnerDeviceForManagement();
     final em = email.trim().toLowerCase();
+    final isOwnerNow = await isWorkspaceOwner();
     final db = await _db;
     final st = await settings();
     final wsRows = await db.query(
@@ -6873,7 +6874,7 @@ class Repo {
         }
         final urow = await txn.query('users',
             where: 'id = ?', whereArgs: [uid], limit: 1);
-        if (urow.isNotEmpty) {
+        if (urow.isNotEmpty && isOwnerNow) {
           await queueOperation(
             entityType: EntityKind.user,
             entityId: '$uid',
@@ -8848,12 +8849,15 @@ class Repo {
         map['id'] = newId;
         final inserted = await txn.insert('users', map);
         id = inserted == 0 ? newId : inserted;
-        await rec.record(
-          entityType: EntityKind.user,
-          entityId: '$id',
-          opType: OpKind.create,
-          payload: map..['id'] = id,
-        );
+        // (Fix 3) أجهزة الأعضاء غير المالكين لا تبث عمليات EntityKind.user السيادية للسحابة.
+        if (isOwnerNow) {
+          await rec.record(
+            entityType: EntityKind.user,
+            entityId: '$id',
+            opType: OpKind.create,
+            payload: map..['id'] = id,
+          );
+        }
       } else {
         id = effective.id!;
         final map = effective.toMap();
@@ -8861,12 +8865,15 @@ class Repo {
           map['is_me'] = existing.isMe ? 1 : 0;
         }
         await txn.update('users', map, where: 'id = ?', whereArgs: [id]);
-        await rec.record(
-          entityType: EntityKind.user,
-          entityId: '$id',
-          opType: OpKind.update,
-          payload: map,
-        );
+        // (Fix 3) أجهزة الأعضاء غير المالكين لا تبث عمليات EntityKind.user السيادية للسحابة.
+        if (isOwnerNow) {
+          await rec.record(
+            entityType: EntityKind.user,
+            entityId: '$id',
+            opType: OpKind.update,
+            payload: map,
+          );
+        }
       }
       // ══ إنشاء/تحديث صف الصلاحيات المطابق في user_permissions (يُتخطّى لبريد محلي وهمي على أجهزة الأعضاء) ══
       final hasRealEmail = effective.email.trim().isNotEmpty;
@@ -9292,12 +9299,14 @@ class Repo {
     final urow =
         await db.query('users', where: 'id = ?', whereArgs: [uid], limit: 1);
     if (urow.isNotEmpty) {
-      await queueOperation(
-        entityType: EntityKind.user,
-        entityId: '$uid',
-        opType: OpKind.update,
-        payload: Map<String, Object?>.from(urow.first),
-      );
+      if (await isWorkspaceOwner()) {
+        await queueOperation(
+          entityType: EntityKind.user,
+          entityId: '$uid',
+          opType: OpKind.update,
+          payload: Map<String, Object?>.from(urow.first),
+        );
+      }
       // (3.70) جسر RBAC: تحديث صف user_permissions دائماً (بالمعرف أو البريد)
       // ومسح أي صفوف قديمة لنفس user_id لضمان تطابق الصلاحيات الفورية.
       final rawEm = '${urow.first['email'] ?? ''}'.trim().toLowerCase();
@@ -9540,7 +9549,7 @@ class Repo {
       );
       final urow =
           await db.query('users', where: 'id = ?', whereArgs: [uid], limit: 1);
-      if (urow.isNotEmpty) {
+      if (urow.isNotEmpty && await isWorkspaceOwner()) {
         try {
           await queueOperation(
             entityType: EntityKind.user,
@@ -16251,6 +16260,217 @@ class Repo {
       }
     });
     return fixed;
+  }
+
+  /// (Fix 4 — للمالك فقط) اعتماد أرصدة المخزون الحالية (`items.quantity`) كخط أساس موثّق
+  /// في دفتر الأستاذ دون تعديل عمود `items.quantity` نهائياً:
+  /// - يتحقق من صلاحية `manage_backup` وملكية المنشأة.
+  /// - يأخذ لقطة أمان صامتة (`Safety_Snapshot_Before_Restore`) خارج معاملة SQLite.
+  /// - يسجّل قيد `adjust` مرجعي لكل صنف لديه فرق في `previewInventoryReconciliation`
+  ///   بتاريخ لاحق لكل الحركات والفواتير القائمة، مع معالجة آمنة للمخازن المتعددة بلا مضاعفة.
+  /// - لا يلمس `items.quantity` مطلقاً ويحفظ قيمة التقييم عبر طبقة WAC.
+  Future<int> baselineCurrentInventoryAsTruth({
+    bool createSafetySnapshot = true,
+    Future<void> Function()? onBeforeApply,
+  }) async {
+    await _ensureCan('manage_backup');
+    if (!await isWorkspaceOwner()) {
+      throw StateError(
+        'اعتماد المخزون الحالي كخط أساس متاح لحساب المالك/المدير فقط.',
+      );
+    }
+    final db = await _db;
+    final preview = await ApplyRemoteOp.previewInventoryReconciliation(db);
+    if (preview.isEmpty) return 0;
+
+    // أخذ لقطة الأمان خارج معاملة SQLite لتجنب حجز قفل قاعدة البيانات.
+    if (onBeforeApply != null) {
+      await onBeforeApply();
+    } else if (createSafetySnapshot) {
+      await BackupEngine.createSafetySnapshotBeforeRestore(this);
+    }
+
+    var baselined = 0;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    const noteText = 'اعتماد المخزون الحالي كخط أساس موثّق';
+
+    await db.transaction((txn) async {
+      for (final p in preview) {
+        final itemRows = await txn.query(
+          'items',
+          columns: const ['id', 'workspace_id', 'quantity', 'buy_price', 'currency'],
+          where: 'id = ?',
+          whereArgs: [p.itemId],
+          limit: 1,
+        );
+        if (itemRows.isEmpty) continue;
+        final itemRow = itemRows.first;
+        final itemId = (itemRow['id'] as num).toInt();
+        final rawWs = '${itemRow['workspace_id'] ?? ''}'.trim();
+        final effectiveWs = rawWs.isEmpty ? requireWorkspaceId : rawWs;
+        final currentQty = StockLedgerMath.roundQty(
+          (itemRow['quantity'] as num?)?.toDouble() ?? 0.0,
+        );
+        final buyPrice = ((itemRow['buy_price'] as num?) ?? 0.0).toDouble();
+        final itemCur = '${itemRow['currency'] ?? ''}'.trim().isEmpty
+            ? 'YER'
+            : '${itemRow['currency']}'.trim().toUpperCase();
+        final curDec = await _currencyDecimalInTxn(txn, itemCur);
+
+        // حساب طابع زمني يسبق إليه كل قيد أو فاتورة سابقة لهذا الصنف ليبقى خط الأساس أخيراً.
+        var maxMs = nowMs;
+        final mvDates = await txn.query(
+          'stock_moves',
+          columns: const ['date', 'created_at'],
+          where: "item_id = ? AND COALESCE(TRIM(deleted_at), '') = ''",
+          whereArgs: [itemId],
+        );
+        for (final r in mvDates) {
+          final d1 = safeParseNullableDateTime('${r['date'] ?? ''}');
+          final d2 = safeParseNullableDateTime('${r['created_at'] ?? ''}');
+          if (d1 != null && d1.millisecondsSinceEpoch > maxMs) {
+            maxMs = d1.millisecondsSinceEpoch;
+          }
+          if (d2 != null && d2.millisecondsSinceEpoch > maxMs) {
+            maxMs = d2.millisecondsSinceEpoch;
+          }
+        }
+        final txDates = await txn.rawQuery('''
+          SELECT t.date AS tx_date, t.created_at AS tx_created_at
+          FROM transaction_items ti
+          JOIN transactions t ON t.id = ti.tx_id
+          WHERE ti.item_id = ?
+            AND (t.workspace_id = ? OR t.workspace_id IS NULL OR t.workspace_id = '')
+            AND (t.deleted_at IS NULL OR t.deleted_at = '')
+            AND COALESCE(t.status, 'done') != 'cancelled'
+        ''', [itemId, effectiveWs]);
+        for (final r in txDates) {
+          final d1 = safeParseNullableDateTime('${r['tx_date'] ?? ''}');
+          final d2 = safeParseNullableDateTime('${r['tx_created_at'] ?? ''}');
+          if (d1 != null && d1.millisecondsSinceEpoch > maxMs) {
+            maxMs = d1.millisecondsSinceEpoch;
+          }
+          if (d2 != null && d2.millisecondsSinceEpoch > maxMs) {
+            maxMs = d2.millisecondsSinceEpoch;
+          }
+        }
+
+        final baselineMs = maxMs + 1000;
+        final baselineIso =
+            DateTime.fromMillisecondsSinceEpoch(baselineMs).toIso8601String();
+
+        final rawWhStockRows = await txn.rawQuery('''
+          SELECT ws.id, ws.warehouse_id, ws.quantity, ws.updated_at,
+                 COALESCE(w.is_default, 0) AS is_default
+          FROM warehouse_stocks ws
+          INNER JOIN warehouses w ON w.id = ws.warehouse_id
+          WHERE ws.item_id = ?
+            AND ws.workspace_id = ?
+            AND w.workspace_id = ?
+            AND COALESCE(TRIM(w.deleted_at), '') = ''
+        ''', [itemId, effectiveWs, effectiveWs]);
+        final whDedup = WarehouseStockDedupResult.deduplicate(rawWhStockRows);
+        final whStockRows = whDedup.rows;
+
+        final curWac = await StockLedgerStore.loadItemValuation(
+          txn,
+          workspaceId: effectiveWs,
+          itemId: itemId,
+          fallbackBuyPrice: buyPrice,
+          fallbackQty: currentQty,
+          currencyDecimals: curDec,
+        );
+        final nextWac = curWac.applyAdjust(newTotalQty: currentQty);
+
+        int? lastInsertedMoveId;
+        if (whStockRows.length > 1) {
+          // مخازن متعددة: نُحافظ على توزيع المخازن بلا مضاعفة ونعدّل أول/افتراضي مخزن فقط
+          // إذا اختلف المجموع عن `items.quantity` الحالية (دون لمس `items.quantity` أبداً).
+          final targets = <({Object? rowId, int? whId, double qty})>[];
+          var existingSum = 0.0;
+          for (final wr in whStockRows) {
+            final q = StockLedgerMath.roundQty(
+              (wr['quantity'] as num?)?.toDouble() ?? 0.0,
+            );
+            existingSum = StockLedgerMath.roundQty(existingSum + q);
+            targets.add((
+              rowId: wr['id'],
+              whId: (wr['warehouse_id'] as num?)?.toInt(),
+              qty: q,
+            ));
+          }
+          final diff = StockLedgerMath.roundQty(currentQty - existingSum);
+          if (diff.abs() > 0.0001) {
+            final primaryIdx = whStockRows.indexWhere(
+              (wr) => ((wr['is_default'] as num?)?.toInt() ?? 0) == 1,
+            );
+            final fixIdx = primaryIdx >= 0 ? primaryIdx : 0;
+            final oldT = targets[fixIdx];
+            final adjustedWhQty = StockLedgerMath.roundQty(oldT.qty + diff);
+            targets[fixIdx] = (
+              rowId: oldT.rowId,
+              whId: oldT.whId,
+              qty: adjustedWhQty,
+            );
+            await txn.update(
+              'warehouse_stocks',
+              {'quantity': adjustedWhQty, 'updated_at': baselineIso},
+              where: 'id = ?',
+              whereArgs: [oldT.rowId],
+            );
+          }
+          for (final t in targets) {
+            final uidSuffix = t.whId != null ? 'wh${t.whId}' : 'nowh';
+            lastInsertedMoveId = await txn.insert('stock_moves', {
+              'workspace_id': effectiveWs,
+              'item_id': itemId,
+              'kind': StockKind.adjust.code,
+              'quantity': t.qty,
+              'unit_price': 0.0,
+              'warehouse_id': t.whId,
+              'unit_cost': nextWac.wacCost,
+              'wac_after': nextWac.wacCost,
+              'qty_after': t.qty,
+              'move_uid': 'baseline_${effectiveWs}_${itemId}_${uidSuffix}_$baselineMs',
+              'notes': noteText,
+              'date': baselineIso,
+              'created_at': baselineIso,
+            });
+          }
+        } else {
+          final singleWhId = whStockRows.length == 1
+              ? (whStockRows.first['warehouse_id'] as num?)?.toInt()
+              : null;
+          lastInsertedMoveId = await txn.insert('stock_moves', {
+            'workspace_id': effectiveWs,
+            'item_id': itemId,
+            'kind': StockKind.adjust.code,
+            'quantity': currentQty,
+            'unit_price': 0.0,
+            'warehouse_id': singleWhId,
+            'unit_cost': nextWac.wacCost,
+            'wac_after': nextWac.wacCost,
+            'qty_after': currentQty,
+            'move_uid': 'baseline_${effectiveWs}_${itemId}_$baselineMs',
+            'notes': noteText,
+            'date': baselineIso,
+            'created_at': baselineIso,
+          });
+        }
+
+        await StockLedgerStore.saveItemValuation(
+          txn,
+          workspaceId: effectiveWs,
+          itemId: itemId,
+          currency: itemCur,
+          state: nextWac,
+          lastMoveId: lastInsertedMoveId,
+          nowIso: baselineIso,
+        );
+        baselined++;
+      }
+    });
+    return baselined;
   }
 
   /// ملخّص المخزون: التكلفة والقيمة والربح المحقق والمتوقع (محوّل للعملة الافتراضية).

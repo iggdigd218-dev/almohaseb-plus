@@ -11,12 +11,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../core/diagnostic_logger.dart';
 import '../core/sfx.dart';
 import '../data/providers.dart';
 import '../data/sync/cloud_join.dart';
 import '../data/sync/firebase_auth_service.dart';
 import '../data/sync/google_auth_service.dart';
-import 'group_management_screen.dart' show showJoinApprovalSheet;
 import 'widgets.dart';
 
 /// حوار «دعوة سحابية» — للمدير: يرفع لقطة المجموعة ويعرض QR + رمز الدعوة.
@@ -150,10 +150,21 @@ Future<void> showCloudInviteDialog(BuildContext context, WidgetRef ref) async {
   }
   Sfx.pair();
   final inv = invite;
+  (Map<String, Object?> request, String workspaceId)? detectedRequest;
   await showDialog<void>(
     context: context,
-    builder: (ctx) => _CloudInviteDialog(invite: inv),
+    builder: (ctx) => _CloudInviteDialog(
+      invite: inv,
+      onJoinRequestDetected: (req, ws) {
+        detectedRequest ??= (req, ws);
+      },
+    ),
   );
+  // (Fix 1) عرض شريحة الموافقة يتولّاه HomeShell._handleGlobalJoinRequests عبر ref الحي
+  // بعد إغلاق الحوار بأمان — لا نمرّر ref الخاص بالحوار المفكّك مطلقاً.
+  if (detectedRequest != null && context.mounted) {
+    Sfx.notify();
+  }
 }
 
 VoidCallback? _activeCloudInviteDialogDismiss;
@@ -165,11 +176,32 @@ void dismissActiveCloudInviteDialog() {
   fn?.call();
 }
 
+/// منشئ حوار الدعوة للاختبار فقط للتحقق من سلامة الإغلاق المزدوج.
+@visibleForTesting
+Widget buildCloudInviteDialogForTest(
+  CloudInviteInfo invite, {
+  void Function(Map<String, Object?> request, String workspaceId)?
+      onJoinRequestDetected,
+}) {
+  return _CloudInviteDialog(
+    invite: invite,
+    onJoinRequestDetected: onJoinRequestDetected,
+    enableBackgroundPolling: false,
+  );
+}
+
 /// حوار دعوة الاقتران (دفعة 51): QR + رمز PIN كبير من 6 أرقام
 /// + عدّاد تنازلي لصلاحية 15 دقيقة.
 class _CloudInviteDialog extends ConsumerStatefulWidget {
-  const _CloudInviteDialog({required this.invite});
+  const _CloudInviteDialog({
+    required this.invite,
+    this.onJoinRequestDetected,
+    this.enableBackgroundPolling = true,
+  });
   final CloudInviteInfo invite;
+  final void Function(Map<String, Object?> request, String workspaceId)?
+      onJoinRequestDetected;
+  final bool enableBackgroundPolling;
 
   @override
   ConsumerState<_CloudInviteDialog> createState() => _CloudInviteDialogState();
@@ -179,8 +211,9 @@ class _CloudInviteDialogState extends ConsumerState<_CloudInviteDialog> {
   Timer? _tick;
   Timer? _joinPoll;
   JoinRequestWatcher? _watcher;
+  ModalRoute<dynamic>? _dialogRoute;
   bool _openingApproval = false;
-
+  bool _dismissed = false;
   /// (دفعة الواجهات) حراسة تزامن لمنع تراكب الاستطلاعات.
   bool _checking = false;
 
@@ -188,21 +221,49 @@ class _CloudInviteDialogState extends ConsumerState<_CloudInviteDialog> {
   void initState() {
     super.initState();
     _activeCloudInviteDialogDismiss = _dismissSelfIfMounted;
-    _tick = Timer.periodic(
-        const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
-    _startWatcher();
-    _startJoinPolling();
+    if (widget.enableBackgroundPolling) {
+      _tick = Timer.periodic(
+          const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
+      _startWatcher();
+      _startJoinPolling();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _dialogRoute ??= ModalRoute.of(context);
   }
 
   void _dismissSelfIfMounted() {
-    if (!mounted) return;
+    if (_dismissed) return;
+    _dismissed = true;
+    if (identical(_activeCloudInviteDialogDismiss, _dismissSelfIfMounted)) {
+      _activeCloudInviteDialogDismiss = null;
+    }
     _openingApproval = true;
     _joinPoll?.cancel();
+    _joinPoll = null;
     _tick?.cancel();
+    _tick = null;
     _watcher?.stop();
-    try {
-      Navigator.of(context).pop();
-    } catch (_) {}
+    _watcher = null;
+    if (!mounted) return;
+    final route = _dialogRoute ?? ModalRoute.of(context);
+    if (route != null && route.isActive) {
+      final nav = Navigator.maybeOf(context, rootNavigator: true);
+      if (nav != null && nav.canPop()) {
+        try {
+          nav.removeRoute(route);
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError(
+            'cloud_sync.invite_remove_route',
+            e,
+            stackTrace: st,
+          );
+        }
+      }
+    }
   }
 
   void _startWatcher() {
@@ -212,23 +273,29 @@ class _CloudInviteDialogState extends ConsumerState<_CloudInviteDialog> {
         backendUrl: inv.backendUrl,
         workspaceId: inv.workspaceId,
         onRequestsChanged: () {
-          if (mounted) _checkRequests();
+          if (mounted && !_dismissed) _checkRequests();
         },
       )..start();
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'cloud_sync.invite_watcher_start',
+        e,
+        stackTrace: st,
+      );
+    }
   }
 
   void _startJoinPolling() {
     _joinPoll = Timer.periodic(const Duration(milliseconds: 1500), (_) {
       // الاستطلاع الواحد قد يتجاوز 1.5 ثانية (استعلام أساسي + احتياطي)، وكان
       // كل نبضة تُطلق طلباً جديداً فوق الذي لم ينتهِ بعد.
-      if (!mounted || _checking || _openingApproval) return;
+      if (!mounted || _dismissed || _checking || _openingApproval) return;
       _checkRequests();
     });
   }
 
   Future<void> _checkRequests() async {
-    if (!mounted || _openingApproval || _checking) return;
+    if (!mounted || _dismissed || _openingApproval || _checking) return;
     _checking = true;
     try {
       final repo = ref.read(repoProvider);
@@ -250,22 +317,24 @@ class _CloudInviteDialogState extends ConsumerState<_CloudInviteDialog> {
           effectiveWs = 'default';
         }
       }
-      if (reqs.isNotEmpty && mounted && !_openingApproval) {
-        final rootCtx = Navigator.of(context, rootNavigator: true).context;
+      if (reqs.isNotEmpty && mounted && !_dismissed && !_openingApproval) {
+        final req = Map<String, Object?>.from(reqs.first);
+        final onDetected = widget.onJoinRequestDetected;
         _dismissSelfIfMounted();
         Sfx.notify();
-        if (rootCtx.mounted) {
-          await showJoinApprovalSheet(
-            rootCtx,
-            ref,
-            reqs.first,
-            backendUrl: inv.backendUrl,
-            workspaceId: effectiveWs,
-          );
+        if (onDetected != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            onDetected(req, effectiveWs);
+          });
         }
       }
-    } catch (_) {
-      // تجاهل أخطاء الشبكة العابرة — النبضة التالية تعيد المحاولة.
+    } catch (e, st) {
+      // تجاهل أخطاء الشبكة العابرة مع توثيق تشخيصي — النبضة التالية تعيد المحاولة.
+      DiagnosticLogger.instance.recordError(
+        'cloud_sync.invite_check_requests',
+        e,
+        stackTrace: st,
+      );
     } finally {
       _checking = false;
     }
@@ -273,6 +342,7 @@ class _CloudInviteDialogState extends ConsumerState<_CloudInviteDialog> {
 
   @override
   void dispose() {
+    _dismissed = true;
     if (identical(_activeCloudInviteDialogDismiss, _dismissSelfIfMounted)) {
       _activeCloudInviteDialogDismiss = null;
     }

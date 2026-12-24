@@ -1080,7 +1080,9 @@ Future<void> showJoinApprovalSheet(
     return; // نافذة مفتوحة بالفعل لنفس الطلب — لا تكرار
   }
   try {
-    dismissActiveCloudInviteDialog();
+    if (Navigator.maybeOf(context, rootNavigator: true)?.canPop() == true) {
+      dismissActiveCloudInviteDialog();
+    }
     // (دفعة 58 — متطلب 11) طلب مغادرة عضو يمر من نفس القناة بوسم kind=leave
     // — له حوار خاص (موافقة = طرد نظيف، رفض = بقاء العضو).
     if ('${request['kind'] ?? ''}' == 'leave') {
@@ -1100,13 +1102,36 @@ Future<void> showJoinApprovalSheet(
     var role = UserRole.cashier;
     // (دفعة 65) قفل الموافقة: يمنع النقر المتكرر ويُظهر تقدماً واضحاً.
     var approving = false;
+    ModalRoute<dynamic>? sheetRoute;
+    void closeSheetSafely(BuildContext sheetCtx) {
+      final route = sheetRoute ?? ModalRoute.of(sheetCtx);
+      final nav = Navigator.maybeOf(sheetCtx, rootNavigator: true) ??
+          Navigator.maybeOf(sheetCtx);
+      if (route != null && route.isActive && nav != null && nav.canPop()) {
+        try {
+          nav.removeRoute(route);
+          return;
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError(
+            'group_mgmt.sheet_remove_route',
+            e,
+            stackTrace: st,
+          );
+        }
+      }
+      if (sheetCtx.mounted && Navigator.canPop(sheetCtx)) {
+        Navigator.pop(sheetCtx);
+      }
+    }
     Sfx.notify();
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       isDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => SafeArea(
+        builder: (ctx, setSheet) {
+          sheetRoute ??= ModalRoute.of(ctx);
+          return SafeArea(
           child: Padding(
             padding: EdgeInsets.fromLTRB(
                 18, 18, 18, 18 + MediaQuery.viewInsetsOf(ctx).bottom),
@@ -1187,7 +1212,7 @@ Future<void> showJoinApprovalSheet(
                           } catch (e) {
                             DiagnosticLogger.instance.recordError('group_mgmt.cancel_join_req', e);
                           }
-                          if (ctx.mounted) Navigator.pop(ctx);
+                          closeSheetSafely(ctx);
                         },
                       ),
                     ),
@@ -1231,7 +1256,7 @@ Future<void> showJoinApprovalSheet(
                                   } catch (e) {
                                     DiagnosticLogger.instance.recordError('group_mgmt.approve_bump', e);
                                   }
-                                  if (ctx.mounted) Navigator.pop(ctx);
+                                  closeSheetSafely(ctx);
                                   return;
                                 } on TimeoutException catch (_) {
                                   if (ctx.mounted) {
@@ -1258,7 +1283,8 @@ Future<void> showJoinApprovalSheet(
               ],
             ),
           ),
-        ),
+        );
+        },
       ),
     );
   } finally {

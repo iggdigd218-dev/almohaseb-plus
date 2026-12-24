@@ -14,11 +14,13 @@ import '../../data/sync/inventory_reconcile_guard.dart';
 class InventoryReconcileDialog extends StatefulWidget {
   final List<InventoryReconcilePreviewItem> preview;
   final bool isOwner;
+  final Future<void> Function()? onBaselineCurrentInventory;
 
   const InventoryReconcileDialog({
     super.key,
     required this.preview,
     required this.isOwner,
+    this.onBaselineCurrentInventory,
   });
 
   /// يفتح الحوار ويعيد مجموعة معرّفات الأصناف المختارة، أو `null` عند الإلغاء.
@@ -26,6 +28,7 @@ class InventoryReconcileDialog extends StatefulWidget {
     BuildContext context, {
     required List<InventoryReconcilePreviewItem> preview,
     required bool isOwner,
+    Future<void> Function()? onBaselineCurrentInventory,
   }) {
     return showDialog<Set<int>>(
       context: context,
@@ -33,6 +36,7 @@ class InventoryReconcileDialog extends StatefulWidget {
       builder: (ctx) => InventoryReconcileDialog(
         preview: preview,
         isOwner: isOwner,
+        onBaselineCurrentInventory: onBaselineCurrentInventory,
       ),
     );
   }
@@ -53,6 +57,50 @@ class _InventoryReconcileDialogState extends State<InventoryReconcileDialog> {
   final TextEditingController _searchCtrl = TextEditingController();
   final Set<int> _selectedIds = <int>{};
   String _query = '';
+  bool _baselining = false;
+
+  Future<void> _confirmBaselineCurrentInventory() async {
+    final cb = widget.onBaselineCurrentInventory;
+    if (cb == null || _baselining) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('اعتماد المخزون الحالي كخط أساس'),
+          content: const Text(
+            'لن يتم تغيير أي كمية في المتجر مطلقاً (تبقى جميع الأرصدة الحالية كما هي 100%). '
+            'سيتم أخذ لقطة أمان مسبقة (Safety_Snapshot_Before_Restore) ثم اعتماد الأرصدة الحالية '
+            'كخط أساس موثّق لإلغاء جميع الفروقات المقترحة الخاطئة.',
+            style: TextStyle(fontSize: 13.5, height: 1.5),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              icon: const Icon(Icons.verified_outlined, size: 18),
+              label: const Text('تأكيد الاعتماد'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _baselining = true);
+    try {
+      await cb();
+      if (mounted) {
+        Navigator.pop(context, null);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _baselining = false);
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -247,6 +295,32 @@ class _InventoryReconcileDialogState extends State<InventoryReconcileDialog> {
                   ),
                 ],
               ),
+              if (widget.onBaselineCurrentInventory != null) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonalIcon(
+                    onPressed:
+                        _baselining ? null : _confirmBaselineCurrentInventory,
+                    icon: _baselining
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.verified_outlined, size: 18),
+                    label: Text(
+                      _baselining
+                          ? 'جارٍ اعتماد المخزون الحالي…'
+                          : 'اعتماد المخزون الحالي (إلغاء الفروقات)',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
             const SizedBox(height: 8),
             Flexible(
