@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:nexora_app/core/accounting.dart';
 import 'package:nexora_app/core/database.dart';
+import 'package:nexora_app/core/format.dart';
 import 'package:nexora_app/core/models.dart';
 import 'package:nexora_app/core/restaurant_ops.dart';
 import 'package:nexora_app/core/sfx.dart';
@@ -357,6 +358,80 @@ void main() {
         if (await dir.exists()) await dir.delete(recursive: true);
       }
     });
+
+    test('rollbackDailyRestaurantOrderNumber يتراجع عند التطابق ويتجاهل عند تقدم العداد أو تغير اليوم', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final (repo, db, dir, engine) = await _openTestRepo('batch3_rollback');
+      try {
+        final d1 = DateTime(2026, 12, 23, 10, 0);
+        final d2 = DateTime(2026, 12, 24, 9, 0);
+
+        final a1 = await repo.nextDailyRestaurantOrderNumber(now: d1);
+        final a2 = await repo.nextDailyRestaurantOrderNumber(now: d1);
+        expect(a1.number, 1);
+        expect(a2.number, 2);
+
+        // تطابق كامل (نفس اليوم ونفس الرقم الحالي 2) -> يعود إلى 1
+        await repo.rollbackDailyRestaurantOrderNumber(
+          allocatedNumber: a2.number,
+          dateKey: a2.dateKey,
+        );
+        expect(
+          await repo.getSetting(kSettingRestaurantDailyOrderSeq),
+          '1',
+        );
+
+        // عدم تطابق الرقم (العداد تقدم إلى 2 بينما نحاول التراجع عن 1) -> لا يتغير
+        final a3 = await repo.nextDailyRestaurantOrderNumber(now: d1);
+        expect(a3.number, 2);
+        await repo.rollbackDailyRestaurantOrderNumber(
+          allocatedNumber: 1,
+          dateKey: a3.dateKey,
+        );
+        expect(
+          await repo.getSetting(kSettingRestaurantDailyOrderSeq),
+          '2',
+        );
+
+        // عدم تطابق اليوم (تغير اليوم إلى d2) -> لا يمس عداد اليوم الجديد
+        final nextDayOrder = await repo.nextDailyRestaurantOrderNumber(now: d2);
+        expect(nextDayOrder.number, 1);
+        await repo.rollbackDailyRestaurantOrderNumber(
+          allocatedNumber: 1,
+          dateKey: a3.dateKey,
+        );
+        expect(
+          await repo.getSetting(kSettingRestaurantDailyOrderSeq),
+          '1',
+        );
+        expect(
+          await repo.getSetting(kSettingRestaurantDailyOrderDate),
+          nextDayOrder.dateKey,
+        );
+
+        // التحقق من أن التراجع عن 1 لا ينزل تحت 0
+        await repo.rollbackDailyRestaurantOrderNumber(
+          allocatedNumber: 1,
+          dateKey: nextDayOrder.dateKey,
+        );
+        expect(
+          await repo.getSetting(kSettingRestaurantDailyOrderSeq),
+          '0',
+        );
+        await repo.rollbackDailyRestaurantOrderNumber(
+          allocatedNumber: 0,
+          dateKey: nextDayOrder.dateKey,
+        );
+        expect(
+          await repo.getSetting(kSettingRestaurantDailyOrderSeq),
+          '0',
+        );
+      } finally {
+        engine.stop();
+        await db.close().timeout(const Duration(seconds: 5), onTimeout: () {});
+        if (await dir.exists()) await dir.delete(recursive: true);
+      }
+    });
   });
 
   group('3) حالة السلة PosDraft والمطبوعات الحرارية وملاحظات السطر', () {
@@ -393,6 +468,146 @@ void main() {
       expect(ctl.state.orderType, 'dine_in');
       expect(ctl.state.deliveryFeeText, '');
       expect(ctl.state.deliveryInfoText, '');
+    });
+
+    test('PosDraft يحسب رسوم التوصيل ضمن netTotal ويبقي الخصم على الأصناف فقط', () {
+      final item = Item(
+        id: 20,
+        name: 'وجبة بروستد',
+        sellPrice: 2000,
+        buyPrice: 1000,
+        unit: 'وجبة',
+        createdAt: DateTime(2026, 12, 23),
+        updatedAt: DateTime(2026, 12, 23),
+      );
+      final ctl = PosDraftNotifier();
+      ctl.addItem(item, allowNegative: true);
+      ctl.setOrderType('delivery');
+      ctl.setDeliveryFee('500');
+
+      // بدون خصم: 2000 + 500 = 2500
+      expect(ctl.state.subtotal, 2000);
+      expect(ctl.state.deliveryFeeValue, 500);
+      expect(ctl.state.netTotal, 2500);
+
+      // خصم ثابت 200 على الأصناف فقط: netTotal = (2000 - 200) + 500 = 2300
+      ctl.setDiscountIsPercent(false);
+      ctl.setDiscount('200');
+      expect(ctl.state.discountValue, 200);
+      expect(ctl.state.netTotal, 2300);
+
+      // خصم نسبة 10% على الأصناف فقط (وليس على التوصيل): 2000 * 10% = 200
+      ctl.setDiscountIsPercent(true);
+      ctl.setDiscount('10');
+      expect(ctl.state.discountValue, 200);
+      expect(ctl.state.netTotal, 2300);
+
+      // التبديل إلى محلي يسقط الرسوم فوراً ويحفظ deliveryFeeText
+      ctl.setOrderType('dine_in');
+      expect(ctl.state.deliveryFeeValue, 0);
+      expect(ctl.state.netTotal, 1800);
+      expect(ctl.state.deliveryFeeText, '500');
+
+      // التبديل إلى سفري كذلك يسقط الرسوم فوراً ويحفظ deliveryFeeText
+      ctl.setOrderType('takeaway');
+      expect(ctl.state.deliveryFeeValue, 0);
+      expect(ctl.state.netTotal, 1800);
+      expect(ctl.state.deliveryFeeText, '500');
+    });
+
+    test('computeThermalInvoiceTotals و buildThermalInvoiceDocument يطابقان رسوم التوصيل والخصم الاحتياطي', () async {
+      const lines = <InvoiceLine>[
+        InvoiceLine(
+          itemId: 1,
+          name: 'طبق مشكل',
+          quantity: 1,
+          unitPrice: 2000,
+          total: 2000,
+        ),
+      ];
+
+      // 1) توصيل بدون خصم: itemsTotal=2000, deliveryFee=500, tx.amount=2500
+      final noDiscTotals = computeThermalInvoiceTotals(
+        lines: lines,
+        txAmount: 2500,
+        rawDeliveryFee: 500,
+        rawDiscountVal: null,
+        currencyDecimals: 0,
+        currencySymbol: 'ر.ي',
+      );
+      expect(noDiscTotals.itemsTotal, 2000);
+      expect(noDiscTotals.deliveryFee, 500);
+      expect(noDiscTotals.discountDisplay, isNull);
+      expect(noDiscTotals.showItemsTotalRow, isTrue);
+      expect(noDiscTotals.totalDue, 2500);
+
+      final now = DateTime(2026, 12, 23, 20, 0);
+      final noDiscDoc = await buildThermalInvoiceDocument(
+        tx: Tx(
+          id: 2,
+          type: OpType.revenue,
+          amount: 2500,
+          currency: 'YER',
+          reference: '201',
+          description: 'طلب توصيل بدون خصم',
+          notes: appendRestaurantOrderMeta(
+            'طريقة الدفع: مدفوع نقداً',
+            dailyOrderNo: 10,
+            orderTypeCode: 'delivery',
+            deliveryFee: 500,
+          ),
+          date: now,
+          createdAt: now,
+          updatedAt: now,
+        ),
+        account: null,
+        lines: lines,
+        orgName: 'مطعم النخبة',
+        orgPhone: '777000000',
+        footer: 'أهلاً بكم',
+      );
+      expect(noDiscDoc.bytes, isNotEmpty);
+
+      // 2) توصيل مع خصم احتياطي: itemsTotal=2000, deliveryFee=500, tx.amount=2300 => خصم 200
+      final withDiscTotals = computeThermalInvoiceTotals(
+        lines: lines,
+        txAmount: 2300,
+        rawDeliveryFee: 500,
+        rawDiscountVal: null,
+        currencyDecimals: 0,
+        currencySymbol: 'ر.ي',
+      );
+      expect(withDiscTotals.itemsTotal, 2000);
+      expect(withDiscTotals.deliveryFee, 500);
+      expect(withDiscTotals.discountDisplay, '${Fmt.money(200, 0)} ر.ي');
+      expect(withDiscTotals.showItemsTotalRow, isTrue);
+      expect(withDiscTotals.totalDue, 2300);
+
+      final withDiscDoc = await buildThermalInvoiceDocument(
+        tx: Tx(
+          id: 3,
+          type: OpType.revenue,
+          amount: 2300,
+          currency: 'YER',
+          reference: '202',
+          description: 'طلب توصيل مع خصم',
+          notes: appendRestaurantOrderMeta(
+            'طريقة الدفع: مدفوع نقداً',
+            dailyOrderNo: 11,
+            orderTypeCode: 'delivery',
+            deliveryFee: 500,
+          ),
+          date: now,
+          createdAt: now,
+          updatedAt: now,
+        ),
+        account: null,
+        lines: lines,
+        orgName: 'مطعم النخبة',
+        orgPhone: '777000000',
+        footer: 'أهلاً بكم',
+      );
+      expect(withDiscDoc.bytes, isNotEmpty);
     });
 
     test('buildThermalInvoiceDocument يبني فاتورة العميل وتذكرة القسم برقم الطلب وملاحظة الصنف والتوصيل', () async {

@@ -271,8 +271,21 @@ class PosDraft {
     return Fmt.roundMoney(disc, currencyDecimals);
   }
 
+  /// قيمة رسوم التوصيل الفعلية المضافة للإجمالي (لطلب «توصيل» فقط وبقيمة موجبة).
+  /// عند التبديل إلى «محلي» أو «سفري» تعود 0.0 دون حذف [deliveryFeeText] المحفوظ.
+  double get deliveryFeeValue {
+    if (orderType != 'delivery') return 0.0;
+    final raw = deliveryFeeText.trim();
+    if (raw.isEmpty) return 0.0;
+    final parsed = Fmt.parseAmount(raw);
+    if (parsed == null || !parsed.isFinite || parsed <= 0) return 0.0;
+    return Fmt.roundMoney(parsed, currencyDecimals);
+  }
+
   double get netTotal {
-    final net = (subtotal - discountValue).clamp(0.0, double.infinity);
+    final net =
+        (subtotal - discountValue).clamp(0.0, double.infinity) +
+        deliveryFeeValue;
     return Fmt.roundMoney(net, currencyDecimals);
   }
 

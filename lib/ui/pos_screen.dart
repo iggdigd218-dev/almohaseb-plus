@@ -13,6 +13,7 @@ import '../core/accounting_settings.dart';
 import '../core/business_activity.dart';
 import '../core/category_tree.dart';
 import '../core/desktop.dart';
+import '../core/diagnostic_logger.dart';
 import '../core/format.dart';
 import '../core/item_search.dart';
 import '../core/icon_catalog.dart';
@@ -116,7 +117,15 @@ class _PosScreenState extends ConsumerState<PosScreen>
   _PosPayment get _payment => _PosPayment.fromCode(_draft.payment);
   double get _subtotal => _draft.subtotal;
   double get _discount => _draft.discountValue;
-  double get _netTotal => _draft.netTotal;
+  double get _effectiveDeliveryFee =>
+      _isRestaurantActivity ? _draft.deliveryFeeValue : 0.0;
+  double _effectiveNetTotalOf(PosDraft draft) => _isRestaurantActivity
+      ? draft.netTotal
+      : Fmt.roundMoney(
+          (draft.subtotal - draft.discountValue).clamp(0.0, double.infinity),
+          draft.currencyDecimals,
+        );
+  double get _netTotal => _effectiveNetTotalOf(_draft);
   int get _itemCount => _draft.itemCount;
   // حقول نصية تُستعاد من المسودة عند إعادة بناء الشاشة (تُهيأ في
   // initState — التهيئة الكسولة تنفجر لو أول وصول كان في dispose).
@@ -1629,7 +1638,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                             crossAxisAlignment: WrapCrossAlignment.center,
                                             children: [
                                               Text(
-                                                '${d.itemCount} أصناف • ${Fmt.money(d.netTotal)} ${cur.symbol}',
+                                                '${d.itemCount} أصناف • ${Fmt.money(_effectiveNetTotalOf(d))} ${cur.symbol}',
                                                 style: TextStyle(
                                                   fontSize: 12.5,
                                                   fontWeight: FontWeight.w700,
@@ -2039,6 +2048,30 @@ class _PosScreenState extends ConsumerState<PosScreen>
               const SizedBox(height: 6),
               _summaryRow('الإجمالي', _subtotal, cur),
               if (_discount > 0) _summaryRow('الخصم', -_discount, cur),
+              if (_effectiveDeliveryFee > 0)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 1),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'شامل رسوم توصيل:',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.text2Of(context),
+                        ),
+                      ),
+                      Text(
+                        '${Fmt.money(_effectiveDeliveryFee, cur.decimal)} ${cur.symbol}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.text2Of(context),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               const SizedBox(height: 2),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -5739,6 +5772,29 @@ class _PosScreenState extends ConsumerState<PosScreen>
                       ],
                     ),
                   ],
+                  if (_effectiveDeliveryFee > 0) ...[
+                    const SizedBox(height: 2),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'شامل رسوم توصيل:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.text2Of(context),
+                          ),
+                        ),
+                        Text(
+                          '${Fmt.money(_effectiveDeliveryFee, cur.decimal)} ${cur.symbol}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.text2Of(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   const Divider(height: 8),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -6119,15 +6175,17 @@ class _PosScreenState extends ConsumerState<PosScreen>
     if (!mounted) return;
     setState(() => _saving = true);
 
+    ({int number, String dateKey})? allocatedDailyOrder;
+    var txSaved = false;
     try {
       // رقم فاتورة تسلسلي رقمي بحت (بدون أحرف)
       final refNum = await repo.nextTxNumber();
 
       // 1. تجهيز أسطر الفاتورة (تُلحق ملاحظات المطبخ داخل اسم السطر في المطاعم فقط)
-      final int? dailyOrderNo = _isRestaurantActivity
-          ? (await repo.nextDailyRestaurantOrderNumber(now: DateTime.now()))
-              .number
+      allocatedDailyOrder = _isRestaurantActivity
+          ? await repo.nextDailyRestaurantOrderNumber(now: DateTime.now())
           : null;
+      final int? dailyOrderNo = allocatedDailyOrder?.number;
       final lines = _draft.allEntries.map((e) {
         return InvoiceLine(
           itemId: e.item.id,
@@ -6163,10 +6221,11 @@ class _PosScreenState extends ConsumerState<PosScreen>
       final orderTypeLine = _isRestaurantActivity
           ? 'نوع الطلب: ${_draft.orderTypeLabel}\n'
           : '';
-      final double? parsedDeliveryFee = _isRestaurantActivity &&
-              _draft.orderType == 'delivery'
-          ? Fmt.parseAmount(_deliveryFeeCtrl.text.trim())
-          : null;
+      final double effectiveDeliveryFee = _effectiveDeliveryFee;
+      final double? parsedDeliveryFee =
+          _isRestaurantActivity && effectiveDeliveryFee > 0
+              ? effectiveDeliveryFee
+              : null;
       final String deliveryInfoText = _isRestaurantActivity &&
               _draft.orderType == 'delivery'
           ? _deliveryInfoCtrl.text.trim()
@@ -6306,6 +6365,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
           companionTx: payTx,
         );
       }
+      txSaved = true;
 
       // تحديث البيانات
       bump(ref);
@@ -6382,6 +6442,20 @@ class _PosScreenState extends ConsumerState<PosScreen>
         }
       }
     } catch (e) {
+      if (!txSaved && _isRestaurantActivity && allocatedDailyOrder != null) {
+        try {
+          await repo.rollbackDailyRestaurantOrderNumber(
+            allocatedNumber: allocatedDailyOrder.number,
+            dateKey: allocatedDailyOrder.dateKey,
+          );
+        } catch (rbErr, rbSt) {
+          DiagnosticLogger.instance.recordError(
+            'pos.rollbackDailyOrderNumber',
+            rbErr,
+            stackTrace: rbSt,
+          );
+        }
+      }
       if (mounted) {
         Sfx.error();
         final msg = e is AccountCreditSuspendedException

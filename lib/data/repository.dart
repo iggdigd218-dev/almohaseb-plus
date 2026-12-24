@@ -18862,6 +18862,40 @@ class Repo {
     });
   }
 
+  /// التراجع الآمن عن رقم طلب يومي مُخصَّص عند فشل حفظ الفاتورة قبل إتمام المعاملة.
+  /// لا يُنقص العداد إلا إذا تطابق [dateKey] حرفياً وتطابق العداد الحالي مع [allocatedNumber].
+  Future<void> rollbackDailyRestaurantOrderNumber({
+    required int allocatedNumber,
+    required String dateKey,
+  }) async {
+    if (allocatedNumber <= 0 || dateKey.trim().isEmpty) return;
+    final db = await _db;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'settings',
+        columns: ['key', 'value'],
+        where: 'key IN (?, ?)',
+        whereArgs: [
+          kSettingRestaurantDailyOrderDate,
+          kSettingRestaurantDailyOrderSeq,
+        ],
+      );
+      final map = <String, String>{
+        for (final r in rows) '${r['key'] ?? ''}': '${r['value'] ?? ''}',
+      };
+      final currentDate = (map[kSettingRestaurantDailyOrderDate] ?? '').trim();
+      final currentCount =
+          int.tryParse((map[kSettingRestaurantDailyOrderSeq] ?? '').trim()) ?? 0;
+      if (currentDate != dateKey || currentCount != allocatedNumber) return;
+      final rolledBack = (currentCount - 1).clamp(0, currentCount);
+      await txn.insert(
+        'settings',
+        {'key': kSettingRestaurantDailyOrderSeq, 'value': '$rolledBack'},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+  }
+
   /// إحصاء فعلي سريع لعدد طلبات المطعم لليوم عبر استعلام SQLite مباشر
   /// مستفيداً من فهرس `idx_tx_date` بدون قيد `recentTxProvider` (12 صفاً).
   Future<int> countTodayRestaurantOrders(DateTime day) async {

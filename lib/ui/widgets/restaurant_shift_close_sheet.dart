@@ -382,7 +382,7 @@ class _RestaurantShiftCloseSheetState
                                 Align(
                                   alignment: AlignmentDirectional.centerEnd,
                                   child: Text(
-                                    'رسوم التوصيل المسجلة: ${money(summary.deliveryFeesTotal)}',
+                                    'منها رسوم توصيل: ${money(summary.deliveryFeesTotal)}',
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       color: text2Color,

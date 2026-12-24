@@ -18,6 +18,55 @@ import 'pdf_fonts.dart';
 import 'restaurant_ops.dart';
 import '../data/sync/subscription_guard.dart' show kWatermarkText;
 
+/// ملخص إجماليات الفاتورة الحرارية الرئيسية (قابل للاختبار دون تحليل ثنائي PDF).
+class ThermalInvoiceTotals {
+  const ThermalInvoiceTotals({
+    required this.itemsTotal,
+    required this.deliveryFee,
+    required this.discountDisplay,
+    required this.showItemsTotalRow,
+    required this.totalDue,
+  });
+
+  final double itemsTotal;
+  final double deliveryFee;
+  final String? discountDisplay;
+  final bool showItemsTotalRow;
+  final double totalDue;
+}
+
+/// حساب إجماليات الفاتورة الحرارية مع احتساب رسوم التوصيل في الخصم الاحتياطي.
+ThermalInvoiceTotals computeThermalInvoiceTotals({
+  required List<InvoiceLine> lines,
+  required double txAmount,
+  required double? rawDeliveryFee,
+  required String? rawDiscountVal,
+  required int currencyDecimals,
+  required String currencySymbol,
+}) {
+  final itemsTotal = lines.fold<double>(0, (s, it) => s + it.total);
+  final effectiveDeliveryFee =
+      (rawDeliveryFee != null && rawDeliveryFee.isFinite && rawDeliveryFee > 0)
+          ? rawDeliveryFee
+          : 0.0;
+  String? discountVal = rawDiscountVal;
+  final expectedBeforeDiscount = itemsTotal + effectiveDeliveryFee;
+  if ((discountVal == null || discountVal.isEmpty) &&
+      lines.isNotEmpty &&
+      expectedBeforeDiscount > txAmount + 0.009) {
+    discountVal =
+        '${Fmt.money(expectedBeforeDiscount - txAmount, currencyDecimals)} $currencySymbol';
+  }
+  final hasDiscount = discountVal != null && discountVal.isNotEmpty;
+  return ThermalInvoiceTotals(
+    itemsTotal: itemsTotal,
+    deliveryFee: effectiveDeliveryFee,
+    discountDisplay: discountVal,
+    showItemsTotalRow: hasDiscount || effectiveDeliveryFee > 0,
+    totalDue: txAmount,
+  );
+}
+
 /// نتيجة بناء الفاتورة: المستند (للفحص) والبايتات (للطباعة/المشاركة).
 class ThermalInvoiceDoc {
   const ThermalInvoiceDoc(this.document, this.bytes);
@@ -294,12 +343,17 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
     }
   }
 
-  final itemsTotal = lines.fold<double>(0, (s, it) => s + it.total);
-  if ((discountVal == null || discountVal.isEmpty) &&
-      lines.isNotEmpty &&
-      itemsTotal > tx.amount + 0.009) {
-    discountVal = '${Fmt.money(itemsTotal - tx.amount, currDecimals)} $currSymbol';
-  }
+  final invoiceTotals = computeThermalInvoiceTotals(
+    lines: lines,
+    txAmount: tx.amount,
+    rawDeliveryFee: deliveryFee,
+    rawDiscountVal: discountVal,
+    currencyDecimals: currDecimals,
+    currencySymbol: currSymbol,
+  );
+  final itemsTotal = invoiceTotals.itemsTotal;
+  final effectiveDeliveryFee = invoiceTotals.deliveryFee;
+  final resolvedDiscountVal = invoiceTotals.discountDisplay;
 
   final dateStr =
       '${Fmt.date(tx.date)} ${tx.date.hour.toString().padLeft(2, '0')}:${tx.date.minute.toString().padLeft(2, '0')}';
@@ -643,7 +697,7 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                   ],
                 ),
               ] else ...[
-                if (discountVal != null && discountVal.isNotEmpty) ...[
+                if (invoiceTotals.showItemsTotalRow)
                   pw.Row(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
@@ -660,6 +714,8 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                       ),
                     ],
                   ),
+                if (resolvedDiscountVal != null &&
+                    resolvedDiscountVal.isNotEmpty)
                   pw.Row(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
@@ -668,9 +724,9 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                         style: const pw.TextStyle(fontSize: 8.5),
                       ),
                       pw.Text(
-                        discountVal.contains(currSymbol)
-                            ? discountVal
-                            : '$discountVal $currSymbol',
+                        resolvedDiscountVal.contains(currSymbol)
+                            ? resolvedDiscountVal
+                            : '$resolvedDiscountVal $currSymbol',
                         style: pw.TextStyle(
                           fontSize: 8.5,
                           font: fonts.bold,
@@ -678,8 +734,7 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                       ),
                     ],
                   ),
-                ],
-                if (deliveryFee != null && deliveryFee > 0) ...[
+                if (effectiveDeliveryFee > 0) ...[
                   pw.Row(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
@@ -688,7 +743,7 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                         style: const pw.TextStyle(fontSize: 8.5),
                       ),
                       pw.Text(
-                        '${Fmt.money(deliveryFee, currDecimals)} $currSymbol',
+                        '${Fmt.money(effectiveDeliveryFee, currDecimals)} $currSymbol',
                         style: pw.TextStyle(
                           fontSize: 8.5,
                           font: fonts.bold,
