@@ -221,10 +221,10 @@ class CatalogSyncGuard {
       final token = await FirebaseAuthRest.cloudIdToken();
 
       // 1. نشر البصمة المحلية إلى السحابة (فقط عند أول تشغيل أو تغيّر البصمة فعلياً)
+      final putUri = Uri.parse(
+              '$root/catalog_digest/${Uri.encodeComponent(ourId)}.json')
+          .replace(queryParameters: token != null ? {'auth': token} : null);
       if (digestChanged) {
-        final putUri = Uri.parse(
-                '$root/catalog_digest/${Uri.encodeComponent(ourId)}.json')
-            .replace(queryParameters: token != null ? {'auth': token} : null);
         try {
           final putRes = await http
               .put(
