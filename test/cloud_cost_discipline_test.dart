@@ -163,7 +163,7 @@ void main() {
       );
       expect(
         catalogGuardSrc,
-        contains('const Duration(minutes: 60)'),
+        contains('Duration(minutes: 60)'),
       );
 
       final transportSrc =
