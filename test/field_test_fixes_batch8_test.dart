@@ -408,10 +408,15 @@ void main() {
             },
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
-          await db.insert(
-            'settings',
-            {'key': 'ledger_protocol:$wsId', 'value': kLedgerProtocolModeV2Immutable},
-            conflictAlgorithm: ConflictAlgorithm.replace,
+          await setLocalWorkspaceLedgerProtocol(
+            db,
+            workspaceId: wsId,
+            mode: kLedgerProtocolModeV2Immutable,
+          );
+          await setLocalWorkspaceLedgerProtocol(
+            db,
+            workspaceId: repo.requireWorkspaceId,
+            mode: kLedgerProtocolModeV2Immutable,
           );
         });
 
