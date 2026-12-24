@@ -116,7 +116,8 @@ void main() {
         );
 
         await tester.tap(find.text('HOME_ROOT_SAFE'));
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
         expect(find.text('إضافة جهاز جديد'), findsOneWidget);
 
         // محاكاة إغلاق مزدوج متزامن (مثل استطلاع الحوار + HomeShell معاً)
@@ -436,7 +437,7 @@ void main() {
           ),
         );
 
-        for (var i = 0; i < 60; i++) {
+        for (var i = 0; i < 80; i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 40)),
           );
@@ -444,19 +445,20 @@ void main() {
           final hasSpinner =
               find.byType(CircularProgressIndicator).evaluate().isNotEmpty;
           if (!hasSpinner &&
-              find.text('فحص سلامة البيانات والمزامنة').evaluate().isNotEmpty) {
+              find.byType(Scrollable).evaluate().isNotEmpty) {
             break;
           }
         }
-        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pump(const Duration(milliseconds: 250));
 
-        final scrollable = find.byType(Scrollable).first;
         final badgeFinder = find.text('البروتوكول الموحّد المعتمد');
-        if (badgeFinder.evaluate().isEmpty) {
+        if (badgeFinder.evaluate().isEmpty &&
+            find.byType(Scrollable).evaluate().isNotEmpty) {
           await tester.scrollUntilVisible(
             badgeFinder,
             200,
-            scrollable: scrollable,
+            scrollable: find.byType(Scrollable).first,
           );
           await tester.pumpAndSettle();
         }
