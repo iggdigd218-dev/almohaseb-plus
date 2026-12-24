@@ -14,6 +14,8 @@ import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 
+import 'diagnostic_logger.dart';
+
 /// ضغط وتصغير الصورة إلى JPEG فعلي داخل Isolate لتفادي تجميد خيط الواجهة.
 Uint8List? _encodeThumbnailJpegIsolate(Map<String, Object> args) {
   final input = args['bytes'] as Uint8List;
@@ -46,15 +48,26 @@ class MediaPaths {
   /// الحد الأقصى لطول السلسلة النصية (Base64) لشعار المنشأة المضغوط والآمن للمزامنة واللقطات (~46KB).
   static const int kMaxSyncedOrgLogoBase64Chars = 64000;
 
-  /// الحد الأقصى لطول السلسلة النصية (Base64) لصورة الصنف غير المضغوطة عند تفعيل مزامنة الصور (~3MB ثنائي).
-  static const int kMaxSyncedRawItemImageBase64Chars = 4000000;
+  /// الحد الأقصى لطول السلسلة النصية (Base64) لصورة الصنف المتزامنة سحابياً (~235KB ثنائي كحد أقصى).
+  static const int kMaxSyncedRawItemImageBase64Chars = 320000;
+
+  /// الحد الأقصى لأبعاد نسخة النقل السحابي لصورة الصنف (مع بقاء الأصل المحلي كاملاً دون لمس).
+  static const int kMaxSyncedItemImageDimension = 1280;
+
+  /// الحد الأقصى لحجم البايتات الثنائية لنسخة النقل السحابي لصورة الصنف (~220KB).
+  static const int kMaxSyncedItemImageBinaryBytes = 220000;
 
   /// يهيئ جذر documents مرة واحدة (تُستدعى مبكراً؛ آمنة التكرار).
   static Future<String?> ensureDocsDir() async {
     if (_docsDir != null) return _docsDir;
     try {
       _docsDir = (await getApplicationDocumentsDirectory()).path;
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'media.ensureDocsDir',
+        e,
+        stackTrace: st,
+      );
       _docsDir = null; // بيئة اختبار VM بلا path_provider.
     }
     return _docsDir;
@@ -98,7 +111,12 @@ class MediaPaths {
       if (!await f.exists()) return '';
       final digest = await sha256.bind(f.openRead()).first;
       return digest.toString();
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'media.fileHash',
+        e,
+        stackTrace: st,
+      );
       return '';
     }
   }
@@ -108,7 +126,12 @@ class MediaPaths {
     if (stored.isEmpty) return false;
     try {
       return File(toAbsolute(stored)).existsSync();
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'media.exists',
+        e,
+        stackTrace: st,
+      );
       return false;
     }
   }
@@ -161,7 +184,12 @@ class MediaPaths {
         }
         return (input.length < jpegBytes.length) ? input : jpegBytes;
       }
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'media.compressThumbnailJpeg',
+        e,
+        stackTrace: st,
+      );
       // تراجع آمن إلى محرك dart:ui عند الحاجة أو الاحتفاظ بالأصل في بيئة الاختبار.
     }
     try {
@@ -190,7 +218,12 @@ class MediaPaths {
         }
         return (input.length < resized.length) ? input : resized;
       }
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'media.compressThumbnailPng',
+        e,
+        stackTrace: st,
+      );
       // في بيئة الاختبار الصامتة أو عند تعذر فك الصورة عبر dart:ui
     }
     return input;
@@ -282,7 +315,13 @@ class MediaPaths {
       if (tighterB64.length <= kMaxSyncedThumbBase64Chars) {
         return tighterB64;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'media.encodeThumbBase64',
+        e,
+        stackTrace: st,
+      );
+    }
     return '';
   }
 
@@ -318,7 +357,12 @@ class MediaPaths {
         return file.path;
       }
       return toRelative(file.path);
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'media.materializeThumbBase64',
+        e,
+        stackTrace: st,
+      );
       return '';
     }
   }
@@ -347,7 +391,13 @@ class MediaPaths {
               return resized;
             }
           }
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError(
+            'media.compressOrgLogoBytes',
+            e,
+            stackTrace: st,
+          );
+        }
       }
     }
     return best;
@@ -387,7 +437,12 @@ class MediaPaths {
       return compacted.length <= kMaxSyncedOrgLogoBase64Chars
           ? compacted
           : clean;
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'media.compactOrgLogoBase64String',
+        e,
+        stackTrace: st,
+      );
       return clean;
     }
   }
@@ -431,33 +486,47 @@ class MediaPaths {
     return toRelative(dest);
   }
 
-  /// ترميز صورة الصنف **بدون ضغط** بصيغة Base64 لمزامنتها كما هي بين الأجهزة في المنشآت المفعّلة.
-  static Future<String> encodeRawItemImageBase64(String storedPath) async {
-    if (storedPath.trim().isEmpty) return '';
-    try {
-      final f = File(toAbsolute(storedPath.trim()));
-      if (!f.existsSync()) return '';
-      final raw = await f.readAsBytes();
-      if (raw.isEmpty) return '';
-      final b64 = base64Encode(raw);
+  /// ضغط نسخة النقل السحابي لبايتات صورة الصنف بدقة متدرجة (حتى [kMaxSyncedItemImageDimension])
+  /// وبسقف [kMaxSyncedItemImageBinaryBytes] / [kMaxSyncedRawItemImageBase64Chars].
+  /// يفضّل الأصل فقط إذا كان أصغر بالفعل من الناتج المضغوط وضمن الحد الآمن.
+  static Future<String> encodeOptimizedSyncedItemImageBase64(
+    Uint8List rawBytes,
+  ) async {
+    if (rawBytes.isEmpty) return '';
+    final rawCanFit = rawBytes.length <= kMaxSyncedItemImageBinaryBytes;
+    final rawB64 = rawCanFit ? base64Encode(rawBytes) : '';
+    final rawFitsB64 =
+        rawCanFit && rawB64.length <= kMaxSyncedRawItemImageBase64Chars;
+
+    for (final dim in const <int>[
+      kMaxSyncedItemImageDimension,
+      1024,
+      800,
+      640,
+      480,
+      320,
+      240,
+      160,
+    ]) {
+      final resized = await compressThumbnailBytes(
+        rawBytes,
+        targetSize: dim,
+        maxBytes: kMaxSyncedItemImageBinaryBytes,
+      );
+      final chosen =
+          (rawFitsB64 && rawBytes.length <= resized.length)
+              ? rawBytes
+              : resized;
+      if (chosen.isEmpty) continue;
+      final b64 = identical(chosen, rawBytes) ? rawB64 : base64Encode(chosen);
       if (b64.length <= kMaxSyncedRawItemImageBase64Chars) {
         return b64;
       }
-      // إن تجاوزت الصورة الخام 3MB ثنائياً، نعيد ترميزها دون تشويه بأعلى حد آمن للنقل
-      for (final dim in const <int>[1024, 720, 480, 320, 240, 160]) {
-        final resized = await compressThumbnailBytes(
-          raw,
-          targetSize: dim,
-          maxBytes: 2500000,
-        );
-        final fb64 = base64Encode(resized);
-        if (fb64.length <= kMaxSyncedRawItemImageBase64Chars) {
-          return fb64;
-        }
-      }
+    }
+    try {
       final emergency = await _resizeAndQuantizePng(
-        raw,
-        maxDimension: 180,
+        rawBytes,
+        maxDimension: 220,
         quantMask: 0xF0,
       );
       if (emergency != null && emergency.isNotEmpty) {
@@ -466,8 +535,32 @@ class MediaPaths {
           return eb64;
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'media.encodeOptimizedSyncedItemImageBase64.emergency',
+        e,
+        stackTrace: st,
+      );
+    }
     return '';
+  }
+
+  /// ترميز نسخة نقل سحابي مضغوطة لصورة الصنف بصيغة Base64 مع إبقاء الملف المحلي الأصلي كاملاً دون لمس.
+  static Future<String> encodeRawItemImageBase64(String storedPath) async {
+    if (storedPath.trim().isEmpty) return '';
+    try {
+      final f = File(toAbsolute(storedPath.trim()));
+      if (!f.existsSync()) return '';
+      final raw = await f.readAsBytes();
+      return await encodeOptimizedSyncedItemImageBase64(raw);
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'media.encodeRawItemImageBase64',
+        e,
+        stackTrace: st,
+      );
+      return '';
+    }
   }
 }
 
