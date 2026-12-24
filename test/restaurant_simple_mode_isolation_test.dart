@@ -293,15 +293,15 @@ void main() {
           expect(find.text('لك'), findsNothing);
           expect(find.text('عليك'), findsNothing);
 
-          // حجب البلاطات المحاسبية بما فيها التذكيرات
-          expect(find.text('المشتريات'), findsNothing);
-          expect(find.text('الموردون'), findsNothing);
-          expect(find.text('السندات والديون'), findsNothing);
-          expect(find.text('التنبيهات والتذكيرات'), findsNothing);
-          expect(find.text('العملات'), findsNothing);
-          expect(find.text('الصناديق والمصروفات'), findsNothing);
-          expect(find.text('المخازن والتحويلات'), findsNothing);
-          expect(find.text('الموظفون والرواتب'), findsNothing);
+          // حجب البلاطات المحاسبية بما فيها التذكيرات (بما في ذلك العناصر خارج الشاشة)
+          expect(find.text('المشتريات', skipOffstage: false), findsNothing);
+          expect(find.text('الموردون', skipOffstage: false), findsNothing);
+          expect(find.text('السندات والديون', skipOffstage: false), findsNothing);
+          expect(find.text('التنبيهات والتذكيرات', skipOffstage: false), findsNothing);
+          expect(find.text('العملات', skipOffstage: false), findsNothing);
+          expect(find.text('الصناديق والمصروفات', skipOffstage: false), findsNothing);
+          expect(find.text('المخازن والتحويلات', skipOffstage: false), findsNothing);
+          expect(find.text('الموظفون والرواتب', skipOffstage: false), findsNothing);
         } finally {
           await _cleanupTest(
             tester,
@@ -389,6 +389,15 @@ void main() {
           expect(find.text('عدد الطلبات اليوم'), findsNothing);
           expect(find.text('المشتريات'), findsOneWidget);
           expect(find.text('الموردون'), findsWidgets);
+          final tilesScrollable = find.ancestor(
+            of: find.text('المشتريات'),
+            matching: find.byType(Scrollable),
+          ).first;
+          await tester.scrollUntilVisible(
+            find.text('التنبيهات والتذكيرات'),
+            120,
+            scrollable: tilesScrollable,
+          );
           expect(find.text('التنبيهات والتذكيرات'), findsOneWidget);
         } finally {
           await _cleanupTest(
