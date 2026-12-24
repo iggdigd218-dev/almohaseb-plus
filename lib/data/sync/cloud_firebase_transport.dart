@@ -20,6 +20,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../core/database.dart';
 import '../../core/desktop_net.dart';
+import '../../core/diagnostic_logger.dart';
 import '../../core/item_conflict.dart';
 import '../../core/media_paths.dart';
 import '../../core/models.dart';
@@ -179,7 +180,9 @@ class CloudFirebaseTransport implements SyncTransport {
             (DateTime.tryParse(raw)?.millisecondsSinceEpoch ?? 0);
         if (parsed > best) best = parsed;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_firebase_transport.L183', e, stackTrace: st);
+    }
     return best;
   }
 
@@ -197,7 +200,9 @@ class CloudFirebaseTransport implements SyncTransport {
       if (rows.isNotEmpty) {
         return '${rows.first['value'] ?? ''}'.trim();
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_firebase_transport.L201', e, stackTrace: st);
+    }
     return '';
   }
 
@@ -223,7 +228,9 @@ class CloudFirebaseTransport implements SyncTransport {
             (DateTime.tryParse(raw)?.millisecondsSinceEpoch ?? 0);
         if (parsed > best) best = parsed;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_firebase_transport.L227', e, stackTrace: st);
+    }
     return best;
   }
 
@@ -272,7 +279,9 @@ class CloudFirebaseTransport implements SyncTransport {
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_firebase_transport.L276', e, stackTrace: st);
+    }
   }
 
   /// يبني معاملات استعلام الاستئناف بالمؤشر المركب `(server_time, operation_key)`:
@@ -324,10 +333,14 @@ class CloudFirebaseTransport implements SyncTransport {
             where: 'id = ?',
             whereArgs: [op.id],
           );
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('cloud_firebase_transport.L328', e, stackTrace: st);
+        }
         return; // عملية تاريخية سابقة لحاجز اللقطة الذرية — يُحظر إعادة دفعها للسحابة.
       }
-    } on DatabaseException catch (_) {}
+    } on DatabaseException catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_firebase_transport.L331', e, stackTrace: st);
+    }
 
     final uri = Uri.parse(_opPath(op.id));
     // 2. التحقق من صلاحية مزامنة صور الأصناف والوسائط على السحابة (مغلقة افتراضياً false إلا بتفعيل الأدمن).
@@ -369,7 +382,9 @@ class CloudFirebaseTransport implements SyncTransport {
           if (b64.isNotEmpty) {
             cloudPayload['thumb_b64'] = b64;
           }
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('cloud_firebase_transport.L373', e, stackTrace: st);
+        }
       }
     }
     final localSanitizedPayload = Map<String, Object?>.from(
@@ -433,7 +448,9 @@ class CloudFirebaseTransport implements SyncTransport {
           resolvedServerTime = '${st.toInt()}';
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_firebase_transport.L437', e, stackTrace: st);
+    }
 
     // 3. بمجرد استلام رد التأكيد بالنجاح، يتم تحديث السجل محلياً إلى `is_synced = 1`
     // ومنع إعادة إرساله في أي دورة مزامنة لاحقة.
@@ -494,7 +511,9 @@ class CloudFirebaseTransport implements SyncTransport {
         await http
             .put(targetTombUri, body: tombBody, headers: _authHeaders)
             .timeout(const Duration(seconds: 5));
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('cloud_firebase_transport.L498', e, stackTrace: st);
+      }
     }
   }
 
@@ -564,11 +583,15 @@ class CloudFirebaseTransport implements SyncTransport {
                 where: 'id = ?',
                 whereArgs: [op.id],
               );
-            } catch (_) {}
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('cloud_firebase_transport.L568', e, stackTrace: st);
+            }
             results.add((op: op, error: null));
             continue;
           }
-        } on DatabaseException catch (_) {}
+        } on DatabaseException catch (e, st) {
+          DiagnosticLogger.instance.recordError('cloud_firebase_transport.L572', e, stackTrace: st);
+        }
 
         final cloudPayload = Map<String, Object?>.from(
           sanitizeOperationPayload(
@@ -605,7 +628,9 @@ class CloudFirebaseTransport implements SyncTransport {
               if (b64.isNotEmpty) {
                 cloudPayload['thumb_b64'] = b64;
               }
-            } catch (_) {}
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('cloud_firebase_transport.L609', e, stackTrace: st);
+            }
           }
         }
         final localSanitizedPayload = Map<String, Object?>.from(
@@ -684,7 +709,9 @@ class CloudFirebaseTransport implements SyncTransport {
       try {
         final d = jsonDecode(respBody ?? '{}');
         if (d is Map) decodedResp = Map<String, dynamic>.from(d);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('cloud_firebase_transport.L688', e, stackTrace: st);
+      }
 
       final nowMsFallback = DateTime.now().millisecondsSinceEpoch;
       final tombPatch = <String, Object?>{};
@@ -764,7 +791,9 @@ class CloudFirebaseTransport implements SyncTransport {
                 headers: _authHeaders,
               )
               .timeout(const Duration(seconds: 6));
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('cloud_firebase_transport.L768', e, stackTrace: st);
+        }
       }
     }
     return results;
@@ -792,10 +821,14 @@ class CloudFirebaseTransport implements SyncTransport {
         workspaceId: workspaceId,
         idTokenProvider: _idTokenProvider,
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_firebase_transport.L796', e, stackTrace: st);
+    }
     try {
       await ApplyRemoteOp.healCorruptedItemCatalog(db);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_firebase_transport.L799', e, stackTrace: st);
+    }
     // استهلاك السحب بالمؤشر الزمني مع احترام حاجز المزامنة الذري الصارم:
     // إذا وُجد `atomic_sync_barrier:$workspaceId` فلا يُسمح لأي استدعاء
     // (حتى مع resetCursor: true أو forceFullSync: true) بالعودة لما قبل اللقطة.
@@ -978,7 +1011,9 @@ class CloudFirebaseTransport implements SyncTransport {
             final cIso = '${devRow.first['created_at'] ?? ''}'.trim();
             deviceCreatedAtMs = DateTime.tryParse(cIso)?.millisecondsSinceEpoch ?? 0;
           }
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('cloud_firebase_transport.L982', e, stackTrace: st);
+        }
       }
 
       int opTimeMs(SyncOperation op, [Map<dynamic, dynamic>? rawMap]) {
@@ -1212,7 +1247,9 @@ class CloudFirebaseTransport implements SyncTransport {
           if (body.isNotEmpty) {
             ChatHooks.onChatMessage?.call(senderName, body);
           }
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1216', e, stackTrace: st);
+        }
       }
       chatOps.clear();
 
@@ -1392,7 +1429,9 @@ class CloudFirebaseTransport implements SyncTransport {
             }
           }
           // الإخطار يتم حصراً عبر SyncEngine._checkMemberPermissions لتوحيد الإشعار ومنع التكرار.
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1396', e, stackTrace: st);
+        }
       }
       roleOps.clear();
 
@@ -1429,7 +1468,9 @@ class CloudFirebaseTransport implements SyncTransport {
               'انتقلت إدارة الأجهزة إلى «$name».',
             );
           }
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1433', e, stackTrace: st);
+        }
       }
       ownershipOps.clear();
 
@@ -1478,7 +1519,9 @@ class CloudFirebaseTransport implements SyncTransport {
         try {
           await repo.setSetting('sync.droppedOtherWs', '$droppedOtherWs');
           await repo.setSetting('sync.droppedOtherWsSample', droppedSample);
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1482', e, stackTrace: st);
+        }
       }
       }
     } finally {
@@ -1506,7 +1549,9 @@ class CloudFirebaseTransport implements SyncTransport {
           where: 'id = ?',
           whereArgs: [ourId],
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1510', e, stackTrace: st);
+      }
       // تحديث خفيف (PATCH) لعقدة الجهاز في الروستر السحابي لتسجيل آخر مؤشر مزامنة
       // دون استهلاك باندويث أو طلبات قراءة إضافية.
       try {
@@ -1546,7 +1591,9 @@ class CloudFirebaseTransport implements SyncTransport {
               )
               .timeout(const Duration(seconds: 5));
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1550', e, stackTrace: st);
+      }
     }
 
     var replayedFromQuarantine = 0;
@@ -1556,7 +1603,9 @@ class CloudFirebaseTransport implements SyncTransport {
         workspaceId: workspaceId,
       );
       applied += replayedFromQuarantine;
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1560', e, stackTrace: st);
+    }
 
     if (applied > 0 ||
         replayedFromQuarantine > 0 ||
@@ -1565,7 +1614,9 @@ class CloudFirebaseTransport implements SyncTransport {
         lastCursorMs == 0) {
       try {
         await ApplyRemoteOp.healCorruptedItemCatalog(db);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1569', e, stackTrace: st);
+      }
     }
 
     await repo.setSetting('lastCloudSync', DateTime.now().toLocal().toString());
@@ -1598,7 +1649,9 @@ class CloudFirebaseTransport implements SyncTransport {
     _sseRetrySeconds = 2;
     try {
       DesktopNet.trustedHost = Uri.parse(backendUrl).host;
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1602', e, stackTrace: st);
+    }
     unawaited(_sseLoop());
   }
 
@@ -1606,7 +1659,9 @@ class CloudFirebaseTransport implements SyncTransport {
     _listening = false;
     try {
       _sseClient?.close(force: true);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1610', e, stackTrace: st);
+    }
     _sseClient = null;
   }
 
@@ -1642,7 +1697,9 @@ class CloudFirebaseTransport implements SyncTransport {
           result[op.id] = null;
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1646', e, stackTrace: st);
+    }
     return result;
   }
 
@@ -1701,7 +1758,9 @@ class CloudFirebaseTransport implements SyncTransport {
           needsReconnectPull = false;
           try {
             onCloudChanged?.call();
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1705', e, stackTrace: st);
+          }
         }
         String? eventName;
         var skippedInitial = false;
@@ -1723,12 +1782,16 @@ class CloudFirebaseTransport implements SyncTransport {
                 if (_ssePutHasPayload(line.substring(5).trim())) {
                   try {
                     onCloudChanged?.call();
-                  } catch (_) {}
+                  } catch (e, st) {
+                    DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1727', e, stackTrace: st);
+                  }
                 }
               } else {
                 try {
                   onCloudChanged?.call();
-                } catch (_) {}
+                } catch (e, st) {
+                  DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1732', e, stackTrace: st);
+                }
               }
             } else if (eventName == 'auth_revoked') {
               needsReconnectPull = true;
@@ -1747,7 +1810,9 @@ class CloudFirebaseTransport implements SyncTransport {
         _sseConnected = false;
         try {
           _sseClient?.close(force: true);
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1751', e, stackTrace: st);
+        }
         _sseClient = null;
       }
       if (!_listening) break;

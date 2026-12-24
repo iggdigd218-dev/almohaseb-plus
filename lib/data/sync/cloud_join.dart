@@ -7242,12 +7242,12 @@ class CloudJoin {
     );
   }
 
-  /// تقليم شواهد حذف الأصناف `/deleted_items` المنتهية (TTL الافتراضي 90 يوماً)
+  /// تقليم شواهد حذف الأصناف `/deleted_items` المنتهية (TTL الافتراضي 45 يوماً)
   /// عبر استعلام مفهرس بـ `limitToFirst=500` وحذف دفعي بـ PATCH.
   static Future<int> pruneExpiredDeletedItems({
     required String backendUrl,
     String workspaceId = 'default',
-    Duration ttl = const Duration(days: 90),
+    Duration ttl = const Duration(days: 45),
     int pageSize = 500,
   }) async {
     final root = _root(backendUrl, workspaceId);
