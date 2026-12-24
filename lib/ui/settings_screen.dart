@@ -2179,7 +2179,13 @@ class _SettingsHome extends ConsumerWidget {
     final isAccountant = curUser?.role == UserRole.accountant;
     final canInvoices = isAdmin || isAccountant || (curUser?.can('edit_tx') ?? false);
 
-    final canAccounting = isAdmin || isAccountant;
+    final settingsMap =
+        ref.watch(settingsProvider).valueOrNull ?? const <String, String>{};
+    final isRestaurant =
+        isRestaurantBusinessActivity(settingsMap['businessActivity']);
+    final accountingMode = ref.watch(restaurantAccountingModeProvider);
+    final canAccounting =
+        (isAdmin || isAccountant) && !(isRestaurant && !accountingMode);
     final visibleItems = _items.where((it) {
       if (it.$5 == 0 || it.$5 == 2 || it.$5 == 3) return isAdmin;
       if (it.$5 == 1) return canInvoices;

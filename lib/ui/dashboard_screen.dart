@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/accounting.dart';
+import '../core/business_activity.dart';
 import '../core/desktop.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
@@ -12,7 +13,7 @@ import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
 import 'desktop_widgets.dart';
-import 'home_shell.dart' show AppScreen;
+import 'home_shell.dart' show AppScreen, DrawerItems;
 import 'reports_screen.dart' show ReportTab, reportTabProvider;
 import 'widgets.dart';
 import 'widgets/quick_start_card.dart';
@@ -215,6 +216,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final isOwner = (wsMode == 'member') ? false : (isOwnerAsync ?? true);
     final googleLinked = ref.read(googleLinkedProvider).valueOrNull ?? false;
     final st = ref.read(settingsProvider).valueOrNull ?? const <String, String>{};
+    final isRestaurant = isRestaurantBusinessActivity(st['businessActivity']);
+    final accountingMode = ref.read(restaurantAccountingModeProvider);
+    if (isRestaurant &&
+        !accountingMode &&
+        DrawerItems.isHiddenInSimpleRestaurant(s)) {
+      return false;
+    }
     final isLocalStandalone =
         (wsMode == 'standalone' && !googleLinked) ||
             (st['account.type'] ?? '') == 'individual';
@@ -721,10 +729,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ref.watch(pendingRemindersCountProvider).valueOrNull ?? 0;
     final alerts = ref.watch(alertsProvider).valueOrNull ?? const [];
 
-    // إعادة مزامنة الصلاحيات عند التغيير
+    // إعادة مزامنة الصلاحيات ووضع المطاعم البسيط عند التغيير
     ref.watch(currentUserProvider);
     ref.watch(isOwnerProvider);
     ref.watch(workspaceModeProvider);
+    final isRestaurant = ref.watch(isRestaurantActivityProvider);
+    final accountingMode = ref.watch(restaurantAccountingModeProvider);
+    final simpleRestaurant = isRestaurant && !accountingMode;
 
     final activeTiles = _resolveActiveTiles(settings);
     final isDesktop = isDesktopLayout(context);
@@ -784,6 +795,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 accounts: accounts,
                 cashboxes: cashboxes,
                 invSummary: invSummary,
+                simpleRestaurant: simpleRestaurant,
               ),
             );
           },
@@ -894,6 +906,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     required List<Account> accounts,
     required List<Cashbox> cashboxes,
     required Map<String, double>? invSummary,
+    bool simpleRestaurant = false,
   }) {
     final primary = AppColors.primaryOf(context);
     final danger = AppColors.dangerOf(context);
@@ -916,65 +929,153 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       return Fmt.money(v, c.decimal);
     }
 
-    final heroRow = maxWidth >= 600
-        ? Row(
-            children: [
-              Expanded(
-                child: DesktopHeroStatCard(
-                  title: context.tr('لك'),
-                  value: moneyStr(owedToUs),
-                  currencyLabel: '${activeCur.name} (${activeCur.symbol})',
-                  icon: Icons.account_balance_wallet_rounded,
-                  color: primary,
-                  tintBackground: isDark
-                      ? Color.alphaBlend(
-                          primary.withValues(alpha: 0.14),
-                          AppColors.dSurface,
-                        )
-                      : const Color(0xFFEFF6FF),
-                  onTap: () => widget.onOpen?.call(AppScreen.accounts),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: DesktopHeroStatCard(
-                  title: context.tr('عليك'),
-                  value: moneyStr(owedByUs),
-                  currencyLabel: '${activeCur.name} (${activeCur.symbol})',
-                  icon: Icons.account_balance_wallet_rounded,
-                  color: danger,
-                  tintBackground: isDark
-                      ? Color.alphaBlend(
-                          danger.withValues(alpha: 0.14),
-                          AppColors.dSurface,
-                        )
-                      : const Color(0xFFFEF2F2),
-                  onTap: () => widget.onOpen?.call(AppScreen.suppliers),
-                ),
-              ),
-            ],
-          )
-        : Column(
-            children: [
-              DesktopHeroStatCard(
-                title: context.tr('لك'),
-                value: moneyStr(owedToUs),
-                currencyLabel: '${activeCur.name} (${activeCur.symbol})',
-                icon: Icons.account_balance_wallet_rounded,
-                color: primary,
-                onTap: () => widget.onOpen?.call(AppScreen.accounts),
-              ),
-              const SizedBox(height: 10),
-              DesktopHeroStatCard(
-                title: context.tr('عليك'),
-                value: moneyStr(owedByUs),
-                currencyLabel: '${activeCur.name} (${activeCur.symbol})',
-                icon: Icons.account_balance_wallet_rounded,
-                color: danger,
-                onTap: () => widget.onOpen?.call(AppScreen.suppliers),
-              ),
-            ],
-          );
+    final now = DateTime.now();
+    final todayOrdersCount = simpleRestaurant
+        ? recentTxs.where((t) {
+            if (t.date.year != now.year ||
+                t.date.month != now.month ||
+                t.date.day != now.day) {
+              return false;
+            }
+            if (t.docKind == 'purchase' ||
+                t.docKind == 'purchase_payment' ||
+                t.docKind == 'purchase_return' ||
+                t.docKind == 'sale_payment') {
+              return false;
+            }
+            final desc = t.description.trim();
+            if (desc.startsWith('دفعة مقدمة من فاتورة') ||
+                desc.startsWith('مرتجع ') ||
+                t.category == 'مرتجع مبيعات' ||
+                (t.originalTxId ?? '').trim().isNotEmpty ||
+                t.notes.contains('[ORIG_TX:')) {
+              return false;
+            }
+            return t.type == OpType.revenue ||
+                (t.type == OpType.debit &&
+                    t.accountKind != AccountKind.supplier);
+          }).length
+        : 0;
+
+    final heroRow = simpleRestaurant
+        ? (maxWidth >= 600
+            ? Row(
+                children: [
+                  Expanded(
+                    child: DesktopHeroStatCard(
+                      title: context.tr('مبيعات اليوم'),
+                      value: moneyStr(salesVal),
+                      currencyLabel: '${activeCur.name} (${activeCur.symbol})',
+                      icon: Icons.point_of_sale_rounded,
+                      color: green,
+                      tintBackground: isDark
+                          ? Color.alphaBlend(
+                              green.withValues(alpha: 0.14),
+                              AppColors.dSurface,
+                            )
+                          : const Color(0xFFECFDF5),
+                      onTap: () => widget.onOpen?.call(AppScreen.transactions),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: DesktopHeroStatCard(
+                      title: context.tr('عدد الطلبات اليوم'),
+                      value: hidden ? '•••' : '$todayOrdersCount',
+                      currencyLabel: context.tr('طلب'),
+                      icon: Icons.receipt_long_rounded,
+                      color: primary,
+                      tintBackground: isDark
+                          ? Color.alphaBlend(
+                              primary.withValues(alpha: 0.14),
+                              AppColors.dSurface,
+                            )
+                          : const Color(0xFFEFF6FF),
+                      onTap: () => widget.onOpen?.call(AppScreen.transactions),
+                    ),
+                  ),
+                ],
+              )
+            : Column(
+                children: [
+                  DesktopHeroStatCard(
+                    title: context.tr('مبيعات اليوم'),
+                    value: moneyStr(salesVal),
+                    currencyLabel: '${activeCur.name} (${activeCur.symbol})',
+                    icon: Icons.point_of_sale_rounded,
+                    color: green,
+                    onTap: () => widget.onOpen?.call(AppScreen.transactions),
+                  ),
+                  const SizedBox(height: 10),
+                  DesktopHeroStatCard(
+                    title: context.tr('عدد الطلبات اليوم'),
+                    value: hidden ? '•••' : '$todayOrdersCount',
+                    currencyLabel: context.tr('طلب'),
+                    icon: Icons.receipt_long_rounded,
+                    color: primary,
+                    onTap: () => widget.onOpen?.call(AppScreen.transactions),
+                  ),
+                ],
+              ))
+        : (maxWidth >= 600
+            ? Row(
+                children: [
+                  Expanded(
+                    child: DesktopHeroStatCard(
+                      title: context.tr('لك'),
+                      value: moneyStr(owedToUs),
+                      currencyLabel: '${activeCur.name} (${activeCur.symbol})',
+                      icon: Icons.account_balance_wallet_rounded,
+                      color: primary,
+                      tintBackground: isDark
+                          ? Color.alphaBlend(
+                              primary.withValues(alpha: 0.14),
+                              AppColors.dSurface,
+                            )
+                          : const Color(0xFFEFF6FF),
+                      onTap: () => widget.onOpen?.call(AppScreen.accounts),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: DesktopHeroStatCard(
+                      title: context.tr('عليك'),
+                      value: moneyStr(owedByUs),
+                      currencyLabel: '${activeCur.name} (${activeCur.symbol})',
+                      icon: Icons.account_balance_wallet_rounded,
+                      color: danger,
+                      tintBackground: isDark
+                          ? Color.alphaBlend(
+                              danger.withValues(alpha: 0.14),
+                              AppColors.dSurface,
+                            )
+                          : const Color(0xFFFEF2F2),
+                      onTap: () => widget.onOpen?.call(AppScreen.suppliers),
+                    ),
+                  ),
+                ],
+              )
+            : Column(
+                children: [
+                  DesktopHeroStatCard(
+                    title: context.tr('لك'),
+                    value: moneyStr(owedToUs),
+                    currencyLabel: '${activeCur.name} (${activeCur.symbol})',
+                    icon: Icons.account_balance_wallet_rounded,
+                    color: primary,
+                    onTap: () => widget.onOpen?.call(AppScreen.accounts),
+                  ),
+                  const SizedBox(height: 10),
+                  DesktopHeroStatCard(
+                    title: context.tr('عليك'),
+                    value: moneyStr(owedByUs),
+                    currencyLabel: '${activeCur.name} (${activeCur.symbol})',
+                    icon: Icons.account_balance_wallet_rounded,
+                    color: danger,
+                    onTap: () => widget.onOpen?.call(AppScreen.suppliers),
+                  ),
+                ],
+              ));
 
     // جدول آخر العمليات على طراز الصورة المرجعية
     final shownTxs = recentTxs.take(6).toList();
@@ -1440,11 +1541,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       bentoBottom = Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(flex: 42, child: quickActionsPanel),
+          Expanded(flex: simpleRestaurant ? 58 : 42, child: quickActionsPanel),
           const SizedBox(width: 12),
-          Expanded(flex: 28, child: latestReportsPanel),
-          const SizedBox(width: 12),
-          Expanded(flex: 30, child: balancesPanel),
+          Expanded(flex: simpleRestaurant ? 42 : 28, child: latestReportsPanel),
+          if (!simpleRestaurant) ...[
+            const SizedBox(width: 12),
+            Expanded(flex: 30, child: balancesPanel),
+          ],
         ],
       );
     } else if (maxWidth >= 640) {
@@ -1457,8 +1560,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(child: latestReportsPanel),
-              const SizedBox(width: 12),
-              Expanded(child: balancesPanel),
+              if (!simpleRestaurant) ...[
+                const SizedBox(width: 12),
+                Expanded(child: balancesPanel),
+              ],
             ],
           ),
         ],
@@ -1470,8 +1575,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           quickActionsPanel,
           const SizedBox(height: 12),
           latestReportsPanel,
-          const SizedBox(height: 12),
-          balancesPanel,
+          if (!simpleRestaurant) ...[
+            const SizedBox(height: 12),
+            balancesPanel,
+          ],
         ],
       );
     }
