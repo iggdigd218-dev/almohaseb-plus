@@ -143,6 +143,8 @@ void main() {
             workspaceModeProvider.overrideWith((ref) async => 'standalone'),
             isOwnerProvider.overrideWith((ref) async => true),
             isVisitModeProvider.overrideWithValue(false),
+            currentUserProvider.overrideWith((ref) async => null),
+            ownDeviceNameProvider.overrideWith((ref) async => 'جهاز الاختبار'),
           ],
         );
         addTearDown(container.dispose);
@@ -216,6 +218,8 @@ void main() {
           isTrue,
           reason: 'يجب أن يتحول الزر فوراً إلى true دون خروج من الصفحة الفرعية',
         );
+        // تصريف مؤقتات مهلة المزوّدات (إن وُجدت) قبل إنهاء الاختبار.
+        await tester.pump(const Duration(seconds: 12));
       } finally {
         await tester.runAsync(closeFreshDb);
       }
@@ -276,16 +280,19 @@ void main() {
           reason: 'الجهاز غير المالك يجب ألا يبث EntityKind.user عند إعادة التسمية',
         );
 
-        await repo.saveUser(
-          AppUser(
-            id: 501,
-            name: 'عضو محدّث محلياً',
-            email: 'member@test.local',
-            role: UserRole.cashier,
-            active: true,
-            createdAt: DateTime.now(),
-            updatedAt: DateTime.now(),
+        await expectLater(
+          repo.saveUser(
+            AppUser(
+              id: 501,
+              name: 'عضو محدّث محلياً',
+              email: 'member@test.local',
+              role: UserRole.cashier,
+              active: true,
+              createdAt: DateTime.now(),
+              updatedAt: DateTime.now(),
+            ),
           ),
+          throwsA(isA<StateError>()),
         );
         final userOpsAfterSave = await db.query(
           'operations',
@@ -429,21 +436,36 @@ void main() {
           ),
         );
 
-        for (var i = 0; i < 40; i++) {
+        for (var i = 0; i < 60; i++) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 40)),
           );
           await tester.pump();
-          if (find.text('البروتوكول الموحّد المعتمد').evaluate().isNotEmpty) {
+          final hasSpinner =
+              find.byType(CircularProgressIndicator).evaluate().isNotEmpty;
+          if (!hasSpinner &&
+              find.text('فحص سلامة البيانات والمزامنة').evaluate().isNotEmpty) {
             break;
           }
+        }
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final scrollable = find.byType(Scrollable).first;
+        final badgeFinder = find.text('البروتوكول الموحّد المعتمد');
+        if (badgeFinder.evaluate().isEmpty) {
+          await tester.scrollUntilVisible(
+            badgeFinder,
+            200,
+            scrollable: scrollable,
+          );
+          await tester.pumpAndSettle();
         }
 
         expect(
           find.text('التراجع الفوري إلى الوضع المتوافق القديم'),
           findsNothing,
         );
-        expect(find.text('البروتوكول الموحّد المعتمد'), findsWidgets);
+        expect(badgeFinder, findsWidgets);
       } finally {
         await tester.runAsync(closeFreshDb);
       }

@@ -364,13 +364,25 @@ class _CloudInviteDialogState extends ConsumerState<_CloudInviteDialog> {
     final expired = left.isNegative;
     final mm = left.inMinutes.clamp(0, 99).toString().padLeft(2, '0');
     final ss = (left.inSeconds % 60).clamp(0, 59).toString().padLeft(2, '0');
-    return AlertDialog(
-      title: const Text('إضافة جهاز جديد'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'إضافة جهاز جديد',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                ),
+                const SizedBox(height: 16),
             Center(
               child: Container(
                 padding: const EdgeInsets.all(10),
@@ -442,13 +454,15 @@ class _CloudInviteDialogState extends ConsumerState<_CloudInviteDialog> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                   const SizedBox(width: 8),
-                  Text(
-                    'بانتظار مسح الرمز أو إدخال الأرقام على الجهاز الآخر...',
+                  Flexible(
+                    child: Text(
+                      'بانتظار مسح الرمز أو إدخال الأرقام على الجهاز الآخر...',
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
                       color: Colors.blue.shade700,
                     ),
+                  ),
                   ),
                 ],
               ),
@@ -462,15 +476,19 @@ class _CloudInviteDialogState extends ConsumerState<_CloudInviteDialog> {
             const SizedBox(height: 8),
             _copyRow(context, 'الرابط', inv.backendUrl),
             _copyRow(context, 'رمز الدعوة', inv.token),
-          ],
+                const SizedBox(height: 12),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('إغلاق'),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('إغلاق'),
-        ),
-      ],
     );
   }
 }
