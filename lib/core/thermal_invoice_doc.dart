@@ -15,7 +15,57 @@ import 'accounting.dart';
 import 'format.dart';
 import 'models.dart';
 import 'pdf_fonts.dart';
+import 'restaurant_ops.dart';
 import '../data/sync/subscription_guard.dart' show kWatermarkText;
+
+/// ملخص إجماليات الفاتورة الحرارية الرئيسية (قابل للاختبار دون تحليل ثنائي PDF).
+class ThermalInvoiceTotals {
+  const ThermalInvoiceTotals({
+    required this.itemsTotal,
+    required this.deliveryFee,
+    required this.discountDisplay,
+    required this.showItemsTotalRow,
+    required this.totalDue,
+  });
+
+  final double itemsTotal;
+  final double deliveryFee;
+  final String? discountDisplay;
+  final bool showItemsTotalRow;
+  final double totalDue;
+}
+
+/// حساب إجماليات الفاتورة الحرارية مع احتساب رسوم التوصيل في الخصم الاحتياطي.
+ThermalInvoiceTotals computeThermalInvoiceTotals({
+  required List<InvoiceLine> lines,
+  required double txAmount,
+  required double? rawDeliveryFee,
+  required String? rawDiscountVal,
+  required int currencyDecimals,
+  required String currencySymbol,
+}) {
+  final itemsTotal = lines.fold<double>(0, (s, it) => s + it.total);
+  final effectiveDeliveryFee =
+      (rawDeliveryFee != null && rawDeliveryFee.isFinite && rawDeliveryFee > 0)
+          ? rawDeliveryFee
+          : 0.0;
+  String? discountVal = rawDiscountVal;
+  final expectedBeforeDiscount = itemsTotal + effectiveDeliveryFee;
+  if ((discountVal == null || discountVal.isEmpty) &&
+      lines.isNotEmpty &&
+      expectedBeforeDiscount > txAmount + 0.009) {
+    discountVal =
+        '${Fmt.money(expectedBeforeDiscount - txAmount, currencyDecimals)} $currencySymbol';
+  }
+  final hasDiscount = discountVal != null && discountVal.isNotEmpty;
+  return ThermalInvoiceTotals(
+    itemsTotal: itemsTotal,
+    deliveryFee: effectiveDeliveryFee,
+    discountDisplay: discountVal,
+    showItemsTotalRow: hasDiscount || effectiveDeliveryFee > 0,
+    totalDue: txAmount,
+  );
+}
 
 /// نتيجة بناء الفاتورة: المستند (للفحص) والبايتات (للطباعة/المشاركة).
 class ThermalInvoiceDoc {
@@ -144,6 +194,46 @@ String _replaceThermalCurrencyCode(
   return out;
 }
 
+pw.Widget _thermalItemNameCell(
+  String rawName, {
+  required pw.Font boldFont,
+}) {
+  final parts = splitItemKitchenNote(rawName);
+  if (parts.note.isEmpty) {
+    return _thermalTableCell(
+      parts.name,
+      fontSize: 8,
+      align: pw.TextAlign.right,
+    );
+  }
+  return pw.Padding(
+    padding: const pw.EdgeInsets.symmetric(horizontal: 2.5, vertical: 3),
+    child: pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        pw.Text(
+          PdfFonts.sanitize(parts.name),
+          textAlign: pw.TextAlign.right,
+          style: pw.TextStyle(
+            fontSize: 8,
+            font: boldFont,
+            fontWeight: pw.FontWeight.bold,
+          ),
+        ),
+        pw.SizedBox(height: 1.5),
+        pw.Text(
+          PdfFonts.sanitize('ملاحظة: ${parts.note}'),
+          textAlign: pw.TextAlign.right,
+          style: const pw.TextStyle(
+            fontSize: 7,
+            color: PdfColors.grey800,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 pw.Widget _thermalTableCell(
   String text, {
   pw.Font? font,
@@ -216,11 +306,21 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
       ? 'سند آلي لا يحتاج إلى ختم أو توقيع'
       : rawFooter;
 
-  // استخراج تفاصيل البيع الجزئي والخصم إن وُجدت في ملاحظات الفاتورة
+  // استخراج تفاصيل البيع الجزئي والخصم وبيانات طلب المطعم إن وُجدت في ملاحظات الفاتورة
+  final restaurantMeta = parseRestaurantOrderMeta(tx.notes);
+  final int? dailyOrderNo = restaurantMeta.dailyOrderNo;
+  final double? deliveryFee = restaurantMeta.deliveryFee;
+  final String? deliveryInfo = restaurantMeta.deliveryInfo != null &&
+          restaurantMeta.deliveryInfo!.trim().isNotEmpty
+      ? PdfFonts.sanitize(restaurantMeta.deliveryInfo!.trim())
+      : null;
   String? paidVal;
   String? remainVal;
   String? discountVal;
-  String? orderTypeVal;
+  String? orderTypeVal = restaurantMeta.orderTypeLabel != null &&
+          restaurantMeta.orderTypeLabel!.trim().isNotEmpty
+      ? PdfFonts.sanitize(restaurantMeta.orderTypeLabel!.trim())
+      : null;
   String? paymentMethodVal;
   for (final l in tx.notes.split('\n')) {
     final t = Fmt.stripInternalTags(l);
@@ -243,12 +343,17 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
     }
   }
 
-  final itemsTotal = lines.fold<double>(0, (s, it) => s + it.total);
-  if ((discountVal == null || discountVal.isEmpty) &&
-      lines.isNotEmpty &&
-      itemsTotal > tx.amount + 0.009) {
-    discountVal = '${Fmt.money(itemsTotal - tx.amount, currDecimals)} $currSymbol';
-  }
+  final invoiceTotals = computeThermalInvoiceTotals(
+    lines: lines,
+    txAmount: tx.amount,
+    rawDeliveryFee: deliveryFee,
+    rawDiscountVal: discountVal,
+    currencyDecimals: currDecimals,
+    currencySymbol: currSymbol,
+  );
+  final itemsTotal = invoiceTotals.itemsTotal;
+  final effectiveDeliveryFee = invoiceTotals.deliveryFee;
+  final resolvedDiscountVal = invoiceTotals.discountDisplay;
 
   final dateStr =
       '${Fmt.date(tx.date)} ${tx.date.hour.toString().padLeft(2, '0')}:${tx.date.minute.toString().padLeft(2, '0')}';
@@ -388,6 +493,32 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
               ),
               pw.SizedBox(height: 4),
               pw.Divider(thickness: 0.8),
+              if (dailyOrderNo != null && dailyOrderNo > 0) ...[
+                pw.Center(
+                  child: pw.Container(
+                    padding: const pw.EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 3,
+                    ),
+                    decoration: pw.BoxDecoration(
+                      color: PdfColors.grey200,
+                      border: pw.Border.all(color: PdfColors.black, width: 0.9),
+                      borderRadius:
+                          const pw.BorderRadius.all(pw.Radius.circular(4)),
+                    ),
+                    child: pw.Text(
+                      PdfFonts.sanitize('رقم الطلب: #$dailyOrderNo'),
+                      textAlign: pw.TextAlign.center,
+                      style: pw.TextStyle(
+                        fontSize: 11.5,
+                        font: fonts.bold,
+                        fontWeight: pw.FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+                pw.SizedBox(height: 3),
+              ],
               // 2) نوع الفاتورة والرقم المرجعي (بدون تكرار (مدفوع نقداً) وبدون #)
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -449,6 +580,14 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                       ),
                   ],
                 ),
+              if (deliveryInfo != null && deliveryInfo.isNotEmpty) ...[
+                pw.SizedBox(height: 2),
+                pw.Text(
+                  PdfFonts.sanitize('بيانات التوصيل: $deliveryInfo'),
+                  textAlign: pw.TextAlign.right,
+                  style: const pw.TextStyle(fontSize: 8),
+                ),
+              ],
               if (cleanSectionSlipTitle.isNotEmpty) ...[
                 pw.SizedBox(height: 3),
                 pw.Container(
@@ -521,10 +660,9 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                                 : _thermalQty(lines[i].quantity),
                             fontSize: 7.5,
                           ),
-                          _thermalTableCell(
+                          _thermalItemNameCell(
                             lines[i].name,
-                            fontSize: 8,
-                            align: pw.TextAlign.right,
+                            boldFont: fonts.bold,
                           ),
                           _thermalTableCell(
                             '${i + 1}',
@@ -559,7 +697,7 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                   ],
                 ),
               ] else ...[
-                if (discountVal != null && discountVal.isNotEmpty) ...[
+                if (invoiceTotals.showItemsTotalRow)
                   pw.Row(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
@@ -576,6 +714,8 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                       ),
                     ],
                   ),
+                if (resolvedDiscountVal != null &&
+                    resolvedDiscountVal.isNotEmpty)
                   pw.Row(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
@@ -584,9 +724,26 @@ Future<ThermalInvoiceDoc> buildThermalInvoiceDocument({
                         style: const pw.TextStyle(fontSize: 8.5),
                       ),
                       pw.Text(
-                        discountVal.contains(currSymbol)
-                            ? discountVal
-                            : '$discountVal $currSymbol',
+                        resolvedDiscountVal.contains(currSymbol)
+                            ? resolvedDiscountVal
+                            : '$resolvedDiscountVal $currSymbol',
+                        style: pw.TextStyle(
+                          fontSize: 8.5,
+                          font: fonts.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                if (effectiveDeliveryFee > 0) ...[
+                  pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text(
+                        'رسوم التوصيل:',
+                        style: const pw.TextStyle(fontSize: 8.5),
+                      ),
+                      pw.Text(
+                        '${Fmt.money(effectiveDeliveryFee, currDecimals)} $currSymbol',
                         style: pw.TextStyle(
                           fontSize: 8.5,
                           font: fonts.bold,

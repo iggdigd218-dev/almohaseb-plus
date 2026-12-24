@@ -19,6 +19,7 @@ import 'package:http/http.dart' as http;
 
 import '../repository.dart';
 import '../../core/license_model.dart';
+import '../../core/diagnostic_logger.dart';
 import '../../core/sfx.dart';
 import 'device_id.dart';
 import 'device_id.dart' as dev_id;
@@ -412,7 +413,9 @@ class SubscriptionGuard {
           hasRealBusinessName) {
         try {
           await repo.setSetting('cloudWorkspaceProvisioned', '1');
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('subscription_guard.L416', e, stackTrace: st);
+        }
         return true;
       }
 
@@ -428,7 +431,8 @@ class SubscriptionGuard {
       }
 
       return false;
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L432', e, stackTrace: st);
       return false;
     }
   }
@@ -448,7 +452,9 @@ class SubscriptionGuard {
           (bound != 'default' || debugForceLegacyWorkspaceId)) {
         return bound;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L452', e, stackTrace: st);
+    }
     final cur = repo.requireWorkspaceId;
     if (cur.isNotEmpty && (cur != 'default' || debugForceLegacyWorkspaceId)) {
       return cur;
@@ -468,7 +474,9 @@ class SubscriptionGuard {
           return realId;
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L472', e, stackTrace: st);
+    }
     return cur;
   }
 
@@ -513,7 +521,8 @@ class SubscriptionGuard {
                 body: jsonEncode({'ts': {'.sv': 'timestamp'}}))
             .timeout(const Duration(seconds: 15));
       }
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L517', e, stackTrace: st);
       return _serverNowFromDateHeader(base);
     }
     // ترويسة Date من نفس الاستجابة — للتقاطع أو الاحتياط.
@@ -554,7 +563,8 @@ class SubscriptionGuard {
     if (v == null || v.isEmpty) return 0;
     try {
       return HttpDate.parse(v).millisecondsSinceEpoch;
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L558', e, stackTrace: st);
       return 0;
     }
   }
@@ -812,7 +822,9 @@ class SubscriptionGuard {
           'updated_at': createdMs,
         },
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L816', e, stackTrace: st);
+    }
     return _stateFrom(finalRec, createdMs);
   }
 
@@ -865,7 +877,9 @@ class SubscriptionGuard {
       final devKey = devId.replaceAll(RegExp(r'[.#$\[\]/]'), '_');
       try {
         await _putJson(wsSub, unactivatedRec);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('subscription_guard.L869', e, stackTrace: st);
+      }
       try {
         await _putJson(
           '$baseClean/workspaces/_registry/device_index/${Uri.encodeComponent(devKey)}.json',
@@ -881,7 +895,9 @@ class SubscriptionGuard {
             'updated_at': nowLocal,
           },
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('subscription_guard.L885', e, stackTrace: st);
+      }
     }
 
     final subState = _stateFrom(
@@ -942,7 +958,9 @@ class SubscriptionGuard {
     };
     try {
       await _putJson(reqPath, data);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L946', e, stackTrace: st);
+    }
 
     // ضمان وجود وتحديث عقدة اشتراك المنشأة وميتاداتا المساحة ليراها تطبيق الأدمن فوراً
     try {
@@ -984,7 +1002,9 @@ class SubscriptionGuard {
           'license_key': key,
         });
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L988', e, stackTrace: st);
+    }
 
     try {
       final existingMeta = await _readJson(wsMetaPath) ?? const <String, dynamic>{};
@@ -999,7 +1019,9 @@ class SubscriptionGuard {
         if (acctUid.isNotEmpty) 'owner_uid': acctUid,
         'updated_at': DateTime.now().toIso8601String(),
       });
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L1003', e, stackTrace: st);
+    }
 
     try {
       final priorTrial = await _readJson(trialIdx) ?? const <String, dynamic>{};
@@ -1033,7 +1055,9 @@ class SubscriptionGuard {
         'workspace_id': wsClean,
         'requested_at': nowMs,
       });
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L1037', e, stackTrace: st);
+    }
     try {
       await _putJson(
         '$baseClean/workspaces/_registry/device_index/${Uri.encodeComponent(devKey)}.json',
@@ -1049,7 +1073,9 @@ class SubscriptionGuard {
           'updated_at': nowMs,
         },
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L1053', e, stackTrace: st);
+    }
   }
 
   /// الفحص المرجعي: يقرأ العقدة ويقارن بوقت الخادم. يحدّث الكاش
@@ -1132,7 +1158,9 @@ class SubscriptionGuard {
               }
             }
           }
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('subscription_guard.L1136', e, stackTrace: st);
+        }
       }
       final now = await serverNowMs(backendUrl);
       if (rec == null ||
@@ -1185,7 +1213,8 @@ class SubscriptionGuard {
       // في تطبيق الأدمن دون انتظار إعادة تفعيل.
       unawaited(_backfillTrialDeviceId(repo, backendUrl));
       return st;
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L1189', e, stackTrace: st);
       // شبكة غائبة: آخر حالة معروفة في الذاكرة لنفس المنشأة، وإلا (إقلاع جديد أو تبديل منشأة بلا
       // شبكة) الحالة المثبّتة محلياً في قاعدة بيانات هذه المنشأة — الشريط لا يختفي.
       if (_everChecked && _lastWorkspaceId == normWs) return _advanced();
@@ -1227,7 +1256,9 @@ class SubscriptionGuard {
         await _putJson(idx, {...rec, 'device_id': devId});
         return;
       }
-    } catch (_) {} // تحسيني بحت — لا يعطل الفحص.
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L1231', e, stackTrace: st);
+    } // تحسيني بحت — لا يعطل الفحص.
   }
 
   /// (للاختبارات) تنفيذ الترقيع صراحة داخل runWithClient.
@@ -1279,7 +1310,9 @@ class SubscriptionGuard {
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('subscription_guard.L1283', e, stackTrace: st);
+      }
 
       await repo.setSetting('subscription.status', st.status);
       final prevMediaSync =
@@ -1318,7 +1351,9 @@ class SubscriptionGuard {
         );
       }
       await _checkExpiryReminders(repo, st);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L1322', e, stackTrace: st);
+    }
   }
 
   static Future<void> _notifySubscriptionChanges(
@@ -1414,7 +1449,9 @@ class SubscriptionGuard {
         body: body,
         entityType: 'subscription',
       ));
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L1418', e, stackTrace: st);
+    }
   }
 
   static Future<void> _checkExpiryReminders(
@@ -1460,7 +1497,9 @@ class SubscriptionGuard {
         body: body,
         entityType: 'subscription',
       ));
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L1464', e, stackTrace: st);
+    }
   }
 
   /// استرجاع الحالة المثبّتة محلياً مع إسناد تقديري لوقت الخادم
@@ -1537,7 +1576,8 @@ class SubscriptionGuard {
             rawFeat is Map ? Map<String, dynamic>.from(rawFeat) : null),
         serverNowMs: serverNow + drift,
       );
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L1541', e, stackTrace: st);
       return null;
     }
   }
@@ -1648,7 +1688,9 @@ class SubscriptionGuard {
           "AND COALESCE(revoked_at,'') = '' AND COALESCE(expelled_at,'') = ''");
       final c = (peers.first['c'] as int?) ?? 0;
       if (c > 1) return 'enterprise';
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L1652', e, stackTrace: st);
+    }
     return 'individual';
   }
 
@@ -1706,7 +1748,9 @@ class SubscriptionGuard {
     if (t != null && t.isNotEmpty) return t;
     try {
       t = await FirebaseAuthRest.cloudIdToken();
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('subscription_guard.L1710', e, stackTrace: st);
+    }
     return t;
   }
 

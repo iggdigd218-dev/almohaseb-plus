@@ -223,8 +223,8 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
 
   static String _protocolLabel(String mode) =>
       mode == kLedgerProtocolModeV2Immutable
-          ? 'الوضع الموحّد السريع'
-          : 'الوضع المتوافق القديم';
+          ? 'البروتوكول الموحّد المعتمد'
+          : 'قيد الترقية للبروتوكول الموحّد المعتمد';
 
   Future<void> _openSyncResolution() async {
     await SyncResolutionDialog.show(context);
@@ -417,7 +417,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
           title: const Text('تفعيل الوضع الموحّد السريع'),
           content: const Text(
             'تأكد من تحديث جميع أجهزة المنشأة وعدم وجود جهاز على الإصدار الأقدم قبل التفعيل. '
-            'يمكنك التراجع إلى الوضع المتوافق القديم في أي وقت.',
+            'سيتم اعتماد البروتوكول الموحّد المعتمد لهذه المنشأة.',
             style: TextStyle(fontSize: 13.5, height: 1.55),
           ),
           actions: [
@@ -439,20 +439,6 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
     await _applyProtocolMode(context, kLedgerProtocolModeV2Immutable);
   }
 
-  Future<void> _rollbackToLegacyImmediate(BuildContext context) async {
-    if (_togglingProtocol) return;
-    final repo = ref.read(repoProvider);
-    if (ref.read(isVisitModeProvider) || repo.isVisitMode) {
-      showSnack(
-        context,
-        'وضع الزيارة للمعاينة فقط — لا يمكن تعديل البروتوكول.',
-        error: true,
-      );
-      return;
-    }
-    await _applyProtocolMode(context, kLedgerProtocolModeLegacy);
-  }
-
   Future<void> _applyProtocolMode(BuildContext context, String targetMode) async {
     setState(() => _togglingProtocol = true);
     try {
@@ -466,8 +452,8 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
       await _load();
       if (!context.mounted) return;
       final label = targetMode == kLedgerProtocolModeV2Immutable
-          ? 'تم تفعيل الوضع الموحّد السريع لهذه المنشأة'
-          : 'تم التراجع الفوري إلى الوضع المتوافق القديم';
+          ? 'تم اعتماد البروتوكول الموحّد المعتمد لهذه المنشأة'
+          : 'تم تحديث إعدادات البروتوكول';
       final cloudSuffix = res.cloudSynced
           ? ' ومزامنته مع السحابة.'
           : (res.cloudError != null
@@ -1546,7 +1532,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
             const SizedBox(height: 10),
             Text(
               'وضع المزامنة الحالي: ${_protocolLabel(sync.protocolMode)} · '
-              'التشغيل الفعلي: ${sync.isSingleOpActive ? 'الوضع الموحّد السريع مفعّل' : 'الوضع المتوافق القديم'}',
+              'التشغيل الفعلي: ${sync.isSingleOpActive ? 'البروتوكول الموحّد المعتمد مفعّل' : 'بانتظار تحديث الأجهزة القديمة'}',
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
@@ -1619,20 +1605,21 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                         ),
                       ],
                     ] else ...[
-                      OutlinedButton.icon(
-                        onPressed: (isVisitMode || _togglingProtocol)
-                            ? null
-                            : () => _rollbackToLegacyImmediate(context),
-                        icon: _togglingProtocol
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Icon(Icons.undo_rounded, size: 18),
-                        label: const Text(
-                          'التراجع الفوري إلى الوضع المتوافق القديم',
-                        ),
+                      Row(
+                        children: [
+                          Icon(Icons.verified_rounded, size: 18, color: green),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'البروتوكول الموحّد المعتمد',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: green,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ],

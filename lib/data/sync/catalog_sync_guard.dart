@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/database.dart';
+import '../../core/diagnostic_logger.dart';
 import '../../core/models.dart';
 import '../repository.dart';
 import 'apply_remote.dart';
@@ -174,6 +175,16 @@ class CatalogSyncGuard {
   static const int _fullSnapshotPublishGapMs = 6 * 60 * 60 * 1000;
   static final Map<String, int> _lastHealCheckMsByWs = {};
   static const int _healIdleCooldownMs = 10 * 60 * 1000;
+  static final Map<String, String> _lastPublishedDigestByWs = {};
+  static final Map<String, int> _lastRemoteDigestCheckMsByWs = {};
+  static const Duration _remoteDigestCheckCooldown = Duration(minutes: 60);
+
+  /// يفرّغ ذاكرة تخزين بصمات الكتالوج لأغراض الاختبارات فقط.
+  @visibleForTesting
+  static void clearDigestCacheForTesting() {
+    _lastPublishedDigestByWs.clear();
+    _lastRemoteDigestCheckMsByWs.clear();
+  }
 
   /// التحقق السحابي الشامل ونشر البصمة ومطابقة الأجهزة الأخرى.
   static Future<void> verifyAndPublish({
@@ -191,42 +202,75 @@ class CatalogSyncGuard {
       final ourId = repo.requireDeviceId;
       final backendUrl = transport.backendUrl;
       final ws = transport.workspaceId;
+      final localSig =
+          '${local.accountsCount}:${local.itemsCount}:${local.sectionsCount}:${local.categoriesCount}:${local.hash}';
+      final nowCheckMs = DateTime.now().millisecondsSinceEpoch;
+      final digestChanged = localSig != _lastPublishedDigestByWs[ws];
+      final lastRemoteCheckMs = _lastRemoteDigestCheckMsByWs[ws] ?? 0;
+      final remoteCheckDue = digestChanged ||
+          lastRemoteCheckMs == 0 ||
+          (nowCheckMs - lastRemoteCheckMs) >=
+              _remoteDigestCheckCooldown.inMilliseconds;
+
+      if (!digestChanged && !remoteCheckDue) {
+        return;
+      }
+
       final root =
           '${backendUrl.replaceAll(RegExp(r'/+$'), '')}/workspaces/${Uri.encodeComponent(ws)}';
       final token = await FirebaseAuthRest.cloudIdToken();
 
-      // 1. نشر البصمة المحلية إلى السحابة
+      // 1. نشر البصمة المحلية إلى السحابة (فقط عند أول تشغيل أو تغيّر البصمة فعلياً)
       final putUri = Uri.parse(
               '$root/catalog_digest/${Uri.encodeComponent(ourId)}.json')
           .replace(queryParameters: token != null ? {'auth': token} : null);
-      try {
-        await http
-            .put(
-              putUri,
-              body: jsonEncode(local.toMap()),
-              headers: {'Content-Type': 'application/json'},
-            )
-            .timeout(const Duration(seconds: 5));
-      } catch (e) {
-        debugPrint('CatalogSyncGuard: failed to put digest: $e');
+      if (digestChanged) {
+        try {
+          final putRes = await http
+              .put(
+                putUri,
+                body: jsonEncode(local.toMap()),
+                headers: {'Content-Type': 'application/json'},
+              )
+              .timeout(const Duration(seconds: 5));
+          if (putRes.statusCode >= 200 && putRes.statusCode < 300) {
+            _lastPublishedDigestByWs[ws] = localSig;
+          }
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError(
+            'catalog_sync_guard.put_digest',
+            e,
+            stackTrace: st,
+          );
+          debugPrint('CatalogSyncGuard: failed to put digest: $e');
+        }
       }
 
-      // 2. قراءة بصمات أجهزة المنشأة الأخرى
+      // 2. قراءة بصمات أجهزة المنشأة الأخرى (تُتخطى قبل 60 دقيقة عند ثبات البصمة المحلية)
+      if (!remoteCheckDue) {
+        return;
+      }
       final getUri = Uri.parse('$root/catalog_digest.json')
           .replace(queryParameters: token != null ? {'auth': token} : null);
       Map<String, dynamic>? allDigests;
       try {
         final res =
             await http.get(getUri).timeout(const Duration(seconds: 5));
-        if (res.statusCode == 200 &&
-            res.body.trim().isNotEmpty &&
-            res.body.trim() != 'null') {
-          final decoded = jsonDecode(res.body);
-          if (decoded is Map) {
-            allDigests = Map<String, dynamic>.from(decoded);
+        if (res.statusCode == 200) {
+          _lastRemoteDigestCheckMsByWs[ws] = nowCheckMs;
+          if (res.body.trim().isNotEmpty && res.body.trim() != 'null') {
+            final decoded = jsonDecode(res.body);
+            if (decoded is Map) {
+              allDigests = Map<String, dynamic>.from(decoded);
+            }
           }
         }
-      } catch (e) {
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError(
+          'catalog_sync_guard.get_digests',
+          e,
+          stackTrace: st,
+        );
         debugPrint('CatalogSyncGuard: failed to get digests: $e');
       }
 
@@ -321,7 +365,9 @@ class CatalogSyncGuard {
                         CloudJoin.parseSyncMs(decoded['serverWatermarkMs']);
                     if (wm > 0) verifiedWatermarkMs = wm;
                   }
-                } catch (_) {}
+                } catch (e, st) {
+                  DiagnosticLogger.instance.recordError('catalog_sync_guard.L368', e, stackTrace: st);
+                }
                 // رفع نسخة شقيقة مضغوطة بـ GZIP (/snapshot_gz.json) لتسريع انضمام الأجهزة المحدّثة
                 // مع إبقاء /snapshot.json القياسية كما هي لحماية أجهزة <= v417.
                 try {
@@ -343,7 +389,9 @@ class CatalogSyncGuard {
                         headers: {'Content-Type': 'application/json'},
                       )
                       .timeout(const Duration(seconds: 25));
-                } catch (_) {}
+                } catch (e, st) {
+                  DiagnosticLogger.instance.recordError('catalog_sync_guard.L390', e, stackTrace: st);
+                }
                 try {
                   final db = await repo.database;
                   await db.insert(
@@ -354,12 +402,16 @@ class CatalogSyncGuard {
                     },
                     conflictAlgorithm: ConflictAlgorithm.replace,
                   );
-                } catch (_) {}
+                } catch (e, st) {
+                  DiagnosticLogger.instance.recordError('catalog_sync_guard.L401', e, stackTrace: st);
+                }
               }
             }
             _lastSnapshotPublishMs = nowMs;
           }
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('catalog_sync_guard.L406', e, stackTrace: st);
+        }
         return;
       }
 
@@ -373,7 +425,9 @@ class CatalogSyncGuard {
         if (healedCount > 0) {
           local = await computeLocalDigest(repo);
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('catalog_sync_guard.L420', e, stackTrace: st);
+      }
 
       // أثناء المزامنة النشطة أو وجود عمليات في طابور الإرسال، لا يُرفع تحذير مؤقت
       final diagSnap = SyncDiagnostics.instance.snapshot;
@@ -433,7 +487,9 @@ class CatalogSyncGuard {
             headers: {'Content-Type': 'application/json'},
           ).timeout(const Duration(seconds: 5));
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('catalog_sync_guard.L480', e, stackTrace: st);
+      }
 
       // غياب تحديث بصمة المدير لأكثر من 3 أيام بعد محاولة الإصلاح لا يُظهر تحذيراً مزعجاً
       if (DateTime.now().difference(managerDigest.updatedAt).inHours > 72 &&
@@ -585,7 +641,9 @@ class CatalogSyncGuard {
       if (chkRows.isNotEmpty) {
         lastCheckedCompactedTs = CloudJoin.parseSyncMs(chkRows.first['value']);
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('catalog_sync_guard.L632', e, stackTrace: st);
+    }
 
     final effectiveCursor = math.max(localCursor, barrierMs);
 
@@ -620,15 +678,21 @@ class CatalogSyncGuard {
         if (catData != null && catData.isNotEmpty) {
           liveRec = catRec;
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('catalog_sync_guard.L667', e, stackTrace: st);
+      }
     }
     if (liveRec == null) {
       try {
         joinRec = await CloudJoin.getJson('$root/joinSnapshot.json');
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('catalog_sync_guard.L672', e, stackTrace: st);
+      }
       try {
         liveRec = await CloudJoin.getJson('$root/snapshot.json');
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('catalog_sync_guard.L675', e, stackTrace: st);
+      }
     }
     final joinData = _extractSnapMap(joinRec);
     final liveData = _extractSnapMap(liveRec);
@@ -659,7 +723,9 @@ class CatalogSyncGuard {
           chosenRec = backupRec;
           snapData = backupData;
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('catalog_sync_guard.L706', e, stackTrace: st);
+      }
     }
 
     if (snapData == null || snapData.isEmpty || chosenRec == null) return 0;
@@ -711,7 +777,9 @@ class CatalogSyncGuard {
             },
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('catalog_sync_guard.L758', e, stackTrace: st);
+        }
       }
       return 0;
     }
@@ -736,7 +804,9 @@ class CatalogSyncGuard {
             pendingKeys.add('$et:$eid');
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('catalog_sync_guard.L783', e, stackTrace: st);
+      }
 
       // جمع عمليات الحذف النشطة (بعد آخر لقطة) لمنع إحياء أي سجل محذوف
       final postSnapDeletes = <String, int>{};
@@ -773,7 +843,9 @@ class CatalogSyncGuard {
           final prev = postSnapDeletes[key] ?? 0;
           if (ms >= prev) postSnapDeletes[key] = ms;
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('catalog_sync_guard.L820', e, stackTrace: st);
+      }
 
       bool wasDeletedAfter(String entityType, Object? id, int snapEntityMs) {
         final eid = '${id ?? ''}'.trim();
@@ -1082,7 +1154,8 @@ class CatalogSyncGuard {
             List<Map<String, Object?>> tableInfo;
             try {
               tableInfo = await txn.rawQuery('PRAGMA table_info($table)');
-            } catch (_) {
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('catalog_sync_guard.L1157', e, stackTrace: st);
               continue;
             }
             final validCols = {
@@ -1146,7 +1219,9 @@ class CatalogSyncGuard {
             },
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('catalog_sync_guard.L1193', e, stackTrace: st);
+        }
       }
     });
 
@@ -1165,7 +1240,9 @@ class CatalogSyncGuard {
     if (healed > 0) {
       try {
         SyncActivityBus.instance.ping();
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('catalog_sync_guard.L1212', e, stackTrace: st);
+      }
     }
 
     return healed;

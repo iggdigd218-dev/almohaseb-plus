@@ -1213,8 +1213,16 @@ class _HomeShellState extends ConsumerState<HomeShell>
       final key = _joinRequestKey(next);
       _joinSheetShowing = true;
       try {
-        // فوق أي شاشة: نستخدم سياق جذر الملاحة لا سياق الشاشة الحالية.
-        final rootCtx = Navigator.of(context, rootNavigator: true).context;
+        // فوق أي شاشة: ننتظر نهاية الإطار الحالي ونتحقق من سلامة جذر الملاحة قبل فتح الشريحة.
+        final frameCompleter = Completer<void>();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!frameCompleter.isCompleted) frameCompleter.complete();
+        });
+        await frameCompleter.future;
+        if (!mounted) return;
+        final rootNav = Navigator.maybeOf(context, rootNavigator: true);
+        if (rootNav == null || !rootNav.mounted) return;
+        final rootCtx = rootNav.context;
         if (!rootCtx.mounted) return;
         Sfx.notify();
         await showJoinApprovalSheet(
@@ -2075,7 +2083,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
           AppScreen.accounts => 'الحسابات',
           AppScreen.suppliers => 'الموردون',
           AppScreen.purchases => 'المشتريات',
-          AppScreen.transactions => 'العمليات',
+          AppScreen.transactions => simpleRestaurant ? 'الطلبات والفواتير' : 'العمليات',
           AppScreen.vouchers => 'السندات',
           AppScreen.cashboxes => 'الصناديق والمصروفات',
           AppScreen.warehouses => 'المخازن والتحويلات',
@@ -4299,6 +4307,7 @@ class _Drawer extends ConsumerWidget {
     bool dark,
     void Function(AppScreen) onSelect, {
     bool isRestaurant = false,
+    bool simpleRestaurant = false,
   }) {
     final visible = order
         .where(
@@ -4328,6 +4337,7 @@ class _Drawer extends ConsumerWidget {
           color: _colorOf(s, isRestaurant: isRestaurant),
           dark: dark,
           isRestaurant: isRestaurant,
+          simpleRestaurant: simpleRestaurant,
           onTap: () {
             Navigator.pop(context);
             scheduleMicrotask(() => onSelect(s));
@@ -5073,6 +5083,7 @@ class _Drawer extends ConsumerWidget {
                       dark,
                       onSelect,
                       isRestaurant: true,
+                      simpleRestaurant: true,
                     ),
                   ] else if (navMode == NavAppMode.pos) ...[
                     // وضع المبيعات: نقطة البيع، المشتريات، إدارة المنتجات، وسجل العمليات والتذكيرات
@@ -5204,6 +5215,7 @@ class _DrawerTile extends StatelessWidget {
   final Color color;
   final bool dark;
   final bool isRestaurant;
+  final bool simpleRestaurant;
   final VoidCallback onTap;
   const _DrawerTile({
     required this.screen,
@@ -5211,6 +5223,7 @@ class _DrawerTile extends StatelessWidget {
     required this.color,
     required this.dark,
     this.isRestaurant = false,
+    this.simpleRestaurant = false,
     required this.onTap,
   });
 
@@ -5267,7 +5280,9 @@ class _DrawerTile extends StatelessWidget {
                   child: Text(
                     context.tr((isRestaurant && screen == AppScreen.inventory)
                         ? 'إدارة الأصناف'
-                        : screen.title),
+                        : (simpleRestaurant && screen == AppScreen.transactions)
+                            ? 'الطلبات والفواتير'
+                            : screen.title),
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: active ? FontWeight.w800 : FontWeight.w700,
@@ -5355,6 +5370,24 @@ class DrawerItems {
               !systemMenuOrder.contains(s) && s != AppScreen.reports)
           .toList();
 
+  /// مصدر الحقيقة الموحد للشاشات المحاسبية البحتة المحجوبة في وضع المطاعم البسيط
+  /// (`isRestaurant && !accountingMode`).
+  static const Set<AppScreen> simpleRestaurantHiddenScreens = <AppScreen>{
+    AppScreen.purchases,
+    AppScreen.suppliers,
+    AppScreen.accounts,
+    AppScreen.vouchers,
+    AppScreen.cashboxes,
+    AppScreen.warehouses,
+    AppScreen.employees,
+    AppScreen.currencies,
+    AppScreen.reminders,
+  };
+
+  /// هل تُحجب الشاشة [s] عند تفعيل وضع المطاعم البسيط (دون وضع المحاسبة)؟
+  static bool isHiddenInSimpleRestaurant(AppScreen s) =>
+      simpleRestaurantHiddenScreens.contains(s);
+
   static List<AppScreen> of({
     AppUser? user,
     required bool isOwner,
@@ -5369,16 +5402,7 @@ class DrawerItems {
           return false;
         }
         // لنشاط المطاعم والكافيهات والمأكولات: عند إيقاف وضع المحاسبة تُحجب الشاشات المحاسبية البحتة
-        if (isRestaurant &&
-            !accountingMode &&
-            (s == AppScreen.purchases ||
-                s == AppScreen.suppliers ||
-                s == AppScreen.accounts ||
-                s == AppScreen.vouchers ||
-                s == AppScreen.cashboxes ||
-                s == AppScreen.warehouses ||
-                s == AppScreen.employees ||
-                s == AppScreen.currencies)) {
+        if (isRestaurant && !accountingMode && isHiddenInSimpleRestaurant(s)) {
           return false;
         }
         final standalone = workspaceMode == 'standalone';

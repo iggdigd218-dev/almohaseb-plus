@@ -36,6 +36,25 @@ import 'sync_diagnostics.dart';
 import 'workspace_service.dart';
 import '../../core/cloud_config.dart';
 
+/// يحسب فاصل السحب الدوري المتكيّف مع حالة SSE وطول سلسلة الخمول:
+/// - عند تعثّر SSE: `15s` (0–2) ← `30s` (3–5) ← `60s` كحد أقصى.
+/// - عند سلامة SSE: `30s` (0–1) ← `60s` (2–3) ← `120s` (4–5) ← `300s` كحد أقصى.
+Duration computeAdaptivePullGap({
+  required bool sseHealthy,
+  required int idleStreak,
+}) {
+  final streak = idleStreak < 0 ? 0 : idleStreak;
+  if (!sseHealthy) {
+    if (streak <= 2) return const Duration(seconds: 15);
+    if (streak <= 5) return const Duration(seconds: 30);
+    return const Duration(seconds: 60);
+  }
+  if (streak <= 1) return const Duration(seconds: 30);
+  if (streak <= 3) return const Duration(seconds: 60);
+  if (streak <= 5) return const Duration(seconds: 120);
+  return const Duration(seconds: 300);
+}
+
 abstract class SyncTransport {
   String get targetId; // 'cloud' or 'device:xxx'
   Future<void> push(SyncOperation op);
@@ -98,7 +117,8 @@ class SyncEngine {
     bool isClosed = false;
     try {
       isClosed = !(_queue?.db.isOpen ?? true);
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync_engine.L120', e, stackTrace: st);
       isClosed = false;
     }
     if (_queue == null || !identical(_queue!.db, db) || isClosed) {
@@ -420,7 +440,8 @@ class SyncEngine {
           // مخزّن معمّى (enc1:) أو نص صريح قديم — reveal يتعامل مع الحالتين.
           final tok = await TokenCipher.reveal(stored);
           return tok.isEmpty ? null : tok;
-        } catch (_) {
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('sync_engine.L442', e, stackTrace: st);
           return null;
         }
       },
@@ -430,6 +451,7 @@ class SyncEngine {
     // استماع فوري SSE: أي عملية يكتبها جهاز آخر في السحابة تصلنا لحظياً
     // (السحب الدوري كل 45 ثانية يبقى شبكة أمان لو انقطعت القناة).
     _cloudTransport!.onCloudChanged = () {
+      _idlePullStreak = 0;
       if (_cloudPulling) {
         _needsRepull = true;
         return;
@@ -566,7 +588,8 @@ class SyncEngine {
         try {
           await processQueue();
           await _checkDangerState();
-        } catch (_) {
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('sync_engine.L589', e, stackTrace: st);
           if (_started && generation == _generation) rethrow;
         }
       },
@@ -588,7 +611,8 @@ class SyncEngine {
         await _checkExpulsionAndAutoPurge();
         if (!_started || generation != _generation) return;
         await processQueue();
-      } catch (_) {
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('sync_engine.L611', e, stackTrace: st);
         if (_started && generation == _generation) rethrow;
       }
     });
@@ -664,6 +688,7 @@ class SyncEngine {
   DateTime _lastHeavyMaintenanceCheck = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastPeriodicPullAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastRosterSyncAt = DateTime.fromMillisecondsSinceEpoch(0);
+  int _idlePullStreak = 0;
 
   /// (3.71.0) بصمة صلاحيات العضو المنتدب — أي تغيّر فيها يُخطر فوراً.
   String? _memberPermsSig;
@@ -962,8 +987,10 @@ class SyncEngine {
       }
       final now = DateTime.now();
       final sseHealthy = _cloudTransport!.isSseHealthy;
-      final pullMinGap =
-          sseHealthy ? const Duration(seconds: 30) : const Duration(seconds: 12);
+      final pullMinGap = computeAdaptivePullGap(
+        sseHealthy: sseHealthy,
+        idleStreak: _idlePullStreak,
+      );
       // (Note #1) في وضع العضو: نفحص إشارات الطرد والمغادرة المعتمدة قبل السحب؛
       // لأن حذف /members/{uid} يجعل transport.pull يرمي HTTP 401/403 مباشرة.
       final currentMode = await repo.workspaceMode();
@@ -984,11 +1011,14 @@ class SyncEngine {
           context: '_periodicCloudPull → transport.pull',
         );
         if (applied > 0) {
+          _idlePullStreak = 0;
           try {
             onSyncActivity?.call();
           } catch (e, st) {
             DiagnosticLogger.instance.recordError('sync.engine.L923', e, stackTrace: st);
           }
+        } else {
+          _idlePullStreak++;
         }
       } else {
         SyncDiagnostics.instance.pullFinished(
@@ -1002,9 +1032,9 @@ class SyncEngine {
         await _checkMemberPermissions();
       }
       // سجل الأجهزة السحابي (3 عقد كاملة): يُقيّد زمنياً إلى 120 ثانية عند استقرار SSE
-      // (أو 60 ثانية عند انقطاعها) بدلاً من جلبه كل 20 ثانية في المنشآت الخاملة.
+      // (أو 60 ثانية عند انقطاعها) لتقليل استهلاك الحزمة السحابية في المنشآت الخاملة.
       final rosterMinGap =
-          sseHealthy ? const Duration(seconds: 45) : const Duration(seconds: 15);
+          sseHealthy ? const Duration(seconds: 120) : const Duration(seconds: 60);
       final shouldSyncRosterNow =
           _lastRosterSyncAt.millisecondsSinceEpoch == 0 ||
               now.difference(_lastRosterSyncAt) >= rosterMinGap;
@@ -1132,7 +1162,8 @@ class SyncEngine {
             WHERE q.operation_id = o.id AND q.target = 'cloud'
           )
       ''', [now, now, ourId]);
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync_engine.L1161', e, stackTrace: st);
       await db.rawInsert('''
         INSERT OR IGNORE INTO sync_queue
           (operation_id, status, target, attempts, last_error, next_try_at,
@@ -1360,6 +1391,7 @@ class SyncEngine {
     _cloudPullTimer = null;
     _lastPeriodicPullAt = DateTime.fromMillisecondsSinceEpoch(0);
     _lastRosterSyncAt = DateTime.fromMillisecondsSinceEpoch(0);
+    _idlePullStreak = 0;
     unawaited(_cloudTransport?.stopListening() ?? Future.value());
     _cloudTransport = null;
     _cloudUrl = null;
@@ -1522,7 +1554,7 @@ class SyncEngine {
 
   /// (دفعة 57 — للمدير فقط) ضغط سجل العمليات السحابي:
   /// يحذف من /workspaces/$ws/operations كل عملية:
-  ///   • أقدم من 30 يوماً (بختم خادم فيربيس server_ts)، و
+  ///   • أقدم من 14 يوماً (بختم خادم فيربيس server_ts)، و
   ///   • مغطاة بلقطة موثّقة (server_ts ≤ snapshotThroughTs المسجلة عند
   ///     آخر createInvite) — المنضمون الجدد يرتوون من اللقطة فلا يحتاجون
   ///     إعادة تشغيل التاريخ القديم.
@@ -1530,7 +1562,7 @@ class SyncEngine {
   Future<int> compactCloudOperations({
     required String backendUrl,
     String workspaceId = 'default',
-    Duration olderThan = const Duration(days: 30),
+    Duration olderThan = const Duration(days: 14),
   }) async {
     if (!await repo.isWorkspaceOwner()) return 0;
     final db = await _db;
@@ -1542,7 +1574,7 @@ class SyncEngine {
         row.isEmpty ? 0 : (int.tryParse('${row.first['value']}') ?? 0);
     if (snapTs <= 0) return 0; // لا لقطة موثّقة → لا ضغط.
     final cutoff = DateTime.now().subtract(olderThan).millisecondsSinceEpoch;
-    // الحد الآمن: الأقدم من (30 يوماً) والمغطى باللقطة معاً.
+    // الحد الآمن: الأقدم من (14 يوماً) والمغطى باللقطة معاً.
     final limitTs = snapTs < cutoff ? snapTs : cutoff;
     if (limitTs <= 0) return 0;
     return CloudJoin.compactOperations(
@@ -1642,7 +1674,8 @@ class SyncEngine {
         }
       }
       return res;
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync_engine.L1672', e, stackTrace: st);
       return null;
     }
   }
@@ -1773,6 +1806,7 @@ class SyncEngine {
   /// جدولة push فورية (لا تنتظر دورة الـ Timer) — لتسريع Near-Real-Time.
   Timer? _immediate;
   void notifyNewOperation() {
+    _idlePullStreak = 0;
     if (!_started) return;
     _immediate?.cancel();
     // Debounce قصير جدًا (80ms) لتجميع العمليات السريعة مع بقاء المزامنة فورية.
@@ -1800,7 +1834,8 @@ class SyncEngine {
       return await SubscriptionGuard.isBlocked(repo,
               backendUrl: t.backendUrl, workspaceId: t.workspaceId)
           .timeout(const Duration(seconds: 15));
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync_engine.L1831', e, stackTrace: st);
       return false; // الشك لصالح الاستمرار — الفحص التالي يحسم.
     }
   }
@@ -1869,7 +1904,8 @@ class SyncEngine {
           rows = await q
               .pickPending(limit: 50, target: t.targetId)
               .timeout(const Duration(seconds: 10));
-        } catch (_) {
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('sync_engine.L1900', e, stackTrace: st);
           continue;
         }
         final subBatchSize = t.targetId == SyncTarget.cloud ? 20 : 4;
@@ -1894,7 +1930,8 @@ class SyncEngine {
             await q
                 .markSyncingBatch(chunkQids)
                 .timeout(const Duration(seconds: 5));
-          } catch (_) {
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('sync_engine.L1925', e, stackTrace: st);
             continue; // Do not send without a durable queue state.
           }
           final opById = <String, Map<String, Object?>>{};

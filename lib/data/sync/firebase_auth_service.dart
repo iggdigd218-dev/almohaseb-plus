@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/auth_config.dart';
 import '../../core/database.dart';
 import '../../core/device_names.dart';
+import '../../core/diagnostic_logger.dart';
 import '../../core/token_cipher.dart';
 import '../repository.dart';
 import 'device_id.dart';
@@ -104,7 +105,9 @@ class FirebaseAuthRest {
         await prefs.setString(prefsUserNameKey, displayName.trim());
       }
       await prefs.setBool(prefsLoggedOutKey, false);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L108', e, stackTrace: st);
+    }
   }
 
   /// تصفير ومسح كافة بيانات الجلسة والمنشأة النشطة من SharedPreferences
@@ -138,7 +141,9 @@ class FirebaseAuthRest {
         await prefs.remove(k);
       }
       await prefs.setBool(prefsLoggedOutKey, true);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L142', e, stackTrace: st);
+    }
   }
 
   static Future<void> signOut([Repo? repo]) async {
@@ -161,7 +166,9 @@ class FirebaseAuthRest {
       await purgeAllSessionPrefs();
       try {
         await AppDatabase.instance.closeAndResetWorkspace();
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('firebase_auth.L165', e, stackTrace: st);
+      }
     }
   }
 
@@ -200,7 +207,9 @@ class FirebaseAuthRest {
         final expMs = (decoded['exp'] as num).toInt() * 1000;
         return DateTime.now().millisecondsSinceEpoch >= (expMs - 30000);
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L204', e, stackTrace: st);
+    }
     return false;
   }
 
@@ -259,14 +268,18 @@ class FirebaseAuthRest {
         }
         try {
           rawToken = (await onEmptyTokenRetry())?.trim() ?? '';
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('firebase_auth.L263', e, stackTrace: st);
+        }
       }
     }
     if (rawToken.isEmpty && rawAccess.isEmpty && _repo != null) {
       try {
         final db = await _repo!.database;
         rawToken = (await GoogleAuthService(db).refreshIdToken())?.trim() ?? '';
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('firebase_auth.L270', e, stackTrace: st);
+      }
     }
 
     final postBodies = <String>[];
@@ -322,7 +335,9 @@ class FirebaseAuthRest {
           );
           primeAccountInMemory(acc);
           return acc;
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('firebase_auth.L326', e, stackTrace: st);
+        }
       }
     }
 
@@ -410,7 +425,9 @@ class FirebaseAuthRest {
         _activeTokenUid = _anonUid;
         return acc;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L414', e, stackTrace: st);
+    }
     return null;
   }
 
@@ -630,7 +647,8 @@ class FirebaseAuthRest {
         } else {
           lastPasswordUpdateError = 'HTTP_${res.statusCode}';
         }
-      } catch (_) {
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('firebase_auth.L634', e, stackTrace: st);
         lastPasswordUpdateError = 'HTTP_${res.statusCode}';
       }
     } catch (e) {
@@ -670,7 +688,9 @@ class FirebaseAuthRest {
         if (decoded is Map && decoded['error'] is Map) {
           errMsg = '${decoded['error']['message'] ?? ''}';
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('firebase_auth.L674', e, stackTrace: st);
+      }
       if (errMsg.contains('EMAIL_NOT_FOUND') ||
           errMsg.contains('USER_NOT_FOUND')) {
         throw StateError('EMAIL_NOT_FOUND');
@@ -686,11 +706,15 @@ class FirebaseAuthRest {
       final db = await repo.database;
       await db.delete('sync_meta', where: "key = 'demotedToAgentBy'");
       await db.delete('settings', where: "key LIKE 'pendingJoin.%'");
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L690', e, stackTrace: st);
+    }
     Map<String, String> existingSettings = const {};
     try {
       existingSettings = await repo.settings();
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L694', e, stackTrace: st);
+    }
     final existingEmail = (existingSettings[emailKey] ??
             existingSettings['email'] ??
             existingSettings[lastOwnerEmailKey] ??
@@ -752,7 +776,9 @@ class FirebaseAuthRest {
           userRole: 'admin',
           displayName: effectiveName,
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('firebase_auth.L756', e, stackTrace: st);
+      }
     } else {
       try {
         final st = await repo.settings();
@@ -763,7 +789,9 @@ class FirebaseAuthRest {
           userRole: 'member',
           displayName: effectiveName,
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('firebase_auth.L767', e, stackTrace: st);
+      }
     }
   }
 
@@ -789,7 +817,9 @@ class FirebaseAuthRest {
       if (curUid.isNotEmpty) {
         await repo.setSetting(lastOwnerUidKey, curUid);
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L793', e, stackTrace: st);
+    }
     for (final entry in <String, String>{
       uidKey: '',
       emailKey: '',
@@ -805,7 +835,9 @@ class FirebaseAuthRest {
     }.entries) {
       try {
         await repo.setSetting(entry.key, entry.value);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('firebase_auth.L809', e, stackTrace: st);
+      }
     }
     _accountUid = null;
     _accountIdToken = null;
@@ -828,7 +860,9 @@ class FirebaseAuthRest {
       repo.debugSetWorkspaceId(defaultWorkspaceIdConst);
       try {
         await AppDatabase.instance.closeAndResetWorkspace();
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('firebase_auth.L832', e, stackTrace: st);
+      }
     }
   }
 
@@ -898,7 +932,8 @@ class FirebaseAuthRest {
         await resetAnonymousSession(repo);
         await repo.setSetting(_anonScopeKey, scope);
       }
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L902', e, stackTrace: st);
       // بصمة الجهاز غير متاحة (بيئة اختبار/ويب) — يُتجاوز بلا أثر.
     }
   }
@@ -1082,7 +1117,9 @@ class FirebaseAuthRest {
     try {
       final st = await repo.settings();
       currentEmail = (st[emailKey] ?? st['email'] ?? '').trim().toLowerCase();
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L1086', e, stackTrace: st);
+    }
     final targetEmail = cleanExpected.isNotEmpty ? cleanExpected : currentEmail;
     if (_accountTokenValid &&
         _accountUid != null &&
@@ -1147,7 +1184,8 @@ class FirebaseAuthRest {
       }
       if (hasValidToken) return;
       await _ensureFreshToken();
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L1151', e, stackTrace: st);
       // الشبكة غائبة عند أول إقلاع: يُستأنف تلقائياً عند أول طلب سحابي
       // عبر `cloudIdToken()` — لا نُسقط الإقلاع أبداً.
     }
@@ -1216,7 +1254,9 @@ class FirebaseAuthRest {
         }
         return false;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L1220', e, stackTrace: st);
+    }
 
     // في حال كان Anonymous Sign-Up معطلاً في المشروع السحابي، نستخدم
     // بيانات اعتماد عشوائية آمنة تشفيرياً (UUID + Random.secure) محفوظة في FlutterSecureStorage.
@@ -1271,10 +1311,13 @@ class FirebaseAuthRest {
           _setExpiry(int.tryParse('${m['expiresIn'] ?? ''}') ?? 3600);
           await _persist();
           return true;
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('firebase_auth.L1275', e, stackTrace: st);
+        }
       }
       return false;
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L1278', e, stackTrace: st);
       return false;
     }
   }
@@ -1320,7 +1363,8 @@ class FirebaseAuthRest {
       _setExpiry(int.tryParse('${m['expires_in'] ?? ''}') ?? 3600);
       await _persist();
       return _AnonRefreshOutcome.ok;
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L1324', e, stackTrace: st);
       return _AnonRefreshOutcome.transientFailure;
     }
   }
@@ -1367,7 +1411,8 @@ class FirebaseAuthRest {
           _computeExpiryMs(int.tryParse('${m['expires_in'] ?? ''}') ?? 3600);
       await _persistAccount();
       return tok;
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L1371', e, stackTrace: st);
       return null;
     }
   }
@@ -1391,7 +1436,9 @@ class FirebaseAuthRest {
       await repo.setSetting(accountRefreshKey, encRef);
       await repo.setSetting(accountExpiryKey, '$_accountExpiryMs');
       if (_accountUid != null) await repo.setSetting(uidKey, _accountUid!);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L1395', e, stackTrace: st);
+    }
   }
 
   /// هامش أمان دقيقة قبل انتهاء الصلاحية الحقيقي.
@@ -1407,11 +1454,15 @@ class FirebaseAuthRest {
       final explicit =
           (st['sync.workspaceId'] ?? st['sync.groupId'] ?? '').trim();
       if (explicit.isNotEmpty) return explicit;
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L1411', e, stackTrace: st);
+    }
     try {
       final active = (await repo.activeWorkspaceId()).trim();
       if (active.isNotEmpty) return active;
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L1415', e, stackTrace: st);
+    }
     return '';
   }
 
@@ -1438,7 +1489,9 @@ class FirebaseAuthRest {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L1442', e, stackTrace: st);
+    }
   }
 
   /// حفظ الجلسة النشطة في قاعدة بيانات المستودع المحددة (مهم بعد openForWorkspace)
@@ -1486,11 +1539,15 @@ class FlutterSecureStorage {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(key, encrypted);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L1490', e, stackTrace: st);
+    }
     if (repo != null) {
       try {
         await repo.setSetting(key, encrypted);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('firebase_auth.L1494', e, stackTrace: st);
+      }
     }
   }
 
@@ -1502,12 +1559,16 @@ class FlutterSecureStorage {
     try {
       final prefs = await SharedPreferences.getInstance();
       raw = (prefs.getString(key) ?? '').trim();
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.L1506', e, stackTrace: st);
+    }
     if (raw.isEmpty && repo != null) {
       try {
         final st = await repo.settings();
         raw = (st[key] ?? '').trim();
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('firebase_auth.L1511', e, stackTrace: st);
+      }
     }
     if (raw.isEmpty) return null;
     final revealed = (await TokenCipher.reveal(raw)).trim();
