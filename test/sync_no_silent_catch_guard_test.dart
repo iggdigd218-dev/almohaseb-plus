@@ -13,6 +13,7 @@ void main() {
       'lib/core/media_paths.dart',
       'lib/data/sync/cloud_media_store.dart',
       'lib/data/sync/account_workspace.dart',
+      'lib/data/sync/cloud_join.dart',
     ];
 
     final emptySilentCatch = RegExp(r'catch\s*\(\s*_\s*\)\s*\{\s*\}');
