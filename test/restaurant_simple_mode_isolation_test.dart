@@ -492,15 +492,17 @@ void main() {
             () => Future<void>.delayed(const Duration(milliseconds: 60)),
           );
           await tester.pump(const Duration(seconds: 15));
+          final dbToClose = db;
+          final dirToDelete = dir;
           await tester.runAsync(() async {
             simpleContainer?.dispose();
             accContainer?.dispose();
             await Future<void>.delayed(const Duration(milliseconds: 40));
-            if (db != null) {
-              await db.close().timeout(const Duration(seconds: 5), onTimeout: () {});
+            if (dbToClose != null) {
+              await dbToClose.close().timeout(const Duration(seconds: 5), onTimeout: () {});
             }
-            if (dir != null && await dir.exists()) {
-              await dir.delete(recursive: true);
+            if (dirToDelete != null && await dirToDelete.exists()) {
+              await dirToDelete.delete(recursive: true);
             }
           });
         }
