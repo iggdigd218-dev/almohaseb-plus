@@ -412,7 +412,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ref.watch(appLocaleProvider);
     final isVisit = ref.watch(isVisitModeProvider);
     final settings = ref.watch(settingsProvider);
-    final currencies = ref.watch(currenciesProvider).valueOrNull ?? [];
 
     return settings.when(
       loading: () => const Center(

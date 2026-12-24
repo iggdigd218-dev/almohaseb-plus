@@ -283,8 +283,8 @@ void main() {
             email: 'member@test.local',
             role: UserRole.cashier,
             active: true,
-            createdAt: now,
-            updatedAt: now,
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
           ),
         );
         final userOpsAfterSave = await db.query(

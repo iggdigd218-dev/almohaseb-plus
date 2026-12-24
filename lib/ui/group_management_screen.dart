@@ -1212,7 +1212,7 @@ Future<void> showJoinApprovalSheet(
                           } catch (e) {
                             DiagnosticLogger.instance.recordError('group_mgmt.cancel_join_req', e);
                           }
-                          closeSheetSafely(ctx);
+                          if (ctx.mounted) closeSheetSafely(ctx);
                         },
                       ),
                     ),
@@ -1256,7 +1256,7 @@ Future<void> showJoinApprovalSheet(
                                   } catch (e) {
                                     DiagnosticLogger.instance.recordError('group_mgmt.approve_bump', e);
                                   }
-                                  closeSheetSafely(ctx);
+                                  if (ctx.mounted) closeSheetSafely(ctx);
                                   return;
                                 } on TimeoutException catch (_) {
                                   if (ctx.mounted) {
