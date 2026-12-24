@@ -19,6 +19,7 @@ import '../core/icon_catalog.dart';
 import '../core/l10n.dart';
 import '../core/currency_math.dart';
 import '../core/models.dart';
+import '../core/restaurant_ops.dart';
 import '../core/sales_return_math.dart';
 import '../core/thermal_invoice_doc.dart';
 import '../core/shell_nav.dart';
@@ -38,6 +39,7 @@ import 'trial_ui.dart' show featureNeedsStamp;
 import 'tx_share.dart';
 import 'users_screen.dart';
 import 'widgets.dart';
+import 'widgets/restaurant_shift_close_sheet.dart';
 import '../core/data_change.dart';
 
 enum _PosPayment {
@@ -122,6 +124,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
   late final TextEditingController _discountCtrl;
   late final TextEditingController _notesCtrl;
   late final TextEditingController _cashCustomerNameCtrl;
+  late final TextEditingController _deliveryFeeCtrl;
+  late final TextEditingController _deliveryInfoCtrl;
 
   /// (3.70) صلاحية الخصم المحلية — تُحجب عن الكاشير فوراً (بلا شبكة).
   bool _canDiscount = true;
@@ -294,6 +298,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
           ? 'عميل نقدي'
           : d.cashCustomerName,
     );
+    _deliveryFeeCtrl = TextEditingController(text: d.deliveryFeeText);
+    _deliveryInfoCtrl = TextEditingController(text: d.deliveryInfoText);
     _tabController = TabController(length: 2, vsync: this);
     _tabController.addListener(() {
       if (mounted) setState(() {});
@@ -393,6 +399,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
     _discountCtrl.dispose();
     _notesCtrl.dispose();
     _cashCustomerNameCtrl.dispose();
+    _deliveryFeeCtrl.dispose();
+    _deliveryInfoCtrl.dispose();
     _shortcutFocus.dispose();
     _searchFocus.dispose();
     super.dispose();
@@ -625,6 +633,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
     _discountCtrl.clear();
     _notesCtrl.clear();
     _cashCustomerNameCtrl.text = 'عميل نقدي';
+    _deliveryFeeCtrl.clear();
+    _deliveryInfoCtrl.clear();
     _supervisorOverride = false;
     setState(() {});
   }
@@ -850,6 +860,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
     _discountCtrl.clear();
     _notesCtrl.clear();
     _cashCustomerNameCtrl.text = 'عميل نقدي';
+    _deliveryFeeCtrl.clear();
+    _deliveryInfoCtrl.clear();
     _supervisorOverride = false;
     setState(() {});
     Sfx.pop();
@@ -918,6 +930,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
     _discountCtrl.clear();
     _notesCtrl.clear();
     _cashCustomerNameCtrl.text = 'عميل نقدي';
+    _deliveryFeeCtrl.clear();
+    _deliveryInfoCtrl.clear();
     _supervisorOverride = false;
     setState(() {});
     Sfx.pop();
@@ -946,6 +960,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
       _cashCustomerNameCtrl.text = d.cashCustomerName.trim().isEmpty
           ? 'عميل نقدي'
           : d.cashCustomerName;
+      _deliveryFeeCtrl.text = d.deliveryFeeText;
+      _deliveryInfoCtrl.text = d.deliveryInfoText;
       setState(() {});
       Sfx.pop();
       if (syncRes.removedNames.isNotEmpty) {
@@ -1425,6 +1441,19 @@ class _PosScreenState extends ConsumerState<PosScreen>
               color: const Color(0xFF7C3AED),
               onTap: _openPosSortSheet,
             ),
+            if (isRestaurant) ...[
+              const SizedBox(height: 8),
+              toolRect(
+                btnKey: const ValueKey('pos_shift_close_btn'),
+                icon: Icons.event_available_rounded,
+                label: 'إقفال\nاليومية',
+                color: const Color(0xFF0F766E),
+                onTap: () {
+                  Sfx.tap();
+                  showRestaurantShiftCloseSheet(context);
+                },
+              ),
+            ],
           ],
         ),
       ),
@@ -1852,6 +1881,20 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                       fontSize: 12.5,
                                     ),
                                   ),
+                                  if (isRestaurant && e.note.trim().isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 1),
+                                      child: Text(
+                                        'ملاحظة: ${e.note.trim()}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.primaryOf(context),
+                                        ),
+                                      ),
+                                    ),
                                   const SizedBox(height: 1),
                                   InkWell(
                                     onTap: () async {
@@ -1894,6 +1937,23 @@ class _PosScreenState extends ConsumerState<PosScreen>
                               ),
                             ),
                           ),
+                          if (isRestaurant)
+                            IconButton(
+                              key: ValueKey('pos_line_note_btn_$i'),
+                              tooltip: 'ملاحظة المطبخ',
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                  minWidth: 26, minHeight: 26),
+                              iconSize: 17,
+                              icon: Icon(
+                                Icons.edit_note_rounded,
+                                color: e.note.trim().isNotEmpty
+                                    ? AppColors.primaryOf(context)
+                                    : AppColors.text2Of(context),
+                              ),
+                              onPressed: () => _editCartLineNote(i, e),
+                            ),
                           IconButton(
                             tooltip: 'إنقاص',
                             visualDensity: VisualDensity.compact,
@@ -1969,6 +2029,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
             children: [
               if (isRestaurant) ...[
                 _buildOrderTypeSelector(compact: true),
+                if (_draft.orderType == 'delivery') ...[
+                  const SizedBox(height: 6),
+                  _buildDeliveryMetaRow(compact: true),
+                ],
                 const SizedBox(height: 6),
               ],
               _buildCompactPaymentSelector(compact: true),
@@ -2113,7 +2177,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
             child: Container(
               padding: EdgeInsets.symmetric(
                 vertical: compact ? 5 : 7,
-                horizontal: 8,
+                horizontal: compact ? 4 : 6,
               ),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(8),
@@ -2133,13 +2197,17 @@ class _PosScreenState extends ConsumerState<PosScreen>
                     size: compact ? 14 : 16,
                     color: selected ? onPrimary : AppColors.text2Of(context),
                   ),
-                  const SizedBox(width: 5),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: compact ? 11.5 : 12.5,
-                      fontWeight: FontWeight.w800,
-                      color: selected ? onPrimary : AppColors.textOf(context),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: compact ? 11 : 12,
+                        fontWeight: FontWeight.w800,
+                        color: selected ? onPrimary : AppColors.textOf(context),
+                      ),
                     ),
                   ),
                 ],
@@ -2153,10 +2221,174 @@ class _PosScreenState extends ConsumerState<PosScreen>
     return Row(
       children: [
         chip('dine_in', 'محلي', Icons.restaurant_rounded),
-        const SizedBox(width: 6),
+        const SizedBox(width: 5),
         chip('takeaway', 'سفري', Icons.takeout_dining_rounded),
+        const SizedBox(width: 5),
+        chip('delivery', 'توصيل', Icons.delivery_dining_rounded),
       ],
     );
+  }
+
+  /// حقول التوصيل الاختيارية (تظهر فقط عند اختيار نوع الطلب «توصيل»).
+  Widget _buildDeliveryMetaRow({bool compact = false}) {
+    final borderRadius = BorderRadius.circular(8);
+    final pad = EdgeInsets.symmetric(
+      horizontal: 8,
+      vertical: compact ? 6 : 8,
+    );
+    final fontSize = compact ? 11.5 : 12.5;
+    return Row(
+      children: [
+        SizedBox(
+          width: compact ? 105 : 125,
+          child: TextField(
+            key: const ValueKey('pos_delivery_fee_field'),
+            controller: _deliveryFeeCtrl,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w700),
+            decoration: InputDecoration(
+              isDense: true,
+              contentPadding: pad,
+              labelText: 'رسوم التوصيل',
+              hintText: '0',
+              border: OutlineInputBorder(borderRadius: borderRadius),
+            ),
+            onChanged: _cartCtl.setDeliveryFee,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: TextField(
+            key: const ValueKey('pos_delivery_info_field'),
+            controller: _deliveryInfoCtrl,
+            style: TextStyle(fontSize: fontSize),
+            decoration: InputDecoration(
+              isDense: true,
+              contentPadding: pad,
+              labelText: 'السائق / العنوان / الهاتف',
+              border: OutlineInputBorder(borderRadius: borderRadius),
+            ),
+            onChanged: _cartCtl.setDeliveryInfo,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// نافذة سريعة لإضافة ملاحظة مطبخ على مستوى السطر (شرائح جاهزة + نص حر).
+  Future<void> _editCartLineNote(
+    int index,
+    CartEntry entry, {
+    VoidCallback? onUpdated,
+  }) async {
+    final ctrl = TextEditingController(text: entry.note);
+    try {
+      final result = await showDialog<String>(
+        context: context,
+        builder: (dlgCtx) {
+          return StatefulBuilder(
+            builder: (ctx, setDlgState) {
+              final currentTokens = ctrl.text
+                  .split('،')
+                  .map((s) => s.trim())
+                  .where((s) => s.isNotEmpty)
+                  .toList();
+              return AlertDialog(
+                key: const ValueKey('pos_kitchen_note_dialog'),
+                title: Row(
+                  children: [
+                    Icon(Icons.edit_note_rounded,
+                        color: AppColors.primaryOf(ctx)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'ملاحظة التحضير — ${entry.item.name}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final preset in kQuickKitchenNotesAr)
+                            FilterChip(
+                              label: Text(
+                                preset,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              selected: currentTokens.contains(preset),
+                              onSelected: (selected) {
+                                final next = List<String>.from(currentTokens);
+                                if (selected) {
+                                  if (!next.contains(preset)) next.add(preset);
+                                } else {
+                                  next.remove(preset);
+                                }
+                                ctrl.text = next.join('، ');
+                                ctrl.selection = TextSelection.collapsed(
+                                  offset: ctrl.text.length,
+                                );
+                                setDlgState(() {});
+                              },
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        key: const ValueKey('pos_kitchen_note_input'),
+                        controller: ctrl,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'ملاحظة خاصة للمطبخ أو الباريستا',
+                          hintText: 'مثال: بدون ثوم، تسوية جيدة...',
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (_) => setDlgState(() {}),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  if (ctrl.text.trim().isNotEmpty)
+                    TextButton(
+                      onPressed: () => Navigator.of(dlgCtx).pop(''),
+                      child: const Text('مسح'),
+                    ),
+                  TextButton(
+                    onPressed: () => Navigator.of(dlgCtx).pop(),
+                    child: const Text('إلغاء'),
+                  ),
+                  FilledButton(
+                    key: const ValueKey('pos_kitchen_note_save_btn'),
+                    onPressed: () => Navigator.of(dlgCtx).pop(ctrl.text),
+                    child: const Text('حفظ'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+      if (result == null || !mounted) return;
+      _cartCtl.setEntryNote(index, result);
+      Sfx.click();
+      setState(() {});
+      onUpdated?.call();
+    } finally {
+      ctrl.dispose();
+    }
   }
 
   Future<void> _loadPosErpSelectors() async {
@@ -3117,6 +3349,20 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                   fontSize: 13.5,
                                 ),
                               ),
+                              if (isRestaurant && e.note.trim().isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 1),
+                                  child: Text(
+                                    'ملاحظة: ${e.note.trim()}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.primaryOf(context),
+                                    ),
+                                  ),
+                                ),
                               const SizedBox(height: 2),
                               InkWell(
                                 onTap: () async {
@@ -3141,6 +3387,23 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             ],
                           ),
                         ),
+                        if (isRestaurant)
+                          IconButton(
+                            key: ValueKey('pos_mobile_line_note_btn_$i'),
+                            tooltip: 'ملاحظة المطبخ',
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                                minWidth: 28, minHeight: 28),
+                            icon: Icon(
+                              Icons.edit_note_rounded,
+                              size: 19,
+                              color: e.note.trim().isNotEmpty
+                                  ? AppColors.primaryOf(context)
+                                  : AppColors.text2Of(context),
+                            ),
+                            onPressed: () => _editCartLineNote(i, e),
+                          ),
                         IconButton(
                           visualDensity: VisualDensity.compact,
                           padding: EdgeInsets.zero,
@@ -3212,6 +3475,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   children: [
                     if (isRestaurant) ...[
                       _buildOrderTypeSelector(compact: true),
+                      if (_draft.orderType == 'delivery') ...[
+                        const SizedBox(height: 6),
+                        _buildDeliveryMetaRow(compact: true),
+                      ],
                       const SizedBox(height: 6),
                     ],
                     _buildCompactPaymentSelector(compact: true),
@@ -3486,6 +3753,21 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   },
                 ),
 
+                if (isRestaurant)
+                  IconButton(
+                    key: const ValueKey('pos_shift_close_btn'),
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints(minWidth: 34, minHeight: 34),
+                    tooltip: 'إقفال اليومية السريع',
+                    icon: Icon(Icons.event_available_rounded,
+                        color: onPrimary, size: 21),
+                    onPressed: () {
+                      Sfx.tap();
+                      showRestaurantShiftCloseSheet(context);
+                    },
+                  ),
                 // 5) أقصى اليسار: قائمة الثلاث نقاط (⋮) بخيارات ثانوية غير مكررة
                 Consumer(
                   builder: (ctx, rref, _) {
@@ -4775,6 +5057,21 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                                         fontWeight: FontWeight.w600,
                                                       ),
                                                     ),
+                                                    if (_isRestaurantActivity &&
+                                                        entry.note.trim().isNotEmpty)
+                                                      Padding(
+                                                        padding: const EdgeInsets.only(top: 1),
+                                                        child: Text(
+                                                          'ملاحظة: ${entry.note.trim()}',
+                                                          maxLines: 2,
+                                                          overflow: TextOverflow.ellipsis,
+                                                          style: TextStyle(
+                                                            fontSize: 11.5,
+                                                            fontWeight: FontWeight.w700,
+                                                            color: AppColors.primaryOf(context),
+                                                          ),
+                                                        ),
+                                                      ),
                                                     if (_isRestaurantActivity)
                                                       Text(
                                                         'الكمية الحالية: ${Fmt.money(entry.quantity)}',
@@ -4825,6 +5122,28 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                                 ),
                                               ),
                                             ),
+                                            if (_isRestaurantActivity)
+                                              IconButton(
+                                                tooltip: 'ملاحظة المطبخ',
+                                                visualDensity: VisualDensity.compact,
+                                                padding: EdgeInsets.zero,
+                                                constraints: const BoxConstraints(
+                                                  minWidth: 28,
+                                                  minHeight: 28,
+                                                ),
+                                                icon: Icon(
+                                                  Icons.edit_note_rounded,
+                                                  size: 19,
+                                                  color: entry.note.trim().isNotEmpty
+                                                      ? AppColors.primaryOf(context)
+                                                      : AppColors.text2Of(context),
+                                                ),
+                                                onPressed: () => _editCartLineNote(
+                                                  i,
+                                                  entry,
+                                                  onUpdated: () => setSheetState(() {}),
+                                                ),
+                                              ),
                                             Row(
                                               mainAxisSize: MainAxisSize.min,
                                               children: [
@@ -4920,6 +5239,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
                       _buildOrderTypeSelector(
                         onChanged: () => setSheetState(() {}),
                       ),
+                      if (_draft.orderType == 'delivery') ...[
+                        const SizedBox(height: 8),
+                        _buildDeliveryMetaRow(),
+                      ],
                       const SizedBox(height: 10),
                     ],
                     // طريقة الدفع أولاً — تحدد هل نحتاج حساب عميل أو قناة دفع إلكتروني.
@@ -5800,11 +6123,17 @@ class _PosScreenState extends ConsumerState<PosScreen>
       // رقم فاتورة تسلسلي رقمي بحت (بدون أحرف)
       final refNum = await repo.nextTxNumber();
 
-      // 1. تجهيز أسطر الفاتورة
+      // 1. تجهيز أسطر الفاتورة (تُلحق ملاحظات المطبخ داخل اسم السطر في المطاعم فقط)
+      final int? dailyOrderNo = _isRestaurantActivity
+          ? (await repo.nextDailyRestaurantOrderNumber(now: DateTime.now()))
+              .number
+          : null;
       final lines = _draft.allEntries.map((e) {
         return InvoiceLine(
           itemId: e.item.id,
-          name: e.item.name,
+          name: _isRestaurantActivity
+              ? formatItemKitchenNote(e.item.name, e.note)
+              : e.item.name,
           unit: e.resolvedUnitName,
           unitFactor: e.effectiveUnitFactor,
           quantity: e.quantity,
@@ -5834,6 +6163,24 @@ class _PosScreenState extends ConsumerState<PosScreen>
       final orderTypeLine = _isRestaurantActivity
           ? 'نوع الطلب: ${_draft.orderTypeLabel}\n'
           : '';
+      final double? parsedDeliveryFee = _isRestaurantActivity &&
+              _draft.orderType == 'delivery'
+          ? Fmt.parseAmount(_deliveryFeeCtrl.text.trim())
+          : null;
+      final String deliveryInfoText = _isRestaurantActivity &&
+              _draft.orderType == 'delivery'
+          ? _deliveryInfoCtrl.text.trim()
+          : '';
+      String buildTxNotes(String rawNotes) {
+        if (!_isRestaurantActivity) return rawNotes;
+        return appendRestaurantOrderMeta(
+          rawNotes,
+          dailyOrderNo: dailyOrderNo,
+          orderTypeCode: _draft.orderType,
+          deliveryFee: parsedDeliveryFee,
+          deliveryInfo: deliveryInfoText,
+        );
+      }
       final zeroStr = Fmt.money(0, cur.decimal);
 
       if (_payment == _PosPayment.cash) {
@@ -5850,8 +6197,9 @@ class _PosScreenState extends ConsumerState<PosScreen>
           date: now,
           description: 'فاتورة نقدية مدفوعة رقم #$refNum',
           reference: refNum,
-          notes:
+          notes: buildTxNotes(
               '$orderTypeLineاسم العميل: $cashCustomerName\nطريقة الدفع: مدفوع نقداً\nالمبلغ المدفوع: ${Fmt.money(_netTotal, cur.decimal)} ${cur.symbol}\nالمتبقي: $zeroStr ${cur.symbol}$discountNote$supNote',
+          ),
           createdByUserId: creatorId,
           cashierName: cashierName,
           warehouseId: _selectedWarehouseId,
@@ -5875,8 +6223,9 @@ class _PosScreenState extends ConsumerState<PosScreen>
           date: now,
           description: 'فاتورة إلكترونية ($provider) رقم #$refNum',
           reference: refNum,
-          notes:
+          notes: buildTxNotes(
               '$orderTypeLineاسم العميل: $cashCustomerName\nطريقة الدفع: الدفع الإلكتروني ($provider)\n[PAY_CHANNEL:$provider]\nالمبلغ المدفوع: ${Fmt.money(_netTotal, cur.decimal)} ${cur.symbol}\nالمتبقي: $zeroStr ${cur.symbol}$discountNote$supNote',
+          ),
           createdByUserId: creatorId,
           cashierName: cashierName,
           warehouseId: _selectedWarehouseId,
@@ -5896,8 +6245,9 @@ class _PosScreenState extends ConsumerState<PosScreen>
           date: now,
           description: 'فاتورة مبيعات آجلة',
           reference: refNum,
-          notes:
+          notes: buildTxNotes(
               '$orderTypeLineطريقة الدفع: آجل (على الحساب)\nالمبلغ المدفوع: $zeroStr ${cur.symbol}\nالمبلغ المتبقي: ${Fmt.money(_netTotal, cur.decimal)} ${cur.symbol}$discountNote$supNote',
+          ),
           createdByUserId: creatorId,
           cashierName: cashierName,
           warehouseId: _selectedWarehouseId,
@@ -5921,8 +6271,9 @@ class _PosScreenState extends ConsumerState<PosScreen>
           description:
               'فاتورة مبيعات جزئية (إجمالي ${Fmt.money(_netTotal, cur.decimal)} ${cur.symbol} — مدفوع ${Fmt.money(paid, cur.decimal)} ${cur.symbol} — متبقي ${Fmt.money(remainder, cur.decimal)} ${cur.symbol})',
           reference: refNum,
-          notes:
+          notes: buildTxNotes(
               '$orderTypeLineطريقة الدفع: جزئي (مقدم + آجل)\nالمبلغ المدفوع: ${Fmt.money(paid, cur.decimal)} ${cur.symbol}\nالمبلغ المتبقي: ${Fmt.money(remainder, cur.decimal)} ${cur.symbol}$discountNote$supNote',
+          ),
           createdByUserId: creatorId,
           cashierName: cashierName,
           warehouseId: _selectedWarehouseId,

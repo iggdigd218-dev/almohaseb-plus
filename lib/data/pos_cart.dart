@@ -7,6 +7,7 @@ import '../core/database.dart';
 import '../core/accounting_settings.dart';
 import '../core/format.dart';
 import '../core/models.dart';
+import '../core/restaurant_ops.dart';
 
 /// سطر في سلة نقطة البيع.
 class CartEntry {
@@ -15,6 +16,7 @@ class CartEntry {
   final double unitPrice;
   final String unitName;
   final double unitFactor;
+  final String note;
 
   const CartEntry({
     required this.item,
@@ -22,6 +24,7 @@ class CartEntry {
     required this.unitPrice,
     this.unitName = '',
     this.unitFactor = 1.0,
+    this.note = '',
   });
 
   String get resolvedUnitName {
@@ -44,6 +47,7 @@ class CartEntry {
     double? unitPrice,
     String? unitName,
     double? unitFactor,
+    String? note,
   }) =>
       CartEntry(
         item: item ?? this.item,
@@ -51,6 +55,7 @@ class CartEntry {
         unitPrice: unitPrice ?? this.unitPrice,
         unitName: unitName ?? this.unitName,
         unitFactor: unitFactor ?? this.unitFactor,
+        note: note ?? this.note,
       );
 
   Map<String, dynamic> toJson() => {
@@ -59,6 +64,7 @@ class CartEntry {
         'unitPrice': unitPrice,
         'unitName': unitName,
         'unitFactor': effectiveUnitFactor,
+        if (note.trim().isNotEmpty) 'note': note.trim(),
       };
 
   factory CartEntry.fromJson(Map<String, dynamic> json) {
@@ -69,6 +75,7 @@ class CartEntry {
       unitPrice: (json['unitPrice'] as num?)?.toDouble() ?? 0.0,
       unitName: '${json['unitName'] ?? ''}'.trim(),
       unitFactor: (rawFactor.isFinite && rawFactor > 0) ? rawFactor : 1.0,
+      note: '${json['note'] ?? ''}'.trim(),
     );
   }
 }
@@ -90,7 +97,9 @@ class PosDraft {
 
   final String payment; // cash | electronic | credit | partial
   final String electronicProvider; // جيب | جوالي | ون كاش | كريمي | حاسب
-  final String orderType; // dine_in | takeaway
+  final String orderType; // dine_in | takeaway | delivery
+  final String deliveryFeeText;
+  final String deliveryInfoText;
   final String paidText;
   final String discountText;
   final bool discountIsPercent;
@@ -108,6 +117,8 @@ class PosDraft {
     this.payment = 'cash',
     this.electronicProvider = 'جيب',
     this.orderType = 'dine_in',
+    this.deliveryFeeText = '',
+    this.deliveryInfoText = '',
     this.paidText = '',
     this.discountText = '',
     this.discountIsPercent = false,
@@ -137,7 +148,7 @@ class PosDraft {
     return sum;
   }
 
-  String get orderTypeLabel => orderType == 'takeaway' ? 'سفري' : 'محلي';
+  String get orderTypeLabel => restaurantOrderTypeLabelAr(orderType);
 
   static const _sentinel = Object();
 
@@ -148,6 +159,8 @@ class PosDraft {
     String? payment,
     String? electronicProvider,
     String? orderType,
+    String? deliveryFeeText,
+    String? deliveryInfoText,
     String? paidText,
     String? discountText,
     bool? discountIsPercent,
@@ -167,6 +180,8 @@ class PosDraft {
         payment: payment ?? this.payment,
         electronicProvider: electronicProvider ?? this.electronicProvider,
         orderType: orderType ?? this.orderType,
+        deliveryFeeText: deliveryFeeText ?? this.deliveryFeeText,
+        deliveryInfoText: deliveryInfoText ?? this.deliveryInfoText,
         paidText: paidText ?? this.paidText,
         discountText: discountText ?? this.discountText,
         discountIsPercent: discountIsPercent ?? this.discountIsPercent,
@@ -187,6 +202,8 @@ class PosDraft {
         'payment': payment,
         'electronicProvider': electronicProvider,
         'orderType': orderType,
+        if (deliveryFeeText.trim().isNotEmpty) 'deliveryFeeText': deliveryFeeText,
+        if (deliveryInfoText.trim().isNotEmpty) 'deliveryInfoText': deliveryInfoText,
         'paidText': paidText,
         'discountText': discountText,
         'discountIsPercent': discountIsPercent,
@@ -220,6 +237,8 @@ class PosDraft {
       payment: json['payment'] as String? ?? 'cash',
       electronicProvider: json['electronicProvider'] as String? ?? 'جيب',
       orderType: json['orderType'] as String? ?? 'dine_in',
+      deliveryFeeText: json['deliveryFeeText'] as String? ?? '',
+      deliveryInfoText: json['deliveryInfoText'] as String? ?? '',
       paidText: json['paidText'] as String? ?? '',
       discountText: json['discountText'] as String? ?? '',
       discountIsPercent: json['discountIsPercent'] as bool? ?? false,
@@ -633,6 +652,29 @@ class PosDraftNotifier extends StateNotifier<PosDraft> {
       state = state.copyWith(electronicProvider: provider);
   void setOrderType(String orderType) =>
       state = state.copyWith(orderType: orderType);
+  void setDeliveryFee(String t) =>
+      state = state.copyWith(deliveryFeeText: t);
+  void setDeliveryInfo(String t) =>
+      state = state.copyWith(deliveryInfoText: t);
+
+  void setEntryNote(int index, String note) {
+    final clean = note.replaceAll('\r', ' ').replaceAll('\n', ' ').trim();
+    final cartLen = state.cart.length;
+    if (index < 0 || index >= cartLen + state.extraUnitEntries.length) return;
+    if (index < cartLen) {
+      final itemId = state.cart.keys.elementAt(index);
+      final entry = state.cart[itemId];
+      if (entry == null) return;
+      final next = Map<int, CartEntry>.from(state.cart);
+      next[itemId] = entry.copyWith(note: clean);
+      state = state.copyWith(cart: next);
+      return;
+    }
+    final extraIdx = index - cartLen;
+    final nextExtra = List<CartEntry>.from(state.extraUnitEntries);
+    nextExtra[extraIdx] = nextExtra[extraIdx].copyWith(note: clean);
+    state = state.copyWith(extraUnitEntries: nextExtra);
+  }
   void setPaid(String t) => state = state.copyWith(paidText: t);
   void setDiscount(String t) => state = state.copyWith(discountText: t);
   void setDiscountIsPercent(bool v) =>

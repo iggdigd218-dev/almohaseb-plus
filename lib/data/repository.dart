@@ -27,6 +27,7 @@ import '../core/security.dart';
 import '../core/media_paths.dart';
 import '../core/models.dart';
 import '../core/rbac.dart';
+import '../core/restaurant_ops.dart';
 import '../core/sales_return_math.dart';
 import '../core/workspace_mode.dart';
 import 'sync/account_workspace.dart';
@@ -18817,5 +18818,83 @@ class Repo {
       count++;
     }
     return count;
+  }
+
+  /// عدّاد رقم الطلب اليومي للمطعم (مستقل تماماً عن عداد الفواتير الرسمي وبدون لمس `_nextSequence`).
+  /// يُصفَّر تلقائياً إلى 1 كل يوم جديد وفقاً للتاريخ المحلي.
+  Future<({int number, String dateKey})> nextDailyRestaurantOrderNumber({
+    DateTime? now,
+  }) async {
+    final effectiveNow = now ?? DateTime.now();
+    final db = await _db;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'settings',
+        columns: ['key', 'value'],
+        where: 'key IN (?, ?)',
+        whereArgs: [
+          kSettingRestaurantDailyOrderDate,
+          kSettingRestaurantDailyOrderSeq,
+        ],
+      );
+      final map = <String, String>{
+        for (final r in rows) '${r['key'] ?? ''}': '${r['value'] ?? ''}',
+      };
+      final lastDate = (map[kSettingRestaurantDailyOrderDate] ?? '').trim();
+      final currentCount =
+          int.tryParse((map[kSettingRestaurantDailyOrderSeq] ?? '').trim()) ?? 0;
+      final res = nextDailyOrderNumber(
+        currentCount: currentCount,
+        lastDate: lastDate,
+        now: effectiveNow,
+      );
+      await txn.insert(
+        'settings',
+        {'key': kSettingRestaurantDailyOrderDate, 'value': res.dateKey},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await txn.insert(
+        'settings',
+        {'key': kSettingRestaurantDailyOrderSeq, 'value': '${res.number}'},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      return res;
+    });
+  }
+
+  /// إحصاء فعلي سريع لعدد طلبات المطعم لليوم عبر استعلام SQLite مباشر
+  /// مستفيداً من فهرس `idx_tx_date` بدون قيد `recentTxProvider` (12 صفاً).
+  Future<int> countTodayRestaurantOrders(DateTime day) async {
+    final db = await _db;
+    final ws = requireWorkspaceId;
+    final start = DateTime(day.year, day.month, day.day);
+    final nextDay = DateTime(day.year, day.month, day.day + 1);
+    final rows = await db.rawQuery(
+      '''
+      SELECT COUNT(*) AS cnt
+      FROM transactions
+      WHERE COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?
+        AND COALESCE(deleted_at, '') = ''
+        AND COALESCE(status, 'done') NOT IN ('void', 'cancelled')
+        AND date >= ?
+        AND date < ?
+        AND COALESCE(doc_kind, '') NOT IN ('purchase', 'purchase_payment', 'purchase_return', 'sale_payment')
+        AND TRIM(COALESCE(description, '')) NOT LIKE 'دفعة مقدمة من فاتورة%'
+        AND TRIM(COALESCE(description, '')) NOT LIKE 'مرتجع %'
+        AND COALESCE(category, '') != 'مرتجع مبيعات'
+        AND TRIM(COALESCE(original_tx_id, '')) = ''
+        AND COALESCE(notes, '') NOT LIKE '%[ORIG_TX:%'
+        AND (
+          type = 'revenue'
+          OR (type = 'debit' AND COALESCE(account_kind, 'customer') != 'supplier')
+        )
+      ''',
+      [ws, ws, start.toIso8601String(), nextDay.toIso8601String()],
+    );
+    if (rows.isEmpty) return 0;
+    final raw = rows.first['cnt'];
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    return int.tryParse('${raw ?? 0}') ?? 0;
   }
 }

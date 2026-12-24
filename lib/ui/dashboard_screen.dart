@@ -17,6 +17,7 @@ import 'home_shell.dart' show AppScreen, DrawerItems;
 import 'reports_screen.dart' show ReportTab, reportTabProvider;
 import 'widgets.dart';
 import 'widgets/quick_start_card.dart';
+import 'widgets/restaurant_shift_close_sheet.dart';
 
 /// لوحة التحكم الرئيسية — تصميم مبسّط وقابل للتخصيص المرن (ملاحظة #7):
 ///  - بطاقة ملخّص الحساب أعلى الشاشة مع سحب أفقي بين العملات.
@@ -736,6 +737,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final isRestaurant = ref.watch(isRestaurantActivityProvider);
     final accountingMode = ref.watch(restaurantAccountingModeProvider);
     final simpleRestaurant = isRestaurant && !accountingMode;
+    final todayOrdersCount = simpleRestaurant
+        ? (ref.watch(todayRestaurantOrdersCountProvider).valueOrNull ?? 0)
+        : 0;
 
     final activeTiles = _resolveActiveTiles(settings);
     final isDesktop = isDesktopLayout(context);
@@ -796,6 +800,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 cashboxes: cashboxes,
                 invSummary: invSummary,
                 simpleRestaurant: simpleRestaurant,
+                todayOrdersCount: todayOrdersCount,
               ),
             );
           },
@@ -860,6 +865,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       currencyCard,
+                      if (simpleRestaurant) ...[
+                        const SizedBox(height: 10),
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: FilledButton.tonalIcon(
+                            key: const ValueKey('dashboard_shift_close_mobile_btn'),
+                            onPressed: () {
+                              Sfx.tap();
+                              showRestaurantShiftCloseSheet(context);
+                            },
+                            icon: const Icon(Icons.event_available_rounded, size: 18),
+                            label: const Text('إقفال اليومية السريع'),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 14),
                       QuickStartCard(onOpen: widget.onOpen),
                       if (_editMode) _buildEditBanner(context),
@@ -907,6 +927,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     required List<Cashbox> cashboxes,
     required Map<String, double>? invSummary,
     bool simpleRestaurant = false,
+    int todayOrdersCount = 0,
   }) {
     final primary = AppColors.primaryOf(context);
     final danger = AppColors.dangerOf(context);
@@ -929,33 +950,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       return Fmt.money(v, c.decimal);
     }
 
-    final now = DateTime.now();
-    final todayOrdersCount = simpleRestaurant
-        ? recentTxs.where((t) {
-            if (t.date.year != now.year ||
-                t.date.month != now.month ||
-                t.date.day != now.day) {
-              return false;
-            }
-            if (t.docKind == 'purchase' ||
-                t.docKind == 'purchase_payment' ||
-                t.docKind == 'purchase_return' ||
-                t.docKind == 'sale_payment') {
-              return false;
-            }
-            final desc = t.description.trim();
-            if (desc.startsWith('دفعة مقدمة من فاتورة') ||
-                desc.startsWith('مرتجع ') ||
-                t.category == 'مرتجع مبيعات' ||
-                (t.originalTxId ?? '').trim().isNotEmpty ||
-                t.notes.contains('[ORIG_TX:')) {
-              return false;
-            }
-            return t.type == OpType.revenue ||
-                (t.type == OpType.debit &&
-                    t.accountKind != AccountKind.supplier);
-          }).length
-        : 0;
+
 
     final heroRow = simpleRestaurant
         ? (maxWidth >= 600
@@ -1277,6 +1272,25 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   ),
                 ),
               ),
+              if (simpleRestaurant) ...[
+                FilledButton.tonalIcon(
+                  key: const ValueKey('dashboard_shift_close_btn'),
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  ),
+                  onPressed: () {
+                    Sfx.tap();
+                    showRestaurantShiftCloseSheet(context);
+                  },
+                  icon: const Icon(Icons.event_available_rounded, size: 16),
+                  label: const Text(
+                    'إقفال اليومية',
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                const SizedBox(width: 4),
+              ],
               IconButton(
                 visualDensity: VisualDensity.compact,
                 iconSize: 18,

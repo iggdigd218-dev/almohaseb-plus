@@ -414,6 +414,15 @@ final recentTxProvider = FutureProvider<List<Tx>>((ref) async {
   return all.take(12).toList();
 });
 
+/// العدد الفعلي لطلبات اليوم في وضع المطعم (استعلام SQLite مباشر).
+final todayRestaurantOrdersCountProvider = FutureProvider<int>((ref) async {
+  ref.watch(refreshProvider);
+  return ref
+      .read(repoProvider)
+      .countTodayRestaurantOrders(DateTime.now())
+      .timeout(const Duration(seconds: 6), onTimeout: () => 0);
+});
+
 /// عمليات حساب بعينه.
 final accountTxProvider = FutureProvider.family<List<Tx>, int>((ref, id) async {
   ref.watch(refreshProvider);

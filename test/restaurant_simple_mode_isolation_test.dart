@@ -261,6 +261,7 @@ void main() {
                 todayPurchase,
                 yesterdayOrder,
               ]),
+              todayRestaurantOrdersCountProvider.overrideWith((ref) async => 1),
               pendingRemindersCountProvider.overrideWith((ref) async => 2),
               alertsProvider.overrideWith((ref) async => const <AccountWithBalance>[]),
               allAccountsProvider.overrideWith((ref) async => const <Account>[]),
@@ -273,6 +274,7 @@ void main() {
             container!.read(settingsProvider.future),
             container!.read(summaryProvider.future),
             container!.read(recentTxProvider.future),
+            container!.read(todayRestaurantOrdersCountProvider.future),
             container!.read(currenciesProvider.future),
           ]);
         });
