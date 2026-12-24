@@ -117,7 +117,8 @@ class SyncEngine {
     bool isClosed = false;
     try {
       isClosed = !(_queue?.db.isOpen ?? true);
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync_engine.L120', e, stackTrace: st);
       isClosed = false;
     }
     if (_queue == null || !identical(_queue!.db, db) || isClosed) {
@@ -439,7 +440,8 @@ class SyncEngine {
           // مخزّن معمّى (enc1:) أو نص صريح قديم — reveal يتعامل مع الحالتين.
           final tok = await TokenCipher.reveal(stored);
           return tok.isEmpty ? null : tok;
-        } catch (_) {
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('sync_engine.L442', e, stackTrace: st);
           return null;
         }
       },
@@ -586,7 +588,8 @@ class SyncEngine {
         try {
           await processQueue();
           await _checkDangerState();
-        } catch (_) {
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('sync_engine.L589', e, stackTrace: st);
           if (_started && generation == _generation) rethrow;
         }
       },
@@ -608,7 +611,8 @@ class SyncEngine {
         await _checkExpulsionAndAutoPurge();
         if (!_started || generation != _generation) return;
         await processQueue();
-      } catch (_) {
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('sync_engine.L611', e, stackTrace: st);
         if (_started && generation == _generation) rethrow;
       }
     });
@@ -1158,7 +1162,8 @@ class SyncEngine {
             WHERE q.operation_id = o.id AND q.target = 'cloud'
           )
       ''', [now, now, ourId]);
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync_engine.L1161', e, stackTrace: st);
       await db.rawInsert('''
         INSERT OR IGNORE INTO sync_queue
           (operation_id, status, target, attempts, last_error, next_try_at,
@@ -1669,7 +1674,8 @@ class SyncEngine {
         }
       }
       return res;
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync_engine.L1672', e, stackTrace: st);
       return null;
     }
   }
@@ -1828,7 +1834,8 @@ class SyncEngine {
       return await SubscriptionGuard.isBlocked(repo,
               backendUrl: t.backendUrl, workspaceId: t.workspaceId)
           .timeout(const Duration(seconds: 15));
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync_engine.L1831', e, stackTrace: st);
       return false; // الشك لصالح الاستمرار — الفحص التالي يحسم.
     }
   }
@@ -1897,7 +1904,8 @@ class SyncEngine {
           rows = await q
               .pickPending(limit: 50, target: t.targetId)
               .timeout(const Duration(seconds: 10));
-        } catch (_) {
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('sync_engine.L1900', e, stackTrace: st);
           continue;
         }
         final subBatchSize = t.targetId == SyncTarget.cloud ? 20 : 4;
@@ -1922,7 +1930,8 @@ class SyncEngine {
             await q
                 .markSyncingBatch(chunkQids)
                 .timeout(const Duration(seconds: 5));
-          } catch (_) {
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('sync_engine.L1925', e, stackTrace: st);
             continue; // Do not send without a durable queue state.
           }
           final opById = <String, Map<String, Object?>>{};

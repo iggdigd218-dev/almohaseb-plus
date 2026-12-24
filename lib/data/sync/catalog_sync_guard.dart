@@ -1154,7 +1154,8 @@ class CatalogSyncGuard {
             List<Map<String, Object?>> tableInfo;
             try {
               tableInfo = await txn.rawQuery('PRAGMA table_info($table)');
-            } catch (_) {
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('catalog_sync_guard.L1157', e, stackTrace: st);
               continue;
             }
             final validCols = {

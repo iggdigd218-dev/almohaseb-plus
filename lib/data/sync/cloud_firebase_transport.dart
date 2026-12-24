@@ -121,7 +121,8 @@ class CloudFirebaseTransport implements SyncTransport {
       if (m is! Map) return 0;
       final exp = (m['exp'] as num?)?.toInt() ?? 0;
       return exp * 1000;
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_transport.L124', e, stackTrace: st);
       return 0;
     }
   }
@@ -466,7 +467,8 @@ class CloudFirebaseTransport implements SyncTransport {
         where: 'id = ?',
         whereArgs: [op.id],
       );
-    } on DatabaseException catch (_) {
+    } on DatabaseException catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_transport.L469', e, stackTrace: st);
       await db.update(
         'operations',
         {
@@ -688,7 +690,8 @@ class CloudFirebaseTransport implements SyncTransport {
           batchOk = true;
           respBody = res.body;
         }
-      } catch (_) {
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('cloud_transport.L691', e, stackTrace: st);
         batchOk = false;
       }
 
@@ -738,7 +741,8 @@ class CloudFirebaseTransport implements SyncTransport {
             where: 'id = ?',
             whereArgs: [p.op.id],
           );
-        } on DatabaseException catch (_) {
+        } on DatabaseException catch (e, st) {
+          DiagnosticLogger.instance.recordError('cloud_transport.L741', e, stackTrace: st);
           await db.update(
             'operations',
             {
@@ -1173,7 +1177,8 @@ class CloudFirebaseTransport implements SyncTransport {
             });
             ItemConflictHooks.commitTransactionScope();
             ChatHooks.commitRemoteNoticeScope();
-          } catch (_) {
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('cloud_transport.L1176', e, stackTrace: st);
             ItemConflictHooks.discardTransactionScope();
             ChatHooks.discardRemoteNoticeScope();
             rethrow;
@@ -1693,7 +1698,8 @@ class CloudFirebaseTransport implements SyncTransport {
             continue;
           }
           result[op.id] = await lookupFirebaseIdentity(claim);
-        } catch (_) {
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('cloud_transport.L1696', e, stackTrace: st);
           result[op.id] = null;
         }
       }
@@ -1833,7 +1839,8 @@ class CloudFirebaseTransport implements SyncTransport {
         return decoded['data'] != null;
       }
       return decoded != null;
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_transport.L1836', e, stackTrace: st);
       // حمولة غير قابلة للتفكيك — نتحفظ بها كتغيير محتمل.
       return true;
     }
