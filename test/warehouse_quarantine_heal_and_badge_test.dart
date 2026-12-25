@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nexora_app/core/accounting.dart' show OpType;
 import 'package:nexora_app/core/database.dart';
 import 'package:nexora_app/core/models.dart';
 import 'package:nexora_app/data/providers.dart' show TxDeliveryBadge;
@@ -450,11 +451,11 @@ void main() {
           );
           expect(aligned, isTrue);
           expect(
-            await env.repo.setting('accounting.defaultWarehouseId'),
+            await env.repo.getSetting('accounting.defaultWarehouseId'),
             equals('$mainWhId'),
           );
           expect(
-            await env.repo.setting('warehouse.defaultId'),
+            await env.repo.getSetting('warehouse.defaultId'),
             equals('$mainWhId'),
           );
 
