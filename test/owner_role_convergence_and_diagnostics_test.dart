@@ -17,6 +17,7 @@ import 'package:nexora_app/data/sync/operation.dart';
 import 'package:nexora_app/data/sync/sync_diagnostics.dart';
 import 'package:nexora_app/data/sync/sync_engine.dart';
 import 'package:nexora_app/data/sync/sync_quarantine.dart';
+import 'package:nexora_app/data/sync/workspace_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 

@@ -4372,7 +4372,7 @@ class CloudJoin {
                 localUserId: assignedUid,
               );
               map.addAll(roleFields);
-              if (remoteHasFresherUserRole && remoteEntry is Map) {
+              if (remoteHasFresherUserRole) {
                 final adoptedMap = Map<String, Object?>.from(remoteEntry);
                 await syncUserFromRoster(
                   adoptedMap,
@@ -4386,7 +4386,7 @@ class CloudJoin {
               if (uName.isNotEmpty) {
                 map['name'] = uName;
               }
-            } else if (remoteHasFresherUserRole && remoteEntry is Map) {
+            } else if (remoteHasFresherUserRole) {
               for (final k in const [
                 'user_id',
                 'user_role',
@@ -4399,7 +4399,7 @@ class CloudJoin {
           } catch (e, st) {
             DiagnosticLogger.instance.recordError('cloud_join.L4126', e, stackTrace: st);
           }
-        } else if (remoteHasFresherUserRole && remoteEntry is Map) {
+        } else if (remoteHasFresherUserRole) {
           for (final k in const [
             'user_id',
             'user_role',
