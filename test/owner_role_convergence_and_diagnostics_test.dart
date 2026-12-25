@@ -540,11 +540,11 @@ void main() {
       workspaceId: wsId,
       userId: 9,
       entityType: EntityKind.setting,
-      entityId: 'businessName',
+      entityId: 'managerName',
       opType: OpKind.settings,
       version: 5,
       parentOpId: '',
-      payload: {'key': 'businessName', 'value': 'تعديل مرفوض'},
+      payload: {'key': 'managerName', 'value': 'تعديل مرفوض'},
       deviceTime: DateTime.now().toIso8601String(),
       timestamp: DateTime.now().toIso8601String(),
     );
