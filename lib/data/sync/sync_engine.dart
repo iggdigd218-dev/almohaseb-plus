@@ -640,6 +640,20 @@ class SyncEngine {
         if (!_started || generation != _generation) return;
         if (_cloudTransport != null) {
           try {
+            if (!await repo.isWorkspaceOwner()) {
+              final qClean = SyncQueueOps(await _db);
+              await qClean.purgeMemberSovereignQueueOps(
+                workspaceId: _cloudTransport!.workspaceId,
+              );
+            }
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError(
+              'sync.engine.purge_member_sovereign',
+              e,
+              stackTrace: st,
+            );
+          }
+          try {
             await SyncQuarantineStore.healAndReplayMissingParentOps(
               repo,
               workspaceId: _cloudTransport!.workspaceId,
@@ -2028,6 +2042,7 @@ class SyncEngine {
           final orphanQids = <int>[];
           final decodeFailures = <({int id, Object error})>[];
           final syncingTxIds = <String>[];
+          final isOwnerForBatch = await repo.isWorkspaceOwner();
           for (final r in chunkRows) {
             final qid = r['id'] as int;
             final opId = r['operation_id'] as String;
@@ -2037,7 +2052,47 @@ class SyncEngine {
               continue;
             }
             try {
-              final op = SyncOperation.fromMap(opMap);
+              final rawOp = SyncOperation.fromMap(opMap);
+              // حارس إرسال سيادي مركزي: حظر بث أي عملية users/userPermission من أجهزة الأعضاء.
+              if (!isOwnerForBatch &&
+                  (rawOp.entityType == EntityKind.user ||
+                      rawOp.entityType == EntityKind.userPermission)) {
+                orphanQids.add(qid);
+                continue;
+              }
+              final activeWs = repo.requireWorkspaceId.trim();
+              final fixedWs = (activeWs.isNotEmpty &&
+                      activeWs != 'default' &&
+                      (rawOp.workspaceId.trim().isEmpty ||
+                          rawOp.workspaceId.trim() == 'default'))
+                  ? activeWs
+                  : rawOp.workspaceId;
+              final fixedPayload = Map<String, Object?>.from(rawOp.payload);
+              if (fixedWs.isNotEmpty && fixedWs != 'default') {
+                final pWs = '${fixedPayload['workspace_id'] ?? ''}'.trim();
+                if (pWs.isEmpty || pWs == 'default') {
+                  fixedPayload['workspace_id'] = fixedWs;
+                }
+              }
+              final op = (fixedWs != rawOp.workspaceId ||
+                      fixedPayload['workspace_id'] != rawOp.payload['workspace_id'])
+                  ? SyncOperation(
+                      id: rawOp.id,
+                      deviceId: rawOp.deviceId,
+                      workspaceId: fixedWs,
+                      userId: rawOp.userId,
+                      entityType: rawOp.entityType,
+                      entityId: rawOp.entityId,
+                      opType: rawOp.opType,
+                      version: rawOp.version,
+                      parentOpId: rawOp.parentOpId,
+                      payload: fixedPayload,
+                      deviceTime: rawOp.deviceTime,
+                      serverTime: rawOp.serverTime,
+                      timestamp: rawOp.timestamp,
+                      isSynced: rawOp.isSynced,
+                    )
+                  : rawOp;
               final entityTable = switch (op.entityType) {
                 EntityKind.tx => 'transactions',
                 EntityKind.account => 'accounts',

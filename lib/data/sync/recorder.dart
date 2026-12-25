@@ -1,6 +1,7 @@
 // مسجّل العمليات: يُستدعى داخل معاملة الحفظ لإدخال Operation
 // وإدراجها في sync_queue atomically مع حفظ الكيان المحلي.
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:sqflite/sqflite.dart';
 
 import 'operation.dart';
@@ -121,8 +122,70 @@ class SyncRecorder {
         '— قلّل حجم المرفق وأعد المحاولة.',
       );
     }
+    // حارس سيادي مركزي: يمنع أجهزة الأعضاء منعاً باتاً من تسجيل/بث عمليات users أو userPermission للسحابة.
+    final isSovereignUserOp = entityType == EntityKind.user ||
+        entityType == EntityKind.userPermission;
+    if (isSovereignUserOp && await AppDatabase.isMemberWorkspace(db)) {
+      debugPrint(
+        'SyncRecorder: blocked member sovereign op ${entityType.name}:$entityId',
+      );
+      return id;
+    }
+
+    // حقن workspace_id الفعلي لمنع تسرب 'default'، وتطبيع معرفات المخزن/الصندوق الرئيسي التراثية الصادرة.
+    final patchedPayload = Map<String, Object?>.from(payload);
+    final effectiveWs = workspaceId.trim();
+    if (effectiveWs.isNotEmpty && effectiveWs != defaultWorkspaceId) {
+      final rawWs = '${patchedPayload['workspace_id'] ?? ''}'.trim();
+      if (rawWs.isEmpty || rawWs == defaultWorkspaceId) {
+        patchedPayload['workspace_id'] = effectiveWs;
+      }
+      if (entityType == EntityKind.userPermission) {
+        final rawStore = '${patchedPayload['store_id'] ?? ''}'.trim();
+        if (rawStore.isEmpty || rawStore == defaultWorkspaceId) {
+          patchedPayload['store_id'] = effectiveWs;
+        }
+      }
+    }
+    final canonWs = effectiveWs.isEmpty ? defaultWorkspaceId : effectiveWs;
+    if (entityType == EntityKind.tx ||
+        entityType == EntityKind.stockMove ||
+        entityType == EntityKind.warehouseStock ||
+        entityType == EntityKind.warehouseTransfer ||
+        entityType == EntityKind.voucher ||
+        entityType == EntityKind.cashboxMove ||
+        entityType == EntityKind.workShift ||
+        entityType == EntityKind.employeeLedger) {
+      final legWh = await AppDatabase.legacyMainWarehouseIds(db, canonWs);
+      if (legWh.isNotEmpty) {
+        final canonWh =
+            AppDatabase.canonicalMainWarehouseIdForWorkspace(canonWs);
+        for (final k in const [
+          'warehouse_id',
+          'from_warehouse_id',
+          'to_warehouse_id',
+        ]) {
+          final v = patchedPayload[k];
+          final vi = v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+          if (vi != null && legWh.contains(vi)) {
+            patchedPayload[k] = canonWh;
+          }
+        }
+      }
+      final legCb = await AppDatabase.legacyMainCashboxIds(db, canonWs);
+      if (legCb.isNotEmpty) {
+        final canonCb =
+            AppDatabase.canonicalMainCashboxIdForWorkspace(canonWs);
+        final v = patchedPayload['cashbox_id'];
+        final vi = v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+        if (vi != null && legCb.contains(vi)) {
+          patchedPayload['cashbox_id'] = canonCb;
+        }
+      }
+    }
+
     final sanitizedPayload = sanitizeOperationPayload(
-      payload,
+      patchedPayload,
       entityType: entityType,
       entityId: entityId,
       preserveChatAttachment: entityType == EntityKind.message,

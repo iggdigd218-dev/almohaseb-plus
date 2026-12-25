@@ -359,9 +359,33 @@ class CloudFirebaseTransport implements SyncTransport {
     final allowMediaSync =
         (await repo.getSetting('allow_cloud_media_sync')) == '1' ||
             SubscriptionGuard.lastState.features.allowCloudMediaSync;
+    final rawCloudPayload = Map<String, Object?>.from(op.payload);
+    final wsForPush = workspaceId.trim();
+    if (wsForPush.isNotEmpty && wsForPush != 'default') {
+      final pWs = '${rawCloudPayload['workspace_id'] ?? ''}'.trim();
+      if (pWs.isEmpty || pWs == 'default') {
+        rawCloudPayload['workspace_id'] = wsForPush;
+      }
+    }
+    final legWhPush = await AppDatabase.legacyMainWarehouseIds(db, wsForPush);
+    if (legWhPush.isNotEmpty) {
+      final canonWh = AppDatabase.canonicalMainWarehouseIdForWorkspace(wsForPush);
+      for (final k in const ['warehouse_id', 'from_warehouse_id', 'to_warehouse_id']) {
+        final v = rawCloudPayload[k];
+        final vi = v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+        if (vi != null && legWhPush.contains(vi)) rawCloudPayload[k] = canonWh;
+      }
+    }
+    final legCbPush = await AppDatabase.legacyMainCashboxIds(db, wsForPush);
+    if (legCbPush.isNotEmpty) {
+      final canonCb = AppDatabase.canonicalMainCashboxIdForWorkspace(wsForPush);
+      final v = rawCloudPayload['cashbox_id'];
+      final vi = v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+      if (vi != null && legCbPush.contains(vi)) rawCloudPayload['cashbox_id'] = canonCb;
+    }
     final cloudPayload = Map<String, Object?>.from(
       sanitizeOperationPayload(
-        op.payload,
+        rawCloudPayload,
         entityType: op.entityType,
         entityId: op.entityId,
         preserveChatAttachment: allowMediaSync,
@@ -605,9 +629,35 @@ class CloudFirebaseTransport implements SyncTransport {
           DiagnosticLogger.instance.recordError('cloud_firebase_transport.L572', e, stackTrace: st);
         }
 
+        final rawCloudPayload = Map<String, Object?>.from(op.payload);
+        final wsForBatch = workspaceId.trim();
+        if (wsForBatch.isNotEmpty && wsForBatch != 'default') {
+          final pWs = '${rawCloudPayload['workspace_id'] ?? ''}'.trim();
+          if (pWs.isEmpty || pWs == 'default') {
+            rawCloudPayload['workspace_id'] = wsForBatch;
+          }
+        }
+        final legWhBatch = await AppDatabase.legacyMainWarehouseIds(db, wsForBatch);
+        if (legWhBatch.isNotEmpty) {
+          final canonWh = AppDatabase.canonicalMainWarehouseIdForWorkspace(wsForBatch);
+          for (final k in const ['warehouse_id', 'from_warehouse_id', 'to_warehouse_id']) {
+            final v = rawCloudPayload[k];
+            final vi = v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+            if (vi != null && legWhBatch.contains(vi)) rawCloudPayload[k] = canonWh;
+          }
+        }
+        final legCbBatch = await AppDatabase.legacyMainCashboxIds(db, wsForBatch);
+        if (legCbBatch.isNotEmpty) {
+          final canonCb = AppDatabase.canonicalMainCashboxIdForWorkspace(wsForBatch);
+          final v = rawCloudPayload['cashbox_id'];
+          final vi = v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+          if (vi != null && legCbBatch.contains(vi)) {
+            rawCloudPayload['cashbox_id'] = canonCb;
+          }
+        }
         final cloudPayload = Map<String, Object?>.from(
           sanitizeOperationPayload(
-            op.payload,
+            rawCloudPayload,
             entityType: op.entityType,
             entityId: op.entityId,
             preserveChatAttachment: allowMediaSync,
@@ -1650,9 +1700,21 @@ class CloudFirebaseTransport implements SyncTransport {
             resetCursor ||
             lastCursorMs == 0,
       );
-      replayedFromQuarantine =
-          healResult.healedWarehouses + healResult.replayedOps;
+      replayedFromQuarantine = healResult.healedWarehouses +
+          healResult.healedCashboxes +
+          healResult.replayedOps;
       applied += replayedFromQuarantine;
+      if (replayedFromQuarantine > 0 && await repo.isWorkspaceOwner()) {
+        // إعادة فحص تكميلية سريعة بعد فك حجر مخزن/صندوق/عملية لالتقاط السلاسل التابعة.
+        final secondPass = await SyncQuarantineStore.autoReplayResolvedQuarantine(
+          repo,
+          workspaceId: workspaceId,
+        );
+        if (secondPass > 0) {
+          replayedFromQuarantine += secondPass;
+          applied += secondPass;
+        }
+      }
       // نُطابق عداد الحجر المتبقي مع الواقع الفعلي في الجدول:
       // إذا عولجت كل العمليات ذاتياً في نفس الجولة يصبح 0، وإلا يُعرض بوضوح في التشخيص.
       _lastPullMissingParentQuarantined = healResult.remainingMissingParent;

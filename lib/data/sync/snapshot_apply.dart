@@ -808,10 +808,32 @@ class SnapshotApply {
       // ضمان البذر التلقائي لأرصدة المخازن والمصروفات وطبقة WAC إذا كانت اللقطة من إصدار سابق.
       try {
         await AppDatabase.migrateToV35(txn, workspaceId: wsId, allowCreateMainWarehouse: false);
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('SnapshotApply migrateToV35 warning: $e');
+      }
+      try {
+        await AppDatabase.consolidateLegacyMainWarehouse(
+          txn,
+          workspaceId: wsId,
+          allowCreateCanonical: false,
+        );
+      } catch (e) {
+        debugPrint('SnapshotApply consolidateLegacyMainWarehouse warning: $e');
+      }
+      try {
+        await AppDatabase.consolidateLegacyMainCashbox(
+          txn,
+          workspaceId: wsId,
+          allowCreateCanonical: false,
+        );
+      } catch (e) {
+        debugPrint('SnapshotApply consolidateLegacyMainCashbox warning: $e');
+      }
       try {
         await AppDatabase.migrateToV36(txn, workspaceId: wsId);
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('SnapshotApply migrateToV36 warning: $e');
+      }
 
       // 2ب) إعدادات المؤسسة: تُمسح إعدادات العمل القديمة على الجهاز المنضم
       // (اسم المؤسسة/العنوان/التذييل/الشعار القديم...) وتُستبدل بإعدادات

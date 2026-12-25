@@ -496,8 +496,29 @@ class SyncQuarantineStore {
   /// 1) للمالك فقط (عند الطلب): ضمان مزامنة المخزن الرئيسي الحتمي.
   /// 2) معالجة العمليات المعزولة على `warehouses` عند وجود مخزن رئيسي وحيد نشط.
   /// 3) إعادة تشغيل السلاسل التابعة (مثل `cashboxMove` المعلّق على `tx`) في نفس الجولة.
+  /// عدد العمليات المعزولة حالياً بسبب `missing_parent_fk` على جدول `cashboxes`.
+  static Future<int> countPendingCashboxFk(
+    DatabaseExecutor db, {
+    required String workspaceId,
+  }) async {
+    await ensureTable(db);
+    final rows = await db.rawQuery(
+      '''
+      SELECT COUNT(*) AS c
+      FROM $kTable
+      WHERE workspace_id = ?
+        AND status = 'pending'
+        AND reason = ?
+        AND missing_parent_table = 'cashboxes'
+      ''',
+      [workspaceId, kReasonMissingParentFk],
+    );
+    return (rows.firstOrNull?['c'] as num?)?.toInt() ?? 0;
+  }
+
   static Future<({
     int healedWarehouses,
+    int healedCashboxes,
     int replayedOps,
     int remainingMissingParent,
     String remainingDetails,
@@ -515,10 +536,16 @@ class SyncQuarantineStore {
       db,
       workspaceId: effectiveWs,
     );
-    if (ensureCanonicalWarehouse &&
-        pendingWhCount > 0 &&
-        !await AppDatabase.isMemberWorkspace(db)) {
+    final pendingCbCount = await countPendingCashboxFk(
+      db,
+      workspaceId: effectiveWs,
+    );
+    final isMember = await AppDatabase.isMemberWorkspace(db);
+    if (ensureCanonicalWarehouse && pendingWhCount > 0 && !isMember) {
       await repo.ensureCanonicalMainWarehouseSynced();
+    }
+    if (ensureCanonicalWarehouse && pendingCbCount > 0 && !isMember) {
+      await repo.ensureCanonicalMainCashboxSynced();
     }
 
     var healedWarehouses = 0;
@@ -526,6 +553,18 @@ class SyncQuarantineStore {
       final resolver = ConflictResolver();
       healedWarehouses = await db.transaction((txn) async {
         return healDuplicateMainWarehouseQuarantine(
+          txn,
+          workspaceId: effectiveWs,
+          applyOp: (op) => repo.applyRemoteOperation(txn, op, resolver),
+        );
+      });
+    }
+
+    var healedCashboxes = 0;
+    if (pendingCbCount > 0) {
+      final resolver = ConflictResolver();
+      healedCashboxes = await db.transaction((txn) async {
+        return healDuplicateMainCashboxQuarantine(
           txn,
           workspaceId: effectiveWs,
           applyOp: (op) => repo.applyRemoteOperation(txn, op, resolver),
@@ -544,6 +583,7 @@ class SyncQuarantineStore {
     );
     return (
       healedWarehouses: healedWarehouses,
+      healedCashboxes: healedCashboxes,
       replayedOps: replayedOps,
       remainingMissingParent: remaining.count,
       remainingDetails: remaining.sample,
@@ -572,15 +612,20 @@ class SyncQuarantineStore {
     );
     if (activeWarehouses.isEmpty) return 0;
 
+    final deterministicId = AppDatabase.canonicalMainWarehouseIdForWorkspace(ws);
     final canonicalRow = activeWarehouses.firstWhere(
-      (r) =>
-          ((r['is_default'] as num?)?.toInt() ?? 0) == 1 ||
-          '${r['code'] ?? ''}'.trim().toUpperCase() == 'MAIN',
-      orElse: () => activeWarehouses.first,
+      (r) => (r['id'] as num?)?.toInt() == deterministicId,
+      orElse: () => activeWarehouses.firstWhere(
+        (r) =>
+            ((r['is_default'] as num?)?.toInt() ?? 0) == 1 ||
+            '${r['code'] ?? ''}'.trim().toUpperCase() == 'MAIN',
+        orElse: () => activeWarehouses.first,
+      ),
     );
     final canonicalId = (canonicalRow['id'] as num?)?.toInt();
     if (canonicalId == null || canonicalId <= 0) return 0;
 
+    final legacyWhSet = await AppDatabase.legacyMainWarehouseIds(txn, ws);
     final hasOnlyOneActiveWh = activeWarehouses.length == 1;
     final rows = await txn.query(
       kTable,
@@ -633,10 +678,15 @@ class SyncQuarantineStore {
           '${originalOp.payload['warehouse_code'] ?? originalOp.payload['code'] ?? ''}'
               .trim()
               .toUpperCase();
+      final missingIdInt = int.tryParse(missingWhId);
+      final isLegacyMainId = missingIdInt != null &&
+          missingIdInt > 0 &&
+          (missingIdInt <= 1000 || legacyWhSet.contains(missingIdInt));
       final looksExplicitlyMain = existingWhCode == 'MAIN' ||
           existingWhCode == 'WH-01' ||
           missingWhId.isEmpty ||
-          missingWhId == '0';
+          missingWhId == '0' ||
+          isLegacyMainId;
       if (!hasOnlyOneActiveWh && !looksExplicitlyMain) continue;
       if (hasOnlyOneActiveWh &&
           !allowSingleActiveMainRemap &&
@@ -669,6 +719,147 @@ class SyncQuarantineStore {
         final now = DateTime.now().toIso8601String();
         final prevDetails = '${r['details'] ?? ''}'.trim();
         final audit = 'healed_wh:$missingWhId->$canonicalId';
+        final nextDetails =
+            prevDetails.isEmpty ? audit : '$prevDetails | $audit';
+        await txn.update(
+          kTable,
+          {
+            'status': 'resolved',
+            'details': nextDetails,
+            'updated_at': now,
+            'resolved_at': now,
+          },
+          where: 'op_id = ?',
+          whereArgs: [opId],
+        );
+        healed++;
+      }
+    }
+    return healed;
+  }
+
+  /// تعافي آمن ومُدقَّق للعمليات المعزولة بسبب `missing_parent_fk` على جدول `cashboxes`
+  /// (مثل حركات الصندوق `cashbox_moves` والفواتير المرجعية `cashbox_id IN (1, 2, 3)`).
+  static Future<int> healDuplicateMainCashboxQuarantine(
+    DatabaseExecutor txn, {
+    required String workspaceId,
+    required Future<bool> Function(SyncOperation op) applyOp,
+    bool allowSingleActiveMainRemap = true,
+  }) async {
+    await ensureTable(txn);
+    final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
+    final activeCashboxes = await txn.query(
+      'cashboxes',
+      columns: const ['id', 'kind', 'is_main'],
+      where: "workspace_id = ? AND COALESCE(TRIM(deleted_at), '') = ''",
+      whereArgs: [ws],
+      orderBy: 'is_main DESC, id ASC',
+    );
+    if (activeCashboxes.isEmpty) return 0;
+
+    final deterministicId = AppDatabase.canonicalMainCashboxIdForWorkspace(ws);
+    final canonicalRow = activeCashboxes.firstWhere(
+      (r) => (r['id'] as num?)?.toInt() == deterministicId,
+      orElse: () => activeCashboxes.firstWhere(
+        (r) =>
+            ((r['is_main'] as num?)?.toInt() ?? 0) == 1 ||
+            '${r['kind'] ?? ''}'.trim().toLowerCase() == 'main',
+        orElse: () => activeCashboxes.first,
+      ),
+    );
+    final canonicalId = (canonicalRow['id'] as num?)?.toInt();
+    if (canonicalId == null || canonicalId <= 0) return 0;
+
+    final legacyCbSet = await AppDatabase.legacyMainCashboxIds(txn, ws);
+    final hasOnlyOneActiveCb = activeCashboxes.length == 1;
+    final rows = await txn.query(
+      kTable,
+      where:
+          "workspace_id = ? AND status = 'pending' AND reason = ? AND missing_parent_table = 'cashboxes'",
+      whereArgs: [ws, kReasonMissingParentFk],
+      orderBy: '''
+        CASE entity_type
+          WHEN 'tx' THEN 1
+          WHEN 'voucher' THEN 2
+          WHEN 'workShift' THEN 3
+          WHEN 'cashboxMove' THEN 4
+          WHEN 'employeeLedger' THEN 5
+          ELSE 6
+        END ASC,
+        created_at ASC,
+        op_id ASC
+      ''',
+    );
+    var healed = 0;
+    for (final r in rows) {
+      final opId = '${r['op_id'] ?? ''}'.trim();
+      final missingCbId = '${r['missing_parent_id'] ?? ''}'.trim();
+      final opJsonRaw = '${r['op_json'] ?? ''}'.trim();
+      if (opId.isEmpty || opJsonRaw.isEmpty) continue;
+
+      final already = await txn.query(
+        'operations',
+        columns: const ['id'],
+        where: 'id = ?',
+        whereArgs: [opId],
+        limit: 1,
+      );
+      if (already.isNotEmpty) {
+        await markResolved(txn, opId);
+        healed++;
+        continue;
+      }
+
+      final SyncOperation originalOp;
+      try {
+        originalOp = SyncOperation.fromJson(opJsonRaw);
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError(
+          'sync_quarantine.heal_cb_decode',
+          e,
+          stackTrace: st,
+        );
+        continue;
+      }
+      final missingIdInt = int.tryParse(missingCbId);
+      final isLegacyMainId = missingIdInt != null &&
+          missingIdInt > 0 &&
+          (missingIdInt <= 1000 || legacyCbSet.contains(missingIdInt));
+      final looksExplicitlyMain = missingCbId.isEmpty ||
+          missingCbId == '0' ||
+          isLegacyMainId;
+      if (!hasOnlyOneActiveCb && !looksExplicitlyMain) continue;
+      if (hasOnlyOneActiveCb &&
+          !allowSingleActiveMainRemap &&
+          !looksExplicitlyMain) {
+        continue;
+      }
+
+      final healedPayload = Map<String, Object?>.from(originalOp.payload)
+        ..['cashbox_id'] = canonicalId
+        ..['__healed_from_cb_id'] = missingCbId;
+      final healedOp = SyncOperation(
+        id: originalOp.id,
+        deviceId: originalOp.deviceId,
+        workspaceId: originalOp.workspaceId,
+        userId: originalOp.userId,
+        entityType: originalOp.entityType,
+        entityId: originalOp.entityId,
+        opType: originalOp.opType,
+        version: originalOp.version,
+        parentOpId: originalOp.parentOpId,
+        payload: healedPayload,
+        deviceTime: originalOp.deviceTime,
+        serverTime: originalOp.serverTime,
+        timestamp: originalOp.timestamp,
+        isSynced: originalOp.isSynced,
+      );
+
+      final ok = await applyOp(healedOp);
+      if (ok) {
+        final now = DateTime.now().toIso8601String();
+        final prevDetails = '${r['details'] ?? ''}'.trim();
+        final audit = 'healed_cb:$missingCbId->$canonicalId';
         final nextDetails =
             prevDetails.isEmpty ? audit : '$prevDetails | $audit';
         await txn.update(

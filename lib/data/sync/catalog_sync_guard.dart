@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 
+import '../../core/app_version.dart';
 import '../../core/database.dart';
 import '../../core/diagnostic_logger.dart';
 import '../../core/models.dart';
@@ -205,9 +206,40 @@ class CatalogSyncGuard {
       final localSig =
           '${local.accountsCount}:${local.itemsCount}:${local.sectionsCount}:${local.categoriesCount}:${local.hash}';
       final nowCheckMs = DateTime.now().millisecondsSinceEpoch;
-      final digestChanged = localSig != _lastPublishedDigestByWs[ws];
+      final dbForBuild = await repo.database;
+      var buildUpgraded = false;
+      try {
+        final bRows = await dbForBuild.query(
+          'sync_meta',
+          columns: const ['value'],
+          where: "key = 'catalog_guard_last_build'",
+          limit: 1,
+        );
+        final prevBuild = bRows.isNotEmpty
+            ? (int.tryParse('${bRows.first['value'] ?? ''}'.trim()) ?? 0)
+            : 0;
+        if (prevBuild != kAppBuild) {
+          buildUpgraded = true;
+          _lastPublishedDigestByWs.remove(ws);
+          _lastRemoteDigestCheckMsByWs.remove(ws);
+          await dbForBuild.insert(
+            'sync_meta',
+            {'key': 'catalog_guard_last_build', 'value': '$kAppBuild'},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError(
+          'catalog_sync_guard.build_check',
+          e,
+          stackTrace: st,
+        );
+      }
+      final digestChanged =
+          buildUpgraded || localSig != _lastPublishedDigestByWs[ws];
       final lastRemoteCheckMs = _lastRemoteDigestCheckMsByWs[ws] ?? 0;
-      final remoteCheckDue = digestChanged ||
+      final remoteCheckDue = buildUpgraded ||
+          digestChanged ||
           lastRemoteCheckMs == 0 ||
           (nowCheckMs - lastRemoteCheckMs) >=
               _remoteDigestCheckCooldown.inMilliseconds;
@@ -285,6 +317,74 @@ class CatalogSyncGuard {
       final isOwner = await repo.isWorkspaceOwner();
       if (isOwner) {
         SyncDiagnostics.instance.setCatalogMismatch(false);
+        // تنظيف عقد /catalog_digest الميتة للأجهزة المطرودة/غير الموجودة في /roster النشط
+        var allRosterSupportsGzip = false;
+        try {
+          final rosterUri = Uri.parse('$root/roster.json')
+              .replace(queryParameters: token != null ? {'auth': token} : null);
+          final rRes =
+              await http.get(rosterUri).timeout(const Duration(seconds: 6));
+          if (rRes.statusCode == 200 &&
+              rRes.body.trim().isNotEmpty &&
+              rRes.body.trim() != 'null') {
+            final decodedRoster = jsonDecode(rRes.body);
+            if (decodedRoster is Map) {
+              final activeDevIds = <String>{ourId};
+              var allSupport = true;
+              var sawPeer = false;
+              for (final entry in decodedRoster.entries) {
+                final v = entry.value;
+                if (v is! Map) continue;
+                final revoked = '${v['revoked_at'] ?? v['expelled_at'] ?? ''}'.trim();
+                final status = '${v['status'] ?? 'active'}'.trim().toLowerCase();
+                if (revoked.isNotEmpty ||
+                    status == 'revoked' ||
+                    status == 'expelled' ||
+                    status == 'removed') {
+                  continue;
+                }
+                final did = '${entry.key}'.trim();
+                if (did.isNotEmpty) activeDevIds.add(did);
+                if (did != ourId) {
+                  sawPeer = true;
+                  final rawVer =
+                      '${v['installed_version'] ?? v['app_version'] ?? v['appVersion'] ?? ''}';
+                  final plusIdx = rawVer.indexOf('+');
+                  final build = plusIdx >= 0
+                      ? (int.tryParse(rawVer.substring(plusIdx + 1).trim()) ?? 0)
+                      : ((v['appBuild'] as num?)?.toInt() ?? 0);
+                  if (build < 418) allSupport = false;
+                }
+              }
+              allRosterSupportsGzip = sawPeer && allSupport;
+              // حذف عقد catalog_digest للأجهزة غير النشطة
+              for (final deadDevId in allDigests.keys.toList()) {
+                final cleanId = deadDevId.trim();
+                if (cleanId.isEmpty || activeDevIds.contains(cleanId)) continue;
+                try {
+                  final delUri = Uri.parse(
+                    '$root/catalog_digest/${Uri.encodeComponent(cleanId)}.json',
+                  ).replace(
+                    queryParameters: token != null ? {'auth': token} : null,
+                  );
+                  await http.delete(delUri).timeout(const Duration(seconds: 5));
+                } catch (e, st) {
+                  DiagnosticLogger.instance.recordError(
+                    'catalog_sync_guard.prune_digest',
+                    e,
+                    stackTrace: st,
+                  );
+                }
+              }
+            }
+          }
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError(
+            'catalog_sync_guard.roster_digest_check',
+            e,
+            stackTrace: st,
+          );
+        }
         // نشر لقطة محدثة للكتالوج والحسابات ليتمكن الأعضاء من معالجة أي حسابات أو أصناف مؤقتة
         try {
           // (تصويب معماري) فحص الفاصل الزمني قبل البناء: بناء اللقطة يقرأ
@@ -336,62 +436,72 @@ class CatalogSyncGuard {
             final snapHash =
                 sha256.convert(utf8.encode(jsonEncode(snap))).toString();
             if (snapHash != _lastSnapshotHash) {
-              final snapPayload = {
-                'schemaVersion': AppDatabase.schemaVersion,
-                'kind': 'full_accounting',
-                'createdAt': DateTime.now().toIso8601String(),
-                'hostDeviceId': ourId,
-                'compacted_through_ts': nowMs,
-                'serverWatermarkMs': {'.sv': 'timestamp'},
-                'checksum': SnapshotApply.computeSnapshotChecksum(snap),
-                'counts': SnapshotApply.computeTableCounts(snap),
-                'data': snap,
-              };
-              final fullRes = await http
-                  .put(
-                    Uri.parse('$root/snapshot.json').replace(queryParameters:
-                        token != null ? {'auth': token} : null),
-                    body: jsonEncode(snapPayload),
-                    headers: {'Content-Type': 'application/json'},
-                  )
-                  .timeout(const Duration(seconds: 25));
-              if (fullRes.statusCode >= 200 && fullRes.statusCode < 300) {
-                _lastSnapshotHash = snapHash;
-                int verifiedWatermarkMs = nowMs;
-                try {
-                  final decoded = jsonDecode(fullRes.body);
-                  if (decoded is Map) {
-                    final wm =
-                        CloudJoin.parseSyncMs(decoded['serverWatermarkMs']);
-                    if (wm > 0) verifiedWatermarkMs = wm;
+              final createdIso = DateTime.now().toIso8601String();
+              var verifiedWatermarkMs = nowMs;
+              var publishedOk = false;
+              // إذا كانت جميع الأجهزة النشطة في /roster تدعم snapshot_gz (>= v418)،
+              // نتخطى رفع /snapshot.json غير المضغوط لتوفير الباندويث وسعة RTDB.
+              if (!allRosterSupportsGzip) {
+                final snapPayload = {
+                  'schemaVersion': AppDatabase.schemaVersion,
+                  'kind': 'full_accounting',
+                  'createdAt': createdIso,
+                  'hostDeviceId': ourId,
+                  'compacted_through_ts': nowMs,
+                  'serverWatermarkMs': {'.sv': 'timestamp'},
+                  'checksum': SnapshotApply.computeSnapshotChecksum(snap),
+                  'counts': SnapshotApply.computeTableCounts(snap),
+                  'data': snap,
+                };
+                final fullRes = await http
+                    .put(
+                      Uri.parse('$root/snapshot.json').replace(queryParameters:
+                          token != null ? {'auth': token} : null),
+                      body: jsonEncode(snapPayload),
+                      headers: {'Content-Type': 'application/json'},
+                    )
+                    .timeout(const Duration(seconds: 25));
+                if (fullRes.statusCode >= 200 && fullRes.statusCode < 300) {
+                  publishedOk = true;
+                  try {
+                    final decoded = jsonDecode(fullRes.body);
+                    if (decoded is Map) {
+                      final wm =
+                          CloudJoin.parseSyncMs(decoded['serverWatermarkMs']);
+                      if (wm > 0) verifiedWatermarkMs = wm;
+                    }
+                  } catch (e, st) {
+                    DiagnosticLogger.instance.recordError('catalog_sync_guard.L368', e, stackTrace: st);
                   }
-                } catch (e, st) {
-                  DiagnosticLogger.instance.recordError('catalog_sync_guard.L368', e, stackTrace: st);
                 }
-                // رفع نسخة شقيقة مضغوطة بـ GZIP (/snapshot_gz.json) لتسريع انضمام الأجهزة المحدّثة
-                // مع إبقاء /snapshot.json القياسية كما هي لحماية أجهزة <= v417.
-                try {
-                  final gzPayload = await SnapshotApply.buildGzipEnvelopeAsync(
-                    snap,
-                    schemaVersion: AppDatabase.schemaVersion,
-                    hostDeviceId: ourId,
-                    compactedThroughTs: nowMs,
-                    createdAt: snapPayload['createdAt'] as String,
-                    serverWatermarkMs: verifiedWatermarkMs,
-                  );
-                  await http
-                      .put(
-                        Uri.parse('$root/snapshot_gz.json').replace(
-                          queryParameters:
-                              token != null ? {'auth': token} : null,
-                        ),
-                        body: jsonEncode(gzPayload),
-                        headers: {'Content-Type': 'application/json'},
-                      )
-                      .timeout(const Duration(seconds: 25));
-                } catch (e, st) {
-                  DiagnosticLogger.instance.recordError('catalog_sync_guard.L390', e, stackTrace: st);
+              }
+              try {
+                final gzPayload = await SnapshotApply.buildGzipEnvelopeAsync(
+                  snap,
+                  schemaVersion: AppDatabase.schemaVersion,
+                  hostDeviceId: ourId,
+                  compactedThroughTs: nowMs,
+                  createdAt: createdIso,
+                  serverWatermarkMs: verifiedWatermarkMs,
+                );
+                final gzRes = await http
+                    .put(
+                      Uri.parse('$root/snapshot_gz.json').replace(
+                        queryParameters:
+                            token != null ? {'auth': token} : null,
+                      ),
+                      body: jsonEncode(gzPayload),
+                      headers: {'Content-Type': 'application/json'},
+                    )
+                    .timeout(const Duration(seconds: 25));
+                if (gzRes.statusCode >= 200 && gzRes.statusCode < 300) {
+                  publishedOk = true;
                 }
+              } catch (e, st) {
+                DiagnosticLogger.instance.recordError('catalog_sync_guard.L390', e, stackTrace: st);
+              }
+              if (publishedOk) {
+                _lastSnapshotHash = snapHash;
                 try {
                   final db = await repo.database;
                   await db.insert(
@@ -566,6 +676,57 @@ class CatalogSyncGuard {
     return s.isNotEmpty && s != 'null';
   }
 
+  /// تطبيق شواهد الحذف من `/deleted_items.json` على جدول `items` محلياً
+  /// لكل شاهد ليس له تحديث محلي أحدث (`updated_at > deleted_at`).
+  @visibleForTesting
+  static Future<int> applyDeletedItemTombstones(
+    DatabaseExecutor txn,
+    Map<String, dynamic> tombstones, {
+    Set<String> pendingKeys = const {},
+  }) async {
+    var applied = 0;
+    final nowIso = DateTime.now().toIso8601String();
+    for (final entry in tombstones.entries) {
+      final v = entry.value;
+      if (v is! Map) continue;
+      final itemId = int.tryParse('${v['id'] ?? entry.key}'.trim()) ?? 0;
+      if (itemId <= 0 || pendingKeys.contains('item:$itemId')) continue;
+      final delRaw = '${v['deleted_at'] ?? ''}'.trim();
+      final delMs = math.max(
+        safeParseNullableDateTime(delRaw)?.millisecondsSinceEpoch ?? 0,
+        CloudJoin.parseSyncMs(v['server_time'] ?? v['server_ts']),
+      );
+      final ex = await txn.query(
+        'items',
+        columns: const ['id', 'is_deleted', 'deleted_at', 'updated_at'],
+        where: 'id = ?',
+        whereArgs: [itemId],
+        limit: 1,
+      );
+      if (ex.isEmpty) continue;
+      final isLocalDel =
+          ((ex.first['is_deleted'] as num?)?.toInt() ?? 0) == 1 ||
+              _isDeletedValue(ex.first['deleted_at']);
+      if (isLocalDel) continue;
+      final localMs = _rowTimestampMs(ex.first);
+      if (delMs > 0 && localMs > 0 && localMs > delMs) {
+        continue; // تحديث/استعادة محلية أحدث من شاهد الحذف
+      }
+      final effectiveDelAt = _isDeletedValue(delRaw) ? delRaw : nowIso;
+      applied += await txn.update(
+        'items',
+        {
+          'is_deleted': 1,
+          'is_active': 0,
+          'deleted_at': effectiveDelAt,
+        },
+        where: 'id = ?',
+        whereArgs: [itemId],
+      );
+    }
+    return applied;
+  }
+
   /// فحص وترميم أي حسابات أو أصناف مؤقتة (قيد المزامنة) أو مفقودة ناتجة عن وصول فواتير قبل أصل الحساب
   /// أو غياب الجهاز لأيام وتعرّض سجل العمليات للضغط الدوري (compacted_through_ts).
   /// يعمل حصرياً على أجهزة الأعضاء وبأولوية اللقطة الأحدث الموثّقة دون طمس التعديلات المحلية الأحدث أو إحياء المحذوفات.
@@ -668,10 +829,25 @@ class CatalogSyncGuard {
     _lastHealCheckMsByWs[workspaceId] = healNowMs;
     final root =
         '${backendUrl.replaceAll(RegExp(r'/+$'), '')}/workspaces/${Uri.encodeComponent(workspaceId)}';
-    // عند ترميم stubs فقط دون طلب فحص كامل، نفضّل `/catalog_snapshot.json` الخفيفة أولاً.
+    // سحب شواهد الحذف (/deleted_items.json) لتطهير الأصناف المحذوفة التي أُعيد إحياؤها خطأً.
+    Map<String, dynamic>? deletedItemsMap;
+    try {
+      final delRec = await CloudJoin.getJson('$root/deleted_items.json');
+      if (delRec != null && delRec.isNotEmpty) {
+        deletedItemsMap = delRec;
+      }
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'catalog_sync_guard.get_deleted_items',
+        e,
+        stackTrace: st,
+      );
+    }
+
+    // عند ترميم stubs أو رصد اختلاف بصمة، نفضّل `/catalog_snapshot.json` الخفيفة أولاً.
     Map<String, dynamic>? joinRec;
     Map<String, dynamic>? liveRec;
-    if (hasStubs && !forceCatalogCheck) {
+    if (hasStubs || forceCatalogCheck) {
       try {
         final catRec = await CloudJoin.getJson('$root/catalog_snapshot.json');
         final catData = _extractSnapMap(catRec);
@@ -853,6 +1029,15 @@ class CatalogSyncGuard {
         final delMs = postSnapDeletes['$entityType:$eid'];
         if (delMs == null) return false;
         return snapEntityMs <= 0 || delMs == 0 || delMs >= snapEntityMs;
+      }
+
+      // 0. تطهير الأصناف المحذوفة حسب شواهد الحذف السحابية (/deleted_items.json)
+      if (deletedItemsMap != null && deletedItemsMap.isNotEmpty) {
+        healed += await applyDeletedItemTombstones(
+          txn,
+          deletedItemsMap,
+          pendingKeys: pendingKeys,
+        );
       }
 
       // 1. ترميم الأقسام

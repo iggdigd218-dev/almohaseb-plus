@@ -400,7 +400,7 @@ void main() {
               'id': 99887766,
               'workspace_id': wsId,
               'item_id': itemId,
-              'warehouse_id': 2,
+              'warehouse_id': 1899999999999000,
               'kind': 'sale',
               'quantity': 1.0,
               'unit_price': 600.0,
@@ -415,7 +415,7 @@ void main() {
             op: ambiguousOp,
             reason: SyncQuarantineStore.kReasonMissingParentFk,
             missingParentTable: 'warehouses',
-            missingParentId: '2',
+            missingParentId: '1899999999999000',
             details: 'ambiguous multi-warehouse move',
           );
 

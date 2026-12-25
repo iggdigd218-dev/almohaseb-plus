@@ -2422,6 +2422,16 @@ class Repo {
     return (accountId: accountId, accountName: acc.name);
   }
 
+  /// يحصي عدد العمليات النشطة (غير المحذوفة) المرتبطة بهذا الحساب.
+  Future<int> countActiveAccountTransactions(int id) async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+      "SELECT COUNT(*) AS c FROM transactions WHERE account_id = ? AND COALESCE(deleted_at, '') = ''",
+      [id],
+    );
+    return (rows.first['c'] as num?)?.toInt() ?? 0;
+  }
+
   /// حذف ناعم (soft delete): لا يُحذف السجل فعليًا، بل يوضع deleted_at.
   /// يُضاف سجل متوافق مع جدول trash القديم لاستمرار عمل شاشة سلة المحذوفات.
   Future<void> deleteAccount(int id) async {
@@ -2431,6 +2441,12 @@ class Repo {
     final now = DateTime.now().toIso8601String();
     final a = await account(id);
     if (a == null) return;
+    final activeTxCount = await countActiveAccountTransactions(id);
+    if (activeTxCount > 0) {
+      debugPrint(
+        'Repo.deleteAccount: deleting account #$id (${a.name}) with $activeTxCount active transaction(s)',
+      );
+    }
     await db.transaction((txn) async {
       final actorId = await _effectiveActorUserId(executor: txn);
       await txn.update(
@@ -2459,7 +2475,9 @@ class Repo {
         'created_at': now,
       });
     });
-    await logActivity('حذف حساب: ${a.name}', 'account', '$id');
+    final suffix =
+        activeTxCount > 0 ? ' (يضم $activeTxCount عملية نشطة)' : '';
+    await logActivity('حذف حساب: ${a.name}$suffix', 'account', '$id');
   }
 
   // ==================== العمليات ====================

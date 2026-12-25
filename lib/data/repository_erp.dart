@@ -167,7 +167,16 @@ extension RepoErpExtension on Repo {
       );
     }
 
-    // 2. الصندوق الرئيسي بنفس العملة
+    // 2. الصندوق الرئيسي الحتمي الموحّد أولاً ثم أي صندوق رئيسي بنفس العملة
+    final canonicalCbId = AppDatabase.canonicalMainCashboxIdForWorkspace(
+      requireWorkspaceId,
+    );
+    for (final r in rows) {
+      if ((r['id'] as num?)?.toInt() == canonicalCbId &&
+          '${r['currency'] ?? ''}'.trim().toUpperCase() == cleanCur) {
+        return canonicalCbId;
+      }
+    }
     for (final r in rows) {
       if (((r['is_main'] as num?)?.toInt() ?? 0) == 1 &&
           '${r['currency'] ?? ''}'.trim().toUpperCase() == cleanCur) {
@@ -1194,7 +1203,21 @@ extension RepoErpExtension on Repo {
       );
     }
 
-    // 2. المخزن الرئيسي (is_default = 1) أو أول مخزن نشط
+    // 2. تفضيل المعرف الحتمي الموحّد أولاً قبل الترتيب (لمنع فوز معرف قديم أصغر مثل 2 < canonicalId)
+    final canonicalWhId = AppDatabase.canonicalMainWarehouseIdForWorkspace(
+      requireWorkspaceId,
+    );
+    final canonRows = await txn.query(
+      'warehouses',
+      columns: const ['id'],
+      where:
+          "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
+      whereArgs: [canonicalWhId, requireWorkspaceId],
+      limit: 1,
+    );
+    if (canonRows.isNotEmpty) return canonicalWhId;
+
+    // 2.5 المخزن الرئيسي (is_default = 1) أو أول مخزن نشط
     final rows = await txn.query(
       'warehouses',
       columns: ['id'],
@@ -1279,6 +1302,47 @@ extension RepoErpExtension on Repo {
       }
     });
     return whId;
+  }
+
+  /// يضمن تسجيل الصندوق الرئيسي الحتمي للمالك في سجل عمليات المزامنة
+  /// مرة واحدة على الأقل كي يصل إلى كل الأجهزة المنضمة بدون إنشاء صندوق محلي مكرر.
+  Future<int?> ensureCanonicalMainCashboxSynced() async {
+    final db = await _db;
+    if (await AppDatabase.isMemberWorkspace(db)) return null;
+    int? cbId;
+    await db.transaction((txn) async {
+      final rec = await newRecorder(txn);
+      cbId = await AppDatabase.consolidateLegacyMainCashbox(
+        txn,
+        workspaceId: requireWorkspaceId,
+        allowCreateCanonical: true,
+      );
+      if (cbId == null) return;
+      final existingOp = await txn.query(
+        'operations',
+        columns: const ['id'],
+        where: 'entity_type = ? AND entity_id = ? AND workspace_id = ?',
+        whereArgs: [EntityKind.cashbox.name, '$cbId', requireWorkspaceId],
+        limit: 1,
+      );
+      if (existingOp.isEmpty) {
+        final rows = await txn.query(
+          'cashboxes',
+          where: 'id = ?',
+          whereArgs: [cbId],
+          limit: 1,
+        );
+        if (rows.isNotEmpty) {
+          await rec.record(
+            entityType: EntityKind.cashbox,
+            entityId: '$cbId',
+            opType: OpKind.create,
+            payload: Map<String, Object?>.from(rows.first),
+          );
+        }
+      }
+    });
+    return cbId;
   }
 
   /// يضمن عدم إرسال `warehouse_id` يتيم/قديم من شاشة محفوظة مؤقتاً (مثل `2`).
