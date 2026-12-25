@@ -243,7 +243,8 @@ class AppDatabase {
       await db.update(
         'warehouses',
         {'code': 'MAIN', 'is_default': 1, 'active': 1},
-        where: 'id = ? AND workspace_id = ? AND (is_default != 1 OR active != 1 OR UPPER(TRIM(COALESCE(code, ''))) != 'MAIN')',
+        where:
+            "id = ? AND workspace_id = ? AND (is_default != 1 OR active != 1 OR UPPER(TRIM(COALESCE(code, ''))) != 'MAIN')",
         whereArgs: [canonicalId, ws],
       );
     }

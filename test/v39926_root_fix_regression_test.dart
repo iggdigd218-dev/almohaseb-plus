@@ -378,9 +378,9 @@ void main() {
       final env = await _openEnv('v39926_catalog_');
       try {
         final ws = env.repo.requireWorkspaceId;
-        final oldDelIso = '2026-10-01T10:00:00.000Z';
-        final newerEditIso = '2026-12-01T10:00:00.000Z';
-        final tombIso = '2026-11-01T10:00:00.000Z';
+        const oldDelIso = '2026-10-01T10:00:00.000Z';
+        const newerEditIso = '2026-12-01T10:00:00.000Z';
+        const tombIso = '2026-11-01T10:00:00.000Z';
 
         // صنف محذوف محلياً يجب أن يبقى محذوفاً بعد healCorruptedItemCatalog
         await env.db.insert('items', {
@@ -549,8 +549,8 @@ void main() {
       final env = await _openEnv('v39926_shifts_');
       try {
         final ws = env.repo.requireWorkspaceId;
-        final t1 = '2026-12-01T08:00:00.000Z';
-        final t2 = '2026-12-01T10:00:00.000Z';
+        const t1 = '2026-12-01T08:00:00.000Z';
+        const t2 = '2026-12-01T10:00:00.000Z';
         const ownerDev = 'owner-dev';
         const activeMemberDev = 'member-active';
         const expelledDev = 'member-expelled';

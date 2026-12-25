@@ -202,7 +202,7 @@ Future<({String table, String id})?> findMissingForeignParent(
         // بدلاً من حجر العملية مؤقتاً وانتظار جولة تعافٍ متأخرة.
         final numericId = id is num ? id.toInt() : int.tryParse('$id'.trim());
         final ws = op.workspaceId.trim().isEmpty
-            ? defaultWorkspaceId
+            ? AppDatabase.defaultWorkspaceIdConst
             : op.workspaceId.trim();
         if (parent == 'warehouses' && numericId != null && numericId > 0) {
           final legacySet = await AppDatabase.legacyMainWarehouseIds(txn, ws);
@@ -2494,7 +2494,7 @@ extension ApplyRemoteOp on Repo {
           await _autoHealOrphanItems(txn, categoryId: catId);
         } else if (op.entityType == EntityKind.warehouse) {
           final whWs = op.workspaceId.trim().isEmpty
-              ? defaultWorkspaceId
+              ? AppDatabase.defaultWorkspaceIdConst
               : op.workspaceId.trim();
           final whCode = '${row['code'] ?? ''}'.trim().toUpperCase();
           final whIsDef = ((row['is_default'] as num?)?.toInt() ?? 0) == 1;
@@ -2515,7 +2515,7 @@ extension ApplyRemoteOp on Repo {
           await alignDefaultWarehouseSettingIfOrphanInTxn(txn);
         } else if (op.entityType == EntityKind.cashbox) {
           final cbWs = op.workspaceId.trim().isEmpty
-              ? defaultWorkspaceId
+              ? AppDatabase.defaultWorkspaceIdConst
               : op.workspaceId.trim();
           final cbKind = '${row['kind'] ?? ''}'.trim().toLowerCase();
           final cbIsMain = ((row['is_main'] as num?)?.toInt() ?? 0) == 1;
@@ -3216,7 +3216,7 @@ extension ApplyRemoteOp on Repo {
           await _autoHealOrphanItems(txn, categoryId: catId);
         } else if (op.entityType == EntityKind.warehouse) {
           final whWs = op.workspaceId.trim().isEmpty
-              ? defaultWorkspaceId
+              ? AppDatabase.defaultWorkspaceIdConst
               : op.workspaceId.trim();
           final whCode = '${row['code'] ?? ''}'.trim().toUpperCase();
           final whIsDef = ((row['is_default'] as num?)?.toInt() ?? 0) == 1;
@@ -3237,7 +3237,7 @@ extension ApplyRemoteOp on Repo {
           await alignDefaultWarehouseSettingIfOrphanInTxn(txn);
         } else if (op.entityType == EntityKind.cashbox) {
           final cbWs = op.workspaceId.trim().isEmpty
-              ? defaultWorkspaceId
+              ? AppDatabase.defaultWorkspaceIdConst
               : op.workspaceId.trim();
           final cbKind = '${row['kind'] ?? ''}'.trim().toLowerCase();
           final cbIsMain = ((row['is_main'] as num?)?.toInt() ?? 0) == 1;
