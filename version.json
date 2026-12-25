@@ -1,10 +1,10 @@
 {
-  "version": "3.99.23+438",
+  "version": "3.99.24+439",
   "minSupported": "3.13.0",
-  "sha256": "02435000aa2b886fa74a33e34cc113284c486c7ca423320811d268add308996e",
+  "sha256": "b21b06962a9f0e06b1f9cab86fb35d2a74af7ac3fe36c8d85caa114e8ba777b1",
   "sha256Variants": {
-    "arm64": "02435000aa2b886fa74a33e34cc113284c486c7ca423320811d268add308996e",
-    "armv7": "bc5c3dc24a8ebd22cb68ff24b94accb1411c590cc557e77ed03ccb53f63d8b54"
+    "arm64": "b21b06962a9f0e06b1f9cab86fb35d2a74af7ac3fe36c8d85caa114e8ba777b1",
+    "armv7": "ea03271c352ba7a5dd3bf69063504a18bd7b2e3d729b812875ef3982eb873d20"
   },
   "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
   "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.23-438/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.24-439/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.23-438/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.23-438/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.24-439/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.24-439/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.23-438/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.24-439/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-24T09:35:00Z",
-  "notes": "• عزل واجهات وضع المطاعم البسيط وإضافة 4 تحسينات رئيسية لنقطة بيع المطاعم (نوع الطلب، الترقيم اليومي، ملاحظات المطبخ، وإغلاق الوردية) مع شمول رسوم التوصيل.\n• تحسين كفاءة المزامنة والوسائط واستبدال كتل الأخطاء الصامتة بالتسجيل التشخيصي الدقيق مع اعتماد البروتوكول الموحّد رسمياً.\n• إصلاح الشاشة السوداء عند طلبات الانضمام، التفعيل الفوري لأزرار الإعدادات الفرعية، منع عمليات المستخدمين من أجهزة الأعضاء، وخيار اعتماد المخزون الحالي كخط أساس."
+  "publishedAt": "2026-12-25T19:26:14Z",
+  "notes": "• إغلاق ثغرة انتحال user_id في الحارس السيادي ومنع ربط أجهزة الأعضاء بمستخدم المدير أو المالك من /roster.\n• إصلاح ترقية جهاز عضو سابق ببريد المالك بتهيئة التوكن السحابي و/members/{uid} قبل السحب والمزامنة ومنع حجر عمليات المالك الشريك.\n• منع تنازع الأدوار (Role Ping-Pong) وتقارب devices.user_id عبر role_updated_at_ms، وإظهار أخطاء 401/403 وحجر العمليات السيادية في التشخيص، ومنع تكرار إشعار الصلاحيات."
 }
