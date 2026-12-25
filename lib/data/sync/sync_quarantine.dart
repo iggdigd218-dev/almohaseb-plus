@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../../core/diagnostic_logger.dart';
 import '../repository.dart';
 import 'apply_remote.dart';
 import 'conflict_resolver.dart';
@@ -620,13 +621,30 @@ class SovereignAuthorityGuard {
       }
     } catch (_) {}
 
+    String wsOwnerEmail = '';
+    try {
+      final wsRows = await txn.query(
+        'workspaces',
+        columns: ['owner_email'],
+        where: 'id = ?',
+        whereArgs: [op.workspaceId.trim()],
+        limit: 1,
+      );
+      if (wsRows.isNotEmpty) {
+        wsOwnerEmail = '${wsRows.first['owner_email'] ?? ''}'.trim().toLowerCase();
+      }
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync_quarantine.wsOwnerEmail', e, stackTrace: st);
+    }
+
     final ownerDevIds = <String>{...coOwnerDevIds};
     bool senderKnownNonOwner = false;
     bool senderKnownOwner = coOwnerDevIds.contains(senderId);
+    int? senderLinkedUserId;
     try {
       final devs = await txn.query(
         'devices',
-        columns: ['id', 'is_owner'],
+        columns: ['id', 'is_owner', 'user_id'],
       );
       for (final d in devs) {
         final dId = '${d['id'] ?? ''}'.trim();
@@ -636,6 +654,7 @@ class SovereignAuthorityGuard {
           ownerDevIds.add(dId);
         }
         if (dId == senderId) {
+          senderLinkedUserId = (d['user_id'] as num?)?.toInt();
           if (effectiveOwner) {
             senderKnownOwner = true;
           } else {
@@ -644,6 +663,37 @@ class SovereignAuthorityGuard {
         }
       }
     } catch (_) {}
+
+    // إذا كان صف المرسل محلياً يحمل is_owner = 0 (مثل مالك شريك تأخر تحديث /roster
+    // أو جهاز عضو سابق ترقّى ببريد المالك)، نتحقق حصرياً من تطابق هويته الموثقة
+    // (ownerDeviceId / creatorId / مستخدم admin مطابق لـ workspaces.owner_email).
+    if (senderKnownNonOwner && !senderKnownOwner) {
+      if ((ownerMetaId.isNotEmpty && senderId == ownerMetaId) ||
+          (creatorId.isNotEmpty && senderId == creatorId)) {
+        senderKnownOwner = true;
+        senderKnownNonOwner = false;
+      } else if (wsOwnerEmail.contains('@') && senderLinkedUserId != null) {
+        try {
+          final uRows = await txn.query(
+            'users',
+            columns: ['role', 'email'],
+            where: 'id = ?',
+            whereArgs: [senderLinkedUserId],
+            limit: 1,
+          );
+          if (uRows.isNotEmpty) {
+            final uRole = '${uRows.first['role'] ?? ''}'.trim().toLowerCase();
+            final uEmail = '${uRows.first['email'] ?? ''}'.trim().toLowerCase();
+            if ((uRole == 'admin' || uRole == 'owner') && uEmail == wsOwnerEmail) {
+              senderKnownOwner = true;
+              senderKnownNonOwner = false;
+            }
+          }
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('sync_quarantine.coOwnerUserLookup', e, stackTrace: st);
+        }
+      }
+    }
 
     if (senderKnownNonOwner) {
       return false;

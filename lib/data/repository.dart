@@ -6819,26 +6819,40 @@ class Repo {
         .where((e) => e.value)
         .map((e) => e.key)
         .toSet();
-    final full = fullPerms.join(',');
+    final sortedFullList = fullPerms.toList()..sort();
+    final full = sortedFullList.join(',');
 
+    int? resolvedUid = userId;
     if (cleanDevId.isNotEmpty) {
       await setDevicePermissions(
         cleanDevId,
         UserRole.agent,
         fullPerms,
       );
+      final updatedDev = await db.query(
+        'devices',
+        columns: ['user_id'],
+        where: 'id = ?',
+        whereArgs: [cleanDevId],
+        limit: 1,
+      );
+      if (updatedDev.isNotEmpty) {
+        final devUid = (updatedDev.first['user_id'] as num?)?.toInt();
+        if (devUid != null) {
+          resolvedUid = devUid;
+        }
+      }
     }
 
     List<Map<String, Object?>> rows = const [];
-    if (userId != null) {
+    if (resolvedUid != null) {
       rows = await db.query('users',
-          where: 'id = ?', whereArgs: [userId], limit: 1);
+          where: 'id = ?', whereArgs: [resolvedUid], limit: 1);
     }
     if (rows.isEmpty && em.isNotEmpty) {
       rows = await db.query('users',
           where: 'LOWER(email) = ?', whereArgs: [em], limit: 1);
     }
-    int? resolvedUid = userId;
     if (rows.isNotEmpty) {
       final isMeRow = ((rows.first['is_me'] as num?)?.toInt() ?? 0) == 1;
       final roleRow = '${rows.first['role'] ?? ''}'.trim();
@@ -9238,7 +9252,8 @@ class Repo {
     final effectivePerms = role == UserRole.admin
         ? kPerms.map((p) => p.key).toSet()
         : (Set<String>.from(perms)..remove('manage_users'));
-    final permStr = effectivePerms.join(',');
+    final sortedPermsList = effectivePerms.toList()..sort();
+    final permStr = sortedPermsList.join(',');
 
     await db.transaction((txn) async {
       final baseUserMap = <String, Object?>{
@@ -9252,15 +9267,45 @@ class Repo {
         'deleted_at': '',
         'updated_at': now,
       };
+      Future<int?> findReusableDeviceUserId() async {
+        final boundRows = await txn.query(
+          'users',
+          columns: ['id'],
+          where:
+              "device_id = ? AND COALESCE(is_me, 0) = 0 AND role != ? AND COALESCE(deleted_at, '') = ''",
+          whereArgs: [deviceId, UserRole.admin.code],
+          orderBy: 'updated_at DESC, id ASC',
+          limit: 1,
+        );
+        if (boundRows.isEmpty) return null;
+        final candidate = (boundRows.first['id'] as num?)?.toInt();
+        if (candidate == null) return null;
+        final shared = await txn.query(
+          'devices',
+          columns: ['id'],
+          where: 'user_id = ? AND id <> ?',
+          whereArgs: [candidate, deviceId],
+          limit: 1,
+        );
+        return shared.isEmpty ? candidate : null;
+      }
+
       if (uid == null) {
-        uid = newGlobalId();
-        await txn.insert('users', {
-          ...baseUserMap,
-          'id': uid,
-          'pin': '',
-          'password': '',
-          'created_at': now,
-        });
+        final reusable = await findReusableDeviceUserId();
+        if (reusable != null) {
+          uid = reusable;
+          await txn.update('users', baseUserMap,
+              where: 'id = ?', whereArgs: [uid]);
+        } else {
+          uid = newGlobalId();
+          await txn.insert('users', {
+            ...baseUserMap,
+            'id': uid,
+            'pin': '',
+            'password': '',
+            'created_at': now,
+          });
+        }
       } else {
         final ex = await txn.query('users',
             where: 'id = ?', whereArgs: [uid], limit: 1);
@@ -9277,14 +9322,21 @@ class Repo {
             isMe ||
             curRole == UserRole.admin.code ||
             sharedWithOther.isNotEmpty) {
-          uid = newGlobalId();
-          await txn.insert('users', {
-            ...baseUserMap,
-            'id': uid,
-            'pin': '',
-            'password': '',
-            'created_at': now,
-          });
+          final reusable = await findReusableDeviceUserId();
+          if (reusable != null) {
+            uid = reusable;
+            await txn.update('users', baseUserMap,
+                where: 'id = ?', whereArgs: [uid]);
+          } else {
+            uid = newGlobalId();
+            await txn.insert('users', {
+              ...baseUserMap,
+              'id': uid,
+              'pin': '',
+              'password': '',
+              'created_at': now,
+            });
+          }
         } else {
           await txn.update('users', baseUserMap,
               where: 'id = ?', whereArgs: [uid]);
@@ -16957,7 +17009,33 @@ class Repo {
         where: 'id = ?',
         whereArgs: [ownId],
       );
-      // (2026-09-30) صف واحد محلي is_owner = 1 للجهاز النشط فقط.
+      // (2026-09-30) صف واحد محلي is_owner = 1 للجهاز النشط فقط مع الحفاظ
+      // على أجهزة المالك الشريكة السابقة داخل coOwnerDeviceIds منعاً لحجر عملياتها.
+      if (prevOwnerRows.isNotEmpty) {
+        final existingCo = await txn.query(
+          'sync_meta',
+          columns: ['value'],
+          where: "key = 'coOwnerDeviceIds'",
+          limit: 1,
+        );
+        final coSet = <String>{
+          if (existingCo.isNotEmpty)
+            ...('${existingCo.first['value'] ?? ''}'
+                .split(',')
+                .map((e) => e.trim())
+                .where((e) => e.isNotEmpty)),
+          for (final r in prevOwnerRows)
+            if ('${r['id'] ?? ''}'.trim().isNotEmpty &&
+                '${r['id'] ?? ''}'.trim() != ownId)
+              '${r['id'] ?? ''}'.trim(),
+        };
+        final sortedCo = coSet.toList()..sort();
+        await txn.insert(
+          'sync_meta',
+          {'key': 'coOwnerDeviceIds', 'value': sortedCo.join(',')},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
       await txn.update(
         'devices',
         {'is_owner': 0, 'updated_at': now},

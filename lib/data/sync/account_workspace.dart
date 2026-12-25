@@ -36,6 +36,7 @@ import 'device_id.dart';
 import 'device_registry.dart';
 import 'firebase_auth_service.dart';
 import 'subscription_guard.dart';
+import 'sync_diagnostics.dart';
 import 'workspace_service.dart';
 
 /// نتيجة إرسال طلب استعادة كلمة المرور إلى السحابة — تُعرض للمستخدم بصدق.
@@ -3345,11 +3346,48 @@ class AccountWorkspace {
       }
       await repo.ensureOrgLogoFileMaterialized();
 
+      // قراءة الوضع السابق قبل تبديله لمنع وراثة حاجز المزامنة عند ترقية عضو إلى مالك.
+      var prevWsModeBeforeSwitch = '';
+      try {
+        final mRows = await db.query(
+          'sync_meta',
+          columns: ['value'],
+          where: 'key = ?',
+          whereArgs: ['workspaceMode'],
+          limit: 1,
+        );
+        if (mRows.isNotEmpty) {
+          prevWsModeBeforeSwitch = '${mRows.first['value'] ?? ''}'.trim();
+        }
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('account_workspace.prevWsMode', e, stackTrace: st);
+      }
+      final targetWsModePreCheck = resolvedRole == 'member' ? 'member' : 'host';
+      final isMemberUpgradingToOwner =
+          prevWsModeBeforeSwitch == 'member' && targetWsModePreCheck == 'host';
+      final nowWallMs = DateTime.now().millisecondsSinceEpoch;
       // تثبيت حاجز المزامنة الذري حصرياً من المصدر السحابي المستورد (دون وراثة من قاعدة سابقة للعضو)؛
-      // وعند عدم استيراد بيانات سحابية (إعادة استخدام قاعدة مالك محلية قائمة) يُحفظ حاجزها الحالي كما هو.
+      // وعند ترقية عضو سابق إلى مالك أو عند تضخم الحاجز لمستقبل غير واقعي يُصفَّر لمنع حجب عمليات جديدة.
       final int effectiveBarrierMs;
       if (shouldImportPulled) {
-        effectiveBarrierMs = pulledWatermarkMs;
+        effectiveBarrierMs =
+            pulledWatermarkMs > nowWallMs + 86400000 ? 0 : pulledWatermarkMs;
+      } else if (isMemberUpgradingToOwner) {
+        effectiveBarrierMs = 0;
+        try {
+          await db.delete(
+            'sync_meta',
+            where: 'key IN (?, ?, ?, ?)',
+            whereArgs: [
+              'atomic_sync_barrier:$toWorkspaceId',
+              'atomic_sync_barrier',
+              'snapshotThroughTs:$toWorkspaceId',
+              'snapshotThroughTs',
+            ],
+          );
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('account_workspace.clearMemberBarrier', e, stackTrace: st);
+        }
       } else {
         var existingBarrierMs = 0;
         try {
@@ -3366,7 +3404,8 @@ class AccountWorkspace {
         } catch (e, st) {
           DiagnosticLogger.instance.recordError('account_workspace.L3239', e, stackTrace: st);
         }
-        effectiveBarrierMs = existingBarrierMs;
+        effectiveBarrierMs =
+            existingBarrierMs > nowWallMs + 86400000 ? 0 : existingBarrierMs;
       }
 
       if (effectiveBarrierMs > 0) {
@@ -3459,59 +3498,18 @@ class AccountWorkspace {
       } catch (e, st) {
         DiagnosticLogger.instance.recordError('account_workspace.L3326', e, stackTrace: st);
       }
-      if (resolvedRole != 'member') {
-        await repo.checkAndAutoPromoteManager();
-        await repo.restoreManagerOwnership(syncToCloud: false);
-      }
-
-      // سحب العمليات اللاحقة لخط الأساس (أو الكل إذا استُوردت نسخة بلا حاجز)
-      try {
-        await CloudFirebaseTransport(
-          repo: repo,
-          dbProvider: () => repo.database,
-          backendUrl: backendUrl,
-          workspaceId: toWorkspaceId,
-          idTokenProvider: () => FirebaseAuthRest.cloudIdToken(),
-        )
-            .pull(
-              forceFullSync: shouldImportPulled && effectiveBarrierMs == 0,
-              resetCursor: shouldImportPulled && effectiveBarrierMs == 0,
-            )
-            .timeout(const Duration(seconds: 25));
-      } catch (e, st) {
-        DiagnosticLogger.instance.recordError('account_workspace.L3346', e, stackTrace: st);
-      }
-
-      // مزامنة قائمة الأجهزة والأعضاء للمنشأة المسترجعة
-      try {
-        await CloudJoin.syncRoster(
-          repo,
-          db,
-          backendUrl: backendUrl,
-          workspaceId: toWorkspaceId,
-        ).timeout(const Duration(seconds: 8));
-      } catch (e, st) {
-        DiagnosticLogger.instance.recordError('account_workspace.L3356', e, stackTrace: st);
-      }
-
-      // 5) هوية سحابية مستقلة مقترنة بالمساحة الجديدة، مع تثبيت وضع العضوية والصلاحيات.
-      try {
-        await db.insert(
-          'sync_meta',
-          {'key': 'workspaceMode', 'value': targetWsMode},
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      } catch (e, st) {
-        DiagnosticLogger.instance.recordError('account_workspace.L3365', e, stackTrace: st);
-      }
+      // 5) تهيئة وتوثيق الهوية السحابية وتثبيت /members/{uid} بدور owner أولاً
+      // قبل أي استدعاء لـ pull() أو syncRoster() أو restoreManagerOwnership()
+      // لمنع رفض 401/403 عند ترقية جهاز كان مسجلاً كعضو سابقاً.
       await FirebaseAuthRest.resetAnonymousSession(repo);
       await FirebaseAuthRest.ensureScopedAnonymous(repo, toWorkspaceId);
       await FirebaseAuthRest.initSilentAuth(repo);
       FirebaseAuthRest.primeAccountInMemory(account);
       await FirebaseAuthRest.saveSession(repo, account);
       if (account.email.trim().isNotEmpty) {
-        await repo.setSetting('account.email', account.email.trim());
-        await repo.setSetting('email', account.email.trim());
+        final cleanAcctEmail = account.email.trim().toLowerCase();
+        await repo.setSetting('account.email', cleanAcctEmail);
+        await repo.setSetting('email', cleanAcctEmail);
       }
       if (account.displayName.trim().isNotEmpty) {
         final curName = ((await repo.settings())['account.name'] ?? '').trim();
@@ -3523,13 +3521,82 @@ class AccountWorkspace {
       await repo.setSetting('onboardingCompleted', '1');
       await repo.setSetting('has_completed_onboarding', '1');
       await repo.setSetting('cloudWorkspaceProvisioned', '1');
+      try {
+        await db.insert(
+          'sync_meta',
+          {'key': 'workspaceMode', 'value': targetWsMode},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('account_workspace.L3365', e, stackTrace: st);
+      }
       if (resolvedRole == 'member') {
         await repo.ensureSelfPermissionRow(
           roleCode: memberRoleCode.isEmpty ? 'cashier' : memberRoleCode,
         );
       } else {
+        await CloudJoin.ensureOwnerMembership(
+          repo,
+          backendUrl: backendUrl,
+          workspaceId: toWorkspaceId,
+          allowUpgradeFromMember: true,
+        );
         await repo.checkAndAutoPromoteManager();
         await repo.ensureSelfPermissionRow(roleCode: 'admin');
+        await repo.restoreManagerOwnership(syncToCloud: false);
+      }
+
+      // مزامنة قائمة الأجهزة والأعضاء أولاً لملء coOwnerDeviceIds قبل سحب العمليات السيادية.
+      try {
+        await CloudJoin.syncRoster(
+          repo,
+          db,
+          backendUrl: backendUrl,
+          workspaceId: toWorkspaceId,
+        ).timeout(const Duration(seconds: 8));
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('account_workspace.L3356', e, stackTrace: st);
+        SyncDiagnostics.instance.recordPushError(
+          e,
+          context: 'account_workspace.syncRoster',
+        );
+      }
+
+      // سحب العمليات اللاحقة لخط الأساس (أو الكل إذا استُوردت نسخة بلا حاجز)
+      try {
+        final switchTransport = CloudFirebaseTransport(
+          repo: repo,
+          dbProvider: () => repo.database,
+          backendUrl: backendUrl,
+          workspaceId: toWorkspaceId,
+          idTokenProvider: () => FirebaseAuthRest.cloudIdToken(),
+        );
+        final pulledCount = await switchTransport
+            .pull(
+              forceFullSync: shouldImportPulled && effectiveBarrierMs == 0,
+              resetCursor: shouldImportPulled && effectiveBarrierMs == 0,
+            )
+            .timeout(const Duration(seconds: 25));
+        if (switchTransport.lastPullSovereignQuarantined > 0) {
+          SyncDiagnostics.instance.pullFinished(
+            ok: false,
+            applied: pulledCount,
+            error: switchTransport.lastPullQuarantineDetails.isNotEmpty
+                ? 'تم حجر ${switchTransport.lastPullSovereignQuarantined} عملية سيادية: ${switchTransport.lastPullQuarantineDetails}'
+                : 'تم حجر ${switchTransport.lastPullSovereignQuarantined} عملية سيادية',
+            context: 'account_workspace.pull → sovereign_quarantine',
+          );
+        }
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('account_workspace.L3346', e, stackTrace: st);
+        SyncDiagnostics.instance.pullFinished(
+          ok: false,
+          error: e,
+          context: 'account_workspace.pull',
+        );
+      }
+
+      if (resolvedRole != 'member') {
         await repo.restoreManagerOwnership();
       }
       // تنظيف أي مساحات محلية يتيمة حتى تبقى مساحة واحدة فقط في الجهاز
@@ -3803,7 +3870,7 @@ class AccountWorkspace {
           : '${matchedRosterEntry?['name'] ?? matchedRosterEntry?['device_name'] ?? devId}';
       final nowUtc = DateTime.now().toUtc().toIso8601String();
       try {
-        await _authedPatch(
+        final rosterPatchRes = await _authedPatch(
           '$root/workspaces/$encWs/roster/$encDev.json',
           body: jsonEncode({
             'id': devId,
@@ -3830,7 +3897,7 @@ class AccountWorkspace {
           }),
           timeout: const Duration(seconds: 10),
         );
-        await _authedPatch(
+        final devPatchRes = await _authedPatch(
           '$root/workspaces/$encWs/devices/$encDev.json',
           body: jsonEncode({
             'deviceId': devId,
@@ -3856,8 +3923,9 @@ class AccountWorkspace {
           }),
           timeout: const Duration(seconds: 10),
         );
+        http.Response? memberPatchRes;
         if (validUid.isNotEmpty) {
-          await _authedPatch(
+          memberPatchRes = await _authedPatch(
             '$root/workspaces/$encWs/members/${Uri.encodeComponent(validUid)}.json',
             body: jsonEncode({
               'name': nameToUse,
@@ -3867,8 +3935,27 @@ class AccountWorkspace {
             timeout: const Duration(seconds: 8),
           );
         }
+        for (final entry in <(String, http.Response?)>[
+          ('roster', rosterPatchRes),
+          ('devices', devPatchRes),
+          ('members', memberPatchRes),
+        ]) {
+          final r = entry.$2;
+          if (r != null && (r.statusCode == 401 || r.statusCode == 403 || r.statusCode >= 400)) {
+            final err = Exception('cloud-http-${r.statusCode}: ${entry.$1} rejected');
+            DiagnosticLogger.instance.recordError('account_workspace.syncMemberDevice.patch.${entry.$1}', err);
+            SyncDiagnostics.instance.recordPushError(
+              err,
+              context: 'account_workspace.syncMemberDevice.patch:${entry.$1}',
+            );
+          }
+        }
       } catch (e, st) {
         DiagnosticLogger.instance.recordError('account_workspace.L3718', e, stackTrace: st);
+        SyncDiagnostics.instance.recordPushError(
+          e,
+          context: 'account_workspace.syncMemberDevice.patch',
+        );
       }
       if (isOwner) {
         try {
@@ -3891,7 +3978,7 @@ class AccountWorkspace {
         displayName.trim().isNotEmpty ? displayName.trim() : devId;
     final nowUtcNew = DateTime.now().toUtc().toIso8601String();
     try {
-      await _authedPut(
+      final rosterPutRes = await _authedPut(
         '$root/workspaces/$encWs/roster/$encDev.json',
         body: jsonEncode({
           'id': devId,
@@ -3918,7 +4005,7 @@ class AccountWorkspace {
         }),
         timeout: const Duration(seconds: 10),
       );
-      await _authedPut(
+      final devPutRes = await _authedPut(
         '$root/workspaces/$encWs/devices/$encDev.json',
         body: jsonEncode({
           'deviceId': devId,
@@ -3943,8 +4030,9 @@ class AccountWorkspace {
         }),
         timeout: const Duration(seconds: 10),
       );
+      http.Response? memberPutPatchRes;
       if (validUid.isNotEmpty) {
-        await _authedPatch(
+        memberPutPatchRes = await _authedPatch(
           '$root/workspaces/$encWs/members/${Uri.encodeComponent(validUid)}.json',
           body: jsonEncode({
             'name': nameToUse,
@@ -3954,8 +4042,27 @@ class AccountWorkspace {
           timeout: const Duration(seconds: 8),
         );
       }
+      for (final entry in <(String, http.Response?)>[
+        ('roster', rosterPutRes),
+        ('devices', devPutRes),
+        ('members', memberPutPatchRes),
+      ]) {
+        final r = entry.$2;
+        if (r != null && (r.statusCode == 401 || r.statusCode == 403 || r.statusCode >= 400)) {
+          final err = Exception('cloud-http-${r.statusCode}: ${entry.$1} rejected');
+          DiagnosticLogger.instance.recordError('account_workspace.syncMemberDevice.put.${entry.$1}', err);
+          SyncDiagnostics.instance.recordPushError(
+            err,
+            context: 'account_workspace.syncMemberDevice.put:${entry.$1}',
+          );
+        }
+      }
     } catch (e, st) {
       DiagnosticLogger.instance.recordError('account_workspace.L3801', e, stackTrace: st);
+      SyncDiagnostics.instance.recordPushError(
+        e,
+        context: 'account_workspace.syncMemberDevice.put',
+      );
     }
     if (isOwner) {
       try {

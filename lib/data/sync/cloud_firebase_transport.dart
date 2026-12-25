@@ -212,22 +212,32 @@ class CloudFirebaseTransport implements SyncTransport {
   /// حتى عند استدعاء `resetCursor: true` أو `forceFullSync: true`.
   Future<int> getAtomicSyncBarrier() async {
     final db = await _db;
+    final maxPlausibleMs = DateTime.now().millisecondsSinceEpoch + 86400000;
     var best = 0;
     try {
-      final rows = await db.query(
+      final scopedRows = await db.query(
         'sync_meta',
         columns: ['value'],
-        where: 'key IN (?, ?)',
-        whereArgs: [
-          'atomic_sync_barrier:$workspaceId',
-          'atomic_sync_barrier',
-        ],
+        where: 'key = ?',
+        whereArgs: ['atomic_sync_barrier:$workspaceId'],
+        limit: 1,
       );
+      final rows = scopedRows.isNotEmpty
+          ? scopedRows
+          : await db.query(
+              'sync_meta',
+              columns: ['value'],
+              where: 'key = ?',
+              whereArgs: ['atomic_sync_barrier'],
+              limit: 1,
+            );
       for (final r in rows) {
         final raw = '${r['value'] ?? ''}'.trim();
         final parsed = int.tryParse(raw) ??
             (DateTime.tryParse(raw)?.millisecondsSinceEpoch ?? 0);
-        if (parsed > best) best = parsed;
+        if (parsed > 0 && parsed <= maxPlausibleMs && parsed > best) {
+          best = parsed;
+        }
       }
     } catch (e, st) {
       DiagnosticLogger.instance.recordError('cloud_firebase_transport.L227', e, stackTrace: st);
@@ -854,6 +864,8 @@ class CloudFirebaseTransport implements SyncTransport {
     final roleOps = <SyncOperation>[];
     final ownershipOps = <SyncOperation>[];
     _lastPullHadPermissionOrRoleChange = false;
+    _lastPullSovereignQuarantined = 0;
+    _lastPullQuarantineDetails = '';
 
     bool hasMore = true;
     int currentCursorMs = lastCursorMs;
@@ -1119,9 +1131,20 @@ class CloudFirebaseTransport implements SyncTransport {
                   prevOwnerBeforeOp = '${curOwnQ.first['id'] ?? ''}';
                 }
               }
-              final ok = await repo.applyRemoteOperation(txn, op, r,
-                  preverifiedTakeoverIdentities:
-                      preverifiedTakeoverIdentities);
+              final ok = await repo.applyRemoteOperation(
+                txn,
+                op,
+                r,
+                preverifiedTakeoverIdentities: preverifiedTakeoverIdentities,
+                onQuarantined: (reason, details) {
+                  if (reason == SyncQuarantineStore.kReasonSovereignViolation) {
+                    _lastPullSovereignQuarantined++;
+                    if (_lastPullQuarantineDetails.isEmpty) {
+                      _lastPullQuarantineDetails = details;
+                    }
+                  }
+                },
+              );
               if (ok) applied++;
               if (ok &&
                   op.entityType == EntityKind.message &&
@@ -1634,11 +1657,19 @@ class CloudFirebaseTransport implements SyncTransport {
   bool _listening = false;
   bool _sseConnected = false;
   bool _lastPullHadPermissionOrRoleChange = false;
+  int _lastPullSovereignQuarantined = 0;
+  String _lastPullQuarantineDetails = '';
   int _sseRetrySeconds = 2;
 
   /// يشير إن كانت آخر دورة pull() قد طبّقت عمليات مستخدم/صلاحيات/إعدادات أو دوراً.
   bool get lastPullHadPermissionOrRoleChange =>
       _lastPullHadPermissionOrRoleChange;
+
+  /// عدد العمليات السيادية التي حُجرت في آخر دورة pull() لمنع المزامنة الخضراء الكاذبة.
+  int get lastPullSovereignQuarantined => _lastPullSovereignQuarantined;
+
+  /// تفاصيل أول عملية سيادية محجورة في آخر دورة pull().
+  String get lastPullQuarantineDetails => _lastPullQuarantineDetails;
 
   /// يُستدعى عند وصول إشعار بتغيير في السحابة — يشغّل pull فوراً.
   void Function()? onCloudChanged;

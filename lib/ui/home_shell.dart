@@ -788,11 +788,23 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
   /// ربط أحداث المزامنة بالإشعارات: «تمت مزامنة العملية» عند التسليم،
   /// و«الجهاز متصل» عند عودة قرين — إشعار خارجي بصوت مميز + صوت داخلي.
+  String? _lastNotifiedRoleLabel;
+  DateTime? _lastNotifiedRoleAt;
+
   void _wireSyncNotices() {
     // (3.71.0) المدير عدّل صلاحيات هذا العضو — التنفيذ فوري عبر السحب
     // اللحظي (SSE + دورة 5 ثوانٍ)، والإخطار فوري على جهاز العضو:
     // إشعار نظام قابل للنقر + جرس داخل التطبيق، بلا إعادة تشغيل.
     SyncEngine.onPermissionsChanged = (roleLabel) {
+      final cleanLabel = roleLabel.trim();
+      final now = DateTime.now();
+      if (_lastNotifiedRoleLabel == cleanLabel &&
+          _lastNotifiedRoleAt != null &&
+          now.difference(_lastNotifiedRoleAt!) < const Duration(seconds: 60)) {
+        return; // منع تكرار نفس إشعار الصلاحيات بلا تغيّر فعلي خلال 60 ثانية.
+      }
+      _lastNotifiedRoleLabel = cleanLabel;
+      _lastNotifiedRoleAt = now;
       Sfx.pair();
       Sfx.systemNotify(
         title: 'تم تعديل صلاحياتك',
