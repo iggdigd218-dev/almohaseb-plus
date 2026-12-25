@@ -821,6 +821,7 @@ extension ApplyRemoteOp on Repo {
     SyncOperation op,
     ConflictResolver resolver, {
     Map<String, Map<String, String>?>? preverifiedTakeoverIdentities,
+    void Function(String reason, String details)? onQuarantined,
   }) async {
     final table = _tableFor(op.entityType);
     final primaryKey = switch (op.entityType) {
@@ -928,13 +929,18 @@ extension ApplyRemoteOp on Repo {
         ownDeviceId: ownDevId,
       );
       if (!senderAuthorizedOwner) {
+        final qDetails = isBulkReconcileOp
+            ? 'Blocked non-owner device ${op.deviceId} from broadcasting bulk stock reconciliation on item:${op.entityId}'
+            : 'Blocked non-owner device ${op.deviceId} from mutating ${op.entityType.name}:${op.entityId}';
         await SyncQuarantineStore.quarantineOp(
           txn,
           op: op,
           reason: SyncQuarantineStore.kReasonSovereignViolation,
-          details: isBulkReconcileOp
-              ? 'Blocked non-owner device ${op.deviceId} from broadcasting bulk stock reconciliation on item:${op.entityId}'
-              : 'Blocked non-owner device ${op.deviceId} from mutating ${op.entityType.name}:${op.entityId}',
+          details: qDetails,
+        );
+        onQuarantined?.call(
+          SyncQuarantineStore.kReasonSovereignViolation,
+          qDetails,
         );
         return false;
       }

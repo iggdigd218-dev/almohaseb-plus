@@ -38,10 +38,86 @@ import 'apply_remote.dart';
 import 'firebase_auth_service.dart';
 import 'snapshot_apply.dart';
 import 'subscription_guard.dart';
+import 'sync_diagnostics.dart';
 import '../../core/cloud_config.dart';
 import '../../core/rbac.dart';
 
 const _tokenChars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+/// تطبيع وترتيب سلسلة الصلاحيات (CSV) لتجاهل اختلافات الترتيب والفراغات والتكرار.
+String normalizePermCsv(Object? raw) {
+  final str = '${raw ?? ''}'.trim();
+  if (str.isEmpty) return '';
+  final items = str
+      .split(',')
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty)
+      .toSet()
+      .toList()
+    ..sort();
+  return items.join(',');
+}
+
+/// حسم ما إذا كان يجب على الجهاز (عضو أو مالك) اعتماد الدور/الصلاحيات القادمة من
+/// `/roster/$devId` بدلاً من نسخته المحلية — يعتمد حصرياً على `role_updated_at_ms`
+/// وليس على نبضة الجهاز (`updated_at`).
+bool shouldAdoptRemoteRosterRole({
+  required bool hasValidRemoteRole,
+  required int remoteRoleUpdMs,
+  required int localUserUpdMs,
+}) {
+  if (!hasValidRemoteRole) return false;
+  if (remoteRoleUpdMs > 0) {
+    return localUserUpdMs == 0 || remoteRoleUpdMs > localUserUpdMs;
+  }
+  return false;
+}
+
+/// تحديد حقول الدور المرفوعة في `/roster/$devId` دون السقوط إلى `DateTime.now()`
+/// لمنع حلقة التنازع (Role Ping-Pong) بين أجهزة المالك.
+Map<String, Object?> resolveRosterPushRoleFields({
+  required bool remoteHasFresherUserRole,
+  required Map<dynamic, dynamic>? remoteEntry,
+  required Object? localRole,
+  required Object? localPermissions,
+  required int localUserUpdMs,
+  required bool canManage,
+  Object? localUserId,
+}) {
+  final out = <String, Object?>{};
+  if (remoteHasFresherUserRole && remoteEntry != null) {
+    if (remoteEntry['user_id'] != null) {
+      out['user_id'] = remoteEntry['user_id'];
+    } else if (localUserId != null) {
+      out['user_id'] = localUserId;
+    }
+    if ('${remoteEntry['user_role'] ?? ''}'.trim().isNotEmpty) {
+      out['user_role'] = remoteEntry['user_role'];
+    }
+    if (remoteEntry['user_permissions'] != null) {
+      out['user_permissions'] = normalizePermCsv(remoteEntry['user_permissions']);
+    }
+    if (remoteEntry['role_updated_at_ms'] != null) {
+      out['role_updated_at_ms'] = remoteEntry['role_updated_at_ms'];
+    }
+    return out;
+  }
+  if (localUserId != null) {
+    out['user_id'] = localUserId;
+  }
+  if (localRole != null) {
+    out['user_role'] = localRole;
+  }
+  if (localPermissions != null) {
+    out['user_permissions'] = normalizePermCsv(localPermissions);
+  }
+  if (canManage && localUserUpdMs > 0) {
+    out['role_updated_at_ms'] = localUserUpdMs;
+  } else if (remoteEntry != null && remoteEntry['role_updated_at_ms'] != null) {
+    out['role_updated_at_ms'] = remoteEntry['role_updated_at_ms'];
+  }
+  return out;
+}
 
 /// مهلة بقاء طلب الانضمام بعد أن يُسوّى أمره (قبولاً أو رفضاً).
 /// تُحذف العقدة بعد هذه المدة إن لم يحذفها العضو بنفسه بعد إكمال الربط.
@@ -580,6 +656,7 @@ class CloudJoin {
     Repo repo, {
     required String backendUrl,
     String? workspaceId,
+    bool allowUpgradeFromMember = false,
   }) async {
     // يضمن وجود هوية (مجهولة) قبل قراءة uid — إن كانت التهيئة الصامتة لم
     // تنجح عند الإقلاع لغياب الشبكة، تُحاول هنا عند أول اتصال سحابي.
@@ -590,24 +667,40 @@ class CloudJoin {
     // الإلكتروني (حساب Google) فقط: هوية مجهولة بلا بريد لا تكتب عضوية
     // مالك في السحابة — لا مساحات أشباح بعد اليوم.
     final stGate = await repo.settings();
-    if ((stGate[FirebaseAuthRest.emailKey] ?? '').trim().isEmpty) return;
+    final ownerEmail = (stGate[FirebaseAuthRest.emailKey] ?? '').trim().toLowerCase();
+    if (ownerEmail.isEmpty) return;
     if (!(await SubscriptionGuard.isWorkspaceCloudReady(repo))) return;
     final ws = workspaceId ?? repo.requireWorkspaceId;
     final path =
         '${_root(backendUrl, ws)}/members/${Uri.encodeComponent(uid)}.json';
     try {
       final existing = await _getJson(path);
-      if (existing != null) return; // المالك الأول يثبت للأبد.
-      final st = await repo.settings();
+      if (existing != null) {
+        final existingRole = '${existing['role'] ?? ''}'.trim().toLowerCase();
+        if (existingRole == 'owner' || !allowUpgradeFromMember) {
+          return; // المالك الأول يثبت للأبد؛ لا يُعدَّل عضو إلا عند ترقية صريحة موثّقة.
+        }
+      }
       await _putJson(path, {
         'role': 'owner',
         'uid': uid,
         'deviceId': repo.requireDeviceId,
-        'email': (st[FirebaseAuthRest.emailKey] ?? '').trim(),
-        'joined_at': {'.sv': 'timestamp'},
+        'email': ownerEmail,
+        'joined_at': (existing != null && existing['joined_at'] != null)
+            ? existing['joined_at']
+            : {'.sv': 'timestamp'},
+        if (existing != null) 'upgraded_from': '${existing['role'] ?? 'member'}',
       }, timeout: const Duration(seconds: 20));
     } catch (e, st) {
       DiagnosticLogger.instance.recordError('cloud_join.L599', e, stackTrace: st);
+      if (e is CloudJoinException ||
+          RegExp(r'40[13]|permission|unauthorized|forbidden', caseSensitive: false)
+              .hasMatch(e.toString())) {
+        SyncDiagnostics.instance.recordPushError(
+          e,
+          context: 'cloud_join.ensureOwnerMembership',
+        );
+      }
     }
   }
 
@@ -3312,6 +3405,33 @@ class CloudJoin {
     var changed = false;
     final coOwnerIds = <String>{};
 
+    Future<bool> isAssignablePeerUserId(int candidateUid, String peerDevId) async {
+      try {
+        final uRows = await db.query(
+          'users',
+          columns: ['is_me', 'role'],
+          where: 'id = ?',
+          whereArgs: [candidateUid],
+          limit: 1,
+        );
+        if (uRows.isEmpty) return false;
+        final isMeRow = ((uRows.first['is_me'] as num?)?.toInt() ?? 0) == 1;
+        final uRole = '${uRows.first['role'] ?? ''}'.trim().toLowerCase();
+        if (isMeRow || uRole == 'admin' || uRole == 'owner') return false;
+        final shared = await db.query(
+          'devices',
+          columns: ['id'],
+          where: 'user_id = ? AND id <> ?',
+          whereArgs: [candidateUid, peerDevId],
+          limit: 1,
+        );
+        return shared.isEmpty;
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('cloud_join.isAssignablePeerUserId', e, stackTrace: st);
+        return false;
+      }
+    }
+
     Future<void> syncUserFromRoster(
       Map<String, Object?> r, {
       required bool isSelf,
@@ -3334,12 +3454,14 @@ class CloudJoin {
       if (!isOwner && role == UserRole.admin) return;
       final rawPerms = '${r['user_permissions'] ?? ''}'.trim();
       final permStr = rawPerms.isNotEmpty
-          ? rawPerms
-          : defaultPerms(role)
+          ? normalizePermCsv(rawPerms)
+          : normalizePermCsv(defaultPerms(role)
               .entries
               .where((e) => e.value)
               .map((e) => e.key)
-              .join(',');
+              .join(','));
+      final remRoleUpdMs = parseSyncMs(r['role_updated_at_ms']);
+      var roleAcceptedForUser = true;
       final devName = '${r['name'] ?? 'عضو'}'.trim();
       final upd = fallbackUpd.isNotEmpty
           ? fallbackUpd
@@ -3386,12 +3508,21 @@ class CloudJoin {
                       ? updMs >= curUpdMs
                       : upd.compareTo(curUpd) >= 0));
           final needsDeviceBind = peerDevId.isNotEmpty && curDevId.isEmpty;
-          final isIncomingRoleFresher =
-              curUpdMs == 0 || updMs == 0 || updMs >= curUpdMs;
+          final curPermsNorm = normalizePermCsv(existing.first['permissions']);
+          final isIncomingRoleFresher = curUpdMs == 0 ||
+              shouldAdoptRemoteRosterRole(
+                hasValidRemoteRole: roleCode.isNotEmpty,
+                remoteRoleUpdMs: remRoleUpdMs,
+                localUserUpdMs: curUpdMs,
+              );
+          roleAcceptedForUser = isIncomingRoleFresher;
           final roleOrPermsChanged = isIncomingRoleFresher &&
-              (curRole != role.code ||
-                  '${existing.first['permissions'] ?? ''}' != permStr);
+              (curRole != role.code || curPermsNorm != permStr);
           if (roleOrPermsChanged || shouldSyncName || needsDeviceBind) {
+            final nextUpdatedAt = roleOrPermsChanged && remRoleUpdMs > 0
+                ? DateTime.fromMillisecondsSinceEpoch(remRoleUpdMs)
+                    .toIso8601String()
+                : (curUpd.isNotEmpty ? curUpd : upd);
             final patch = <String, Object?>{
               if (isIncomingRoleFresher) 'role': role.code,
               if (isIncomingRoleFresher) 'permissions': permStr,
@@ -3399,7 +3530,7 @@ class CloudJoin {
               if (needsDeviceBind) 'device_id': peerDevId,
               'active': 1,
               'deleted_at': '',
-              'updated_at': (updMs >= curUpdMs || curUpd.isEmpty) ? upd : curUpd,
+              'updated_at': nextUpdatedAt,
             };
             if (isSelf) {
               await db.update('users', {'is_me': 0});
@@ -3425,10 +3556,12 @@ class CloudJoin {
                       ? updMs >= curUpdMs
                       : upd.compareTo(curUpd) >= 0));
           final needsDeviceBind = peerDevId.isNotEmpty && curDevId.isEmpty;
-          final remRoleUpdMs = parseSyncMs(r['role_updated_at_ms']);
-          final isStrictlyNewerRole = remRoleUpdMs > 0 &&
-              remRoleUpdMs > curUpdMs &&
-              (curRole != role.code || curPerms != permStr);
+          final isStrictlyNewerRole = shouldAdoptRemoteRosterRole(
+                hasValidRemoteRole: roleCode.isNotEmpty,
+                remoteRoleUpdMs: remRoleUpdMs,
+                localUserUpdMs: curUpdMs,
+              ) &&
+              (curRole != role.code || normalizePermCsv(curPerms) != permStr);
           if (shouldSyncName || needsDeviceBind || isStrictlyNewerRole) {
             await db.update(
               'users',
@@ -3471,27 +3604,29 @@ class CloudJoin {
             'updated_at': upd,
           }, where: 'id = ?', whereArgs: [ourId]);
 
-          final email = '${existing.isNotEmpty ? existing.first['email'] ?? '' : ''}'.trim().toLowerCase();
-          final effectiveEm = email.isNotEmpty ? email : 'user_$uid@local';
-          try {
-            await db.delete(
-              'user_permissions',
-              where: 'user_id = ? AND user_email != ?',
-              whereArgs: [uid, effectiveEm],
+          if (roleAcceptedForUser) {
+            final email = '${existing.isNotEmpty ? existing.first['email'] ?? '' : ''}'.trim().toLowerCase();
+            final effectiveEm = email.isNotEmpty ? email : 'user_$uid@local';
+            try {
+              await db.delete(
+                'user_permissions',
+                where: 'user_id = ? AND user_email != ?',
+                whereArgs: [uid, effectiveEm],
+              );
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('cloud_join.L3375', e, stackTrace: st);
+            }
+            await repo.upsertUserPermission(
+              email: effectiveEm,
+              role: role.code,
+              userId: uid,
+              canDiscount: permStr.contains('discount') || permStr.contains('edit_tx') || roleGrantsAdvanced(role),
+              canDeleteTx: permStr.contains('delete_tx'),
+              canViewReports: permStr.contains('view_reports'),
+              canManageItems: permStr.contains('manage_items') || permStr.contains('items') || permStr.contains('edit_tx') || roleGrantsAdvanced(role),
+              sync: false,
             );
-          } catch (e, st) {
-            DiagnosticLogger.instance.recordError('cloud_join.L3375', e, stackTrace: st);
           }
-          await repo.upsertUserPermission(
-            email: effectiveEm,
-            role: role.code,
-            userId: uid,
-            canDiscount: permStr.contains('discount') || permStr.contains('edit_tx') || roleGrantsAdvanced(role),
-            canDeleteTx: permStr.contains('delete_tx'),
-            canViewReports: permStr.contains('view_reports'),
-            canManageItems: permStr.contains('manage_items') || permStr.contains('items') || permStr.contains('edit_tx') || roleGrantsAdvanced(role),
-            sync: false,
-          );
         }
       } catch (e, st) {
         DiagnosticLogger.instance.recordError('cloud_join.L3387', e, stackTrace: st);
@@ -3813,7 +3948,17 @@ class CloudJoin {
           row['id'] = id;
           row['workspace_id'] = localWs;
           // نحافظ محلياً على صف is_owner = 1 لجهازنا المالك فقط (قاعدة EMAIL-03) بينما يُحفظ coOwnerDeviceIds في sync_meta
-          if (isOwner) row['is_owner'] = 0;
+          if (isOwner) {
+            row['is_owner'] = 0;
+            final rawInsUid = row['user_id'];
+            final insUid = rawInsUid is int
+                ? rawInsUid
+                : int.tryParse('${rawInsUid ?? ''}');
+            if (insUid != null &&
+                !(await isAssignablePeerUserId(insUid, id))) {
+              row.remove('user_id');
+            }
+          }
           row['is_paired'] = remoteExpelled ? 0 : 1;
           row['revoked_at'] = '${r['revoked_at'] ?? ''}';
           row['expelled_at'] = '${r['expelled_at'] ?? ''}';
@@ -3923,7 +4068,19 @@ class CloudJoin {
             row.remove('platform');
           }
           row['workspace_id'] = localWs;
-          if (isOwner) row['is_owner'] = 0;
+          if (isOwner) {
+            row['is_owner'] = 0;
+            if (row.containsKey('user_id') && row['user_id'] != null) {
+              final rawPeerUid = row['user_id'];
+              final peerUid = rawPeerUid is int
+                  ? rawPeerUid
+                  : int.tryParse('${rawPeerUid ?? ''}');
+              if (peerUid == null ||
+                  !(await isAssignablePeerUserId(peerUid, id))) {
+                row.remove('user_id');
+              }
+            }
+          }
           row['revoked_at'] = '${r['revoked_at'] ?? ''}';
           row['expelled_at'] = '${r['expelled_at'] ?? ''}';
           try {
@@ -4201,23 +4358,30 @@ class CloudJoin {
         final remoteRoleUpdMs = remoteEntry is Map
             ? parseSyncMs(remoteEntry['role_updated_at_ms'])
             : 0;
-        final remoteHasFresherUserRole = !canManage &&
-            remoteEntry is Map &&
-            normalizeRosterUserRoleCode(remoteEntry['user_role']).isNotEmpty &&
-            remoteRoleUpdMs > 0 &&
-            (localUserUpdMs == 0 || remoteRoleUpdMs > localUserUpdMs);
+        final remoteHasFresherUserRole = remoteEntry is Map &&
+            shouldAdoptRemoteRosterRole(
+              hasValidRemoteRole:
+                  normalizeRosterUserRoleCode(remoteEntry['user_role'])
+                      .isNotEmpty,
+              remoteRoleUpdMs: remoteRoleUpdMs,
+              localUserUpdMs: localUserUpdMs,
+            );
         final roleOrPermsMismatch = remoteEntry is Map &&
             !remoteHasFresherUserRole &&
-            ('${remoteEntry['user_role'] ?? ''}' != '${d['user_role'] ?? ''}' ||
-                '${remoteEntry['user_permissions'] ?? ''}' !=
-                    '${d['user_permissions'] ?? ''}');
+            (normalizeRosterUserRoleCode(remoteEntry['user_role']) !=
+                    normalizeRosterUserRoleCode(d['user_role']) ||
+                normalizePermCsv(remoteEntry['user_permissions']) !=
+                    normalizePermCsv(d['user_permissions']));
+        final userIdMismatch = remoteEntry is Map &&
+            !remoteHasFresherUserRole &&
+            '${remoteEntry['user_id'] ?? ''}' != '${d['user_id'] ?? ''}';
         final missingOrRevokedInCloud = remote == null ||
             remoteEntry is! Map ||
             '${remoteEntry['revoked_at'] ?? ''}'.isNotEmpty ||
             '${remoteEntry['expelled_at'] ?? ''}'.isNotEmpty ||
             _isUnpairedValue(remoteEntry['is_paired']) ||
             roleOrPermsMismatch ||
-            '${remoteEntry['user_id'] ?? ''}' != '${d['user_id'] ?? ''}' ||
+            userIdMismatch ||
             staleCloudOwnerFlag ||
             staleCloudName ||
             syncCursorAdvanced;
@@ -4247,28 +4411,126 @@ class CloudJoin {
             );
             if (uRows.isNotEmpty) {
               final u = uRows.first;
-              map['user_id'] = assignedUid;
+              final roleFields = resolveRosterPushRoleFields(
+                remoteHasFresherUserRole: remoteHasFresherUserRole,
+                remoteEntry: remoteEntry is Map ? remoteEntry : null,
+                localRole: u['role'],
+                localPermissions: u['permissions'],
+                localUserUpdMs: localUserUpdMs,
+                canManage: canManage,
+                localUserId: assignedUid,
+              );
+              map.addAll(roleFields);
               if (remoteHasFresherUserRole) {
-                map['user_role'] = remoteEntry['user_role'];
-                if (remoteEntry['user_permissions'] != null) {
-                  map['user_permissions'] = remoteEntry['user_permissions'];
-                }
-              } else {
-                map['user_role'] = u['role'];
-                map['user_permissions'] = u['permissions'];
-                if (canManage) {
-                  map['role_updated_at_ms'] = localUserUpdMs > 0
-                      ? localUserUpdMs
-                      : DateTime.now().millisecondsSinceEpoch;
+                final adoptedMap = Map<String, Object?>.from(remoteEntry);
+                await syncUserFromRoster(
+                  adoptedMap,
+                  isSelf: devIdStr == ourId,
+                  localWs: workspaceId,
+                  fallbackUpd: '${adoptedMap['updated_at'] ?? upd}',
+                  rosterDeviceId: devIdStr,
+                );
+                if (canManage && devIdStr != ourId) {
+                  final rawRemUid = adoptedMap['user_id'];
+                  final remUid = rawRemUid is int
+                      ? rawRemUid
+                      : int.tryParse('${rawRemUid ?? ''}');
+                  if (remUid != null &&
+                      '$remUid' != '$assignedUid' &&
+                      await isAssignablePeerUserId(remUid, devIdStr)) {
+                    await db.update(
+                      'devices',
+                      {
+                        'user_id': remUid,
+                        'updated_at': DateTime.now().toIso8601String(),
+                      },
+                      where: 'id = ?',
+                      whereArgs: [devIdStr],
+                    );
+                    changed = true;
+                  }
                 }
               }
               final uName = '${u['name'] ?? ''}'.trim();
               if (uName.isNotEmpty) {
                 map['name'] = uName;
               }
+            } else if (remoteHasFresherUserRole) {
+              final adoptedMap = Map<String, Object?>.from(remoteEntry);
+              for (final k in const [
+                'user_id',
+                'user_role',
+                'user_permissions',
+                'role_updated_at_ms',
+              ]) {
+                if (adoptedMap[k] != null) map[k] = adoptedMap[k];
+              }
+              if (canManage && devIdStr != ourId) {
+                await syncUserFromRoster(
+                  adoptedMap,
+                  isSelf: false,
+                  localWs: workspaceId,
+                  fallbackUpd: '${adoptedMap['updated_at'] ?? upd}',
+                  rosterDeviceId: devIdStr,
+                );
+                final rawRemUid = adoptedMap['user_id'];
+                final remUid = rawRemUid is int
+                    ? rawRemUid
+                    : int.tryParse('${rawRemUid ?? ''}');
+                if (remUid != null &&
+                    '$remUid' != '$assignedUid' &&
+                    await isAssignablePeerUserId(remUid, devIdStr)) {
+                  await db.update(
+                    'devices',
+                    {
+                      'user_id': remUid,
+                      'updated_at': DateTime.now().toIso8601String(),
+                    },
+                    where: 'id = ?',
+                    whereArgs: [devIdStr],
+                  );
+                  changed = true;
+                }
+              }
             }
           } catch (e, st) {
             DiagnosticLogger.instance.recordError('cloud_join.L4126', e, stackTrace: st);
+          }
+        } else if (remoteHasFresherUserRole) {
+          final adoptedMap = Map<String, Object?>.from(remoteEntry);
+          for (final k in const [
+            'user_id',
+            'user_role',
+            'user_permissions',
+            'role_updated_at_ms',
+          ]) {
+            if (adoptedMap[k] != null) map[k] = adoptedMap[k];
+          }
+          if (canManage && devIdStr != ourId) {
+            await syncUserFromRoster(
+              adoptedMap,
+              isSelf: false,
+              localWs: workspaceId,
+              fallbackUpd: '${adoptedMap['updated_at'] ?? upd}',
+              rosterDeviceId: devIdStr,
+            );
+            final rawRemUid = adoptedMap['user_id'];
+            final remUid = rawRemUid is int
+                ? rawRemUid
+                : int.tryParse('${rawRemUid ?? ''}');
+            if (remUid != null &&
+                await isAssignablePeerUserId(remUid, devIdStr)) {
+              await db.update(
+                'devices',
+                {
+                  'user_id': remUid,
+                  'updated_at': DateTime.now().toIso8601String(),
+                },
+                where: 'id = ?',
+                whereArgs: [devIdStr],
+              );
+              changed = true;
+            }
           }
         }
         if (remoteEntry is Map) {
@@ -4402,6 +4664,10 @@ class CloudJoin {
       }
     } catch (e, st) {
       DiagnosticLogger.instance.recordError('cloud_join.L4255', e, stackTrace: st);
+      SyncDiagnostics.instance.recordPushError(
+        e,
+        context: 'cloud_join.syncRoster',
+      );
     }
 
     return changed;

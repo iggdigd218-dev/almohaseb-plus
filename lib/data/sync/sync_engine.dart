@@ -726,6 +726,23 @@ class SyncEngine {
     return 'none';
   }
 
+  /// بصمة معيارية مرتبة للدور والصلاحيات الفعلية (تتجاهل تغيّر `id` أو الاسم أو الطوابع).
+  static String normalizeEffectivePermissionsSig({
+    required String roleCode,
+    required Map<String, bool> permissions,
+    required bool active,
+  }) {
+    final normRole = roleCode.trim().toLowerCase();
+    final sortedPerms = permissions.entries
+        .where((e) => e.value)
+        .map((e) => e.key.trim())
+        .where((k) => k.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    return '$normRole|${sortedPerms.join(',')}|${active ? 1 : 0}';
+  }
+
   Future<void> _checkMemberPermissions() async {
     try {
       final mode = await repo.workspaceMode();
@@ -734,22 +751,21 @@ class SyncEngine {
         return;
       }
       final me = await repo.deviceAssignedUser();
-      final sortedPerms = me == null
-          ? const <String>[]
-          : (me.permissions.entries
-              .where((e) => e.value)
-              .map((e) => e.key)
-              .toList()
-            ..sort());
-      final sig = me == null
-          ? ''
-          : '${me.id ?? ''}|${me.role.code}|${sortedPerms.join(',')}|${me.active}';
-      if (_memberPermsSig == null) {
+      if (me == null) {
+        // تقلب عابر أثناء تحديث صف المستخدم — لا نُصفّر البصمة ولا نُخطر.
+        return;
+      }
+      final sig = normalizeEffectivePermissionsSig(
+        roleCode: me.role.code,
+        permissions: me.permissions,
+        active: me.active,
+      );
+      if (_memberPermsSig == null || _memberPermsSig!.isEmpty) {
         _memberPermsSig = sig; // خط أساس عند الإقلاع — لا إخطار بأثر رجعي.
       } else if (sig != _memberPermsSig && sig.isNotEmpty) {
         _memberPermsSig = sig;
         try {
-          onPermissionsChanged?.call(me?.role.label ?? '');
+          onPermissionsChanged?.call(me.role.label);
         } catch (e, st) {
           DiagnosticLogger.instance.recordError('sync.engine.L670', e, stackTrace: st);
         }
@@ -1005,11 +1021,24 @@ class SyncEngine {
         _lastPeriodicPullAt = now;
         final applied =
             await _cloudTransport!.pull(resolver: ConflictResolver());
-        SyncDiagnostics.instance.pullFinished(
-          ok: true,
-          applied: applied,
-          context: '_periodicCloudPull → transport.pull',
-        );
+        final qCount = _cloudTransport!.lastPullSovereignQuarantined;
+        if (qCount > 0) {
+          final qDetails = _cloudTransport!.lastPullQuarantineDetails;
+          SyncDiagnostics.instance.pullFinished(
+            ok: false,
+            applied: applied,
+            error: qDetails.isNotEmpty
+                ? 'تم حجر $qCount عملية سيادية: $qDetails'
+                : 'تم حجر $qCount عملية سيادية من جهاز غير معتمد كمالك',
+            context: '_periodicCloudPull → sovereign_quarantine',
+          );
+        } else {
+          SyncDiagnostics.instance.pullFinished(
+            ok: true,
+            applied: applied,
+            context: '_periodicCloudPull → transport.pull',
+          );
+        }
         if (applied > 0) {
           _idlePullStreak = 0;
           try {
@@ -1020,7 +1049,7 @@ class SyncEngine {
         } else {
           _idlePullStreak++;
         }
-      } else {
+      } else if (!SyncDiagnostics.instance.snapshot.downloadFaulted) {
         SyncDiagnostics.instance.pullFinished(
           ok: true,
           applied: 0,

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../../core/diagnostic_logger.dart';
 import '../repository.dart';
 import 'apply_remote.dart';
 import 'conflict_resolver.dart';
@@ -643,7 +644,19 @@ class SovereignAuthorityGuard {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync_quarantine.devicesLookup', e, stackTrace: st);
+    }
+
+    // نعتمد حصرياً على ملكية الجهاز الموثّقة (coOwnerDeviceIds / ownerDeviceId / creatorId)
+    // ويُحظر تماماً الاعتماد على devices.user_id أو users.role/email لمنع تزوير user_id من /roster.
+    if (senderKnownNonOwner && !senderKnownOwner) {
+      if ((ownerMetaId.isNotEmpty && senderId == ownerMetaId) ||
+          (creatorId.isNotEmpty && senderId == creatorId)) {
+        senderKnownOwner = true;
+        senderKnownNonOwner = false;
+      }
+    }
 
     if (senderKnownNonOwner) {
       return false;
