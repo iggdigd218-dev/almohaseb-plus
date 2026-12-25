@@ -31,7 +31,7 @@ void main() {
   group('Item A — إعدادات الفواتير والمحاسبة (نقية)', () {
     test('الإصدار محدّث إلى 3.99.25+440', () {
       expect(kAppVersion, '3.99.25');
-      expect(kAppBuild, 439);
+      expect(kAppBuild, 440);
     });
 
     test('AccountingSettingsConfig يعيد استخدام voucherFooter و pos.master_pin و warehouse.defaultId', () {
