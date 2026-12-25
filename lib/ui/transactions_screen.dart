@@ -1451,38 +1451,41 @@ class _TxCard extends ConsumerWidget {
     );
   }
 
-  /// (المتطلب 3) بادج واحد مصغّر وأنيق جداً يحتوي على علامة صح (أو أيقونة انتظار صغيرة) وعداد الأجهزة المتزامنة.
+  /// (المتطلب 3) شارة مزامنة صادقة:
+  /// - للمالك مع متتبع تسليم لأكثر من جهاز: يعرض العداد الفعلي `✓ X/Y` عند اكتمال الكل فقط.
+  /// - للعضو (أو بلا متتبع تسليم للأقران / devices <= 1): يمنع عرض `✓ 1/1` مضللة،
+  ///   ويعرض `مرفوع للسحابة` أو `بانتظار الرفع` أو `فشل الرفع`.
   Widget _buildCompactSyncBadge(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(workspaceModeProvider).value ?? 'standalone';
     final isOwner = ref.watch(isOwnerProvider).value ?? (mode == 'host');
     final badges =
         isOwner ? ref.watch(txDeliveryBadgesProvider).valueOrNull : null;
     final b = badges?['${tx.id}'];
-    final hasTracker = isOwner && b != null && b.total > 1;
+    final devices = ref.watch(devicesProvider).valueOrNull ?? const [];
+    final state = computeCompactTxSyncBadgeState(
+      mode: mode,
+      isOwner: isOwner,
+      txSyncState: tx.syncState,
+      txStatus: tx.status,
+      rosterDeviceCount: devices.length,
+      trackerBadge: b,
+    );
 
-    final int delivered;
-    final int total;
-    final bool isComplete;
+    final badgeColor = state.isFailed
+        ? Colors.red.shade700
+        : (state.isComplete
+            ? Colors.green.shade700
+            : (state.isUploadedOnly
+                ? const Color(0xFF0284C7)
+                : Colors.amber.shade900));
 
-    if (hasTracker) {
-      delivered = b.delivered;
-      total = b.total;
-      isComplete = tx.syncState == 'synced' && b.all;
-    } else {
-      final devices = ref.watch(devicesProvider).valueOrNull ?? const [];
-      final rosterTotal = devices.length > 1 ? devices.length : 1;
-      total = b?.total ?? rosterTotal;
-      final isSynced =
-          mode == 'standalone' || tx.syncState == 'synced' || tx.status == 'done' && tx.syncState != 'pending' && tx.syncState != 'syncing' && tx.syncState != 'failed';
-      delivered = b?.delivered ?? (isSynced ? total : 1);
-      isComplete = isSynced && delivered >= total;
-    }
-
-    final badgeColor =
-        isComplete ? Colors.green.shade700 : Colors.amber.shade900;
-    final text = isComplete
-        ? '✓ $delivered/$total'
-        : '$delivered/$total';
+    final IconData? iconData = state.isFailed
+        ? Icons.error_outline_rounded
+        : (state.isComplete
+            ? null
+            : (state.isUploadedOnly
+                ? Icons.cloud_done_outlined
+                : Icons.hourglass_top_rounded));
 
     final pill = Container(
       key: ValueKey('tx_compact_sync_badge_${tx.id ?? index}'),
@@ -1495,16 +1498,16 @@ class _TxCard extends ConsumerWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (!isComplete) ...[
+          if (iconData != null) ...[
             Icon(
-              Icons.hourglass_top_rounded,
+              iconData,
               size: 11,
               color: badgeColor,
             ),
-            const SizedBox(width: 2),
+            const SizedBox(width: 3),
           ],
           Text(
-            text,
+            state.text,
             style: TextStyle(
               fontSize: 10.5,
               fontWeight: FontWeight.w800,
@@ -1515,10 +1518,16 @@ class _TxCard extends ConsumerWidget {
       ),
     );
 
-    if (hasTracker) {
+    if (state.hasTracker && b != null) {
       return InkWell(
         borderRadius: BorderRadius.circular(10),
         onTap: () => _showDeliveryDetailsSheet(context, b),
+        child: pill,
+      );
+    }
+    if (state.tooltip != null && state.tooltip!.isNotEmpty) {
+      return Tooltip(
+        message: state.tooltip!,
         child: pill,
       );
     }
@@ -2535,5 +2544,103 @@ Widget _detailKvRow(
         ),
       ],
     ),
+  );
+}
+
+
+/// نموذج حالة شارة المزامنة المصغّرة لفاتورة/حركة واحدة.
+class CompactTxSyncBadgeState {
+  final String text;
+  final bool isComplete;
+  final bool isUploadedOnly;
+  final bool isFailed;
+  final bool hasTracker;
+  final String? tooltip;
+
+  const CompactTxSyncBadgeState({
+    required this.text,
+    required this.isComplete,
+    this.isUploadedOnly = false,
+    this.isFailed = false,
+    this.hasTracker = false,
+    this.tooltip,
+  });
+}
+
+/// يحسب حالة شارة المزامنة بصدق تام دون عرض «1/1 ✓» مضللة لوضع العضو أو بلا تأكيد تسليم للأقران.
+CompactTxSyncBadgeState computeCompactTxSyncBadgeState({
+  required String mode,
+  required bool isOwner,
+  required String txSyncState,
+  required String txStatus,
+  required int rosterDeviceCount,
+  TxDeliveryBadge? trackerBadge,
+}) {
+  final isStandalone = mode == 'standalone';
+  final isFailed = txSyncState == 'failed';
+  final isSynced = isStandalone ||
+      txSyncState == 'synced' ||
+      (txStatus == 'done' &&
+          txSyncState != 'pending' &&
+          txSyncState != 'syncing' &&
+          txSyncState != 'failed');
+
+  if (isOwner && trackerBadge != null && trackerBadge.total > 1) {
+    final complete = txSyncState == 'synced' && trackerBadge.all;
+    return CompactTxSyncBadgeState(
+      text: complete
+          ? '✓ ${trackerBadge.delivered}/${trackerBadge.total}'
+          : '${trackerBadge.delivered}/${trackerBadge.total}',
+      isComplete: complete,
+      isFailed: isFailed,
+      hasTracker: true,
+    );
+  }
+
+  if (isStandalone) {
+    return const CompactTxSyncBadgeState(
+      text: 'محلي',
+      isComplete: true,
+    );
+  }
+
+  if (!isOwner || rosterDeviceCount <= 1) {
+    if (isFailed) {
+      return const CompactTxSyncBadgeState(
+        text: 'فشل الرفع',
+        isComplete: false,
+        isFailed: true,
+        tooltip: 'تعذّر رفع العملية للسحابة',
+      );
+    }
+    if (isSynced) {
+      return const CompactTxSyncBadgeState(
+        text: 'مرفوع للسحابة',
+        isComplete: false,
+        isUploadedOnly: true,
+        tooltip: 'تم الرفع للسحابة فقط — لا يوجد تأكيد استلام من جهاز المدير بعد',
+      );
+    }
+    return const CompactTxSyncBadgeState(
+      text: 'بانتظار الرفع',
+      isComplete: false,
+      tooltip: 'العملية محفوظة محلياً وبانتظار الرفع إلى السحابة',
+    );
+  }
+
+  if (isFailed) {
+    return CompactTxSyncBadgeState(
+      text: '0/$rosterDeviceCount',
+      isComplete: false,
+      isFailed: true,
+    );
+  }
+  return CompactTxSyncBadgeState(
+    text: isSynced ? 'مرفوع للسحابة' : '1/$rosterDeviceCount',
+    isComplete: false,
+    isUploadedOnly: isSynced,
+    tooltip: isSynced
+        ? 'تم الرفع للسحابة — بانتظار تأكيد استلام $rosterDeviceCount أجهزة'
+        : 'بانتظار المزامنة مع بقية الأجهزة',
   );
 }

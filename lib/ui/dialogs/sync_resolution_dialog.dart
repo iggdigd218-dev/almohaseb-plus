@@ -24,10 +24,15 @@ class SyncResolutionDialog extends ConsumerStatefulWidget {
   const SyncResolutionDialog({super.key});
 
   static Future<void> show(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
+      backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (ctx) => const SyncResolutionDialog(),
     );
   }
@@ -101,7 +106,7 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
       case 'setting':
         return 'إعداد منشأة';
       default:
-        return kind?.isNotEmpty == true ? kind! : 'عملية مالية';
+        return QuarantinePresenter.entityLabel(kind);
     }
   }
 
@@ -232,18 +237,29 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
     Sfx.click();
     try {
       final repo = ref.read(repoProvider);
+      var healedTotal = 0;
       if (!ref.read(isVisitModeProvider) && !repo.isVisitMode) {
         final db = await repo.database;
         await SyncQuarantineStore.resetFailedManualToPending(
           db,
           workspaceId: repo.requireWorkspaceId,
         );
+        final healRes = await SyncQuarantineStore.healAndReplayMissingParentOps(
+          repo,
+          workspaceId: repo.requireWorkspaceId,
+        );
+        healedTotal = healRes.healedWarehouses + healRes.replayedOps;
       }
       final engine = ref.read(syncEngineProvider);
       await engine.reconcileAndSyncNow();
       await _loadDetails();
       if (mounted) {
-        showSnack(context, '🔄 جرت محاولة المزامنة مع السحابة');
+        showSnack(
+          context,
+          healedTotal > 0
+              ? '✅ تمت معالجة $healedTotal عملية معلّقة ومزامنتها مع السحابة'
+              : '🔄 جرت محاولة المزامنة مع السحابة',
+        );
         bump(ref);
       }
     } catch (e) {
@@ -310,17 +326,18 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
     final isOwnerOrStandalone =
         wsMode == 'standalone' || (wsOwnerAsync.valueOrNull ?? false);
 
+    final sheetBg = isDark ? const Color(0xFF1E293B) : Colors.white;
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.88,
-        ),
-        decoration: BoxDecoration(
-          color: isDark ? const Color(0xFF1E293B) : Colors.white,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        child: Column(
+      child: Material(
+        color: sheetBg,
+        clipBehavior: Clip.antiAlias,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.88,
+          ),
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -599,29 +616,34 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                                   if (_quarantineExpanded) ...[
                                     const SizedBox(height: 8),
                                     for (final g in grouped.take(25)) ...[
-                                      Container(
-                                        margin: const EdgeInsets.only(bottom: 8),
-                                        padding: const EdgeInsets.all(11),
-                                        decoration: BoxDecoration(
-                                          color: isDark
-                                              ? const Color(0xFF0F172A)
-                                              : (g.isSecurityRejected
-                                                  ? const Color(0xFFFEF2F2)
-                                                  : const Color(0xFFFFFBEB)),
-                                          borderRadius:
-                                              BorderRadius.circular(12),
-                                          border: Border.all(
-                                            color: (g.isSecurityRejected ||
-                                                    g.status ==
-                                                        SyncQuarantineStore
-                                                            .kStatusFailedManual)
-                                                ? Colors.red
-                                                    .withValues(alpha: 0.45)
-                                                : Colors.orange
-                                                    .withValues(alpha: 0.4),
+                                      Padding(
+                                        padding: const EdgeInsets.only(bottom: 8),
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            color: isDark
+                                                ? const Color(0xFF0F172A)
+                                                : (g.isSecurityRejected
+                                                    ? const Color(0xFFFEF2F2)
+                                                    : const Color(0xFFFFFBEB)),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            border: Border.all(
+                                              width: 1.0,
+                                              color: (g.isSecurityRejected ||
+                                                      g.status ==
+                                                          SyncQuarantineStore
+                                                              .kStatusFailedManual)
+                                                  ? Colors.red.shade300
+                                                  : Colors.orange.shade300,
+                                            ),
                                           ),
-                                        ),
-                                        child: Column(
+                                          child: ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(11),
+                                            clipBehavior: Clip.antiAlias,
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(11),
+                                              child: Column(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
@@ -741,6 +763,9 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                                               ),
                                             ],
                                           ],
+                                              ),
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -899,51 +924,81 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                       ),
                     ],
                     // زر حذف العمليات المتعارضة
-                    FilledButton.tonalIcon(
-                      onPressed: isVisit ? null : _handleDeleteConflicting,
-                      icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-                      label: const Text('حذف العمليات المتعارضة وفك التعليق'),
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        backgroundColor: AppColors.accentSoftOf(context),
-                        foregroundColor: isDark
-                            ? AppColors.dAccent
-                            : Colors.amber.shade900,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.tonalIcon(
+                        onPressed: isVisit ? null : _handleDeleteConflicting,
+                        icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                        label: const Text('حذف العمليات المتعارضة وفك التعليق'),
+                        style: FilledButton.styleFrom(
+                          elevation: 0,
+                          minimumSize: const Size.fromHeight(46),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          backgroundColor: AppColors.accentSoftOf(context),
+                          foregroundColor: isDark
+                              ? AppColors.dAccent
+                              : Colors.amber.shade900,
+                          side: BorderSide.none,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(height: 8),
 
                     // زر استيراد نسخة السحابة كما هي ومسح البيانات المحلية
-                    OutlinedButton.icon(
-                      onPressed: isVisit ? null : _handleWipeAndImportCloud,
-                      icon: const Icon(Icons.cloud_download_outlined, size: 18),
-                      label: const Text(
-                          'مسح البيانات المحلية واستيراد نسخة السحابة كلياً'),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        foregroundColor: AppColors.primaryOf(context),
-                        side: BorderSide(
-                          color: AppColors.primaryOf(context).withValues(alpha: 0.5),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: isVisit ? null : _handleWipeAndImportCloud,
+                        icon:
+                            const Icon(Icons.cloud_download_outlined, size: 18),
+                        label: const Text(
+                          'مسح البيانات المحلية واستيراد نسخة السحابة كلياً',
                         ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                        style: OutlinedButton.styleFrom(
+                          elevation: 0,
+                          minimumSize: const Size.fromHeight(46),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          foregroundColor: AppColors.primaryOf(context),
+                          side: BorderSide(
+                            width: 1.0,
+                            color: AppColors.primaryOf(context)
+                                .withValues(alpha: 0.55),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(height: 8),
 
                     // زر إعادة المحاولة والمزامنة فوراً
-                    FilledButton.icon(
-                      onPressed: _handleRetryNow,
-                      icon: const Icon(Icons.sync, size: 18),
-                      label: const Text('إعادة المحاولة والمزامنة فوراً'),
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: _handleRetryNow,
+                        icon: const Icon(Icons.sync, size: 18),
+                        label: const Text('إعادة المحاولة والمزامنة فوراً'),
+                        style: FilledButton.styleFrom(
+                          elevation: 0,
+                          minimumSize: const Size.fromHeight(46),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          side: BorderSide.none,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
                       ),
                     ),
@@ -952,6 +1007,7 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

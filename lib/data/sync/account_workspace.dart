@@ -3586,6 +3586,15 @@ class AccountWorkspace {
                 : 'تم حجر ${switchTransport.lastPullSovereignQuarantined} عملية سيادية',
             context: 'account_workspace.pull → sovereign_quarantine',
           );
+        } else if (switchTransport.lastPullMissingParentQuarantined > 0) {
+          SyncDiagnostics.instance.pullFinished(
+            ok: false,
+            applied: pulledCount,
+            error: switchTransport.lastPullMissingParentDetails.isNotEmpty
+                ? 'تعليق ${switchTransport.lastPullMissingParentQuarantined} عمليات بانتظار المرجع: ${switchTransport.lastPullMissingParentDetails}'
+                : 'تعليق ${switchTransport.lastPullMissingParentQuarantined} عمليات بانتظار وصول السجل الأب',
+            context: 'account_workspace.pull → missing_parent_quarantine',
+          );
         }
       } catch (e, st) {
         DiagnosticLogger.instance.recordError('account_workspace.L3346', e, stackTrace: st);

@@ -1295,14 +1295,19 @@ extension ApplyRemoteOp on Repo {
               : null,
         );
         if (missingParent != null) {
+          final qDetails =
+              'Deferred ${op.entityType.name}:${op.entityId} awaiting ${missingParent.table}:${missingParent.id}';
           await SyncQuarantineStore.quarantineOp(
             txn,
             op: op,
             reason: SyncQuarantineStore.kReasonMissingParentFk,
             missingParentTable: missingParent.table,
             missingParentId: missingParent.id,
-            details:
-                'Deferred ${op.entityType.name}:${op.entityId} awaiting ${missingParent.table}:${missingParent.id}',
+            details: qDetails,
+          );
+          onQuarantined?.call(
+            SyncQuarantineStore.kReasonMissingParentFk,
+            qDetails,
           );
           return false;
         }
@@ -2399,6 +2404,8 @@ extension ApplyRemoteOp on Repo {
         } else if (op.entityType == EntityKind.itemCategory) {
           final catId = int.tryParse(op.entityId);
           await _autoHealOrphanItems(txn, categoryId: catId);
+        } else if (op.entityType == EntityKind.warehouse) {
+          await alignDefaultWarehouseSettingIfOrphanInTxn(txn);
         }
         break;
       case OpKind.delete_:
@@ -2674,14 +2681,19 @@ extension ApplyRemoteOp on Repo {
                 : null,
           );
           if (missingParent != null) {
+            final qDetails =
+                'Deferred restore ${op.entityType.name}:${op.entityId} awaiting ${missingParent.table}:${missingParent.id}';
             await SyncQuarantineStore.quarantineOp(
               txn,
               op: op,
               reason: SyncQuarantineStore.kReasonMissingParentFk,
               missingParentTable: missingParent.table,
               missingParentId: missingParent.id,
-              details:
-                  'Deferred restore ${op.entityType.name}:${op.entityId} awaiting ${missingParent.table}:${missingParent.id}',
+              details: qDetails,
+            );
+            onQuarantined?.call(
+              SyncQuarantineStore.kReasonMissingParentFk,
+              qDetails,
             );
             return false;
           }
@@ -3075,6 +3087,8 @@ extension ApplyRemoteOp on Repo {
         } else if (op.entityType == EntityKind.itemCategory) {
           final catId = int.tryParse(op.entityId);
           await _autoHealOrphanItems(txn, categoryId: catId);
+        } else if (op.entityType == EntityKind.warehouse) {
+          await alignDefaultWarehouseSettingIfOrphanInTxn(txn);
         }
         // الاسترجاع على جهاز آخر يزيل السجل المقابل من سلتنا المحلية.
         await _removeTrashMirror(txn, op);

@@ -3072,7 +3072,7 @@ class Repo {
         final resolvedDeviceId =
             t.deviceId.trim().isNotEmpty ? t.deviceId.trim() : (_deviceId ?? '');
         effectiveWarehouseId =
-            t.warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn);
+            await _normalizeWarehouseIdForWriteInTxn(txn, t.warehouseId);
         var createNotes = t.notes;
         if (!deductStock &&
             stockMoves == null &&
@@ -3242,9 +3242,10 @@ class Repo {
                 prevOpType == OpType.debit ||
                 prevOpType == OpType.inflow);
         final effectiveCashboxId = t.cashboxId ?? prevCashboxId;
-        effectiveWarehouseId = t.warehouseId ??
-            prevWarehouseId ??
-            await _resolveDefaultWarehouseIdInTxn(txn);
+        effectiveWarehouseId = await _normalizeWarehouseIdForWriteInTxn(
+          txn,
+          t.warehouseId ?? prevWarehouseId,
+        );
         final effectiveExpCatId = t.expenseCategoryId ?? prevExpCatId;
 
         effectiveIsSaleType = effectiveDocKind != 'purchase' &&
@@ -15729,8 +15730,11 @@ class Repo {
     double? effectiveUnitCostOverride,
     bool updateWacValuation = true,
   }) async {
-    final effectiveWhId =
-        m.warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn, rec: rec);
+    final effectiveWhId = await _normalizeWarehouseIdForWriteInTxn(
+      txn,
+      m.warehouseId,
+      rec: rec,
+    );
     final singleOpMode = await isSingleStockMoveProtocolActive(txn);
     final moveId = m.id ?? newGlobalId();
     final safeQty = StockLedgerMath.roundQty(m.quantity);
@@ -16050,7 +16054,7 @@ class Repo {
     final nowDt = DateTime.now();
     final now = nowDt.toIso8601String();
     final effectiveWhId =
-        m.warehouseId ?? await _resolveDefaultWarehouseIdInTxn(txn);
+        await _normalizeWarehouseIdForWriteInTxn(txn, m.warehouseId);
     final signedDelta = m.kind == StockKind.reversal
         ? StockLedgerMath.roundQty(-m.quantity)
         : (m.kind == StockKind.adjust

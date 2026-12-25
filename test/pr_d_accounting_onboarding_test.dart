@@ -29,8 +29,8 @@ void main() {
   databaseFactory = databaseFactoryFfi;
 
   group('Item A — إعدادات الفواتير والمحاسبة (نقية)', () {
-    test('الإصدار محدّث إلى 3.99.24+439', () {
-      expect(kAppVersion, '3.99.24');
+    test('الإصدار محدّث إلى 3.99.25+440', () {
+      expect(kAppVersion, '3.99.25');
       expect(kAppBuild, 439);
     });
 
