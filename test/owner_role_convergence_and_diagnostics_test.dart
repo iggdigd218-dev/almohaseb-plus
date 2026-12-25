@@ -298,17 +298,18 @@ void main() {
     expect(coAllowed, isTrue);
     expect(memAllowed, isFalse);
 
-    // كما يُقبل المالك الشريك الموثق عبر مستخدم admin مطابق لـ owner_email حتى لو تأخر coOwnerDeviceIds.
+    // اختبار أمني صارم: جهاز بـ is_owner = 0 غير مدرج في coOwnerDeviceIds يُرفض
+    // وتُحجر عمليته السيادية حتى لو حمل user_id الخاص بالمدير/المالك (admin + owner_email).
     await dbOwnerA.delete('sync_meta', where: "key = 'coOwnerDeviceIds'");
     await dbOwnerA.insert(
       'users',
       {
         'id': 77,
-        'name': 'المالك الشريك',
+        'name': 'المالك الرئيسي',
         'email': ownerEmail,
         'role': 'admin',
         'permissions': '',
-        'is_me': 0,
+        'is_me': 1,
         'active': 1,
         'workspace_id': wsId,
         'created_at': nowIso,
@@ -319,9 +320,9 @@ void main() {
     await dbOwnerA.insert(
       'devices',
       {
-        'id': 'DEV-FORMER-MEM',
+        'id': 'DEV-SPOOFED-MEM',
         'workspace_id': wsId,
-        'name': 'جهاز المالك الثاني',
+        'name': 'عضو يحاول تزوير user_id',
         'user_id': 77,
         'is_owner': 0,
         'is_paired': 1,
@@ -330,27 +331,43 @@ void main() {
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
-    final opFromFormerMemberNowOwner = SyncOperation(
-      id: 'OP-CO-2',
-      deviceId: 'DEV-FORMER-MEM',
+    final spoofedSovereignOp = SyncOperation(
+      id: 'OP-SPOOF-77',
+      deviceId: 'DEV-SPOOFED-MEM',
       workspaceId: wsId,
       userId: 77,
       entityType: EntityKind.setting,
-      entityId: 'businessName',
+      entityId: 'managerName',
       opType: OpKind.settings,
       version: 4,
       parentOpId: '',
-      payload: {'key': 'businessName', 'value': 'متجر النخبة المحدّث'},
+      payload: {'key': 'managerName', 'value': 'مالك مزوّر'},
       deviceTime: nowIso,
       timestamp: nowIso,
     );
-    final upgradedAllowed = await dbOwnerA.transaction((txn) =>
+    final spoofAllowed = await dbOwnerA.transaction((txn) =>
         SovereignAuthorityGuard.isSenderAuthorizedOwner(
           txn,
-          opFromFormerMemberNowOwner,
+          spoofedSovereignOp,
           ownDeviceId: 'DEV-OWN-A',
         ));
-    expect(upgradedAllowed, isTrue);
+    expect(spoofAllowed, isFalse);
+
+    var spoofQuarantined = 0;
+    await dbOwnerA.transaction((txn) async {
+      final applied = await repoOwnerA.applyRemoteOperation(
+        txn,
+        spoofedSovereignOp,
+        ConflictResolver(),
+        onQuarantined: (reason, details) {
+          if (reason == SyncQuarantineStore.kReasonSovereignViolation) {
+            spoofQuarantined++;
+          }
+        },
+      );
+      expect(applied, isFalse);
+    });
+    expect(spoofQuarantined, 1);
   });
 
   test('(ب) تقارب جهازي مالك بدون Role Ping-Pong + عدم قلب دور العضو بسبب نبضة updated_at', () async {
@@ -637,5 +654,130 @@ void main() {
     );
     expect(userAfter.first['role'], 'agent');
     expect(userAfter.first['permissions'], 'discount,view_reports');
+  });
+
+  test('(هـ) منع ربط جهاز قرين بمستخدم مدير/is_me من /roster وتقارب devices.user_id مع الدور الأحدث', () async {
+    final olderMs = DateTime(2026, 6, 1, 8, 0).millisecondsSinceEpoch;
+    final newerMs = DateTime(2026, 6, 1, 12, 0).millisecondsSinceEpoch;
+    final olderIso = DateTime.fromMillisecondsSinceEpoch(olderMs).toIso8601String();
+    final newerIso = DateTime.fromMillisecondsSinceEpoch(newerMs).toIso8601String();
+
+    await adoptCanonicalDeviceId(repoOwnerA, 'DEV-OWN-A', fingerprint: 'fp-a');
+    await dbOwnerA.update('devices', {'is_owner': 1}, where: 'id = ?', whereArgs: ['DEV-OWN-A']);
+    await dbOwnerA.insert('users', {
+      'id': 1,
+      'name': 'المدير الرئيسي',
+      'email': ownerEmail,
+      'role': 'admin',
+      'permissions': '',
+      'is_me': 1,
+      'active': 1,
+      'workspace_id': wsId,
+      'created_at': olderIso,
+      'updated_at': olderIso,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+    // جهاز قرين محلي مرتبط بمستخدم قديم 510، وسجل /roster يحمل مستخدماً أحدث 520 (وكيل)
+    // بالإضافة إلى جهاز خبيث يحاول انتحال user_id = 1 الخاص بالمدير.
+    await dbOwnerA.insert('users', {
+      'id': 510,
+      'name': 'كاشير قديم',
+      'role': 'cashier',
+      'permissions': 'pos',
+      'device_id': 'DEV-PC-CONV',
+      'is_me': 0,
+      'active': 1,
+      'workspace_id': wsId,
+      'created_at': olderIso,
+      'updated_at': olderIso,
+    });
+    await dbOwnerA.insert('users', {
+      'id': 520,
+      'name': 'كمبيوتر وكيل',
+      'role': 'agent',
+      'permissions': 'discount,view_reports',
+      'device_id': 'DEV-PC-CONV',
+      'is_me': 0,
+      'active': 1,
+      'workspace_id': wsId,
+      'created_at': newerIso,
+      'updated_at': newerIso,
+    });
+    await dbOwnerA.insert('devices', {
+      'id': 'DEV-PC-CONV',
+      'workspace_id': wsId,
+      'name': 'كمبيوتر المحل',
+      'user_id': 510,
+      'is_owner': 0,
+      'is_paired': 1,
+      'created_at': olderIso,
+      'updated_at': olderIso,
+    });
+    await dbOwnerA.insert('devices', {
+      'id': 'DEV-BAD-PEER',
+      'workspace_id': wsId,
+      'name': 'عضو خبيث',
+      'user_id': null,
+      'is_owner': 0,
+      'is_paired': 1,
+      'created_at': olderIso,
+      'updated_at': olderIso,
+    });
+
+    final store = <String, Object?>{
+      '/workspaces/$wsId/roster/DEV-PC-CONV.json': {
+        'id': 'DEV-PC-CONV',
+        'device_id': 'DEV-PC-CONV',
+        'name': 'كمبيوتر وكيل',
+        'user_id': 520,
+        'user_role': 'agent',
+        'user_permissions': 'discount,view_reports',
+        'role_updated_at_ms': newerMs,
+        'is_owner': 0,
+        'is_paired': 1,
+        'updated_at': newerIso,
+      },
+      '/workspaces/$wsId/roster/DEV-BAD-PEER.json': {
+        'id': 'DEV-BAD-PEER',
+        'device_id': 'DEV-BAD-PEER',
+        'name': 'عضو خبيث',
+        'user_id': 1,
+        'user_role': 'cashier',
+        'user_permissions': 'pos',
+        'role_updated_at_ms': newerMs,
+        'is_owner': 0,
+        'is_paired': 1,
+        'updated_at': newerIso,
+      },
+    };
+    final putLog = <String>[];
+    final client = makeMockCloud(store, putLog: putLog);
+
+    await http.runWithClient(() async {
+      await CloudJoin.syncRoster(
+        repoOwnerA,
+        dbOwnerA,
+        backendUrl: url,
+        workspaceId: wsId,
+      );
+    }, () => client);
+
+    final convDev = await dbOwnerA.query('devices', columns: ['user_id'], where: 'id = ?', whereArgs: ['DEV-PC-CONV'], limit: 1);
+    expect(convDev.first['user_id'], 520);
+
+    final badDev = await dbOwnerA.query('devices', columns: ['user_id'], where: 'id = ?', whereArgs: ['DEV-BAD-PEER'], limit: 1);
+    expect(badDev.first['user_id'], isNull);
+
+    // دورة ثانية: يجب ألا يُعاد PUT على DEV-PC-CONV بعد تقارب user_id والدور.
+    putLog.clear();
+    await http.runWithClient(() async {
+      await CloudJoin.syncRoster(
+        repoOwnerA,
+        dbOwnerA,
+        backendUrl: url,
+        workspaceId: wsId,
+      );
+    }, () => client);
+    expect(putLog.where((p) => p.contains('DEV-PC-CONV')), isEmpty);
   });
 }

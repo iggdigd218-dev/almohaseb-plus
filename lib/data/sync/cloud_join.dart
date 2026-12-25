@@ -3405,6 +3405,33 @@ class CloudJoin {
     var changed = false;
     final coOwnerIds = <String>{};
 
+    Future<bool> isAssignablePeerUserId(int candidateUid, String peerDevId) async {
+      try {
+        final uRows = await db.query(
+          'users',
+          columns: ['is_me', 'role'],
+          where: 'id = ?',
+          whereArgs: [candidateUid],
+          limit: 1,
+        );
+        if (uRows.isEmpty) return false;
+        final isMeRow = ((uRows.first['is_me'] as num?)?.toInt() ?? 0) == 1;
+        final uRole = '${uRows.first['role'] ?? ''}'.trim().toLowerCase();
+        if (isMeRow || uRole == 'admin' || uRole == 'owner') return false;
+        final shared = await db.query(
+          'devices',
+          columns: ['id'],
+          where: 'user_id = ? AND id <> ?',
+          whereArgs: [candidateUid, peerDevId],
+          limit: 1,
+        );
+        return shared.isEmpty;
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('cloud_join.isAssignablePeerUserId', e, stackTrace: st);
+        return false;
+      }
+    }
+
     Future<void> syncUserFromRoster(
       Map<String, Object?> r, {
       required bool isSelf,
@@ -3921,7 +3948,17 @@ class CloudJoin {
           row['id'] = id;
           row['workspace_id'] = localWs;
           // نحافظ محلياً على صف is_owner = 1 لجهازنا المالك فقط (قاعدة EMAIL-03) بينما يُحفظ coOwnerDeviceIds في sync_meta
-          if (isOwner) row['is_owner'] = 0;
+          if (isOwner) {
+            row['is_owner'] = 0;
+            final rawInsUid = row['user_id'];
+            final insUid = rawInsUid is int
+                ? rawInsUid
+                : int.tryParse('${rawInsUid ?? ''}');
+            if (insUid != null &&
+                !(await isAssignablePeerUserId(insUid, id))) {
+              row.remove('user_id');
+            }
+          }
           row['is_paired'] = remoteExpelled ? 0 : 1;
           row['revoked_at'] = '${r['revoked_at'] ?? ''}';
           row['expelled_at'] = '${r['expelled_at'] ?? ''}';
@@ -4031,7 +4068,19 @@ class CloudJoin {
             row.remove('platform');
           }
           row['workspace_id'] = localWs;
-          if (isOwner) row['is_owner'] = 0;
+          if (isOwner) {
+            row['is_owner'] = 0;
+            if (row.containsKey('user_id') && row['user_id'] != null) {
+              final rawPeerUid = row['user_id'];
+              final peerUid = rawPeerUid is int
+                  ? rawPeerUid
+                  : int.tryParse('${rawPeerUid ?? ''}');
+              if (peerUid == null ||
+                  !(await isAssignablePeerUserId(peerUid, id))) {
+                row.remove('user_id');
+              }
+            }
+          }
           row['revoked_at'] = '${r['revoked_at'] ?? ''}';
           row['expelled_at'] = '${r['expelled_at'] ?? ''}';
           try {
@@ -4381,32 +4430,107 @@ class CloudJoin {
                   fallbackUpd: '${adoptedMap['updated_at'] ?? upd}',
                   rosterDeviceId: devIdStr,
                 );
+                if (canManage && devIdStr != ourId) {
+                  final rawRemUid = adoptedMap['user_id'];
+                  final remUid = rawRemUid is int
+                      ? rawRemUid
+                      : int.tryParse('${rawRemUid ?? ''}');
+                  if (remUid != null &&
+                      '$remUid' != '$assignedUid' &&
+                      await isAssignablePeerUserId(remUid, devIdStr)) {
+                    await db.update(
+                      'devices',
+                      {
+                        'user_id': remUid,
+                        'updated_at': DateTime.now().toIso8601String(),
+                      },
+                      where: 'id = ?',
+                      whereArgs: [devIdStr],
+                    );
+                    changed = true;
+                  }
+                }
               }
               final uName = '${u['name'] ?? ''}'.trim();
               if (uName.isNotEmpty) {
                 map['name'] = uName;
               }
             } else if (remoteHasFresherUserRole) {
+              final adoptedMap = Map<String, Object?>.from(remoteEntry);
               for (final k in const [
                 'user_id',
                 'user_role',
                 'user_permissions',
                 'role_updated_at_ms',
               ]) {
-                if (remoteEntry[k] != null) map[k] = remoteEntry[k];
+                if (adoptedMap[k] != null) map[k] = adoptedMap[k];
+              }
+              if (canManage && devIdStr != ourId) {
+                await syncUserFromRoster(
+                  adoptedMap,
+                  isSelf: false,
+                  localWs: workspaceId,
+                  fallbackUpd: '${adoptedMap['updated_at'] ?? upd}',
+                  rosterDeviceId: devIdStr,
+                );
+                final rawRemUid = adoptedMap['user_id'];
+                final remUid = rawRemUid is int
+                    ? rawRemUid
+                    : int.tryParse('${rawRemUid ?? ''}');
+                if (remUid != null &&
+                    '$remUid' != '$assignedUid' &&
+                    await isAssignablePeerUserId(remUid, devIdStr)) {
+                  await db.update(
+                    'devices',
+                    {
+                      'user_id': remUid,
+                      'updated_at': DateTime.now().toIso8601String(),
+                    },
+                    where: 'id = ?',
+                    whereArgs: [devIdStr],
+                  );
+                  changed = true;
+                }
               }
             }
           } catch (e, st) {
             DiagnosticLogger.instance.recordError('cloud_join.L4126', e, stackTrace: st);
           }
         } else if (remoteHasFresherUserRole) {
+          final adoptedMap = Map<String, Object?>.from(remoteEntry);
           for (final k in const [
             'user_id',
             'user_role',
             'user_permissions',
             'role_updated_at_ms',
           ]) {
-            if (remoteEntry[k] != null) map[k] = remoteEntry[k];
+            if (adoptedMap[k] != null) map[k] = adoptedMap[k];
+          }
+          if (canManage && devIdStr != ourId) {
+            await syncUserFromRoster(
+              adoptedMap,
+              isSelf: false,
+              localWs: workspaceId,
+              fallbackUpd: '${adoptedMap['updated_at'] ?? upd}',
+              rosterDeviceId: devIdStr,
+            );
+            final rawRemUid = adoptedMap['user_id'];
+            final remUid = rawRemUid is int
+                ? rawRemUid
+                : int.tryParse('${rawRemUid ?? ''}');
+            if (remUid != null &&
+                await isAssignablePeerUserId(remUid, devIdStr)) {
+              await db.update(
+                'devices',
+                {
+                  'user_id': remUid,
+                  'updated_at': DateTime.now().toIso8601String(),
+                },
+                where: 'id = ?',
+                whereArgs: [devIdStr],
+              );
+              changed = true;
+            }
           }
         }
         if (remoteEntry is Map) {
