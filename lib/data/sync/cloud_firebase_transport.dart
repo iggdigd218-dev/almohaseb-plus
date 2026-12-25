@@ -866,6 +866,9 @@ class CloudFirebaseTransport implements SyncTransport {
     _lastPullHadPermissionOrRoleChange = false;
     _lastPullSovereignQuarantined = 0;
     _lastPullQuarantineDetails = '';
+    _lastPullMissingParentQuarantined = 0;
+    _lastPullMissingParentDetails = '';
+    _lastPullAppliedWarehouseOp = false;
 
     bool hasMore = true;
     int currentCursorMs = lastCursorMs;
@@ -1142,10 +1145,21 @@ class CloudFirebaseTransport implements SyncTransport {
                     if (_lastPullQuarantineDetails.isEmpty) {
                       _lastPullQuarantineDetails = details;
                     }
+                  } else if (reason ==
+                      SyncQuarantineStore.kReasonMissingParentFk) {
+                    _lastPullMissingParentQuarantined++;
+                    if (_lastPullMissingParentDetails.isEmpty) {
+                      _lastPullMissingParentDetails = details;
+                    }
                   }
                 },
               );
-              if (ok) applied++;
+              if (ok) {
+                applied++;
+                if (op.entityType == EntityKind.warehouse) {
+                  _lastPullAppliedWarehouseOp = true;
+                }
+              }
               if (ok &&
                   op.entityType == EntityKind.message &&
                   op.deviceId != ourId) {
@@ -1626,11 +1640,28 @@ class CloudFirebaseTransport implements SyncTransport {
 
     var replayedFromQuarantine = 0;
     try {
-      replayedFromQuarantine = await SyncQuarantineStore.autoReplayResolvedQuarantine(
+      final healResult =
+          await SyncQuarantineStore.healAndReplayMissingParentOps(
         repo,
         workspaceId: workspaceId,
+        ensureCanonicalWarehouse: _lastPullAppliedWarehouseOp ||
+            _lastPullMissingParentQuarantined > 0 ||
+            forceFullSync ||
+            resetCursor ||
+            lastCursorMs == 0,
       );
+      replayedFromQuarantine =
+          healResult.healedWarehouses + healResult.replayedOps;
       applied += replayedFromQuarantine;
+      // نُطابق عداد الحجر المتبقي مع الواقع الفعلي في الجدول:
+      // إذا عولجت كل العمليات ذاتياً في نفس الجولة يصبح 0، وإلا يُعرض بوضوح في التشخيص.
+      _lastPullMissingParentQuarantined = healResult.remainingMissingParent;
+      if (healResult.remainingMissingParent > 0 &&
+          healResult.remainingDetails.isNotEmpty) {
+        _lastPullMissingParentDetails = healResult.remainingDetails;
+      } else if (healResult.remainingMissingParent == 0) {
+        _lastPullMissingParentDetails = '';
+      }
     } catch (e, st) {
       DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1560', e, stackTrace: st);
     }
@@ -1659,6 +1690,9 @@ class CloudFirebaseTransport implements SyncTransport {
   bool _lastPullHadPermissionOrRoleChange = false;
   int _lastPullSovereignQuarantined = 0;
   String _lastPullQuarantineDetails = '';
+  int _lastPullMissingParentQuarantined = 0;
+  String _lastPullMissingParentDetails = '';
+  bool _lastPullAppliedWarehouseOp = false;
   int _sseRetrySeconds = 2;
 
   /// يشير إن كانت آخر دورة pull() قد طبّقت عمليات مستخدم/صلاحيات/إعدادات أو دوراً.
@@ -1670,6 +1704,15 @@ class CloudFirebaseTransport implements SyncTransport {
 
   /// تفاصيل أول عملية سيادية محجورة في آخر دورة pull().
   String get lastPullQuarantineDetails => _lastPullQuarantineDetails;
+
+  /// عدد العمليات المتبقية المعزولة بسبب غياب سجل أب (`missing_parent_fk`).
+  int get lastPullMissingParentQuarantined => _lastPullMissingParentQuarantined;
+
+  /// تفاصيل أول مرجع ناقص معلّق في الحجر الصحي.
+  String get lastPullMissingParentDetails => _lastPullMissingParentDetails;
+
+  /// يشير إن كانت آخر دورة pull() قد طبّقت عملية مخزن (`EntityKind.warehouse`).
+  bool get lastPullAppliedWarehouseOp => _lastPullAppliedWarehouseOp;
 
   /// يُستدعى عند وصول إشعار بتغيير في السحابة — يشغّل pull فوراً.
   void Function()? onCloudChanged;

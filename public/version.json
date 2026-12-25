@@ -1,5 +1,5 @@
 {
-  "version": "3.99.24+439",
+  "version": "3.99.25+440",
   "minSupported": "3.13.0",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.24-439/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.25-440/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.24-439/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.24-439/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.25-440/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.25-440/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.24-439/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.25-440/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -33,5 +33,5 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "publishedAt": "2026-12-25T19:09:02Z",
-  "notes": "• إغلاق ثغرة انتحال user_id في الحارس السيادي ومنع ربط أجهزة الأعضاء بمستخدم المدير أو المالك من /roster.\n• إصلاح ترقية جهاز عضو سابق ببريد المالك بتهيئة التوكن السحابي و/members/{uid} قبل السحب والمزامنة ومنع حجر عمليات المالك الشريك.\n• منع تنازع الأدوار (Role Ping-Pong) وتقارب devices.user_id عبر role_updated_at_ms، وإظهار أخطاء 401/403 وحجر العمليات السيادية في التشخيص، ومنع تكرار إشعار الصلاحيات."
+  "notes": "• تفعيل التعافي الذاتي للعمليات المعزولة على warehouses:2 وإعادة تشغيل السلاسل التابعة (مثل cashboxMove المعلّق على tx) في نفس الجولة بدون ازدواج أرصدة، ومواءمة warehouse_id على أجهزة الأعضاء.\n• إنهاء صمت الحجر الصحي لـ missing_parent_fk عبر تمريره إلى SyncDiagnostics لمنع المزامنة الخضراء الكاذبة.\n• إصلاح شارة المزامنة على أجهزة الأعضاء لمنع عرض «1/1 ✓» المضللة واستبدالها بـ «مرفوع للسحابة» حتى يتأكد التسليم، وإصلاح تداخل الحدود المنحنية في نافذة تفاصيل العمليات العالقة."
 }

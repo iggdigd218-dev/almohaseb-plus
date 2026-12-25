@@ -33,6 +33,7 @@ import 'subscription_guard.dart';
 import 'sync_activity.dart';
 import 'sync_queue.dart';
 import 'sync_diagnostics.dart';
+import 'sync_quarantine.dart';
 import 'workspace_service.dart';
 import '../../core/cloud_config.dart';
 
@@ -472,8 +473,7 @@ class SyncEngine {
               0;
           final hadPermOrRoleChange =
               _cloudTransport?.lastPullHadPermissionOrRoleChange ?? false;
-          SyncDiagnostics.instance.pullFinished(
-            ok: true,
+          _recordPullOutcome(
             applied: applied,
             context: 'SSE → transport.pull',
           );
@@ -529,6 +529,44 @@ class SyncEngine {
       });
     };
     unawaited(_cloudTransport!.startListening());
+  }
+
+  void _recordPullOutcome({
+    required int applied,
+    required String context,
+  }) {
+    final t = _cloudTransport;
+    final sovCount = t?.lastPullSovereignQuarantined ?? 0;
+    if (sovCount > 0) {
+      final qDetails = t?.lastPullQuarantineDetails ?? '';
+      SyncDiagnostics.instance.pullFinished(
+        ok: false,
+        applied: applied,
+        error: qDetails.isNotEmpty
+            ? 'تم حجر $sovCount عملية سيادية: $qDetails'
+            : 'تم حجر $sovCount عملية سيادية من جهاز غير معتمد كمالك',
+        context: '$context → sovereign_quarantine',
+      );
+      return;
+    }
+    final mpCount = t?.lastPullMissingParentQuarantined ?? 0;
+    if (mpCount > 0) {
+      final mpDetails = t?.lastPullMissingParentDetails ?? '';
+      SyncDiagnostics.instance.pullFinished(
+        ok: false,
+        applied: applied,
+        error: mpDetails.isNotEmpty
+            ? 'تعليق $mpCount عمليات بانتظار المرجع: $mpDetails'
+            : 'تعليق $mpCount عمليات بانتظار وصول السجل الأب',
+        context: '$context → missing_parent_quarantine',
+      );
+      return;
+    }
+    SyncDiagnostics.instance.pullFinished(
+      ok: true,
+      applied: applied,
+      context: context,
+    );
   }
 
   Future<void> start() async {
@@ -601,6 +639,18 @@ class SyncEngine {
         await _ensureCloudTransport();
         if (!_started || generation != _generation) return;
         if (_cloudTransport != null) {
+          try {
+            await SyncQuarantineStore.healAndReplayMissingParentOps(
+              repo,
+              workspaceId: _cloudTransport!.workspaceId,
+            );
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError(
+              'sync.engine.startup_heal_quarantine',
+              e,
+              stackTrace: st,
+            );
+          }
           await _periodicCloudPull();
         }
       } catch (e, st) {
@@ -1021,24 +1071,10 @@ class SyncEngine {
         _lastPeriodicPullAt = now;
         final applied =
             await _cloudTransport!.pull(resolver: ConflictResolver());
-        final qCount = _cloudTransport!.lastPullSovereignQuarantined;
-        if (qCount > 0) {
-          final qDetails = _cloudTransport!.lastPullQuarantineDetails;
-          SyncDiagnostics.instance.pullFinished(
-            ok: false,
-            applied: applied,
-            error: qDetails.isNotEmpty
-                ? 'تم حجر $qCount عملية سيادية: $qDetails'
-                : 'تم حجر $qCount عملية سيادية من جهاز غير معتمد كمالك',
-            context: '_periodicCloudPull → sovereign_quarantine',
-          );
-        } else {
-          SyncDiagnostics.instance.pullFinished(
-            ok: true,
-            applied: applied,
-            context: '_periodicCloudPull → transport.pull',
-          );
-        }
+        _recordPullOutcome(
+          applied: applied,
+          context: '_periodicCloudPull → transport.pull',
+        );
         if (applied > 0) {
           _idlePullStreak = 0;
           try {
@@ -1459,8 +1495,7 @@ class SyncEngine {
             resolver: ConflictResolver(),
             forceFullSync: true,
           );
-          SyncDiagnostics.instance.pullFinished(
-            ok: true,
+          _recordPullOutcome(
             applied: applied,
             context: 'forceSyncNow → transport.pull',
           );

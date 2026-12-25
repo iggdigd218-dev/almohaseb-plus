@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../../core/database.dart';
 import '../../core/diagnostic_logger.dart';
 import '../repository.dart';
 import 'apply_remote.dart';
@@ -297,131 +298,256 @@ class SyncQuarantineStore {
     } catch (_) {}
   }
 
+  /// ملخص العمليات المعزولة النشطة بسبب نقص السجل الأب (`missing_parent_fk`).
+  static Future<({int count, String sample})> pendingMissingParentSummary(
+    DatabaseExecutor ex, {
+    String? workspaceId,
+  }) async {
+    await ensureTable(ex);
+    final clauses = <String>["status = 'pending'", 'reason = ?'];
+    final args = <Object?>[kReasonMissingParentFk];
+    if (workspaceId != null && workspaceId.trim().isNotEmpty) {
+      clauses.add('workspace_id = ?');
+      args.add(workspaceId.trim());
+    }
+    final where = clauses.join(' AND ');
+    final countRows = await ex.rawQuery(
+      'SELECT COUNT(*) AS c FROM $kTable WHERE $where',
+      args,
+    );
+    final count = (countRows.firstOrNull?['c'] as num?)?.toInt() ?? 0;
+    if (count == 0) return (count: 0, sample: '');
+    final sampleRows = await ex.query(
+      kTable,
+      columns: const ['missing_parent_table', 'missing_parent_id', 'details'],
+      where: where,
+      whereArgs: args,
+      orderBy: 'created_at ASC, op_id ASC',
+      limit: 1,
+    );
+    final r = sampleRows.firstOrNull;
+    if (r == null) return (count: count, sample: '');
+    final tbl = '${r['missing_parent_table'] ?? ''}'.trim();
+    final mid = '${r['missing_parent_id'] ?? ''}'.trim();
+    if (tbl.isNotEmpty && mid.isNotEmpty) {
+      return (count: count, sample: '$tbl:$mid');
+    }
+    return (count: count, sample: '${r['details'] ?? ''}'.trim());
+  }
+
+  /// عدد العمليات المعزولة حالياً بسبب غياب مرجع `warehouses`.
+  static Future<int> countPendingWarehouseFk(
+    DatabaseExecutor ex, {
+    String? workspaceId,
+  }) async {
+    await ensureTable(ex);
+    final clauses = <String>[
+      "status = 'pending'",
+      'reason = ?',
+      "missing_parent_table = 'warehouses'",
+    ];
+    final args = <Object?>[kReasonMissingParentFk];
+    if (workspaceId != null && workspaceId.trim().isNotEmpty) {
+      clauses.add('workspace_id = ?');
+      args.add(workspaceId.trim());
+    }
+    final rows = await ex.rawQuery(
+      'SELECT COUNT(*) AS c FROM $kTable WHERE ${clauses.join(' AND ')}',
+      args,
+    );
+    return (rows.firstOrNull?['c'] as num?)?.toInt() ?? 0;
+  }
+
   static Future<int> autoReplayResolvedQuarantine(
     Repo repo, {
     String? workspaceId,
+    int maxPasses = 4,
   }) async {
     final db = await repo.database;
     await ensureTable(db);
-    final pending = await pendingOps(
-      db,
-      workspaceId: workspaceId,
-      reason: kReasonMissingParentFk,
-    );
-    if (pending.isEmpty) return 0;
-
-    var replayed = 0;
+    var totalReplayed = 0;
     final resolver = ConflictResolver();
     final hasDeletedAtCache = <String, bool>{};
-    for (final qRow in pending) {
-      final opId = '${qRow['op_id'] ?? ''}'.trim();
-      final missingTable = '${qRow['missing_parent_table'] ?? ''}'.trim();
-      final missingId = '${qRow['missing_parent_id'] ?? ''}'.trim();
-      final opJsonRaw = '${qRow['op_json'] ?? ''}'.trim();
-      final curAttempts = (qRow['attempts'] as num?)?.toInt() ?? 0;
-      if (opId.isEmpty || opJsonRaw.isEmpty) continue;
-      if (curAttempts >= kMaxReplayAttempts) {
-        await _recordReplayFailure(
-          db,
-          opId,
-          curAttempts,
-          'Exceeded max replay attempts ($kMaxReplayAttempts)',
-          increment: false,
-        );
-        continue;
-      }
 
-      if (missingTable.isNotEmpty &&
-          missingId.isNotEmpty &&
-          _safeTableNameRe.hasMatch(missingTable)) {
-        try {
-          var hasDeletedAt = hasDeletedAtCache[missingTable];
-          if (hasDeletedAt == null) {
-            final cols = await db.rawQuery('PRAGMA table_info($missingTable)');
-            hasDeletedAt = cols.any((c) => c['name'] == 'deleted_at');
-            hasDeletedAtCache[missingTable] = hasDeletedAt;
-          }
-          // [SYN-H1] التأكد أن السجل الأب موجود ونشط (غير محذوف ناعماً)
-          final parentExists = await db.query(
-            missingTable,
-            columns: ['id'],
-            where: hasDeletedAt
-                ? "id = ? AND COALESCE(TRIM(deleted_at), '') = ''"
-                : 'id = ?',
-            whereArgs: [int.tryParse(missingId) ?? missingId],
-            limit: 1,
-          );
-          if (parentExists.isEmpty) {
-            continue;
-          }
-        } catch (e) {
-          debugPrint('SyncQuarantineStore parent check error: $e');
-        }
-      }
+    for (var pass = 0; pass < maxPasses; pass++) {
+      final pending = await pendingOps(
+        db,
+        workspaceId: workspaceId,
+        reason: kReasonMissingParentFk,
+      );
+      if (pending.isEmpty) break;
 
-      final SyncOperation op;
-      try {
-        op = SyncOperation.fromJson(opJsonRaw);
-      } catch (e) {
-        debugPrint('SyncQuarantineStore decode error for $opId: $e');
-        await _recordReplayFailure(db, opId, curAttempts, 'decode_error: $e');
-        continue;
-      }
-
-      try {
-        var alreadyExisted = false;
-        final applied = await db.transaction((txn) async {
-          final already = await txn.query(
-            'operations',
-            columns: ['id'],
-            where: 'id = ?',
-            whereArgs: [op.id],
-            limit: 1,
-          );
-          if (already.isNotEmpty) {
-            alreadyExisted = true;
-            await markResolved(txn, op.id);
-            return false;
-          }
-          final ok = await repo.applyRemoteOperation(txn, op, resolver);
-          if (ok) {
-            await markResolved(txn, op.id);
-          }
-          return ok;
-        });
-        if (applied) {
-          replayed++;
-        } else if (!alreadyExisted) {
-          // قد يكون applyRemoteOperation قد أعاد العزل وزاد attempts وحدّث details تلقائياً
-          final refreshed = await db.query(
-            kTable,
-            columns: ['attempts', 'details'],
-            where: 'op_id = ?',
-            whereArgs: [opId],
-            limit: 1,
-          );
-          final latestAttempts =
-              (refreshed.firstOrNull?['attempts'] as num?)?.toInt() ??
-                  curAttempts;
-          final existingDetails =
-              '${refreshed.firstOrNull?['details'] ?? ''}'.trim();
-          final alreadyBumped = latestAttempts > curAttempts;
+      var passReplayed = 0;
+      for (final qRow in pending) {
+        final opId = '${qRow['op_id'] ?? ''}'.trim();
+        final missingTable = '${qRow['missing_parent_table'] ?? ''}'.trim();
+        final missingId = '${qRow['missing_parent_id'] ?? ''}'.trim();
+        final opJsonRaw = '${qRow['op_json'] ?? ''}'.trim();
+        final curAttempts = (qRow['attempts'] as num?)?.toInt() ?? 0;
+        if (opId.isEmpty || opJsonRaw.isEmpty) continue;
+        if (curAttempts >= kMaxReplayAttempts) {
           await _recordReplayFailure(
             db,
             opId,
-            latestAttempts,
-            alreadyBumped && existingDetails.isNotEmpty
-                ? existingDetails
-                : 'replay_returned_false',
-            increment: !alreadyBumped,
+            curAttempts,
+            'Exceeded max replay attempts ($kMaxReplayAttempts)',
+            increment: false,
           );
+          continue;
         }
-      } catch (e) {
-        debugPrint('SyncQuarantineStore replay error for $opId: $e');
-        await _recordReplayFailure(db, opId, curAttempts, 'replay_error: $e');
+
+        if (missingTable.isNotEmpty &&
+            missingId.isNotEmpty &&
+            _safeTableNameRe.hasMatch(missingTable)) {
+          try {
+            var hasDeletedAt = hasDeletedAtCache[missingTable];
+            if (hasDeletedAt == null) {
+              final cols = await db.rawQuery('PRAGMA table_info($missingTable)');
+              hasDeletedAt = cols.any((c) => c['name'] == 'deleted_at');
+              hasDeletedAtCache[missingTable] = hasDeletedAt;
+            }
+            // [SYN-H1] التأكد أن السجل الأب موجود ونشط (غير محذوف ناعماً)
+            final parentExists = await db.query(
+              missingTable,
+              columns: ['id'],
+              where: hasDeletedAt
+                  ? "id = ? AND COALESCE(TRIM(deleted_at), '') = ''"
+                  : 'id = ?',
+              whereArgs: [int.tryParse(missingId) ?? missingId],
+              limit: 1,
+            );
+            if (parentExists.isEmpty) {
+              continue;
+            }
+          } catch (e) {
+            debugPrint('SyncQuarantineStore parent check error: $e');
+          }
+        }
+
+        final SyncOperation op;
+        try {
+          op = SyncOperation.fromJson(opJsonRaw);
+        } catch (e) {
+          debugPrint('SyncQuarantineStore decode error for $opId: $e');
+          await _recordReplayFailure(db, opId, curAttempts, 'decode_error: $e');
+          continue;
+        }
+
+        try {
+          var alreadyExisted = false;
+          final applied = await db.transaction((txn) async {
+            final already = await txn.query(
+              'operations',
+              columns: ['id'],
+              where: 'id = ?',
+              whereArgs: [op.id],
+              limit: 1,
+            );
+            if (already.isNotEmpty) {
+              alreadyExisted = true;
+              await markResolved(txn, op.id);
+              return false;
+            }
+            final ok = await repo.applyRemoteOperation(txn, op, resolver);
+            if (ok) {
+              await markResolved(txn, op.id);
+            }
+            return ok;
+          });
+          if (applied) {
+            passReplayed++;
+            totalReplayed++;
+          } else if (!alreadyExisted) {
+            // قد يكون applyRemoteOperation قد أعاد العزل وزاد attempts وحدّث details تلقائياً
+            final refreshed = await db.query(
+              kTable,
+              columns: ['attempts', 'details'],
+              where: 'op_id = ?',
+              whereArgs: [opId],
+              limit: 1,
+            );
+            final latestAttempts =
+                (refreshed.firstOrNull?['attempts'] as num?)?.toInt() ??
+                    curAttempts;
+            final existingDetails =
+                '${refreshed.firstOrNull?['details'] ?? ''}'.trim();
+            final alreadyBumped = latestAttempts > curAttempts;
+            await _recordReplayFailure(
+              db,
+              opId,
+              latestAttempts,
+              alreadyBumped && existingDetails.isNotEmpty
+                  ? existingDetails
+                  : 'replay_returned_false',
+              increment: !alreadyBumped,
+            );
+          }
+        } catch (e) {
+          debugPrint('SyncQuarantineStore replay error for $opId: $e');
+          await _recordReplayFailure(db, opId, curAttempts, 'replay_error: $e');
+        }
       }
+      if (passReplayed == 0) break;
     }
-    return replayed;
+    return totalReplayed;
+  }
+
+  /// جولة تعافٍ كاملة للعمليات المعزولة بسبب `missing_parent_fk`:
+  /// 1) للمالك فقط (عند الطلب): ضمان مزامنة المخزن الرئيسي الحتمي.
+  /// 2) معالجة العمليات المعزولة على `warehouses` عند وجود مخزن رئيسي وحيد نشط.
+  /// 3) إعادة تشغيل السلاسل التابعة (مثل `cashboxMove` المعلّق على `tx`) في نفس الجولة.
+  static Future<({
+    int healedWarehouses,
+    int replayedOps,
+    int remainingMissingParent,
+    String remainingDetails,
+  })> healAndReplayMissingParentOps(
+    Repo repo, {
+    String? workspaceId,
+    bool ensureCanonicalWarehouse = true,
+  }) async {
+    final db = await repo.database;
+    await ensureTable(db);
+    final ws = (workspaceId ?? repo.requireWorkspaceId).trim();
+    final effectiveWs = ws.isEmpty ? 'default' : ws;
+
+    final pendingWhCount = await countPendingWarehouseFk(
+      db,
+      workspaceId: effectiveWs,
+    );
+    if (ensureCanonicalWarehouse &&
+        pendingWhCount > 0 &&
+        !await AppDatabase.isMemberWorkspace(db)) {
+      await repo.ensureCanonicalMainWarehouseSynced();
+    }
+
+    var healedWarehouses = 0;
+    if (pendingWhCount > 0) {
+      final resolver = ConflictResolver();
+      healedWarehouses = await db.transaction((txn) async {
+        return healDuplicateMainWarehouseQuarantine(
+          txn,
+          workspaceId: effectiveWs,
+          applyOp: (op) => repo.applyRemoteOperation(txn, op, resolver),
+        );
+      });
+    }
+
+    final replayedOps = await autoReplayResolvedQuarantine(
+      repo,
+      workspaceId: effectiveWs,
+    );
+
+    final remaining = await pendingMissingParentSummary(
+      db,
+      workspaceId: effectiveWs,
+    );
+    return (
+      healedWarehouses: healedWarehouses,
+      replayedOps: replayedOps,
+      remainingMissingParent: remaining.count,
+      remainingDetails: remaining.sample,
+    );
   }
 
   /// [Phase 3] تعافي آمن ومُدقَّق للعمليات القديمة المعزولة بسبب `missing_parent_fk` على جدول `warehouses`.
@@ -461,7 +587,16 @@ class SyncQuarantineStore {
       where:
           "workspace_id = ? AND status = 'pending' AND reason = ? AND missing_parent_table = 'warehouses'",
       whereArgs: [ws, kReasonMissingParentFk],
-      orderBy: 'created_at ASC',
+      orderBy: '''
+        CASE entity_type
+          WHEN 'tx' THEN 1
+          WHEN 'stockMove' THEN 2
+          WHEN 'warehouseStock' THEN 3
+          ELSE 4
+        END ASC,
+        created_at ASC,
+        op_id ASC
+      ''',
     );
     var healed = 0;
     for (final r in rows) {
@@ -483,24 +618,31 @@ class SyncQuarantineStore {
         continue;
       }
 
-      if (!hasOnlyOneActiveWh && !allowSingleActiveMainRemap) continue;
-
       final SyncOperation originalOp;
       try {
         originalOp = SyncOperation.fromJson(opJsonRaw);
-      } catch (_) {
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError(
+          'sync_quarantine.heal_decode',
+          e,
+          stackTrace: st,
+        );
         continue;
       }
       final existingWhCode =
           '${originalOp.payload['warehouse_code'] ?? originalOp.payload['code'] ?? ''}'
               .trim()
               .toUpperCase();
-      final looksLikeMainWarehouse = hasOnlyOneActiveWh ||
-          existingWhCode == 'MAIN' ||
+      final looksExplicitlyMain = existingWhCode == 'MAIN' ||
           existingWhCode == 'WH-01' ||
           missingWhId.isEmpty ||
           missingWhId == '0';
-      if (!looksLikeMainWarehouse) continue;
+      if (!hasOnlyOneActiveWh && !looksExplicitlyMain) continue;
+      if (hasOnlyOneActiveWh &&
+          !allowSingleActiveMainRemap &&
+          !looksExplicitlyMain) {
+        continue;
+      }
 
       final healedPayload = Map<String, Object?>.from(originalOp.payload)
         ..['warehouse_id'] = canonicalId

@@ -404,7 +404,8 @@ void main() {
           // المتطلب 3: عدم وجود البادجات الثلاثة القديمة، ووجود البادج الموحد المصغر + ملخص الأصناف + اسم المنفذ
           expect(find.text('ناجحة'), findsNothing);
           expect(find.text('بانتظار المزامنة'), findsNothing);
-          expect(find.textContaining('✓ 1/1'), findsWidgets);
+          expect(find.textContaining('محلي'), findsWidgets);
+          expect(find.textContaining('✓ 1/1'), findsNothing);
           expect(find.textContaining('حليب نادك، خبز أبيض +2'), findsOneWidget);
           expect(find.textContaining('محمد الكاشير'), findsOneWidget);
 

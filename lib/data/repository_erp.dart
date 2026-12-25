@@ -1281,6 +1281,77 @@ extension RepoErpExtension on Repo {
     return whId;
   }
 
+  /// يضمن عدم إرسال `warehouse_id` يتيم/قديم من شاشة محفوظة مؤقتاً (مثل `2`).
+  /// إذا كان المعرّف المطلوب موجوداً ونشطاً في المنشأة يُستخدم كما هو، وإلا يُحوَّل
+  /// تلقائياً إلى المخزن الافتراضي الحتمي المعتمد (أو `null` للعضو بلا مخزن بعد).
+  Future<int?> _normalizeWarehouseIdForWriteInTxn(
+    DatabaseExecutor txn,
+    int? requestedWarehouseId, {
+    SyncRecorder? rec,
+  }) async {
+    if (requestedWarehouseId != null && requestedWarehouseId > 0) {
+      final hit = await txn.query(
+        'warehouses',
+        columns: const ['id'],
+        where:
+            "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
+        whereArgs: [requestedWarehouseId, requireWorkspaceId],
+        limit: 1,
+      );
+      if (hit.isNotEmpty) return requestedWarehouseId;
+    }
+    return _resolveDefaultWarehouseIdInTxn(txn, rec: rec);
+  }
+
+  /// يُواءم إعداد `accounting.defaultWarehouseId` و`warehouse.defaultId`
+  /// مع المخزن الرئيسي الحتمي المعتمد إذا كان الإعداد القديم يشير لمعرّف غير موجود.
+  Future<bool> alignDefaultWarehouseSettingIfOrphanInTxn(
+    DatabaseExecutor txn,
+  ) async {
+    final activeRows = await txn.query(
+      'warehouses',
+      columns: const ['id', 'is_default'],
+      where:
+          "workspace_id = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
+      whereArgs: [requireWorkspaceId],
+      orderBy: 'is_default DESC, id ASC',
+    );
+    if (activeRows.isEmpty) return false;
+    final activeIds = <int>{
+      for (final r in activeRows)
+        if (r['id'] is num) (r['id'] as num).toInt(),
+    };
+    final canonicalId = (activeRows.first['id'] as num?)?.toInt();
+    if (canonicalId == null || canonicalId <= 0) return false;
+
+    final stRows = await txn.query(
+      'settings',
+      columns: const ['key', 'value'],
+      where: 'key IN (?, ?)',
+      whereArgs: [kSettingDefaultWarehouseId, kSettingLegacyDefaultWarehouseId],
+    );
+    final map = <String, String>{
+      for (final r in stRows) '${r['key'] ?? ''}': '${r['value'] ?? ''}',
+    };
+    var updated = false;
+    for (final key in [
+      kSettingDefaultWarehouseId,
+      kSettingLegacyDefaultWarehouseId,
+    ]) {
+      final raw = map[key]?.trim() ?? '';
+      final parsed = parseOptionalPositiveId(raw);
+      if (parsed == null || !activeIds.contains(parsed)) {
+        await txn.insert(
+          'settings',
+          {'key': key, 'value': '$canonicalId'},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        updated = true;
+      }
+    }
+    return updated;
+  }
+
   /// [H4] يُرجع المخزن الرئيسي للمنشأة (is_default = 1) بشكل موحّد عبر كل الأجهزة
   /// بغض النظر عن تفضيل الجهاز المحلي `warehouse.defaultId`.
   Future<int?> _resolveCanonicalMainWarehouseIdInTxn(
