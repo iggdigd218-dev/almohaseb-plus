@@ -519,7 +519,7 @@ class PharmacyDropdown<T> extends StatelessWidget {
         final hasWidth = boxConstraints.hasBoundedWidth && boxConstraints.maxWidth.isFinite;
         final minMenuWidth = hasWidth ? boxConstraints.maxWidth : 120.0;
         final maxMenuWidth = hasWidth
-            ? (boxConstraints.maxWidth + extraMenuWidth).clamp(boxConstraints.maxWidth, 280.0)
+            ? boxConstraints.maxWidth + (extraMenuWidth > 0 ? extraMenuWidth : 0.0)
             : 260.0;
 
         return PopupMenuButton<T>(

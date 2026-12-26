@@ -271,7 +271,12 @@ void main() {
       await settle(tester);
 
       // السمة الداخلية لقالب الصيدلية فاتحة دائماً رغم الوضع الداكن للتطبيق
-      final wsContext = tester.element(find.byType(Scaffold).first);
+      final wsContext = tester.element(
+        find.descendant(
+          of: find.byType(PharmacyWorkspaceScreen),
+          matching: find.byType(Scaffold),
+        ).first,
+      );
       expect(Theme.of(wsContext).brightness, Brightness.light);
       expect(Theme.of(wsContext).canvasColor, Colors.white);
       expect(Theme.of(wsContext).popupMenuTheme.color, Colors.white);
