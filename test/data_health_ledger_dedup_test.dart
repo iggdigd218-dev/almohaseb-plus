@@ -65,8 +65,8 @@ void main() {
   });
 
   Future<void> seedItemWithDuplicateOpening(int id, String name, double qty) async {
-    final now = '2026-01-01T10:00:00.000Z';
-    final later = '2026-01-02T10:00:00.000Z';
+    const now = '2026-01-01T10:00:00.000Z';
+    const later = '2026-01-02T10:00:00.000Z';
     await db.insert('items', {
       'id': id,
       'workspace_id': wsId,
