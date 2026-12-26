@@ -12582,6 +12582,13 @@ class Repo {
     'warehouse_transfer_items',
     'employees',
     'employee_ledger',
+    'pharmacy_drugs',
+    'pharmacy_batches',
+    'pharmacy_invoices',
+    'pharmacy_invoice_lines',
+    'pharmacy_purchases',
+    'pharmacy_shifts',
+    'pharmacy_movements',
     'reminders',
     'templates',
   ];
@@ -12611,6 +12618,13 @@ class Repo {
     'vouchers',
     'cashbox_moves',
     'employee_ledger',
+    'pharmacy_drugs',
+    'pharmacy_batches',
+    'pharmacy_invoices',
+    'pharmacy_invoice_lines',
+    'pharmacy_purchases',
+    'pharmacy_shifts',
+    'pharmacy_movements',
     'reminders',
     'conversations',
     'messages',
@@ -12635,6 +12649,13 @@ class Repo {
     'warehouse_transfer_items',
     'employees',
     'employee_ledger',
+    'pharmacy_drugs',
+    'pharmacy_batches',
+    'pharmacy_invoices',
+    'pharmacy_invoice_lines',
+    'pharmacy_purchases',
+    'pharmacy_shifts',
+    'pharmacy_movements',
     'reminders',
     'categories',
     'sections',
@@ -12919,6 +12940,13 @@ class Repo {
             'expense_categories',
             'employee_ledger',
             'employees',
+            'pharmacy_movements',
+            'pharmacy_shifts',
+            'pharmacy_purchases',
+            'pharmacy_invoice_lines',
+            'pharmacy_invoices',
+            'pharmacy_batches',
+            'pharmacy_drugs',
             'transaction_items',
             'items',
             'vouchers',
@@ -12940,7 +12968,10 @@ class Repo {
             try {
               await txn.delete(table);
             } catch (_) {
-              if (table != 'user_permissions') rethrow;
+              if (table != 'user_permissions' &&
+                  !table.startsWith('pharmacy_')) {
+                rethrow;
+              }
             }
           }
         });
@@ -13134,6 +13165,12 @@ class Repo {
       ('warehouse_transfers', EntityKind.warehouseTransfer),
       ('employees', EntityKind.employee),
       ('employee_ledger', EntityKind.employeeLedger),
+      ('pharmacy_drugs', EntityKind.pharmacyDrug),
+      ('pharmacy_batches', EntityKind.pharmacyBatch),
+      ('pharmacy_invoices', EntityKind.pharmacyInvoice),
+      ('pharmacy_purchases', EntityKind.pharmacyPurchase),
+      ('pharmacy_shifts', EntityKind.pharmacyShift),
+      ('pharmacy_movements', EntityKind.pharmacyMovement),
       ('reminders', EntityKind.reminder),
       ('users', EntityKind.user),
       ('user_permissions', EntityKind.userPermission),
@@ -13159,8 +13196,16 @@ class Repo {
         } else if (table == 'vouchers' ||
             table == 'cashbox_moves' ||
             table == 'warehouse_transfers' ||
-            table == 'employee_ledger') {
+            table == 'employee_ledger' ||
+            table.startsWith('pharmacy_')) {
           whereClause = "deleted_at IS NULL OR deleted_at = ''";
+        }
+        if (table.startsWith('pharmacy_')) {
+          final exists = await txn.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+            [table],
+          );
+          if (exists.isEmpty) continue;
         }
         final rows = await txn.query(table, where: whereClause);
         for (final row in rows) {
@@ -13175,6 +13220,14 @@ class Repo {
               where: 'transfer_id = ?',
               whereArgs: [row['id']],
               orderBy: 'id ASC',
+            );
+          } else if (kind == EntityKind.pharmacyInvoice) {
+            final invWs = '${row['workspace_id'] ?? requireWorkspaceId}'.trim();
+            payload['lines'] = await txn.query(
+              'pharmacy_invoice_lines',
+              where:
+                  "workspace_id = ? AND invoice_id = ? AND COALESCE(deleted_at, '') = ''",
+              whereArgs: [invWs, row['id']],
             );
           }
           final entityId = switch (kind) {
