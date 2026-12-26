@@ -365,7 +365,7 @@ void main() {
 
         final stillQuarantined = await env.db.query(
           'sync_quarantine',
-          where: "operation_id = ? AND status = 'pending'",
+          where: "op_id = ? AND status = 'pending'",
           whereArgs: ['op-unknown-cb-sf'],
         );
         expect(stillQuarantined.length, equals(1));

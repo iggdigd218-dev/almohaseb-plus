@@ -54,7 +54,6 @@ void main() {
       '4 linked member ops on warehouses:2 surface quarantine in SyncDiagnostics, then heal & replay idempotently in one round',
       () async {
         final env = await _openEnv('wh_heal_chain_');
-        final resolver = ConflictResolver();
         try {
           final wsId = env.repo.requireWorkspaceId;
           final mainWhId = await env.repo.ensureCanonicalMainWarehouseSynced();
@@ -216,22 +215,27 @@ void main() {
 
           final quarantinedReasons = <String>[];
           final quarantinedDetails = <String>[];
+          // تحاكي هذه الخطوة وجود 4 عمليات عالقة مسبقاً في sync_quarantine من إصدار أقدم
+          // قبل التطبيع الاستباقي في apply_remote (v3.99.26+441).
           for (final op in ops) {
-            final ok = await env.db.transaction((txn) {
-              return env.repo.applyRemoteOperation(
-                txn,
-                op,
-                resolver,
-                onQuarantined: (reason, details) {
-                  quarantinedReasons.add(reason);
-                  quarantinedDetails.add(details);
-                },
-              );
-            });
-            expect(ok, isFalse, reason: 'Expected ${op.id} to be quarantined');
+            final isCbMove = op.entityType == EntityKind.cashboxMove;
+            final parentTbl = isCbMove ? 'transactions' : 'warehouses';
+            final parentId = isCbMove ? '$txId' : '2';
+            const reason = SyncQuarantineStore.kReasonMissingParentFk;
+            final details = 'missing parent $parentTbl:$parentId';
+            await SyncQuarantineStore.quarantineOp(
+              env.db,
+              op: op,
+              reason: reason,
+              missingParentTable: parentTbl,
+              missingParentId: parentId,
+              details: details,
+            );
+            quarantinedReasons.add(reason);
+            quarantinedDetails.add(details);
           }
 
-          // لا صمت: كافة حالات missing_parent_fk أُبلغ عنها عبر onQuarantined.
+          // لا صمت: كافة حالات missing_parent_fk مسجلة ومعروضة.
           expect(quarantinedReasons.length, equals(4));
           expect(
             quarantinedReasons,
