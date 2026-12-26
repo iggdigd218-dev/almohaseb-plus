@@ -493,7 +493,7 @@ void main() {
     );
     expect(accId, greaterThan(0));
     final qRows = await db.query(
-      'sync_queue',
+      'operations',
       where: 'entity_type = ? AND entity_id = ?',
       whereArgs: ['account', '$accId'],
     );
@@ -506,10 +506,11 @@ void main() {
       () async {
     await adminWsA.seedInitialDataIfEmpty();
     await db.delete('sync_queue');
+    await db.delete('operations');
     final removed = await adminWsA.purgeUnusedDemoData();
     expect(removed, 6);
     final qRows = await db.query(
-      'sync_queue',
+      'operations',
       where: 'op_type = ?',
       whereArgs: ['delete_'],
     );
