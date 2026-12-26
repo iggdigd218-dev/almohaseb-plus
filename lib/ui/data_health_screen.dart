@@ -433,7 +433,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                 const SizedBox(height: 10),
                 if (preview.duplicateOpeningCount > 0)
                   Text(
-                    '• استبعاد (Soft-Delete) ${preview.duplicateOpeningCount} قيد رصيد افتتاحي مكرر.',
+                    '• إلغاء وتنظيف ${preview.duplicateOpeningCount} قيد رصيد افتتاحي مكرر.',
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                   ),
                 if (preview.orphanWarehouseCount > 0)
@@ -702,8 +702,28 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
     final text2 = AppColors.of(context, AppColors.text2, AppColors.dText2);
 
     final healthy = report.isHealthy;
-    final bannerColor = healthy ? green : danger;
-    final bannerBg = healthy ? greenSoft : dangerSoft;
+    final totalQuarantine =
+        report.sync.quarantineCount + report.sync.quarantineFailedManualCount;
+    final groupedAll =
+        QuarantinePresenter.groupEntries(report.sync.quarantineEntries);
+    final securityBlockedTotal = groupedAll
+        .where((g) => g.isSecurityRejected)
+        .fold<int>(0, (acc, g) => acc + g.count);
+    final onlySecurityBlocked = totalQuarantine > 0 &&
+        groupedAll.isNotEmpty &&
+        securityBlockedTotal >= totalQuarantine;
+    final isSecurityNoticeOnly =
+        !healthy && !report.hasDataIntegrityIssues && onlySecurityBlocked;
+    final bannerColor = healthy
+        ? green
+        : isSecurityNoticeOnly
+            ? primary
+            : danger;
+    final bannerBg = healthy
+        ? greenSoft
+        : isSecurityNoticeOnly
+            ? primarySoft
+            : dangerSoft;
 
     return RefreshIndicator(
       onRefresh: _load,
@@ -729,7 +749,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                     Icon(
                       healthy
                           ? Icons.verified_rounded
-                          : Icons.warning_amber_rounded,
+                          : isSecurityNoticeOnly
+                              ? Icons.verified_user_rounded
+                              : Icons.warning_amber_rounded,
                       color: bannerColor,
                       size: 32,
                     ),
@@ -741,7 +763,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                           Text(
                             healthy
                                 ? 'سلامة البيانات مطابقة 100%'
-                                : 'توجد ${report.totalIssuesCount} ملاحظة تستوجب المراجعة',
+                                : isSecurityNoticeOnly
+                                    ? 'بياناتك وأرصدتك سليمة 100% — تم حجب $totalQuarantine طلب غير مخوّل'
+                                    : 'توجد ${report.totalIssuesCount} ملاحظة تستوجب المراجعة',
                             style: TextStyle(
                               fontSize: 15.5,
                               fontWeight: FontWeight.w800,
@@ -750,9 +774,14 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'قراءة فقط 100% — صفر تعديل على قاعدة البيانات · '
-                            'آخر فحص: ${_fmtTime(report.checkedAt)} · '
-                            'المساحة: ${report.workspaceId}',
+                            isSecurityNoticeOnly
+                                ? 'لا يوجد خلل أو انهيار في التطبيق؛ قام النظام بحماية حسابك تلقائياً. '
+                                    'قراءة فقط 100% — صفر تعديل على قاعدة البيانات · '
+                                    'آخر فحص: ${_fmtTime(report.checkedAt)} · '
+                                    'المساحة: ${report.workspaceId}'
+                                : 'قراءة فقط 100% — صفر تعديل على قاعدة البيانات · '
+                                    'آخر فحص: ${_fmtTime(report.checkedAt)} · '
+                                    'المساحة: ${report.workspaceId}',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: text2,
@@ -870,20 +899,19 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                         : accentSoft,
                   ),
                   _KpiCard(
-                    title: 'الحجر الصحي',
-                    value:
-                        '${report.sync.quarantineCount + report.sync.quarantineFailedManualCount}',
+                    title: onlySecurityBlocked ? 'تنبيهات الحماية' : 'الحجر الصحي',
+                    value: '$totalQuarantine',
                     icon: Icons.health_and_safety_outlined,
-                    color: (report.sync.quarantineCount +
-                                report.sync.quarantineFailedManualCount) ==
-                            0
+                    color: totalQuarantine == 0
                         ? green
-                        : danger,
-                    bg: (report.sync.quarantineCount +
-                                report.sync.quarantineFailedManualCount) ==
-                            0
+                        : onlySecurityBlocked
+                            ? primary
+                            : danger,
+                    bg: totalQuarantine == 0
                         ? greenSoft
-                        : dangerSoft,
+                        : onlySecurityBlocked
+                            ? primarySoft
+                            : dangerSoft,
                   ),
                 ],
               ),
@@ -1416,6 +1444,8 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
         AppColors.of(context, AppColors.accentSoft, AppColors.dAccentSoft);
     final primary =
         AppColors.of(context, AppColors.primary, AppColors.dPrimary);
+    final primarySoft =
+        AppColors.of(context, AppColors.primarySoft, AppColors.dPrimarySoft);
     final text2 = AppColors.of(context, AppColors.text2, AppColors.dText2);
 
     final outdated = sync.outdatedDevices;
@@ -1429,6 +1459,11 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
               0,
               (acc, g) => acc + g.count,
             );
+    final allSecurityBlocked = totalQuarantine > 0 &&
+        groupedQuarantine.isNotEmpty &&
+        securityRejectedCount >= totalQuarantine;
+    final qBoxColor = allSecurityBlocked ? primary : danger;
+    final qBoxBg = allSecurityBlocked ? primarySoft : dangerSoft;
 
     return Card(
       child: Padding(
@@ -1461,9 +1496,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: dangerSoft,
+                  color: qBoxBg,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: danger.withValues(alpha: 0.4)),
+                  border: Border.all(color: qBoxColor.withValues(alpha: 0.38)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1478,8 +1513,10 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                         child: Row(
                           children: [
                             Icon(
-                              Icons.health_and_safety_outlined,
-                              color: danger,
+                              allSecurityBlocked
+                                  ? Icons.verified_user_outlined
+                                  : Icons.health_and_safety_outlined,
+                              color: qBoxColor,
                               size: 20,
                             ),
                             const SizedBox(width: 8),
@@ -1491,7 +1528,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w800,
-                                  color: danger,
+                                  color: qBoxColor,
                                 ),
                               ),
                             ),
@@ -1500,20 +1537,32 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
-                                color: danger,
+                                color: qBoxColor,
                               ),
                             ),
                             Icon(
                               _quarantineExpanded
                                   ? Icons.expand_less
                                   : Icons.expand_more,
-                              color: danger,
+                              color: qBoxColor,
                               size: 20,
                             ),
                           ],
                         ),
                       ),
                     ),
+                    if (securityRejectedCount > 0) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'اطمئن — لا يوجد خلل في التطبيق أو فقدان بيانات. هذه محاولات تعديل إعدادات/صلاحيات '
+                        'وصلت من أجهزة غير مخوّلة، فقام النظام بحجبها تلقائياً لحماية حساب المالك.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: text2,
+                          height: 1.45,
+                        ),
+                      ),
+                    ],
                     if (_quarantineExpanded) ...[
                       const SizedBox(height: 8),
                       for (final g in groupedQuarantine.take(25))
@@ -1524,12 +1573,13 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                             color: Theme.of(context).cardColor,
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
-                              color: (g.isSecurityRejected ||
-                                      g.status ==
+                              color: g.isSecurityRejected
+                                  ? primary.withValues(alpha: 0.4)
+                                  : g.status ==
                                           SyncQuarantineStore
-                                              .kStatusFailedManual)
-                                  ? danger.withValues(alpha: 0.5)
-                                  : accent.withValues(alpha: 0.45),
+                                              .kStatusFailedManual
+                                      ? danger.withValues(alpha: 0.5)
+                                      : accent.withValues(alpha: 0.45),
                             ),
                           ),
                           child: Column(
@@ -1553,12 +1603,13 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                                       vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: (g.isSecurityRejected ||
-                                              g.status ==
+                                      color: g.isSecurityRejected
+                                          ? primarySoft
+                                          : g.status ==
                                                   SyncQuarantineStore
-                                                      .kStatusFailedManual)
-                                          ? dangerSoft
-                                          : accentSoft,
+                                                      .kStatusFailedManual
+                                              ? dangerSoft
+                                              : accentSoft,
                                       borderRadius: BorderRadius.circular(6),
                                     ),
                                     child: Text(
@@ -1566,12 +1617,13 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                                       style: TextStyle(
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w700,
-                                        color: (g.isSecurityRejected ||
-                                                g.status ==
+                                        color: g.isSecurityRejected
+                                            ? primary
+                                            : g.status ==
                                                     SyncQuarantineStore
-                                                        .kStatusFailedManual)
-                                            ? danger
-                                            : accent,
+                                                        .kStatusFailedManual
+                                                ? danger
+                                                : accent,
                                       ),
                                     ),
                                   ),
@@ -1582,7 +1634,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                                         vertical: 2,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: danger.withValues(alpha: 0.12),
+                                        color: (g.isSecurityRejected ? primary : danger).withValues(alpha: 0.12),
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Text(
@@ -1590,7 +1642,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                                         style: TextStyle(
                                           fontSize: 10.5,
                                           fontWeight: FontWeight.w800,
-                                          color: danger,
+                                          color: g.isSecurityRejected ? primary : danger,
                                         ),
                                       ),
                                     ),
@@ -1602,7 +1654,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
-                                  color: danger,
+                                  color: g.isSecurityRejected ? primary : danger,
                                 ),
                               ),
                               if (g.missingParentTable.isNotEmpty) ...[

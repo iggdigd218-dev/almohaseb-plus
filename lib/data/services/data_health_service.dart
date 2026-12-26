@@ -48,6 +48,13 @@ class DataHealthReport {
       sync.quarantineCount +
       sync.quarantineFailedManualCount;
 
+  /// هل توجد مشاكل فعلية في الأرصدة أو المخازن أو جاهزية البروتوكول (بعيداً عن تنبيهات الحماية المعزولة)؟
+  bool get hasDataIntegrityIssues =>
+      inventory.hasDuplicateMainWarehouse ||
+      !inventory.isValid ||
+      !cashboxes.isValid ||
+      (sync.protocolMode == 'v2_immutable' && !sync.allDevicesReady);
+
   /// هل كل مؤشرات الصحة سليمة 100%؟
   bool get isHealthy => totalIssuesCount == 0 && !hasCriticalIssues;
 }
