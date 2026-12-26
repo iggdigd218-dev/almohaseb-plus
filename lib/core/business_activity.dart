@@ -133,14 +133,19 @@ bool isClothingBusinessActivity(String? raw) {
 /// الكلمات المفتاحية التي تحدّد نشاط الصيدليات والمستودعات والمستلزمات الطبية.
 const List<String> kPharmacyActivityKeywords = <String>[
   'صيدلي',
+  'صيدلاني',
+  'دوائي',
   'مستودع دوائي',
+  'مستودع ادويه',
   'مستلزمات طبيه',
   'ادويه',
   'أدوية',
   'pharmacy',
+  'pharma',
   'drugstore',
   'chemist',
   'medical store',
+  'medical supplies',
 ];
 
 /// يعيد `true` فقط إذا كان النشاط التجاري المصنّف للمؤسسة ينتمي لقطاع الصيدليات.

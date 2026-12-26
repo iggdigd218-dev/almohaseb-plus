@@ -13,12 +13,24 @@ class PharmacyWorkspaceScreen extends StatefulWidget {
   final PharmacyRepository repository;
   final EffectivePermissions permissions;
   final String currentPharmacist;
+  final String? workspaceTitle;
+  final VoidCallback? onOpenSettings;
+  final VoidCallback? onOpenSyncOps;
+  final VoidCallback? onOpenBackup;
+  final VoidCallback? onOpenGroup;
+  final VoidCallback? onSwitchWorkspace;
 
   const PharmacyWorkspaceScreen({
     super.key,
     required this.repository,
     required this.permissions,
     required this.currentPharmacist,
+    this.workspaceTitle,
+    this.onOpenSettings,
+    this.onOpenSyncOps,
+    this.onOpenBackup,
+    this.onOpenGroup,
+    this.onSwitchWorkspace,
   });
 
   @override
@@ -110,16 +122,19 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen>
       child: Scaffold(
         backgroundColor: PharmacyTheme.bgCanvas,
         appBar: AppBar(
+          automaticallyImplyLeading: false,
           backgroundColor: PharmacyTheme.primaryDark,
           title: Row(
             children: [
               const Icon(Icons.local_pharmacy, color: Colors.white, size: 24),
               const SizedBox(width: 8),
-              const Flexible(
+              Flexible(
                 child: Text(
-                  'منظومة الصيدلية والمستلزمات الطبية',
+                  (widget.workspaceTitle ?? '').trim().isNotEmpty
+                      ? widget.workspaceTitle!.trim()
+                      : 'منظومة الصيدلية والمستلزمات الطبية',
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
@@ -152,6 +167,62 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen>
                 tooltip: 'تحديث البيانات',
                 onPressed: _loadAllData,
               ),
+              if (widget.onOpenSettings != null ||
+                  widget.onOpenSyncOps != null ||
+                  widget.onOpenBackup != null ||
+                  widget.onOpenGroup != null ||
+                  widget.onSwitchWorkspace != null)
+                PopupMenuButton<String>(
+                  key: const ValueKey('pharmacy_admin_menu'),
+                  tooltip: 'إدارة المنشأة',
+                  icon: const Icon(Icons.more_vert, color: Colors.white),
+                  onSelected: (val) {
+                    switch (val) {
+                      case 'sync':
+                        widget.onOpenSyncOps?.call();
+                      case 'group':
+                        widget.onOpenGroup?.call();
+                      case 'backup':
+                        widget.onOpenBackup?.call();
+                      case 'settings':
+                        widget.onOpenSettings?.call();
+                      case 'workspace':
+                        widget.onSwitchWorkspace?.call();
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    if (widget.onOpenSyncOps != null)
+                      const PopupMenuItem(
+                        value: 'sync',
+                        child: Text('المزامنة السحابية',
+                            style: TextStyle(fontFamily: 'Cairo')),
+                      ),
+                    if (widget.onOpenGroup != null)
+                      const PopupMenuItem(
+                        value: 'group',
+                        child: Text('إدارة الأجهزة والمجموعة',
+                            style: TextStyle(fontFamily: 'Cairo')),
+                      ),
+                    if (widget.onOpenBackup != null)
+                      const PopupMenuItem(
+                        value: 'backup',
+                        child: Text('النسخ الاحتياطي',
+                            style: TextStyle(fontFamily: 'Cairo')),
+                      ),
+                    if (widget.onSwitchWorkspace != null)
+                      const PopupMenuItem(
+                        value: 'workspace',
+                        child: Text('تبديل المنشأة',
+                            style: TextStyle(fontFamily: 'Cairo')),
+                      ),
+                    if (widget.onOpenSettings != null)
+                      const PopupMenuItem(
+                        value: 'settings',
+                        child: Text('الإعدادات',
+                            style: TextStyle(fontFamily: 'Cairo')),
+                      ),
+                  ],
+                ),
             ],
           ),
           bottom: TabBar(
