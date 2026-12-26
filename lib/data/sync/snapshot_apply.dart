@@ -133,6 +133,13 @@ class SnapshotApply {
     'warehouse_transfer_items',
     'employees',
     'employee_ledger',
+    'pharmacy_drugs',
+    'pharmacy_batches',
+    'pharmacy_invoices',
+    'pharmacy_invoice_lines',
+    'pharmacy_purchases',
+    'pharmacy_shifts',
+    'pharmacy_movements',
     'trash',
     'activity',
     'templates',
@@ -340,6 +347,13 @@ class SnapshotApply {
         'warehouse_stocks',
         'item_valuations',
         'employee_ledger',
+        'pharmacy_movements',
+        'pharmacy_shifts',
+        'pharmacy_purchases',
+        'pharmacy_invoice_lines',
+        'pharmacy_invoices',
+        'pharmacy_batches',
+        'pharmacy_drugs',
         'stock_moves',
         'messages',
         'conversations',
@@ -800,6 +814,13 @@ class SnapshotApply {
       await insertAll('warehouse_transfers');
       await insertAll('warehouse_transfer_items');
       await insertAll('employee_ledger');
+      await insertAll('pharmacy_drugs');
+      await insertAll('pharmacy_batches');
+      await insertAll('pharmacy_invoices');
+      await insertAll('pharmacy_invoice_lines');
+      await insertAll('pharmacy_purchases');
+      await insertAll('pharmacy_shifts');
+      await insertAll('pharmacy_movements');
       await insertAll('conversations');
       await insertAll('messages');
       await insertAll('trash');

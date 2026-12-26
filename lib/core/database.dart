@@ -9,6 +9,7 @@ import 'package:sqflite/sqflite.dart';
 import 'db_init.dart';
 import 'device_names.dart';
 import 'models.dart';
+import '../data/pharmacy_db_schema.dart';
 import '../data/sync/apply_remote.dart';
 
 /// معرف Workspace الافتراضي (ثابت محلي لتجنب circular imports).
@@ -1698,6 +1699,7 @@ class AppDatabase {
 
     await migrateToV35(db);
     await migrateToV36(db);
+    await PharmacyDbSchema.createPharmacyTables(db);
     await _seed(db);
   }
 
@@ -4120,6 +4122,11 @@ class AppDatabase {
       await migrateToV36(db);
     } catch (e) {
       debugPrint('DB migration warning (ensureLatestColumns/v36): $e');
+    }
+    try {
+      await PharmacyDbSchema.createPharmacyTables(db);
+    } catch (e) {
+      debugPrint('DB migration warning (ensureLatestColumns/pharmacy): $e');
     }
     await _addColumn(
       db,
