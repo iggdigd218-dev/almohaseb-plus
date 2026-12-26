@@ -4,7 +4,8 @@
   "sha256": "9591ee29f88d43573be34f93cebab082fc02724a373445ba2a0755f8ad73f464",
   "sha256Variants": {
     "arm64": "9591ee29f88d43573be34f93cebab082fc02724a373445ba2a0755f8ad73f464",
-    "armv7": "ca973ea3c9e8e8367ec87ffdb8144984835912402b8b99ef10edb10e20572be7"
+    "armv7": "ca973ea3c9e8e8367ec87ffdb8144984835912402b8b99ef10edb10e20572be7",
+    "windows": "a70c873155d7a1c5a261bd088b24e82f5ff854aceebb8c9e9e70e9182ca82526"
   },
   "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
   "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
