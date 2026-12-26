@@ -157,7 +157,8 @@ void main() {
           req.url.path.endsWith('/workspaces/$ws/backup.json')) {
         return http.Response.bytes(utf8.encode(jsonEncode(newerRemote)), 200);
       }
-      if (req.method == 'PUT') {
+      if (req.method == 'PUT' &&
+          req.url.path.endsWith('/workspaces/$ws/backup.json')) {
         putCount++;
         return http.Response.bytes(utf8.encode(req.body), 200);
       }
@@ -201,7 +202,8 @@ void main() {
           req.url.path.endsWith('/workspaces/$ws/backup.json')) {
         return http.Response.bytes(utf8.encode(jsonEncode(healthyRemote)), 200);
       }
-      if (req.method == 'PUT') {
+      if (req.method == 'PUT' &&
+          req.url.path.endsWith('/workspaces/$ws/backup.json')) {
         putCount++;
         return http.Response.bytes(utf8.encode(req.body), 200);
       }
