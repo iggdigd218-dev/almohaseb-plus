@@ -2860,12 +2860,20 @@ class AccountWorkspace {
       backupCandidate = null;
     }
 
+    bool isWorkspaceSnapshotName(String sourceName) =>
+        sourceName == 'snapshot_gz.json' || sourceName == 'snapshot.json';
+
     _PulledWorkspaceCandidate? bestSnap;
-    for (final snapName in const ['joinSnapshot.json', 'snapshot.json']) {
+    for (final snapName in const [
+      'joinSnapshot_gz.json',
+      'snapshot_gz.json',
+      'joinSnapshot.json',
+      'snapshot.json',
+    ]) {
       try {
         final snapRes = await _authedGet(
           '$wsUrl/$snapName',
-          timeout: const Duration(seconds: 15),
+          timeout: const Duration(seconds: 20),
         );
         if (snapRes.statusCode == 401 || snapRes.statusCode == 403) {
           anyAuthDenied = true;
@@ -2875,26 +2883,26 @@ class AccountWorkspace {
             snapRes.body.trim() != 'null') {
           final snapDecoded = jsonDecode(utf8.decode(snapRes.bodyBytes));
           if (snapDecoded is Map) {
-            final payloadEnvelope = snapDecoded['payload'] is Map
-                ? snapDecoded['payload'] as Map
+            final snapMap = Map<String, Object?>.from(snapDecoded);
+            final payloadEnvelope = snapMap['payload'] is Map
+                ? snapMap['payload'] as Map
                 : null;
-            final rawDataMap = payloadEnvelope?['data'] is Map
-                ? payloadEnvelope!['data']
-                : (snapDecoded['data'] is Map
-                    ? snapDecoded['data']
-                    : ((snapDecoded['accounts'] != null ||
-                            snapDecoded['items'] != null ||
-                            snapDecoded['transactions'] != null ||
-                            snapDecoded['settings'] != null)
-                        ? snapDecoded
-                        : null));
-            if (rawDataMap is Map && rawDataMap.isNotEmpty) {
+            final extractedData =
+                await SnapshotApply.extractSnapshotDataAsync(snapMap);
+            final rawDataMap = extractedData ??
+                ((snapMap['accounts'] != null ||
+                        snapMap['items'] != null ||
+                        snapMap['transactions'] != null ||
+                        snapMap['settings'] != null)
+                    ? snapMap
+                    : null);
+            if (rawDataMap != null && rawDataMap.isNotEmpty) {
               final dataMap = Map<String, Object?>.from(rawDataMap);
               final expectedChecksum =
-                  '${snapDecoded['checksum'] ?? payloadEnvelope?['checksum'] ?? ''}'
+                  '${snapMap['checksum'] ?? payloadEnvelope?['checksum'] ?? ''}'
                       .trim();
               final countsRaw =
-                  snapDecoded['counts'] ?? payloadEnvelope?['counts'];
+                  snapMap['counts'] ?? payloadEnvelope?['counts'];
               final expectedCounts = countsRaw is Map
                   ? <String, int>{
                       for (final e in countsRaw.entries)
@@ -2917,15 +2925,15 @@ class AccountWorkspace {
                 }
               }
 
-              var wm = CloudJoin.extractSnapshotWatermarkMs(snapDecoded);
+              var wm = CloudJoin.extractSnapshotWatermarkMs(snapMap);
               if (wm == 0 && payloadEnvelope != null) {
                 wm = CloudJoin.extractSnapshotWatermarkMs(payloadEnvelope);
               }
               final freshness = wm > 0
                   ? wm
                   : CloudJoin.parseSyncMs(
-                      snapDecoded['createdAt'] ??
-                          snapDecoded['created_at'] ??
+                      snapMap['createdAt'] ??
+                          snapMap['created_at'] ??
                           payloadEnvelope?['created_at'],
                     );
               final candidatePayload = <String, Object?>{
@@ -2941,6 +2949,13 @@ class AccountWorkspace {
                 isAtomicSnapshot: true,
               );
 
+              final candPreferWorkspace =
+                  isWorkspaceSnapshotName(cand.sourceName) &&
+                      !isWorkspaceSnapshotName(bestSnap?.sourceName ?? '');
+              final candPreferGzipSameScope =
+                  cand.sourceName == 'snapshot_gz.json' &&
+                      bestSnap?.sourceName == 'snapshot.json';
+
               if (bestSnap == null) {
                 bestSnap = cand;
               } else if (cand.recordCount > 0 && bestSnap.recordCount == 0) {
@@ -2952,16 +2967,16 @@ class AccountWorkspace {
                     (cand.freshnessMs == bestSnap.freshnessMs &&
                         (cand.recordCount > bestSnap.recordCount ||
                             (cand.recordCount == bestSnap.recordCount &&
-                                cand.sourceName == 'snapshot.json' &&
-                                bestSnap.sourceName != 'snapshot.json')))) {
+                                (candPreferWorkspace ||
+                                    candPreferGzipSameScope))))) {
                   bestSnap = cand;
                 }
               } else if (cand.recordCount > bestSnap.recordCount ||
                   (cand.recordCount == bestSnap.recordCount &&
                       (cand.watermarkMs > bestSnap.watermarkMs ||
                           (cand.watermarkMs == bestSnap.watermarkMs &&
-                              cand.sourceName == 'snapshot.json' &&
-                              bestSnap.sourceName != 'snapshot.json')))) {
+                              (candPreferWorkspace ||
+                                  candPreferGzipSameScope))))) {
                 bestSnap = cand;
               }
             }

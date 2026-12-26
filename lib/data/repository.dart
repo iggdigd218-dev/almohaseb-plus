@@ -17190,8 +17190,11 @@ class Repo {
     final root =
         '${url.replaceAll(RegExp(r'/+$'), '')}/workspaces/${Uri.encodeComponent(ws)}';
 
-    Map<String, Object?>? extractSnapData(Map<String, Object?>? rec) {
+    Future<Map<String, Object?>?> extractSnapData(
+        Map<String, Object?>? rec) async {
       if (rec == null) return null;
+      final extracted = await SnapshotApply.extractSnapshotDataAsync(rec);
+      if (extracted != null) return extracted;
       if (rec['payload'] is Map && (rec['payload'] as Map)['data'] is Map) {
         return Map<String, Object?>.from((rec['payload'] as Map)['data'] as Map);
       }
@@ -17226,19 +17229,31 @@ class Repo {
 
     Map<String, Object?>? joinRec;
     Map<String, Object?>? liveRec;
-    try {
-      joinRec = await CloudJoin.getJson('$root/joinSnapshot.json');
-    } catch (e, st) {
-      DiagnosticLogger.instance.recordError('repo.L16544', e, stackTrace: st);
+    for (final path in const ['joinSnapshot_gz.json', 'joinSnapshot.json']) {
+      try {
+        final cand = await CloudJoin.getJson('$root/$path');
+        if (cand != null && cand.isNotEmpty) {
+          joinRec = cand;
+          break;
+        }
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L16544', e, stackTrace: st);
+      }
     }
-    try {
-      liveRec = await CloudJoin.getJson('$root/snapshot.json');
-    } catch (e, st) {
-      DiagnosticLogger.instance.recordError('repo.L16547', e, stackTrace: st);
+    for (final path in const ['snapshot_gz.json', 'snapshot.json']) {
+      try {
+        final cand = await CloudJoin.getJson('$root/$path');
+        if (cand != null && cand.isNotEmpty) {
+          liveRec = cand;
+          break;
+        }
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('repo.L16547', e, stackTrace: st);
+      }
     }
 
-    final joinData = extractSnapData(joinRec);
-    final liveData = extractSnapData(liveRec);
+    final joinData = await extractSnapData(joinRec);
+    final liveData = await extractSnapData(liveRec);
     final joinValid = snapHasContent(joinData);
     final liveValid = snapHasContent(liveData);
 

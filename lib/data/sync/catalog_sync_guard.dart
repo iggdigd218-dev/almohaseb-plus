@@ -859,19 +859,33 @@ class CatalogSyncGuard {
       }
     }
     if (liveRec == null) {
-      try {
-        joinRec = await CloudJoin.getJson('$root/joinSnapshot.json');
-      } catch (e, st) {
-        DiagnosticLogger.instance.recordError('catalog_sync_guard.L672', e, stackTrace: st);
+      for (final path in const ['joinSnapshot_gz.json', 'joinSnapshot.json']) {
+        try {
+          final cand = await CloudJoin.getJson('$root/$path');
+          if (cand != null && cand.isNotEmpty) {
+            joinRec = cand;
+            break;
+          }
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('catalog_sync_guard.L672', e, stackTrace: st);
+        }
       }
-      try {
-        liveRec = await CloudJoin.getJson('$root/snapshot.json');
-      } catch (e, st) {
-        DiagnosticLogger.instance.recordError('catalog_sync_guard.L675', e, stackTrace: st);
+      for (final path in const ['snapshot_gz.json', 'snapshot.json']) {
+        try {
+          final cand = await CloudJoin.getJson('$root/$path');
+          if (cand != null && cand.isNotEmpty) {
+            liveRec = cand;
+            break;
+          }
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('catalog_sync_guard.L675', e, stackTrace: st);
+        }
       }
     }
-    final joinData = _extractSnapMap(joinRec);
-    final liveData = _extractSnapMap(liveRec);
+    final joinData = await SnapshotApply.extractSnapshotDataAsync(joinRec) ??
+        _extractSnapMap(joinRec);
+    final liveData = await SnapshotApply.extractSnapshotDataAsync(liveRec) ??
+        _extractSnapMap(liveRec);
 
     Map<String, dynamic>? chosenRec;
     Map<String, Object?>? snapData;
