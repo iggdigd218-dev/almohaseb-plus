@@ -245,7 +245,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                 runSpacing: 2,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Text(
+                  Text(
                     'نظام إدارة الصيدليات والمستلزمات الطبية',
                     style: PharmacyTheme.headerTitle,
                   ),
