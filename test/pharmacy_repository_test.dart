@@ -9,6 +9,7 @@ import 'package:nexora_app/core/rbac.dart';
 import 'package:nexora_app/data/pharmacy_db_schema.dart';
 import 'package:nexora_app/data/pharmacy_repository.dart';
 import 'package:nexora_app/data/repository.dart';
+import 'package:nexora_app/data/sync/apply_remote.dart';
 import 'package:nexora_app/data/sync/conflict_resolver.dart';
 import 'package:nexora_app/data/sync/operation.dart';
 import 'package:nexora_app/ui/home_shell.dart';

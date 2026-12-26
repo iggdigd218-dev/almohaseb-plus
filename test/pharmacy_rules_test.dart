@@ -264,7 +264,7 @@ void main() {
     });
 
     test('applyInvoiceToBatches deducts exact base units including bonus and restores on return', () {
-      final saleInv = PharmacyInvoice(
+      const saleInv = PharmacyInvoice(
         id: 'I1',
         invoiceNo: 'PH-1',
         date: refDate,
@@ -293,7 +293,7 @@ void main() {
         discountPercent: 0.0,
         extraFees: 0.0,
         status: 'posted',
-        lines: const [
+        lines: [
           PharmacyInvoiceLine(
             lineId: '1',
             drugId: 'D1',
@@ -349,7 +349,7 @@ void main() {
     });
 
     test('computeShiftSummary only deducts cash returns and honors insurance payment method', () {
-      final invoices = <PharmacyInvoice>[
+      const invoices = <PharmacyInvoice>[
         PharmacyInvoice(
           id: 'SH1',
           invoiceNo: 'PH-101',
@@ -360,7 +360,7 @@ void main() {
           customerName: 'أحمد صالح',
           enteredAt: refDate,
           updatedAt: refDate,
-          lines: const [
+          lines: [
             PharmacyInvoiceLine(
               lineId: '1',
               drugId: 'D1',
@@ -385,7 +385,7 @@ void main() {
           insuranceCompany: 'تأمين التضامن',
           enteredAt: refDate,
           updatedAt: refDate,
-          lines: const [
+          lines: [
             PharmacyInvoiceLine(
               lineId: '1',
               drugId: 'D1',
@@ -409,7 +409,7 @@ void main() {
           customerName: 'أحمد صالح',
           enteredAt: refDate,
           updatedAt: refDate,
-          lines: const [
+          lines: [
             PharmacyInvoiceLine(
               lineId: '1',
               drugId: 'D1',
@@ -501,7 +501,7 @@ void main() {
       expect(goodSplit.ok, true);
 
       // Linked return exceeding original/remaining sold qty blocked
-      final postedOrig = PharmacyInvoice(
+      const postedOrig = PharmacyInvoice(
         id: 'ORIG-1',
         invoiceNo: 'PH-00500',
         date: refDate,
@@ -513,7 +513,7 @@ void main() {
         enteredAt: refDate,
         updatedAt: refDate,
         status: 'posted',
-        lines: const [
+        lines: [
           PharmacyInvoiceLine(
             lineId: '1',
             drugId: 'D1',
@@ -569,7 +569,7 @@ void main() {
         ),
       ];
 
-      final invoices = <PharmacyInvoice>[
+      const invoices = <PharmacyInvoice>[
         PharmacyInvoice(
           id: 'PR-1',
           invoiceNo: 'PH-77',
@@ -581,7 +581,7 @@ void main() {
           updatedAt: refDate,
           discountPercent: 10.0,
           status: 'posted',
-          lines: const [
+          lines: [
             PharmacyInvoiceLine(
               lineId: '1',
               drugId: 'D1',

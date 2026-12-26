@@ -581,6 +581,76 @@ class ShiftSummary {
   });
 }
 
+class ShiftCloseRecord {
+  final String id;
+  final String docNo;
+  final String date;
+  final String closedAt;
+  final String pharmacistName;
+  final String deviceId;
+  final int invoiceCount;
+  final double cashSales;
+  final double transferSales;
+  final double creditSales;
+  final double insuranceShare;
+  final double returnsTotal;
+  final double expectedCash;
+  final double countedCash;
+  final double variance;
+  final String notes;
+
+  const ShiftCloseRecord({
+    required this.id,
+    required this.docNo,
+    required this.date,
+    required this.closedAt,
+    this.pharmacistName = '',
+    this.deviceId = '',
+    this.invoiceCount = 0,
+    this.cashSales = 0.0,
+    this.transferSales = 0.0,
+    this.creditSales = 0.0,
+    this.insuranceShare = 0.0,
+    this.returnsTotal = 0.0,
+    this.expectedCash = 0.0,
+    this.countedCash = 0.0,
+    this.variance = 0.0,
+    this.notes = '',
+  });
+}
+
+class DrugMovementRecord {
+  final String id;
+  final String date;
+  final String time;
+  final MovementType type;
+  final String docNo;
+  final String drugId;
+  final String drugName;
+  final String batchId;
+  final String batchNo;
+  final int deltaBaseUnits;
+  final int balanceAfterBaseUnits;
+  final String note;
+  final String byUser;
+
+  const DrugMovementRecord({
+    required this.id,
+    required this.date,
+    this.time = '',
+    required this.type,
+    required this.docNo,
+    required this.drugId,
+    this.drugName = '',
+    this.batchId = '',
+    this.batchNo = '',
+    required this.deltaBaseUnits,
+    this.balanceAfterBaseUnits = 0,
+    this.note = '',
+    this.byUser = '',
+  });
+}
+
 class DrugSearchHit {
   final PharmacyDrug drug;
   final DrugUnitKind matchedUnit;
