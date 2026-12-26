@@ -11,6 +11,7 @@
 // الحساب الفردي: لقطة محلية + Drive فقط — بلا شبكة سحابية خاصة وبلا طابور.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
@@ -38,6 +39,29 @@ class AutoBackupService {
   static const localAutoBackupInterval = Duration(hours: 24);
 
   // ==================== الثلاثي الصامت (منقول حرفياً) ====================
+
+  static int _parseBuildNumber(String raw) {
+    final plusIdx = raw.indexOf('+');
+    if (plusIdx < 0 || plusIdx + 1 >= raw.length) return 0;
+    return int.tryParse(raw.substring(plusIdx + 1).trim()) ?? 0;
+  }
+
+  static int _countNegativeActiveItems(Object? rawItems) {
+    if (rawItems is! List) return 0;
+    var neg = 0;
+    for (final row in rawItems) {
+      if (row is! Map) continue;
+      final isDel = row['is_deleted'];
+      final delAt = '${row['deleted_at'] ?? ''}'.trim();
+      if ((isDel is num && isDel.toInt() != 0) ||
+          (delAt.isNotEmpty && delAt != 'null')) {
+        continue;
+      }
+      final q = row['quantity'] ?? row['qty'];
+      if (q is num && q.toDouble() < -1e-6) neg++;
+    }
+    return neg;
+  }
 
   static Future<bool> silentBackupDue(Repo repo) async {
     final st = await repo.settings();
@@ -85,7 +109,7 @@ class AutoBackupService {
       }
       final root = url.replaceAll(RegExp(r'/+$'), '');
       final backupUrl = '$root/workspaces/${Uri.encodeComponent(ws)}/backup.json';
-      if (localRecords == 0) {
+      if (!force || localRecords == 0) {
         try {
           final remoteRec = await _requestJson(backupUrl);
           final remotePayload = remoteRec?['payload'];
@@ -104,8 +128,29 @@ class AutoBackupService {
               final v = rData[k];
               if (v is List) remoteRecords += v.length;
             }
-            if (remoteRecords > 0) {
+            if (localRecords == 0 && remoteRecords > 0) {
               return false; // منع جهاز جديد غير مكتمل المزامنة من طمس نسخة السحابة الغنية
+            }
+            if (!force && remoteRecords > 0) {
+              final remoteBuild = _parseBuildNumber(
+                  '${remoteRec?['appVersion'] ?? ''}');
+              if (remoteBuild > kAppBuild) {
+                return false; // منع إصدار أقدم من طمس نسخة سحابية أحدث صامتاً
+              }
+              if (remoteRecords >= 20 &&
+                  localRecords < (remoteRecords * 0.5).floor()) {
+                return false; // منع جهاز منقوص المزامنة من استبدال نسخة غنية
+              }
+              final localNeg = _countNegativeActiveItems(dataMap['items']);
+              final remoteItemsList = rData['items'] is List
+                  ? rData['items'] as List
+                  : const [];
+              final remoteNeg = _countNegativeActiveItems(remoteItemsList);
+              if (localNeg >= 10 &&
+                  remoteItemsList.length >= 10 &&
+                  localNeg > math.max(9, remoteNeg * 3)) {
+                return false; // حجر النسخ الصامت عند تضخم السوالب في المخزون
+              }
             }
           }
         } catch (_) {}

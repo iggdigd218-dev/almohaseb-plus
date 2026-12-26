@@ -719,4 +719,117 @@ void main() {
     final metaAfter = store['/workspaces/$memberWs/meta.json'] as Map;
     expect(metaAfter['owner_email'], 'true.owner@example.com');
   });
+
+  test(
+      'ACCT-08 قراءة snapshot_gz.json المضغوطة في تبديل المساحة مع غياب snapshot.json',
+      () async {
+    const gzWs = 'WS-GZIP-SWITCH';
+    const ownerAcc = FirebaseAccount(
+      uid: 'UID-GZIP-1',
+      email: 'gzip.owner@example.com',
+      displayName: 'مالك المضغوط',
+      idToken: 'TOK-GZIP-1',
+    );
+    final emailKey = AccountWorkspace.emailToKey(ownerAcc.email);
+    final nowIso = DateTime.now().toIso8601String();
+    await repo.bindWorkspaceId('WS-LOCAL-BEFORE-GZ');
+
+    final gzData = <String, Object?>{
+      'accounts': [
+        {
+          'id': 51,
+          'workspace_id': gzWs,
+          'name': 'عميل اللقطة المضغوطة',
+          'kind': 'customer',
+          'phone': '',
+          'notify_channel': 'none',
+          'archived': 0,
+          'deleted_at': '',
+          'created_at': nowIso,
+          'updated_at': nowIso,
+        },
+        {
+          'id': 52,
+          'workspace_id': gzWs,
+          'name': 'مورد اللقطة المضغوطة',
+          'kind': 'supplier',
+          'phone': '',
+          'notify_channel': 'none',
+          'archived': 0,
+          'deleted_at': '',
+          'created_at': nowIso,
+          'updated_at': nowIso,
+        },
+      ],
+    };
+    final gzEnvelope = await SnapshotApply.buildGzipEnvelopeAsync(
+      gzData,
+      schemaVersion: AppDatabase.schemaVersion,
+      hostDeviceId: 'DEV-HOST-GZ',
+      compactedThroughTs: 1765000800000,
+      createdAt: nowIso,
+      serverWatermarkMs: 1765000800000,
+    );
+
+    final store = <String, Object?>{
+      '/workspaces/_registry/emails_index/$emailKey.json': {
+        'workspaceId': gzWs,
+        'email': ownerAcc.email,
+      },
+      '/workspaces/$gzWs/meta.json': {
+        'id': gzWs,
+        'owner_email': ownerAcc.email,
+        'storeName': 'متجر السحابة المضغوطة',
+      },
+      // عمداً: snapshot_gz.json فقط موجودة (بدون snapshot.json) مع backup.json أقدم
+      '/workspaces/$gzWs/snapshot_gz.json': gzEnvelope,
+      '/workspaces/$gzWs/backup.json': {
+        'payload': {
+          'app': 'nexora',
+          'format': 'nexora-backup',
+          'db_version': 1,
+          'created_at': nowIso,
+          'data': {
+            'accounts': [
+              {
+                'id': 99,
+                'workspace_id': gzWs,
+                'name': 'عميل النسخة الأقدم',
+                'kind': 'customer',
+                'phone': '',
+                'notify_channel': 'none',
+                'archived': 0,
+                'deleted_at': '',
+                'created_at': nowIso,
+                'updated_at': nowIso,
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    final outcome = await http.runWithClient(
+      () => AccountWorkspace.linkAccountOnly(
+        repo,
+        backendUrl: url,
+        account: ownerAcc,
+      ),
+      () => fakeCloudWithChildren(store),
+    );
+    expect(outcome, AccountLinkOutcome.switched);
+    expect(repo.requireWorkspaceId, gzWs);
+    final accNames = (await repo.accounts()).map((a) => a.name).toSet();
+    expect(accNames, contains('عميل اللقطة المضغوطة'));
+    expect(accNames, contains('مورد اللقطة المضغوطة'));
+    expect(accNames, isNot(contains('عميل النسخة الأقدم')));
+    final barRow = (await db.query(
+      'sync_meta',
+      where: 'key = ?',
+      whereArgs: ['atomic_sync_barrier:$gzWs'],
+    ))
+        .single;
+    expect(barRow['value'], '1765000800000',
+        reason: 'اعتماد snapshot_gz.json يحفظ الحاجز الذري للمزامنة');
+  });
 }

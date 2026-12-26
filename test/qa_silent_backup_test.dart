@@ -123,4 +123,96 @@ void main() {
     expect(asMember, isFalse);
     expect(puts, isEmpty, reason: 'نسخة المجموعة يكتبها جهاز المدير وحده');
   });
+
+  test(
+      'SILENT-05 منع النسخ الصامت من طمس نسخة سحابية لإصدار أحدث أو بأرصدة سالبة متضخمة',
+      () async {
+    await repo.bindWorkspaceId('WS-SILENT05');
+    await repo.setSetting('account.email', 'boss@nexora.test');
+    await repo.saveAccount(Account(
+      name: 'عميل سليم',
+      kind: AccountKind.customer,
+      notifyChannel: 'none',
+      createdAt: now,
+      updatedAt: now,
+    ));
+    final ws = repo.requireWorkspaceId;
+
+    // 1) السحابة تحتوي نسخة من بناء أعلى (+99999): يُرفض النسخ الصامت
+    var putCount = 0;
+    final newerRemote = {
+      'app': 'sijil',
+      'appVersion': '9.99.99+99999',
+      'workspaceId': ws,
+      'payload': {
+        'data': {
+          'accounts': [
+            {'id': 1, 'name': 'عميل قديم'},
+          ],
+        },
+      },
+    };
+    final clientNewer = MockClient((req) async {
+      if (req.method == 'GET' &&
+          req.url.path.endsWith('/workspaces/$ws/backup.json')) {
+        return http.Response.bytes(utf8.encode(jsonEncode(newerRemote)), 200);
+      }
+      if (req.method == 'PUT' &&
+          req.url.path.endsWith('/workspaces/$ws/backup.json')) {
+        putCount++;
+        return http.Response.bytes(utf8.encode(req.body), 200);
+      }
+      return http.Response.bytes(utf8.encode('null'), 200);
+    });
+    final skippedNewer = await http.runWithClient(
+        () => AutoBackupService.silentWorkspaceBackup(repo), () => clientNewer);
+    expect(skippedNewer, isFalse);
+    expect(putCount, 0);
+
+    // 2) السحابة سليمة (12 صنف موجب) بينما المحلي انهار إلى 12 صنف سالب: يُحجر النسخ الصامت
+    for (var i = 1; i <= 12; i++) {
+      await db.insert('items', {
+        'id': 800 + i,
+        'workspace_id': ws,
+        'name': 'صنف متأثر $i',
+        'sell_price': 100.0,
+        'buy_price': 50.0,
+        'quantity': -50.0,
+        'unit': 'حبة',
+        'is_deleted': 0,
+        'created_at': now.toIso8601String(),
+        'updated_at': now.toIso8601String(),
+      });
+    }
+    final healthyRemote = {
+      'app': 'sijil',
+      'appVersion': '3.0.0+1',
+      'workspaceId': ws,
+      'payload': {
+        'data': {
+          'items': [
+            for (var i = 1; i <= 12; i++)
+              {'id': 800 + i, 'name': 'صنف سليم $i', 'quantity': 25.0, 'is_deleted': 0},
+          ],
+        },
+      },
+    };
+    final clientHealthy = MockClient((req) async {
+      if (req.method == 'GET' &&
+          req.url.path.endsWith('/workspaces/$ws/backup.json')) {
+        return http.Response.bytes(utf8.encode(jsonEncode(healthyRemote)), 200);
+      }
+      if (req.method == 'PUT' &&
+          req.url.path.endsWith('/workspaces/$ws/backup.json')) {
+        putCount++;
+        return http.Response.bytes(utf8.encode(req.body), 200);
+      }
+      return http.Response.bytes(utf8.encode('null'), 200);
+    });
+    final skippedNeg = await http.runWithClient(
+        () => AutoBackupService.silentWorkspaceBackup(repo),
+        () => clientHealthy);
+    expect(skippedNeg, isFalse);
+    expect(putCount, 0);
+  });
 }
