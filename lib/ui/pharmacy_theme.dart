@@ -139,10 +139,209 @@ class PharmacyTheme {
         borderRadius: BorderRadius.circular(2),
         borderSide: const BorderSide(color: borderCell),
       ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(2),
+        borderSide: const BorderSide(color: statusCritical),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(2),
+        borderSide: const BorderSide(color: statusCriticalDark, width: 1.2),
+      ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(2),
         borderSide: BorderSide(color: focusColor, width: 1.2),
       ),
+    );
+  }
+
+  /// سمة فاتحة معزولة لقالب الصيدلية الكلاسيكي تمنع تسرب ألوان الوضع الداكن
+  /// إلى القوائم المنسدلة أو النوافذ المنبثقة أو أشرطة البحث.
+  static ThemeData themeData(ThemeData base) {
+    final fontFamily = base.textTheme.bodyMedium?.fontFamily;
+    const scheme = ColorScheme.light(
+      primary: primary,
+      onPrimary: Colors.white,
+      primaryContainer: bgToolbar,
+      onPrimaryContainer: primaryDark,
+      secondary: saveGreen,
+      onSecondary: Colors.white,
+      surface: Colors.white,
+      onSurface: textDark,
+      onSurfaceVariant: textLabel,
+      surfaceContainerLowest: Colors.white,
+      surfaceContainerLow: bgRowAlt,
+      surfaceContainer: bgPanel,
+      surfaceContainerHigh: bgToolbar,
+      surfaceContainerHighest: bgTabBar,
+      error: statusCritical,
+      onError: Colors.white,
+      outline: borderOuter,
+      outlineVariant: borderCell,
+    );
+    final baseText = ThemeData.light().textTheme;
+    final textTheme = baseText.apply(
+      fontFamily: fontFamily,
+      bodyColor: textDark,
+      displayColor: textDark,
+    );
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      fontFamily: fontFamily,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: bgCanvas,
+      canvasColor: Colors.white,
+      cardColor: Colors.white,
+      dividerColor: borderCell,
+      hintColor: const Color(0xFF6B849B),
+      textTheme: textTheme,
+      primaryTextTheme: textTheme,
+      iconTheme: const IconThemeData(color: textLabel, size: 16),
+      textSelectionTheme: const TextSelectionThemeData(
+        cursorColor: primary,
+        selectionColor: Color(0x400F4C81),
+        selectionHandleColor: primary,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: Colors.white,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        hintStyle: const TextStyle(fontSize: 11, color: Color(0xFF6B849B)),
+        labelStyle: const TextStyle(fontSize: 11, color: textLabel),
+        floatingLabelStyle: const TextStyle(fontSize: 10.5, color: primary),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(2),
+          borderSide: const BorderSide(color: borderInner),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(2),
+          borderSide: const BorderSide(color: borderInner),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(2),
+          borderSide: const BorderSide(color: primary, width: 1.2),
+        ),
+        disabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(2),
+          borderSide: const BorderSide(color: borderCell),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(2),
+          borderSide: const BorderSide(color: statusCritical),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(2),
+          borderSide: const BorderSide(color: statusCriticalDark, width: 1.2),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 4,
+        textStyle: TextStyle(
+          fontFamily: fontFamily,
+          color: textDark,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(3),
+          side: const BorderSide(color: borderOuter),
+        ),
+      ),
+      dropdownMenuTheme: DropdownMenuThemeData(
+        textStyle: TextStyle(
+          fontFamily: fontFamily,
+          color: textDark,
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+        ),
+        menuStyle: MenuStyle(
+          backgroundColor: const WidgetStatePropertyAll(Colors.white),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          elevation: const WidgetStatePropertyAll(4),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(3),
+              side: const BorderSide(color: borderOuter),
+            ),
+          ),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        titleTextStyle: TextStyle(
+          fontFamily: fontFamily,
+          color: primaryDark,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+        ),
+        contentTextStyle: TextStyle(
+          fontFamily: fontFamily,
+          color: textDark,
+          fontSize: 11.5,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(3),
+          side: const BorderSide(color: borderOuter),
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        modalBackgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(6)),
+        ),
+      ),
+      listTileTheme: const ListTileThemeData(
+        dense: true,
+        textColor: textDark,
+        iconColor: textLabel,
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? primary : Colors.white,
+        ),
+        checkColor: const WidgetStatePropertyAll(Colors.white),
+        side: const BorderSide(color: borderOuter),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: primary),
+      ),
+      datePickerTheme: DatePickerThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        headerBackgroundColor: primary,
+        headerForegroundColor: Colors.white,
+        weekdayStyle: const TextStyle(color: textLabel, fontWeight: FontWeight.w700),
+        dayForegroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? Colors.white : textDark,
+        ),
+        dayBackgroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? primary : null,
+        ),
+        todayForegroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? Colors.white : primary,
+        ),
+        yearForegroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? Colors.white : textDark,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(4),
+          side: const BorderSide(color: borderOuter),
+        ),
+      ),
+    );
+  }
+
+  /// تغليف عنصر واجهة (شاشة أو نافذة منبثقة أو منتقي تاريخ) بسمة الصيدلية الفاتحة.
+  static Widget wrapLight(BuildContext context, Widget child) {
+    return Theme(
+      data: themeData(Theme.of(context)),
+      child: child,
     );
   }
 }
@@ -265,6 +464,169 @@ class PharmacyHeaderCell extends StatelessWidget {
         textAlign: align,
         style: PharmacyTheme.gridHeadStyle,
       ),
+    );
+  }
+}
+
+/// قائمة منسدلة مدمجة تظهر مباشرة أسفل مربع الاختيار وبعرض مطابق له (أو أوسع قليلاً)
+/// مع خلفية بيضاء عالية التباين ونصوص داكنة لا تتأثر بالوضع الداكن للتطبيق.
+class PharmacyDropdown<T> extends StatelessWidget {
+  final T value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?> onChanged;
+  final bool enabled;
+  final double height;
+  final double fontSize;
+  final double itemHeight;
+  final double extraMenuWidth;
+  final double maxMenuHeight;
+
+  const PharmacyDropdown({
+    super.key,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.enabled = true,
+    this.height = 24,
+    this.fontSize = 10.5,
+    this.itemHeight = 30,
+    this.extraMenuWidth = 44,
+    this.maxMenuHeight = 260,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) {
+      return Container(
+        height: height,
+        padding: const EdgeInsets.symmetric(horizontal: 5),
+        decoration: BoxDecoration(
+          color: PharmacyTheme.bgReadOnly,
+          borderRadius: BorderRadius.circular(2),
+          border: Border.all(color: PharmacyTheme.borderInner),
+        ),
+      );
+    }
+
+    final selectedItem = items.firstWhere(
+      (it) => it.value == value,
+      orElse: () => items.first,
+    );
+    final isInteractive = enabled && items.isNotEmpty;
+
+    return LayoutBuilder(
+      builder: (ctx, boxConstraints) {
+        final hasWidth = boxConstraints.hasBoundedWidth && boxConstraints.maxWidth.isFinite;
+        final minMenuWidth = hasWidth ? boxConstraints.maxWidth : 120.0;
+        final maxMenuWidth = hasWidth
+            ? (boxConstraints.maxWidth + extraMenuWidth).clamp(boxConstraints.maxWidth, 280.0)
+            : 260.0;
+
+        return PopupMenuButton<T>(
+          enabled: isInteractive,
+          tooltip: '',
+          position: PopupMenuPosition.under,
+          offset: const Offset(0, 2),
+          color: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          elevation: 4,
+          padding: EdgeInsets.zero,
+          menuPadding: const EdgeInsets.symmetric(vertical: 2),
+          constraints: BoxConstraints(
+            minWidth: minMenuWidth,
+            maxWidth: maxMenuWidth,
+            maxHeight: maxMenuHeight,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(3),
+            side: const BorderSide(color: PharmacyTheme.borderOuter),
+          ),
+          onSelected: (v) {
+            if (isInteractive) onChanged(v);
+          },
+          itemBuilder: (_) => [
+            for (final item in items)
+              if (item.value != null)
+                PopupMenuItem<T>(
+                  value: item.value as T,
+                  enabled: item.enabled,
+                  height: itemHeight,
+                  padding: EdgeInsets.zero,
+                  child: Container(
+                    height: itemHeight,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    color: item.value == selectedItem.value
+                        ? PharmacyTheme.bgRowActive
+                        : Colors.transparent,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          child: DefaultTextStyle.merge(
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: fontSize,
+                              fontWeight: item.value == selectedItem.value
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                              color: item.value == selectedItem.value
+                                  ? PharmacyTheme.primaryDark
+                                  : PharmacyTheme.textDark,
+                            ),
+                            child: item.child,
+                          ),
+                        ),
+                        if (item.value == selectedItem.value) ...[
+                          const SizedBox(width: 4),
+                          const Icon(
+                            Icons.check,
+                            size: 13,
+                            color: PharmacyTheme.primary,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+          ],
+          child: Container(
+            height: height,
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+            decoration: BoxDecoration(
+              color: isInteractive ? Colors.white : PharmacyTheme.bgReadOnly,
+              borderRadius: BorderRadius.circular(2),
+              border: Border.all(color: PharmacyTheme.borderInner),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: DefaultTextStyle.merge(
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: fontSize,
+                      fontWeight: FontWeight.w600,
+                      color: isInteractive
+                          ? PharmacyTheme.textDark
+                          : PharmacyTheme.textMuted,
+                    ),
+                    child: selectedItem.child,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Icon(
+                  Icons.keyboard_arrow_down,
+                  size: 15,
+                  color: isInteractive
+                      ? PharmacyTheme.textLabel
+                      : PharmacyTheme.textMuted,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

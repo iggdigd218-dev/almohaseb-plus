@@ -426,10 +426,13 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
     if (!mounted) return;
     await showDialog<void>(
       context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
+      builder: (ctx) => PharmacyTheme.wrapLight(
+        ctx,
+        Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            backgroundColor: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
           title: const Text(
             'اختيار أو إضافة عميل',
             style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
@@ -475,18 +478,24 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                   const SizedBox(height: 6),
                   TextField(
                     controller: nameCtrl,
+                    style: const TextStyle(fontSize: 12, color: PharmacyTheme.textDark),
+                    cursorColor: PharmacyTheme.primary,
                     decoration: const InputDecoration(isDense: true, labelText: 'اسم العميل *', border: OutlineInputBorder()),
                   ),
                   const SizedBox(height: 6),
                   TextField(
                     controller: phoneCtrl,
                     keyboardType: TextInputType.phone,
+                    style: const TextStyle(fontSize: 12, color: PharmacyTheme.textDark),
+                    cursorColor: PharmacyTheme.primary,
                     decoration: const InputDecoration(isDense: true, labelText: 'رقم الهاتف', border: OutlineInputBorder()),
                   ),
                   const SizedBox(height: 6),
                   TextField(
                     controller: debtCtrl,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    style: const TextStyle(fontSize: 12, color: PharmacyTheme.textDark),
+                    cursorColor: PharmacyTheme.primary,
                     decoration: const InputDecoration(isDense: true, labelText: 'رصيد/دين سابق (اختياري)', border: OutlineInputBorder()),
                   ),
                 ],
@@ -529,6 +538,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
               child: const Text('حفظ واختيار'),
             ),
           ],
+        ),
         ),
       ),
     );
@@ -858,6 +868,13 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
       initialDate: current,
       firstDate: DateTime(2020),
       lastDate: DateTime(2035),
+      builder: (ctx, child) => PharmacyTheme.wrapLight(
+        ctx,
+        Directionality(
+          textDirection: TextDirection.rtl,
+          child: child ?? const SizedBox.shrink(),
+        ),
+      ),
     );
     if (picked == null || !mounted) return;
     setState(() => _draft = _draft.copyWith(date: todayIso(picked)));
@@ -870,9 +887,12 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
   void _openHeldModal() {
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        titlePadding: EdgeInsets.zero,
-        contentPadding: const EdgeInsets.all(10),
+      builder: (ctx) => PharmacyTheme.wrapLight(
+        ctx,
+        AlertDialog(
+          backgroundColor: Colors.white,
+          titlePadding: EdgeInsets.zero,
+          contentPadding: const EdgeInsets.all(10),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(3),
           side: const BorderSide(color: PharmacyTheme.borderOuter),
@@ -892,7 +912,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
               ),
               IconButton(
                 onPressed: () => Navigator.pop(ctx),
-                icon: const Icon(Icons.close, size: 16),
+                icon: const Icon(Icons.close, size: 16, color: PharmacyTheme.textLabel),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
               ),
@@ -957,6 +977,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                 ),
         ),
       ),
+      ),
     );
   }
 
@@ -964,8 +985,10 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
     String q = '';
     showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) {
+      builder: (ctx) => PharmacyTheme.wrapLight(
+        ctx,
+        StatefulBuilder(
+          builder: (ctx, setDlg) {
           final candidates = _postedInvoices
               .where((i) => i.invoiceType != InvoiceType.return_)
               .where((i) {
@@ -980,6 +1003,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
               .toList();
 
           return AlertDialog(
+            backgroundColor: Colors.white,
             titlePadding: EdgeInsets.zero,
             contentPadding: const EdgeInsets.all(10),
             shape: RoundedRectangleBorder(
@@ -1001,7 +1025,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                   ),
                   IconButton(
                     onPressed: () => Navigator.pop(ctx),
-                    icon: const Icon(Icons.close, size: 16),
+                    icon: const Icon(Icons.close, size: 16, color: PharmacyTheme.statusCriticalDark),
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(),
                   ),
@@ -1015,7 +1039,8 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                 children: [
                   TextField(
                     onChanged: (v) => setDlg(() => q = v),
-                    style: const TextStyle(fontSize: 11.5),
+                    style: const TextStyle(fontSize: 11.5, color: PharmacyTheme.textDark),
+                    cursorColor: PharmacyTheme.primary,
                     decoration: PharmacyTheme.erpFieldDecoration(
                       hint: 'بحث برقم الفاتورة أو اسم العميل أو التاريخ...',
                       prefixIcon: const Icon(Icons.search, size: 14, color: PharmacyTheme.textMuted),
@@ -1110,6 +1135,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
             ),
           );
         },
+        ),
       ),
     );
   }
@@ -1118,19 +1144,22 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
     final subs = findScientificSubstitutes(_drugs, target.id);
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        titlePadding: EdgeInsets.zero,
-        contentPadding: const EdgeInsets.all(10),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(3),
-          side: const BorderSide(color: PharmacyTheme.borderOuter),
-        ),
-        title: Container(
-          color: PharmacyTheme.bgToolbar,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
-            children: [
-              const Icon(Icons.swap_horiz, size: 16, color: PharmacyTheme.primary),
+      builder: (ctx) => PharmacyTheme.wrapLight(
+        ctx,
+        AlertDialog(
+          backgroundColor: Colors.white,
+          titlePadding: EdgeInsets.zero,
+          contentPadding: const EdgeInsets.all(10),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(3),
+            side: const BorderSide(color: PharmacyTheme.borderOuter),
+          ),
+          title: Container(
+            color: PharmacyTheme.bgToolbar,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              children: [
+                const Icon(Icons.swap_horiz, size: 16, color: PharmacyTheme.primary),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -1140,7 +1169,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
               ),
               IconButton(
                 onPressed: () => Navigator.pop(ctx),
-                icon: const Icon(Icons.close, size: 16),
+                icon: const Icon(Icons.close, size: 16, color: PharmacyTheme.textLabel),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
               ),
@@ -1192,6 +1221,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                 ),
         ),
       ),
+      ),
     );
   }
 
@@ -1203,15 +1233,18 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
     final t = _currentTotals();
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        titlePadding: EdgeInsets.zero,
-        contentPadding: const EdgeInsets.all(14),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(3),
-          side: const BorderSide(color: PharmacyTheme.borderOuter),
-        ),
-        title: Container(
-          color: PharmacyTheme.primary,
+      builder: (ctx) => PharmacyTheme.wrapLight(
+        ctx,
+        AlertDialog(
+          backgroundColor: Colors.white,
+          titlePadding: EdgeInsets.zero,
+          contentPadding: const EdgeInsets.all(14),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(3),
+            side: const BorderSide(color: PharmacyTheme.borderOuter),
+          ),
+          title: Container(
+            color: PharmacyTheme.primary,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             children: [
@@ -1314,6 +1347,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
             onPressed: () => Navigator.pop(ctx),
           ),
         ],
+      ),
       ),
     );
   }
@@ -1852,6 +1886,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
             ? const TextInputType.numberWithOptions(decimal: true)
             : TextInputType.text,
         style: PharmacyTheme.cellStyle,
+        cursorColor: PharmacyTheme.primary,
         onChanged: onChanged,
         decoration: PharmacyTheme.erpFieldDecoration(
           hint: hint,
@@ -1892,26 +1927,15 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
     required ValueChanged<T?> onChanged,
     bool enabled = true,
   }) {
-    final safeValue = items.any((it) => it.value == value) ? value : items.first.value;
-    return Container(
+    return PharmacyDropdown<T>(
+      value: value,
+      items: items,
+      onChanged: onChanged,
+      enabled: enabled,
       height: 24,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      decoration: BoxDecoration(
-        color: enabled ? Colors.white : PharmacyTheme.bgReadOnly,
-        borderRadius: BorderRadius.circular(2),
-        border: Border.all(color: PharmacyTheme.borderInner),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<T>(
-          value: safeValue,
-          isDense: true,
-          isExpanded: true,
-          iconSize: 16,
-          style: const TextStyle(fontSize: 10.5, color: PharmacyTheme.textDark, fontWeight: FontWeight.w600),
-          items: items,
-          onChanged: enabled ? onChanged : null,
-        ),
-      ),
+      fontSize: 10.5,
+      itemHeight: 30,
+      extraMenuWidth: 48,
     );
   }
 
@@ -1954,11 +1978,19 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                   focusNode: _searchFocus,
                   enabled: !_isViewingSaved,
                   style: const TextStyle(fontSize: 11.5, color: PharmacyTheme.textDark),
+                  cursorColor: PharmacyTheme.primary,
                   onChanged: _onSearchChanged,
                   onSubmitted: _onSearchSubmitted,
                   decoration: const InputDecoration(
                     isDense: true,
+                    filled: false,
+                    fillColor: Colors.transparent,
                     border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    errorBorder: InputBorder.none,
+                    focusedErrorBorder: InputBorder.none,
                     contentPadding: EdgeInsets.zero,
                     hintText: 'امسح الباركود أو ابحث بالاسم التجاري / المادة الفعالة / رقم الصنف / التشغيلة ثم Enter...',
                     hintStyle: TextStyle(fontSize: 11, color: Color(0xFF6B849B)),
@@ -2473,6 +2505,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
         enabled: enabled,
         textAlign: align,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        cursorColor: PharmacyTheme.primary,
         style: TextStyle(
           fontSize: 10.5,
           fontWeight: bold ? FontWeight.w700 : FontWeight.w600,

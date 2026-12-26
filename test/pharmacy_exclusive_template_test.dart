@@ -17,6 +17,7 @@ import 'package:nexora_app/data/sync/cloud_control_service.dart';
 import 'package:nexora_app/data/sync/subscription_guard.dart';
 import 'package:nexora_app/data/sync/sync_engine.dart';
 import 'package:nexora_app/ui/home_shell.dart';
+import 'package:nexora_app/ui/pharmacy_theme.dart';
 import 'package:nexora_app/ui/pharmacy_workspace_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -138,11 +139,11 @@ void main() {
     });
   }
 
-  Widget wrapShell(ProviderContainer container) {
+  Widget wrapShell(ProviderContainer container, {ThemeData? theme}) {
     return UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
-        theme: AppTheme.light(),
+        theme: theme ?? AppTheme.light(),
         locale: const Locale('ar'),
         supportedLocales: const [Locale('ar')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -236,6 +237,98 @@ void main() {
       expect(find.byIcon(Icons.menu), findsNothing);
       expect(find.byType(Drawer), findsNothing);
       expect(find.text('لوحة التحكم'), findsNothing);
+    } finally {
+      await teardownWidget(
+        tester,
+        container: container,
+        db: db,
+        engine: engine,
+        tmp: tmp,
+      );
+    }
+  });
+
+  testWidgets(
+      'في الوضع الداكن: القوائم المنسدلة والبحث وقائمة النقاط الثلاث بيضاء مدمجة وبنص داكن، وزر المخزون «إضافة صنف جديد»',
+      (tester) async {
+    late Database db;
+    late Repo repo;
+    late SyncEngine engine;
+    late Directory tmp;
+    ProviderContainer? container;
+
+    await tester.runAsync(() async {
+      (db, repo, engine, tmp) = await openTestRepo('dark_popups');
+      await repo.setSetting('businessActivity', 'صيدلية');
+      await repo.setSetting('businessName', 'صيدلية الشفاء');
+      container = await warmContainer(repo, engine);
+    });
+
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1400, 900);
+    try {
+      await tester.pumpWidget(wrapShell(container!, theme: AppTheme.dark()));
+      await settle(tester);
+
+      // السمة الداخلية لقالب الصيدلية فاتحة دائماً رغم الوضع الداكن للتطبيق
+      final wsContext = tester.element(find.byType(Scaffold).first);
+      expect(Theme.of(wsContext).brightness, Brightness.light);
+      expect(Theme.of(wsContext).canvasColor, Colors.white);
+      expect(Theme.of(wsContext).popupMenuTheme.color, Colors.white);
+
+      // شريط البحث عن الباركود لا يرث خلفية داكنة وخطه داكن واضح
+      final searchField = tester.widget<TextField>(
+        find.byWidgetPredicate(
+          (w) =>
+              w is TextField &&
+              (w.decoration?.hintText?.contains('امسح الباركود') ?? false),
+        ),
+      );
+      expect(searchField.decoration?.filled, isFalse);
+      expect(searchField.style?.color, PharmacyTheme.textDark);
+
+      // فتح قائمة «طريقة الدفع» والتحقق أنها مدمجة وبيضاء وأسفل مربع الاختيار
+      final paymentBtn = find.byType(PharmacyDropdown<String>).last;
+      final paymentRect = tester.getRect(paymentBtn);
+      final paymentWidget = tester.widget<PopupMenuButton<String>>(
+        find.descendant(
+          of: paymentBtn,
+          matching: find.byType(PopupMenuButton<String>),
+        ),
+      );
+      expect(paymentWidget.color, Colors.white);
+      expect(paymentWidget.position, PopupMenuPosition.under);
+      await tester.tap(paymentBtn);
+      await tester.pumpAndSettle();
+      final mixedOption = find.text('دفع مختلط (نقد + تحويل + آجل)');
+      expect(mixedOption, findsOneWidget);
+      final optionRect = tester.getRect(mixedOption);
+      expect(optionRect.top, greaterThanOrEqualTo(paymentRect.bottom - 2));
+      expect(optionRect.width, lessThanOrEqualTo(paymentRect.width + 60));
+      // إغلاق القائمة
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // قائمة النقاط الثلاث مدمجة وبيضاء وأسفل الزر
+      final adminMenuBtn = find.byKey(const ValueKey('pharmacy_admin_menu'));
+      final adminMenu = tester.widget<PopupMenuButton<String>>(adminMenuBtn);
+      expect(adminMenu.color, Colors.white);
+      expect(adminMenu.position, PopupMenuPosition.under);
+      expect(adminMenu.constraints?.maxWidth, lessThanOrEqualTo(208));
+
+      // الانتقال إلى المخزون والتشغيلات والتحقق من تغيير النص إلى «إضافة صنف جديد»
+      await tester.tap(find.text('المخزون والتشغيلات'));
+      await settle(tester, cycles: 6);
+      expect(find.text('إضافة صنف جديد'), findsOneWidget);
+      expect(find.text('تعريف دواء جديد'), findsNothing);
+
+      // فتح نافذة «إضافة صنف جديد» والتحقق من خلفيتها البيضاء وعنوانها المحدث
+      await tester.tap(find.text('إضافة صنف جديد'));
+      await tester.pumpAndSettle();
+      final dlg = tester.widget<AlertDialog>(find.byType(AlertDialog).first);
+      expect(dlg.backgroundColor, Colors.white);
+      expect(find.text('إضافة صنف جديد'), findsNWidgets(2));
+      expect(find.text('حفظ الصنف'), findsOneWidget);
     } finally {
       await teardownWidget(
         tester,
