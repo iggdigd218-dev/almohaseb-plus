@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../core/rbac.dart';
 import '../core/pharmacy_rules.dart';
 import '../data/pharmacy_repository.dart';
+import 'barcode_scanner.dart';
 import 'pharmacy_theme.dart';
 
 T? _findFirst<T>(Iterable<T> items, bool Function(T) test) {
@@ -35,7 +36,7 @@ String _nowStamp() {
   return '${todayIso(now)} $h:$m:$s';
 }
 
-/// شاشة نقطة بيع الصيدليات الجدولية (Onyx Pro ERP).
+/// شاشة نقطة بيع الصيدليات (Onyx Pro ERP).
 /// لا تُعرض الأصناف في شبكة أبداً — الإدراج عبر البحث أو مسح الباركود فقط.
 class PharmacyPosScreen extends StatefulWidget {
   final PharmacyRepository repository;
@@ -47,6 +48,9 @@ class PharmacyPosScreen extends StatefulWidget {
   final List<PharmacyDrug>? drugsOverride;
   final List<PharmacyBatch>? batchesOverride;
   final List<PharmacyInvoice>? invoicesOverride;
+  final List<({int id, String name, bool isDefault})>? realWarehouses;
+  final List<({int id, String name, String currency, bool isMain})>? realCashboxes;
+  final List<({int id, String name, String kind, String phone, String currency})>? realCustomers;
   final Future<void> Function()? onDataChanged;
 
   const PharmacyPosScreen({
@@ -60,6 +64,9 @@ class PharmacyPosScreen extends StatefulWidget {
     this.drugsOverride,
     this.batchesOverride,
     this.invoicesOverride,
+    this.realWarehouses,
+    this.realCashboxes,
+    this.realCustomers,
     this.onDataChanged,
   });
 
@@ -75,6 +82,9 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
   List<PharmacyDrug> _localDrugs = [];
   List<PharmacyBatch> _localBatches = [];
   List<PharmacyInvoice> _localInvoices = [];
+  List<({int id, String name, bool isDefault})> _localWarehouses = [];
+  List<({int id, String name, String currency, bool isMain})> _localCashboxes = [];
+  List<({int id, String name, String kind, String phone, String currency})> _localCustomers = [];
   final List<PharmacyInvoice> _heldInvoices = [];
 
   bool _loading = false;
@@ -120,6 +130,18 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
   List<PharmacyDrug> get _drugs => widget.drugsOverride ?? _localDrugs;
   List<PharmacyBatch> get _batches => widget.batchesOverride ?? _localBatches;
   List<PharmacyInvoice> get _invoices => widget.invoicesOverride ?? _localInvoices;
+  List<({int id, String name, bool isDefault})> get _warehouses =>
+      widget.realWarehouses ?? _localWarehouses;
+  List<({int id, String name, String currency, bool isMain})> get _cashboxes =>
+      widget.realCashboxes ?? _localCashboxes;
+  List<({int id, String name, String kind, String phone, String currency})> get _customers =>
+      widget.realCustomers ?? _localCustomers;
+  String get _defaultWarehouseName =>
+      _warehouses.isNotEmpty ? _warehouses.first.name : 'المخزن الرئيسي';
+  String get _defaultCashboxCode =>
+      _cashboxes.isNotEmpty ? '${_cashboxes.first.id}' : '1';
+  String get _defaultCashboxName =>
+      _cashboxes.isNotEmpty ? _cashboxes.first.name : 'الصندوق الرئيسي';
   List<PharmacyInvoice> get _postedInvoices =>
       _invoices.where((i) => i.status == 'posted').toList();
 
@@ -146,6 +168,20 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
     if (!_isViewingSaved && oldWidget.facilityName != widget.facilityName) {
       _draft = _draft.copyWith(branchName: '1 - ${widget.facilityName}');
       _branchCtrl.text = _draft.branchName;
+    }
+    if (!_isViewingSaved && _draft.lines.isEmpty) {
+      final whNames = _warehouses.map((w) => w.name).toSet();
+      if (whNames.isNotEmpty && !whNames.contains(_draft.warehouseName)) {
+        _draft = _draft.copyWith(warehouseName: _defaultWarehouseName);
+      }
+      if (_cashboxes.isNotEmpty && _draft.cashboxName == 'الصندوق الرئيسي') {
+        _draft = _draft.copyWith(
+          cashboxCode: _defaultCashboxCode,
+          cashboxName: _defaultCashboxName,
+        );
+        _cashboxCodeCtrl.text = _draft.cashboxCode;
+        _cashboxNameCtrl.text = _draft.cashboxName;
+      }
     }
   }
 
@@ -180,15 +216,21 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
   Future<void> _loadStandaloneData() async {
     setState(() => _loading = true);
     try {
-      await widget.repository.seedInitialDataIfEmpty();
+      await widget.repository.purgeUnusedDemoData();
       final drugs = await widget.repository.getDrugs(permissions: widget.permissions);
       final batches = await widget.repository.getBatches(permissions: widget.permissions);
       final invoices = await widget.repository.getInvoices(permissions: widget.permissions);
+      final whs = await widget.repository.getRealWarehouses();
+      final cbs = await widget.repository.getRealCashboxes();
+      final custs = await widget.repository.getRealAccounts(kind: 'customer');
       if (!mounted) return;
       setState(() {
         _localDrugs = drugs;
         _localBatches = batches;
         _localInvoices = invoices;
+        _localWarehouses = whs;
+        _localCashboxes = cbs;
+        _localCustomers = custs;
         if (!_isViewingSaved && _draft.lines.isEmpty) {
           _draft = _makeEmptyInvoice(invoices);
           _applyDraftToControllers(_draft);
@@ -208,9 +250,9 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
       invoiceNo: _nextInvoiceNo('PH', existing.map((e) => e.invoiceNo)),
       date: todayIso(),
       branchName: '1 - ${widget.facilityName}',
-      warehouseName: 'مخزن الصيدلية الرئيسي',
-      cashboxCode: '101',
-      cashboxName: 'صندوق الصيدلية الرئيسي',
+      warehouseName: _defaultWarehouseName,
+      cashboxCode: _defaultCashboxCode,
+      cashboxName: _defaultCashboxName,
       paymentMethod: 'نقد',
       invoiceType: InvoiceType.cash,
       currency: 'YER',
@@ -355,6 +397,144 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
     final exact = _findFirst(hits, (h) => h.exactBarcode);
     final picked = exact ?? hits.first;
     _addDrugToInvoice(picked.drug, picked.matchedUnit, explicitBatchId: picked.fefoBatch?.id);
+  }
+
+  Future<void> _handleScanBarcode() async {
+    try {
+      final scanned = await scanBarcode(context);
+      if (!mounted || scanned == null) return;
+      final code = scanned.trim();
+      if (code.isEmpty) return;
+      setState(() => _searchCtrl.text = code);
+      _onSearchChanged(code);
+      _onSearchSubmitted(code);
+    } catch (e) {
+      _showToast('تعذّر فتح ماسح الباركود: $e', isError: true);
+    }
+  }
+
+  Future<void> _openCustomerPickerDialog() async {
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final debtCtrl = TextEditingController();
+    var list = List.of(_customers);
+    if (list.isEmpty) {
+      try {
+        list = await widget.repository.getRealAccounts(kind: 'customer');
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
+          title: const Text(
+            'اختيار أو إضافة عميل',
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
+          ),
+          content: SizedBox(
+            width: 340,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (list.isNotEmpty) ...[
+                    const Text('العملاء المسجلون:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: PharmacyTheme.textLabel)),
+                    const SizedBox(height: 4),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 150),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: list.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (_, i) {
+                          final c = list[i];
+                          return ListTile(
+                            dense: true,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                            title: Text(c.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                            subtitle: c.phone.isNotEmpty ? Text(c.phone, style: const TextStyle(fontSize: 10.5)) : null,
+                            onTap: () {
+                              setState(() {
+                                _draft = _draft.copyWith(customerName: c.name, customerPhone: c.phone);
+                                _customerCtrl.text = c.name;
+                                _customerPhoneCtrl.text = c.phone;
+                              });
+                              Navigator.of(ctx).pop();
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                    const Divider(height: 16),
+                  ],
+                  const Text('إضافة عميل جديد:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: PharmacyTheme.textLabel)),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(isDense: true, labelText: 'اسم العميل *', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(isDense: true, labelText: 'رقم الهاتف', border: OutlineInputBorder()),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: debtCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(isDense: true, labelText: 'رصيد/دين سابق (اختياري)', border: OutlineInputBorder()),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('إغلاق')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: PharmacyTheme.saveGreen, foregroundColor: Colors.white),
+              onPressed: () async {
+                final cname = nameCtrl.text.trim();
+                if (cname.isEmpty) {
+                  _showToast('أدخل اسم العميل أولاً.', isError: true);
+                  return;
+                }
+                final phone = phoneCtrl.text.trim();
+                final opening = double.tryParse(debtCtrl.text.trim()) ?? 0;
+                try {
+                  await widget.repository.createQuickAccount(
+                    name: cname,
+                    kind: 'customer',
+                    phone: phone,
+                    openingBalance: opening,
+                    currency: _draft.currency,
+                  );
+                  if (!mounted) return;
+                  setState(() {
+                    _draft = _draft.copyWith(customerName: cname, customerPhone: phone);
+                    _customerCtrl.text = cname;
+                    _customerPhoneCtrl.text = phone;
+                  });
+                  await widget.onDataChanged?.call();
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  _showToast('تم إضافة العميل «$cname» بنجاح.', isSuccess: true);
+                } catch (e) {
+                  _showToast('تعذّر إضافة العميل: $e', isError: true);
+                }
+              },
+              child: const Text('حفظ واختيار'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+    debtCtrl.dispose();
   }
 
   void _addDrugToInvoice(
@@ -1395,16 +1575,26 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                     ),
                     _labeledField(
                       'المخزن',
-                      _dropdownBox<String>(
-                        value: _draft.warehouseName,
-                        enabled: !_isViewingSaved,
-                        items: const [
-                          DropdownMenuItem(value: 'مخزن الصيدلية الرئيسي', child: Text('101 - مخزن الصيدلية الرئيسي')),
-                          DropdownMenuItem(value: 'ثلاجة الأدوية والمستلزمات', child: Text('102 - ثلاجة الأدوية والمستلزمات')),
-                          DropdownMenuItem(value: 'المستودع الفرعي', child: Text('103 - المستودع الفرعي')),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _draft = _draft.copyWith(warehouseName: v));
+                      Builder(
+                        builder: (_) {
+                          final names = <String>[
+                            for (final w in _warehouses) w.name,
+                            if (_warehouses.isEmpty) 'المخزن الرئيسي',
+                          ];
+                          if (!names.contains(_draft.warehouseName)) {
+                            names.insert(0, _draft.warehouseName);
+                          }
+                          final items = names
+                              .map((n) => DropdownMenuItem<String>(value: n, child: Text(n)))
+                              .toList();
+                          return _dropdownBox<String>(
+                            value: _draft.warehouseName,
+                            enabled: !_isViewingSaved,
+                            items: items,
+                            onChanged: (v) {
+                              if (v != null) setState(() => _draft = _draft.copyWith(warehouseName: v));
+                            },
+                          );
                         },
                       ),
                     ),
@@ -1492,11 +1682,36 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                     ),
                     _labeledField(
                       'العميل',
-                      _textBox(
-                        _customerCtrl,
-                        readOnly: _isViewingSaved,
-                        hint: 'اسم المريض أو العميل',
-                        onChanged: (v) => _draft = _draft.copyWith(customerName: v),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _textBox(
+                              _customerCtrl,
+                              readOnly: _isViewingSaved,
+                              hint: 'اسم المريض أو العميل',
+                              onChanged: (v) => _draft = _draft.copyWith(customerName: v),
+                            ),
+                          ),
+                          if (!_isViewingSaved) ...[
+                            const SizedBox(width: 4),
+                            InkWell(
+                              onTap: _openCustomerPickerDialog,
+                              borderRadius: BorderRadius.circular(2),
+                              child: Tooltip(
+                                message: 'اختيار أو إضافة عميل',
+                                child: Container(
+                                  height: 24,
+                                  width: 24,
+                                  decoration: BoxDecoration(
+                                    color: PharmacyTheme.primary,
+                                    borderRadius: BorderRadius.circular(2),
+                                  ),
+                                  child: const Icon(Icons.person_add_alt_1, size: 13, color: Colors.white),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                     _labeledField(
@@ -1714,7 +1929,22 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
           ),
           child: Row(
             children: [
-              const Icon(Icons.qr_code_scanner, size: 17, color: PharmacyTheme.primary),
+              InkWell(
+                key: const ValueKey('pharmacy_pos_scan_barcode'),
+                borderRadius: BorderRadius.circular(2),
+                onTap: _isViewingSaved ? null : _handleScanBarcode,
+                child: Tooltip(
+                  message: 'مسح الباركود بالكاميرا',
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: PharmacyTheme.primary.withOpacity(0.10),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                    child: const Icon(Icons.qr_code_scanner, size: 17, color: PharmacyTheme.primary),
+                  ),
+                ),
+              ),
               const SizedBox(width: 6),
               const Icon(Icons.search, size: 15, color: PharmacyTheme.textMuted),
               const SizedBox(width: 6),
@@ -2591,15 +2821,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
               Text('عدد الطباعات: ${_draft.printCount}', style: _auditStyle),
             ],
           ),
-          Text(
-            widget.lockPrices
-                ? 'وضع الصيدلي مفعّل (التكاليف وتعديل الأسعار محجوبة)'
-                : 'وضع المدير نشط (تعديل الأسعار متاح)',
-            style: _auditStyle.copyWith(
-              fontWeight: FontWeight.w700,
-              color: widget.lockPrices ? PharmacyTheme.statusWarning : PharmacyTheme.primary,
-            ),
-          ),
+
         ],
       ),
     );

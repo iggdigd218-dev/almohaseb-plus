@@ -1839,6 +1839,15 @@ class _HomeShellState extends ConsumerState<HomeShell>
       onSwitchWorkspace: allowWorkspaceSwitch
           ? () => showWorkspaceManagerDialog(context, ref)
           : null,
+      onOpenCustomers: () => pushUtilityScreen('العملاء والديون', const AccountsScreen()),
+      onOpenSuppliers: () => pushUtilityScreen(
+        'الموردون والموزعون',
+        const AccountsScreen(suppliersOnly: true),
+      ),
+      onOpenVouchers: () => pushUtilityScreen('سندات القبض والصرف', const VouchersScreen()),
+      onOpenWarehouses: () => pushUtilityScreen('إدارة المخازن', const WarehousesScreen()),
+      onOpenCashboxes: () => pushUtilityScreen('إدارة الصناديق', const CashboxesScreen()),
+      onOpenReports: () => pushUtilityScreen('التقارير المالية', const ReportsScreen()),
     );
   }
 

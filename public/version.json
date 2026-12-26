@@ -1,5 +1,5 @@
 {
-  "version": "3.99.27+444",
+  "version": "3.99.28+445",
   "minSupported": "3.13.0",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.27-444/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.28-445/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.27-444/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.27-444/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.28-445/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.28-445/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.27-444/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.28-445/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-26T09:15:35Z",
-  "notes": "• تطبيق تصميم Onyx Pro ERP الجديد الكامل لشاشات الصيدلية (المبيعات والمخزون والتشغيلات) وإزالة القالب السابق.\n• إصلاح فحص صحة المخزون عبر استبعاد القيود الافتتاحية المكررة ومنع تكرارها مستقبلاً، مع أداة إصلاح آمنة للمالك بعد نسخة احتياطية تلقائية.\n• تحسين عرض تنبيهات الحماية الأمنية في «فحص صحة البيانات» بلون أزرق هادئ ورسائل تطمين واضحة للعملاء."
+  "publishedAt": "2026-12-26T10:00:51Z",
+  "notes": "• تبسيط وتقليص الشريط العلوي لقالب الصيدلية وحذف النصوص الطويلة وزر «وضع الصيدلي/المدير».\n• حذف البيانات والمخازن التجريبية نهائياً وربط نقطة البيع بالمخازن والصناديق والحسابات الحقيقية.\n• تفعيل زر مسح الباركود بالكاميرا داخل نقطة البيع وتعريف الأدوية، وتغيير التبويب إلى «نقطة البيع».\n• إضافة تبويب «العملاء والخدمات» لإضافة العملاء والديون والموردين والموزعين والوصول السريع للسندات والمخازن والصناديق والتقارير."
 }

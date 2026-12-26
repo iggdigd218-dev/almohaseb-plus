@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/rbac.dart';
 import '../core/pharmacy_rules.dart';
 import '../data/pharmacy_repository.dart';
+import 'barcode_scanner.dart';
 import 'pharmacy_pos_screen.dart';
 import 'pharmacy_theme.dart';
 
@@ -39,6 +40,12 @@ class PharmacyWorkspaceScreen extends StatefulWidget {
   final VoidCallback? onOpenBackup;
   final VoidCallback? onOpenGroup;
   final VoidCallback? onSwitchWorkspace;
+  final VoidCallback? onOpenCustomers;
+  final VoidCallback? onOpenSuppliers;
+  final VoidCallback? onOpenVouchers;
+  final VoidCallback? onOpenWarehouses;
+  final VoidCallback? onOpenCashboxes;
+  final VoidCallback? onOpenReports;
 
   const PharmacyWorkspaceScreen({
     super.key,
@@ -53,6 +60,12 @@ class PharmacyWorkspaceScreen extends StatefulWidget {
     this.onOpenBackup,
     this.onOpenGroup,
     this.onSwitchWorkspace,
+    this.onOpenCustomers,
+    this.onOpenSuppliers,
+    this.onOpenVouchers,
+    this.onOpenWarehouses,
+    this.onOpenCashboxes,
+    this.onOpenReports,
   });
 
   @override
@@ -63,14 +76,16 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
   // التبويبات: 0=POS, 1=Inventory, 2=Alerts, 3=Purchases, 4=Clinical, 5=Operations
   int _activeTab = 0;
   bool _loading = true;
-  bool _pharmacistLocked = false;
-
   // بيانات المستودع الفعلية
   List<PharmacyDrug> _drugs = [];
   List<PharmacyBatch> _batches = [];
   List<PharmacyInvoice> _invoices = [];
   List<ShiftCloseRecord> _shifts = [];
   List<DrugMovementRecord> _movements = [];
+  List<({int id, String name, bool isDefault})> _realWarehouses = [];
+  List<({int id, String name, String currency, bool isMain})> _realCashboxes = [];
+  List<({int id, String name, String kind, String phone, String currency})> _realCustomers = [];
+  List<({int id, String name, String kind, String phone, String currency})> _realSuppliers = [];
 
   // حالة تبويب المخزون والتشغيلات
   String _invFilter = 'all'; // all | expired | soon | low | cold | controlled
@@ -85,7 +100,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
 
   bool get _canManageCatalog =>
       widget.permissions.isAdmin || widget.permissions.canManageItems;
-  bool get _effectiveLocked => !widget.permissions.isAdmin || _pharmacistLocked;
+  bool get _effectiveLocked => !widget.permissions.isAdmin;
   String get _effectiveDeviceId {
     final d = (widget.deviceId ?? widget.repository.deviceId).trim();
     return d.isEmpty ? 'PH-POS-01' : d;
@@ -94,7 +109,6 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
   @override
   void initState() {
     super.initState();
-    _pharmacistLocked = !widget.permissions.isAdmin;
     _loadAllData();
   }
 
@@ -110,19 +124,27 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
     if (!mounted) return;
     setState(() => _loading = true);
     try {
-      await widget.repository.seedInitialDataIfEmpty();
+      await widget.repository.purgeUnusedDemoData();
       final results = await Future.wait([
         widget.repository.getDrugs(permissions: widget.permissions),
         widget.repository.getBatches(permissions: widget.permissions),
         widget.repository.getInvoices(permissions: widget.permissions),
         widget.repository.getShifts(permissions: widget.permissions),
         widget.repository.getMovements(permissions: widget.permissions),
+        widget.repository.getRealWarehouses(),
+        widget.repository.getRealCashboxes(),
+        widget.repository.getRealAccounts(kind: 'customer'),
+        widget.repository.getRealAccounts(kind: 'supplier'),
       ]);
       if (!mounted) return;
       final drugs = results[0] as List<PharmacyDrug>;
       setState(() {
         _drugs = drugs;
         _batches = results[1] as List<PharmacyBatch>;
+        _realWarehouses = results[5] as List<({int id, String name, bool isDefault})>;
+        _realCashboxes = results[6] as List<({int id, String name, String currency, bool isMain})>;
+        _realCustomers = results[7] as List<({int id, String name, String kind, String phone, String currency})>;
+        _realSuppliers = results[8] as List<({int id, String name, String kind, String phone, String currency})>;
         _invoices = results[2] as List<PharmacyInvoice>;
         _shifts = results[3] as List<ShiftCloseRecord>;
         _movements = results[4] as List<DrugMovementRecord>;
@@ -151,19 +173,6 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 3),
       ),
-    );
-  }
-
-  void _toggleLock() {
-    if (!widget.permissions.isAdmin) {
-      _showToast('فك وضع الصيدلي والاطلاع على التكاليف مقتصر على صلاحية المدير فقط.', isError: true);
-      return;
-    }
-    setState(() => _pharmacistLocked = !_pharmacistLocked);
-    _showToast(
-      _pharmacistLocked
-          ? 'تم تفعيل وضع الصيدلي: إخفاء التكاليف ومنع تعديل أسعار البيع.'
-          : 'تم تفعيل وضع المدير: إظهار التكاليف والسماح بتعديل الأسعار.',
     );
   }
 
@@ -220,8 +229,23 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
   }
 
   Widget _buildTopHeaderBanner(({int expired, int soon, int low, int total}) alerts) {
+    final title = (widget.workspaceTitle ?? '').trim().isNotEmpty
+        ? widget.workspaceTitle!.trim()
+        : widget.facilityName;
+    final hasMenu = widget.onOpenSettings != null ||
+        widget.onOpenSyncOps != null ||
+        widget.onOpenBackup != null ||
+        widget.onOpenGroup != null ||
+        widget.onSwitchWorkspace != null ||
+        widget.onOpenCustomers != null ||
+        widget.onOpenSuppliers != null ||
+        widget.onOpenVouchers != null ||
+        widget.onOpenWarehouses != null ||
+        widget.onOpenCashboxes != null ||
+        widget.onOpenReports != null;
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           colors: [PharmacyTheme.primary, PharmacyTheme.primaryGradientEnd],
@@ -230,178 +254,110 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
         ),
         border: Border(bottom: BorderSide(color: PharmacyTheme.primaryDark)),
       ),
-      child: Wrap(
-        spacing: 10,
-        runSpacing: 6,
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
+      child: Row(
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Wrap(
-                spacing: 6,
-                runSpacing: 2,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    'نظام إدارة الصيدليات والمستلزمات الطبية',
-                    style: PharmacyTheme.headerTitle,
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.14),
-                      borderRadius: BorderRadius.circular(2),
-                      border: Border.all(color: Colors.white.withOpacity(0.28)),
-                    ),
-                    child: Text(
-                      (widget.workspaceTitle ?? '').trim().isNotEmpty
-                          ? widget.workspaceTitle!.trim()
-                          : widget.facilityName,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ],
+          const Icon(Icons.local_pharmacy_outlined, size: 16, color: Colors.white),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
               ),
-              const SizedBox(height: 1),
-              Text(
-                'نقطة بيع جدولية بالبحث والباركود فقط • تشغيلات وصلاحية بالأقرب انتهاءً • تعدد وحدات (علبة / شريط / حبة)',
-                style: PharmacyTheme.headerSub,
-              ),
-            ],
+            ),
           ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _headerStat('الأصناف', '${_drugs.length}', Colors.white),
-              _headerStat('منتهي', '${alerts.expired}', const Color(0xFFFECACA)),
-              _headerStat('نواقص', '${alerts.low}', const Color(0xFFFDE68A)),
-              InkWell(
-                onTap: _toggleLock,
+          const SizedBox(width: 10),
+          _headerStat('أصناف', '${_drugs.length}', Colors.white),
+          const SizedBox(width: 8),
+          _headerStat('منتهي', '${alerts.expired}', const Color(0xFFFECACA)),
+          const SizedBox(width: 8),
+          _headerStat('نواقص', '${alerts.low}', const Color(0xFFFDE68A)),
+          const SizedBox(width: 8),
+          InkWell(
+            onTap: _loadAllData,
+            borderRadius: BorderRadius.circular(2),
+            child: Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.12),
                 borderRadius: BorderRadius.circular(2),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: _effectiveLocked
-                        ? const Color(0xFFB45309)
-                        : Colors.white.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(2),
-                    border: Border.all(
-                      color: _effectiveLocked
-                          ? const Color(0xFFD97706)
-                          : Colors.white.withOpacity(0.28),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _effectiveLocked ? Icons.lock : Icons.lock_open,
-                        size: 12,
-                        color: Colors.white,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        _effectiveLocked ? 'وضع الصيدلي' : 'وضع المدير',
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                border: Border.all(color: Colors.white.withOpacity(0.24)),
               ),
-              InkWell(
-                onTap: _loadAllData,
-                borderRadius: BorderRadius.circular(2),
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(2),
-                    border: Border.all(color: Colors.white.withOpacity(0.24)),
-                  ),
-                  child: const Icon(Icons.refresh, size: 14, color: Colors.white),
-                ),
-              ),
-              if (widget.onOpenSettings != null ||
-                  widget.onOpenSyncOps != null ||
-                  widget.onOpenBackup != null ||
-                  widget.onOpenGroup != null ||
-                  widget.onSwitchWorkspace != null)
-                PopupMenuButton<String>(
-                  key: const ValueKey('pharmacy_admin_menu'),
-                  tooltip: 'إدارة المنشأة',
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 180),
-                  onSelected: (val) {
-                    switch (val) {
-                      case 'sync':
-                        widget.onOpenSyncOps?.call();
-                      case 'group':
-                        widget.onOpenGroup?.call();
-                      case 'backup':
-                        widget.onOpenBackup?.call();
-                      case 'settings':
-                        widget.onOpenSettings?.call();
-                      case 'workspace':
-                        widget.onSwitchWorkspace?.call();
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    if (widget.onOpenSyncOps != null)
-                      const PopupMenuItem(
-                        value: 'sync',
-                        child: Text('المزامنة السحابية',
-                            style: TextStyle(fontFamily: 'Cairo')),
-                      ),
-                    if (widget.onOpenGroup != null)
-                      const PopupMenuItem(
-                        value: 'group',
-                        child: Text('إدارة الأجهزة والمجموعة',
-                            style: TextStyle(fontFamily: 'Cairo')),
-                      ),
-                    if (widget.onOpenBackup != null)
-                      const PopupMenuItem(
-                        value: 'backup',
-                        child: Text('النسخ الاحتياطي',
-                            style: TextStyle(fontFamily: 'Cairo')),
-                      ),
-                    if (widget.onSwitchWorkspace != null)
-                      const PopupMenuItem(
-                        value: 'workspace',
-                        child: Text('تبديل المنشأة',
-                            style: TextStyle(fontFamily: 'Cairo')),
-                      ),
-                    if (widget.onOpenSettings != null)
-                      const PopupMenuItem(
-                        value: 'settings',
-                        child: Text('الإعدادات',
-                            style: TextStyle(fontFamily: 'Cairo')),
-                      ),
-                  ],
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(2),
-                      border: Border.all(color: Colors.white.withOpacity(0.24)),
-                    ),
-                    child: const Icon(Icons.more_vert, size: 14, color: Colors.white),
-                  ),
-                ),
-            ],
+              child: const Icon(Icons.refresh, size: 14, color: Colors.white),
+            ),
           ),
+          if (hasMenu) ...[
+            const SizedBox(width: 6),
+            PopupMenuButton<String>(
+              key: const ValueKey('pharmacy_admin_menu'),
+              tooltip: 'الخدمات والإدارة',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 195),
+              onSelected: (val) {
+                switch (val) {
+                  case 'customers':
+                    widget.onOpenCustomers?.call();
+                  case 'suppliers':
+                    widget.onOpenSuppliers?.call();
+                  case 'vouchers':
+                    widget.onOpenVouchers?.call();
+                  case 'warehouses':
+                    widget.onOpenWarehouses?.call();
+                  case 'cashboxes':
+                    widget.onOpenCashboxes?.call();
+                  case 'reports':
+                    widget.onOpenReports?.call();
+                  case 'sync':
+                    widget.onOpenSyncOps?.call();
+                  case 'group':
+                    widget.onOpenGroup?.call();
+                  case 'backup':
+                    widget.onOpenBackup?.call();
+                  case 'settings':
+                    widget.onOpenSettings?.call();
+                  case 'workspace':
+                    widget.onSwitchWorkspace?.call();
+                }
+              },
+              itemBuilder: (_) => [
+                if (widget.onOpenCustomers != null)
+                  const PopupMenuItem(value: 'customers', child: Text('العملاء والديون')),
+                if (widget.onOpenSuppliers != null)
+                  const PopupMenuItem(value: 'suppliers', child: Text('الموردون والموزعون')),
+                if (widget.onOpenVouchers != null)
+                  const PopupMenuItem(value: 'vouchers', child: Text('سندات القبض والصرف')),
+                if (widget.onOpenWarehouses != null)
+                  const PopupMenuItem(value: 'warehouses', child: Text('المخازن')),
+                if (widget.onOpenCashboxes != null)
+                  const PopupMenuItem(value: 'cashboxes', child: Text('الصناديق والخزائن')),
+                if (widget.onOpenReports != null)
+                  const PopupMenuItem(value: 'reports', child: Text('التقارير المالية')),
+                if (widget.onOpenSyncOps != null)
+                  const PopupMenuItem(value: 'sync', child: Text('المزامنة السحابية')),
+                if (widget.onOpenGroup != null)
+                  const PopupMenuItem(value: 'group', child: Text('إدارة الأجهزة والمجموعة')),
+                if (widget.onOpenBackup != null)
+                  const PopupMenuItem(value: 'backup', child: Text('النسخ الاحتياطي')),
+                if (widget.onSwitchWorkspace != null)
+                  const PopupMenuItem(value: 'workspace', child: Text('تبديل المنشأة')),
+                if (widget.onOpenSettings != null)
+                  const PopupMenuItem(value: 'settings', child: Text('الإعدادات')),
+              ],
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(2),
+                  border: Border.all(color: Colors.white.withOpacity(0.24)),
+                ),
+                child: const Icon(Icons.more_vert, size: 14, color: Colors.white),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -427,12 +383,13 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
 
   Widget _buildFolderTabBar(int alertCount) {
     final tabs = [
-      (0, 'نقطة البيع الجدولية', Icons.shopping_cart_outlined, 0),
+      (0, 'نقطة البيع', Icons.shopping_cart_outlined, 0),
       (1, 'المخزون والتشغيلات', Icons.inventory_2_outlined, 0),
       (2, 'الصلاحية والنواقص', Icons.warning_amber_rounded, alertCount),
       (3, 'المشتريات والبونص', Icons.layers_outlined, 0),
-      (4, 'البدائل والوصفات', Icons.medication_outlined, 0),
-      (5, 'الورديات والحركات', Icons.receipt_long_outlined, 0),
+      (4, 'العملاء والخدمات', Icons.groups_outlined, 0),
+      (5, 'البدائل والوصفات', Icons.medication_outlined, 0),
+      (6, 'الورديات والحركات', Icons.receipt_long_outlined, 0),
     ];
 
     return Container(
@@ -550,11 +507,9 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
               _ShortcutChip('F10', 'طباعة'),
             ],
           ),
-          Text(
-            _effectiveLocked
-                ? 'وضع الصيدلي مفعّل (التكاليف محجوبة)'
-                : 'مسح الباركود التلقائي نشط',
-            style: const TextStyle(fontSize: 10, color: Color(0xFFA8C6E2)),
+          const Text(
+            'مسح الباركود نشط',
+            style: TextStyle(fontSize: 10, color: Color(0xFFA8C6E2)),
           ),
         ],
       ),
@@ -573,14 +528,314 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
           drugsOverride: _drugs,
           batchesOverride: _batches,
           invoicesOverride: _invoices,
+          realWarehouses: _realWarehouses,
+          realCashboxes: _realCashboxes,
+          realCustomers: _realCustomers,
           onDataChanged: _loadAllData,
         ),
       1 => _buildInventoryTab(),
       2 => _buildAlertsTab(),
       3 => _buildPurchasesTab(),
-      4 => _buildClinicalTab(),
+      4 => _buildServicesAndAccountsTab(),
+      5 => _buildClinicalTab(),
       _ => _buildOperationsTab(),
     };
+  }
+
+  Widget _buildServicesAndAccountsTab() {
+    final services = <({
+      String title,
+      String subtitle,
+      IconData icon,
+      Color color,
+      VoidCallback? onTap,
+    })>[
+      (
+        title: 'العملاء والديون',
+        subtitle: 'إدارة العملاء، المبيعات الآجلة، كشوفات الحسابات (${_realCustomers.length})',
+        icon: Icons.people_alt_outlined,
+        color: PharmacyTheme.primary,
+        onTap: widget.onOpenCustomers,
+      ),
+      (
+        title: 'الموردون والموزعون',
+        subtitle: 'شركات الأدوية والموزعون وأرصدة المشتريات (${_realSuppliers.length})',
+        icon: Icons.local_shipping_outlined,
+        color: PharmacyTheme.saveGreen,
+        onTap: widget.onOpenSuppliers,
+      ),
+      (
+        title: 'سندات القبض والصرف',
+        subtitle: 'تحصيل الديون من العملاء أو سداد مستحقات الموردين',
+        icon: Icons.receipt_long_outlined,
+        color: const Color(0xFF1D4ED8),
+        onTap: widget.onOpenVouchers,
+      ),
+      (
+        title: 'المخازن الحقيقية',
+        subtitle: 'عرض وإدارة مخازن الصيدلية (${_realWarehouses.length})',
+        icon: Icons.warehouse_outlined,
+        color: const Color(0xFF0F766E),
+        onTap: widget.onOpenWarehouses,
+      ),
+      (
+        title: 'الصناديق والخزائن',
+        subtitle: 'إدارة أدراج الكاشير والصناديق (${_realCashboxes.length})',
+        icon: Icons.account_balance_wallet_outlined,
+        color: const Color(0xFF9333EA),
+        onTap: widget.onOpenCashboxes,
+      ),
+      (
+        title: 'التقارير المالية',
+        subtitle: 'الأرباح، المبيعات، الديون وحركة المخزون',
+        icon: Icons.analytics_outlined,
+        color: PharmacyTheme.statusWarning,
+        onTap: widget.onOpenReports,
+      ),
+      if (widget.onOpenBackup != null)
+        (
+          title: 'النسخ الاحتياطي',
+          subtitle: 'حفظ واستعادة بيانات الصيدلية بأمان',
+          icon: Icons.backup_outlined,
+          color: const Color(0xFF334155),
+          onTap: widget.onOpenBackup,
+        ),
+      if (widget.onOpenSyncOps != null)
+        (
+          title: 'المزامنة السحابية',
+          subtitle: 'متابعة المزامنة بين أجهزة الصيدلية',
+          icon: Icons.sync_outlined,
+          color: const Color(0xFF0284C7),
+          onTap: widget.onOpenSyncOps,
+        ),
+    ];
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: PharmacyTheme.panelBox(),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text(
+                  'إضافة سريعة للحسابات (عملاء / موردون / موزعون)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: PharmacyTheme.primaryDark,
+                  ),
+                ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    PharmacyToolButton(
+                      icon: Icons.person_add_alt_1,
+                      label: 'عميل جديد / دين',
+                      bg: PharmacyTheme.saveGreen,
+                      fg: Colors.white,
+                      border: PharmacyTheme.saveGreenDark,
+                      onPressed: () => _openQuickAddAccountDialog('customer'),
+                    ),
+                    PharmacyToolButton(
+                      icon: Icons.local_shipping_outlined,
+                      label: 'مورد / موزع جديد',
+                      bg: PharmacyTheme.primary,
+                      fg: Colors.white,
+                      border: PharmacyTheme.primaryDark,
+                      onPressed: () => _openQuickAddAccountDialog('supplier'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final cols = constraints.maxWidth >= 900
+                  ? 4
+                  : constraints.maxWidth >= 600
+                      ? 2
+                      : 1;
+              final spacing = 8.0;
+              final cardW = (constraints.maxWidth - spacing * (cols - 1)) / cols;
+              return Wrap(
+                spacing: spacing,
+                runSpacing: spacing,
+                children: services.map((svc) {
+                  return SizedBox(
+                    width: cardW,
+                    child: InkWell(
+                      onTap: svc.onTap,
+                      borderRadius: BorderRadius.circular(3),
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: PharmacyTheme.panelBox(color: Colors.white),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: svc.color.withOpacity(0.10),
+                                borderRadius: BorderRadius.circular(3),
+                                border: Border.all(color: svc.color.withOpacity(0.25)),
+                              ),
+                              child: Icon(svc.icon, color: svc.color, size: 19),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    svc.title,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: PharmacyTheme.textDark,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    svc.subtitle,
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
+                                      color: PharmacyTheme.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(Icons.chevron_left, size: 18, color: PharmacyTheme.textMuted),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openQuickAddAccountDialog(String kind) async {
+    final isSupplier = kind == 'supplier';
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final balanceCtrl = TextEditingController();
+    final notesCtrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
+          title: Text(
+            isSupplier ? 'إضافة مورد / موزع جديد' : 'إضافة عميل جديد',
+            style: const TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: PharmacyTheme.primaryDark,
+            ),
+          ),
+          content: SizedBox(
+            width: 340,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    labelText: isSupplier ? 'اسم المورد أو الموزع *' : 'اسم العميل *',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'رقم الهاتف / واتساب',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: balanceCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    labelText: isSupplier ? 'رصيد افتتاحي مستحق للمورد' : 'رصيد / دين افتتاحي على العميل',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: notesCtrl,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'ملاحظات (اختياري)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('إلغاء')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: PharmacyTheme.saveGreen,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () async {
+                final name = nameCtrl.text.trim();
+                if (name.isEmpty) {
+                  _showToast('يرجى إدخال الاسم أولاً.', isError: true);
+                  return;
+                }
+                final opening = double.tryParse(balanceCtrl.text.trim()) ?? 0;
+                try {
+                  await widget.repository.createQuickAccount(
+                    name: name,
+                    kind: kind,
+                    phone: phoneCtrl.text.trim(),
+                    openingBalance: opening,
+                    notes: notesCtrl.text.trim(),
+                  );
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  await _loadAllData();
+                  _showToast(
+                    isSupplier ? 'تم إضافة المورد «$name» بنجاح.' : 'تم إضافة العميل «$name» بنجاح.',
+                  );
+                } catch (e) {
+                  _showToast('تعذّر الحفظ: $e', isError: true);
+                }
+              },
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+    balanceCtrl.dispose();
+    notesCtrl.dispose();
   }
 
   // ===========================================================================
@@ -1352,7 +1607,30 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                     ),
                   ]),
                   _dlgRow([
-                    _dlgField('باركود العلبة', barcodeCtrl),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(child: _dlgField('باركود العلبة', barcodeCtrl)),
+                        const SizedBox(width: 4),
+                        InkWell(
+                          onTap: () async {
+                            final code = await scanBarcode(ctx);
+                            if (code != null && code.trim().isNotEmpty) {
+                              barcodeCtrl.text = code.trim();
+                            }
+                          },
+                          child: Container(
+                            height: 28,
+                            width: 28,
+                            decoration: BoxDecoration(
+                              color: PharmacyTheme.primary,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                            child: const Icon(Icons.qr_code_scanner, size: 15, color: Colors.white),
+                          ),
+                        ),
+                      ],
+                    ),
                     _dlgField('باركود الشريط', stripBarcodeCtrl),
                   ]),
                   _dlgRow([
