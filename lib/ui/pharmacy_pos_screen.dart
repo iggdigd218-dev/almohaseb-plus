@@ -400,6 +400,8 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
   }
 
   Future<void> _handleScanBarcode() async {
+    _searchFocus.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
     try {
       final scanned = await scanBarcode(context);
       if (!mounted || scanned == null) return;
@@ -407,6 +409,10 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
       if (code.isEmpty) return;
       setState(() => _searchCtrl.text = code);
       _onSearchChanged(code);
+      if (_searchHits.isEmpty) {
+        _showToast('لم يُعثر على صنف مطابق للباركود: $code', isError: true);
+        return;
+      }
       _onSearchSubmitted(code);
     } catch (e) {
       _showToast('تعذّر فتح ماسح الباركود: $e', isError: true);
@@ -1944,8 +1950,8 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Container(
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           decoration: BoxDecoration(
             color: _isViewingSaved ? PharmacyTheme.bgReadOnly : Colors.white,
             borderRadius: BorderRadius.circular(3),
@@ -1953,23 +1959,29 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
           ),
           child: Row(
             children: [
-              InkWell(
-                key: const ValueKey('pharmacy_pos_scan_barcode'),
+              Material(
+                color: _isViewingSaved
+                    ? PharmacyTheme.borderInner
+                    : PharmacyTheme.primary,
                 borderRadius: BorderRadius.circular(2),
-                onTap: _isViewingSaved ? null : _handleScanBarcode,
-                child: Tooltip(
-                  message: 'مسح الباركود بالكاميرا',
-                  child: Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: PharmacyTheme.primary.withOpacity(0.10),
-                      borderRadius: BorderRadius.circular(2),
+                child: InkWell(
+                  key: const ValueKey('pharmacy_pos_scan_barcode'),
+                  borderRadius: BorderRadius.circular(2),
+                  onTap: _isViewingSaved ? null : _handleScanBarcode,
+                  child: const SizedBox(
+                    width: 42,
+                    height: 32,
+                    child: Center(
+                      child: Icon(
+                        Icons.qr_code_scanner,
+                        size: 19,
+                        color: Colors.white,
+                      ),
                     ),
-                    child: const Icon(Icons.qr_code_scanner, size: 17, color: PharmacyTheme.primary),
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 7),
               const Icon(Icons.search, size: 15, color: PharmacyTheme.textMuted),
               const SizedBox(width: 6),
               Expanded(

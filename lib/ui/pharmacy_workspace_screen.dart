@@ -335,30 +335,40 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                     widget.onSwitchWorkspace?.call();
                 }
               },
-              itemBuilder: (_) => [
-                if (widget.onOpenCustomers != null)
-                  _adminMenuItem('customers', 'العملاء والديون', Icons.people_outline),
-                if (widget.onOpenSuppliers != null)
-                  _adminMenuItem('suppliers', 'الموردون والموزعون', Icons.local_shipping_outlined),
-                if (widget.onOpenVouchers != null)
-                  _adminMenuItem('vouchers', 'سندات القبض والصرف', Icons.receipt_long_outlined),
-                if (widget.onOpenWarehouses != null)
-                  _adminMenuItem('warehouses', 'المخازن', Icons.warehouse_outlined),
-                if (widget.onOpenCashboxes != null)
-                  _adminMenuItem('cashboxes', 'الصناديق والخزائن', Icons.account_balance_wallet_outlined),
-                if (widget.onOpenReports != null)
-                  _adminMenuItem('reports', 'التقارير المالية', Icons.bar_chart_outlined),
-                if (widget.onOpenSyncOps != null)
-                  _adminMenuItem('sync', 'المزامنة السحابية', Icons.cloud_sync_outlined),
-                if (widget.onOpenGroup != null)
-                  _adminMenuItem('group', 'إدارة الأجهزة والمجموعة', Icons.devices_outlined),
-                if (widget.onOpenBackup != null)
-                  _adminMenuItem('backup', 'النسخ الاحتياطي', Icons.backup_outlined),
-                if (widget.onSwitchWorkspace != null)
-                  _adminMenuItem('workspace', 'تبديل المنشأة', Icons.swap_horiz),
-                if (widget.onOpenSettings != null)
-                  _adminMenuItem('settings', 'الإعدادات', Icons.settings_outlined),
-              ],
+              itemBuilder: (_) {
+                final opsItems = <PopupMenuEntry<String>>[
+                  if (widget.onOpenCustomers != null)
+                    _adminMenuItem('customers', 'العملاء والديون', Icons.people_outline),
+                  if (widget.onOpenSuppliers != null)
+                    _adminMenuItem('suppliers', 'الموردون والموزعون', Icons.local_shipping_outlined),
+                  if (widget.onOpenVouchers != null)
+                    _adminMenuItem('vouchers', 'سندات القبض والصرف', Icons.receipt_long_outlined),
+                  if (widget.onOpenWarehouses != null)
+                    _adminMenuItem('warehouses', 'المخازن', Icons.warehouse_outlined),
+                  if (widget.onOpenCashboxes != null)
+                    _adminMenuItem('cashboxes', 'الصناديق والخزائن', Icons.account_balance_wallet_outlined),
+                  if (widget.onOpenReports != null)
+                    _adminMenuItem('reports', 'التقارير المالية', Icons.bar_chart_outlined),
+                ];
+                final sysItems = <PopupMenuEntry<String>>[
+                  if (widget.onOpenSyncOps != null)
+                    _adminMenuItem('sync', 'المزامنة السحابية', Icons.cloud_sync_outlined),
+                  if (widget.onOpenGroup != null)
+                    _adminMenuItem('group', 'إدارة الأجهزة والمجموعة', Icons.devices_outlined),
+                  if (widget.onOpenBackup != null)
+                    _adminMenuItem('backup', 'النسخ الاحتياطي', Icons.backup_outlined),
+                  if (widget.onSwitchWorkspace != null)
+                    _adminMenuItem('workspace', 'تبديل المنشأة', Icons.swap_horiz),
+                  if (widget.onOpenSettings != null)
+                    _adminMenuItem('settings', 'الإعدادات', Icons.settings_outlined),
+                ];
+                return [
+                  ...opsItems,
+                  if (opsItems.isNotEmpty && sysItems.isNotEmpty)
+                    const PopupMenuDivider(height: 6),
+                  ...sysItems,
+                ];
+              },
               child: Container(
                 padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
@@ -378,13 +388,22 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
   PopupMenuItem<String> _adminMenuItem(String value, String label, IconData icon) {
     return PopupMenuItem<String>(
       value: value,
-      height: 32,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      height: 34,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: PharmacyTheme.primary),
-          const SizedBox(width: 7),
+          Container(
+            width: 22,
+            height: 22,
+            decoration: BoxDecoration(
+              color: PharmacyTheme.bgPanel,
+              borderRadius: BorderRadius.circular(2),
+              border: Border.all(color: PharmacyTheme.borderInner),
+            ),
+            child: Icon(icon, size: 13, color: PharmacyTheme.primary),
+          ),
+          const SizedBox(width: 8),
           Flexible(
             child: Text(
               label,
@@ -963,29 +982,67 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    SizedBox(
-                      width: 240,
-                      height: 28,
-                      child: TextField(
-                        controller: _invSearchCtrl,
-                        onChanged: (v) => setState(() => _invQuery = v),
-                        cursorColor: PharmacyTheme.primary,
-                        style: const TextStyle(fontSize: 11, color: PharmacyTheme.textDark),
-                        decoration: PharmacyTheme.erpFieldDecoration(
-                          hint: 'بحث باسم الدواء / المادة الفعالة / التشغيلة',
-                          borderColor: PharmacyTheme.borderOuter,
-                          prefixIcon: const Icon(Icons.search, size: 14, color: PharmacyTheme.textMuted),
-                          suffixIcon: _invQuery.isNotEmpty
-                              ? InkWell(
-                                  onTap: () => setState(() {
-                                    _invSearchCtrl.clear();
-                                    _invQuery = '';
-                                  }),
-                                  child: const Icon(Icons.close, size: 14, color: PharmacyTheme.textMuted),
-                                )
-                              : null,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Material(
+                          color: PharmacyTheme.primary,
+                          borderRadius: BorderRadius.circular(2),
+                          child: InkWell(
+                            key: const ValueKey('pharmacy_inv_scan_barcode'),
+                            borderRadius: BorderRadius.circular(2),
+                            onTap: () async {
+                              FocusManager.instance.primaryFocus?.unfocus();
+                              try {
+                                final code = await scanBarcode(context);
+                                if (!mounted || code == null) return;
+                                final cleaned = code.trim();
+                                if (cleaned.isEmpty) return;
+                                setState(() {
+                                  _invSearchCtrl.text = cleaned;
+                                  _invQuery = cleaned;
+                                });
+                              } catch (e) {
+                                _showToast('تعذّر فتح ماسح الباركود: $e', isError: true);
+                              }
+                            },
+                            child: const SizedBox(
+                              width: 34,
+                              height: 30,
+                              child: Icon(
+                                Icons.qr_code_scanner,
+                                size: 17,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: 4),
+                        SizedBox(
+                          width: 224,
+                          height: 30,
+                          child: TextField(
+                            controller: _invSearchCtrl,
+                            onChanged: (v) => setState(() => _invQuery = v),
+                            cursorColor: PharmacyTheme.primary,
+                            style: const TextStyle(fontSize: 11, color: PharmacyTheme.textDark),
+                            decoration: PharmacyTheme.erpFieldDecoration(
+                              hint: 'بحث باسم الصنف / الباركود / التشغيلة',
+                              borderColor: PharmacyTheme.borderOuter,
+                              prefixIcon: const Icon(Icons.search, size: 14, color: PharmacyTheme.textMuted),
+                              suffixIcon: _invQuery.isNotEmpty
+                                  ? InkWell(
+                                      onTap: () => setState(() {
+                                        _invSearchCtrl.clear();
+                                        _invQuery = '';
+                                      }),
+                                      child: const Icon(Icons.close, size: 14, color: PharmacyTheme.textMuted),
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     PharmacyToolButton(
                       icon: Icons.add,
@@ -1664,21 +1721,27 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                       children: [
                         Expanded(child: _dlgField('باركود العلبة', barcodeCtrl)),
                         const SizedBox(width: 4),
-                        InkWell(
-                          onTap: () async {
-                            final code = await scanBarcode(ctx);
-                            if (code != null && code.trim().isNotEmpty) {
-                              barcodeCtrl.text = code.trim();
-                            }
-                          },
-                          child: Container(
-                            height: 28,
-                            width: 28,
-                            decoration: BoxDecoration(
-                              color: PharmacyTheme.primary,
-                              borderRadius: BorderRadius.circular(2),
+                        Material(
+                          color: PharmacyTheme.primary,
+                          borderRadius: BorderRadius.circular(2),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(2),
+                            onTap: () async {
+                              FocusManager.instance.primaryFocus?.unfocus();
+                              try {
+                                final code = await scanBarcode(ctx);
+                                if (code != null && code.trim().isNotEmpty) {
+                                  barcodeCtrl.text = code.trim();
+                                }
+                              } catch (e) {
+                                _showToast('تعذّر فتح ماسح الباركود: $e', isError: true);
+                              }
+                            },
+                            child: const SizedBox(
+                              height: 30,
+                              width: 36,
+                              child: Icon(Icons.qr_code_scanner, size: 17, color: Colors.white),
                             ),
-                            child: const Icon(Icons.qr_code_scanner, size: 15, color: Colors.white),
                           ),
                         ),
                       ],

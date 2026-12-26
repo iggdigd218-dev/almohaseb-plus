@@ -196,7 +196,145 @@ class PharmacyTheme {
       hintColor: const Color(0xFF6B849B),
       textTheme: textTheme,
       primaryTextTheme: textTheme,
-      iconTheme: const IconThemeData(color: textLabel, size: 16),
+      iconTheme: const IconThemeData(color: primary, size: 18),
+      appBarTheme: AppBarTheme(
+        backgroundColor: primary,
+        foregroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        toolbarHeight: 44,
+        centerTitle: false,
+        iconTheme: const IconThemeData(color: Colors.white, size: 18),
+        titleTextStyle: TextStyle(
+          fontFamily: fontFamily,
+          color: Colors.white,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      cardTheme: CardThemeData(
+        color: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        margin: const EdgeInsets.symmetric(vertical: 3),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(3),
+          side: const BorderSide(color: borderOuter),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: primary,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
+          textStyle: TextStyle(
+            fontFamily: fontFamily,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: saveGreen,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
+          textStyle: TextStyle(
+            fontFamily: fontFamily,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: primary,
+          backgroundColor: Colors.white,
+          side: const BorderSide(color: borderOuter),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
+          textStyle: TextStyle(
+            fontFamily: fontFamily,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? Colors.white : textMuted,
+        ),
+        trackColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? primary : bgToolbar,
+        ),
+        trackOutlineColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected) ? primaryDark : borderOuter,
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: bgPanel,
+        selectedColor: bgRowActive,
+        side: const BorderSide(color: borderInner),
+        labelStyle: TextStyle(
+          fontFamily: fontFamily,
+          color: textDark,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: borderCell,
+        thickness: 1,
+        space: 1,
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: primaryDark,
+        unselectedLabelColor: textMuted,
+        indicatorColor: primary,
+        dividerColor: borderOuter,
+        labelStyle: TextStyle(
+          fontFamily: fontFamily,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
+        unselectedLabelStyle: TextStyle(
+          fontFamily: fontFamily,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: saveGreen,
+        foregroundColor: Colors.white,
+        elevation: 2,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(4),
+          side: const BorderSide(color: saveGreenDark),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: primaryDark,
+        contentTextStyle: TextStyle(
+          fontFamily: fontFamily,
+          color: Colors.white,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
+      ),
+      expansionTileTheme: const ExpansionTileThemeData(
+        iconColor: primary,
+        collapsedIconColor: textLabel,
+        textColor: primaryDark,
+        collapsedTextColor: textDark,
+        backgroundColor: bgRowAlt,
+        collapsedBackgroundColor: Colors.white,
+      ),
       textSelectionTheme: const TextSelectionThemeData(
         cursorColor: primary,
         selectionColor: Color(0x400F4C81),
@@ -296,10 +434,11 @@ class PharmacyTheme {
           borderRadius: BorderRadius.vertical(top: Radius.circular(6)),
         ),
       ),
-      listTileTheme: const ListTileThemeData(
+      listTileTheme: ListTileThemeData(
         dense: true,
         textColor: textDark,
-        iconColor: textLabel,
+        iconColor: primary,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
       ),
       checkboxTheme: CheckboxThemeData(
         fillColor: WidgetStateProperty.resolveWith(
@@ -627,6 +766,140 @@ class PharmacyDropdown<T> extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// غلاف موحّد لنوافذ الصيدلية الفرعية (الإعدادات، العملاء، الموردون، السندات،
+/// المخازن، الصناديق، التقارير، النسخ الاحتياطي، إدارة الأجهزة...)
+/// بنفس هوية وأيقونات وتصميم شاشة نقطة البيع الكلاسيكية (Onyx Pro ERP).
+class PharmacyUtilityShell extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final String subtitle;
+  final Widget child;
+  final List<Widget> actions;
+
+  const PharmacyUtilityShell({
+    super.key,
+    required this.title,
+    required this.icon,
+    required this.child,
+    this.subtitle = 'نظام إدارة الصيدلية',
+    this.actions = const [],
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return PharmacyTheme.wrapLight(
+      context,
+      Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          backgroundColor: PharmacyTheme.bgCanvas,
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      PharmacyTheme.primary,
+                      PharmacyTheme.primaryGradientEnd,
+                    ],
+                    begin: Alignment.centerRight,
+                    end: Alignment.centerLeft,
+                  ),
+                  border: Border(
+                    bottom: BorderSide(color: PharmacyTheme.primaryDark),
+                  ),
+                ),
+                child: SafeArea(
+                  bottom: false,
+                  child: SizedBox(
+                    height: 44,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Row(
+                        children: [
+                          Material(
+                            color: Colors.white.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(2),
+                            child: InkWell(
+                              key: const ValueKey('pharmacy_utility_back'),
+                              borderRadius: BorderRadius.circular(2),
+                              onTap: () => Navigator.of(context).maybePop(),
+                              child: Container(
+                                width: 32,
+                                height: 30,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(2),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.24),
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.arrow_back,
+                                  size: 16,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(2),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.28),
+                              ),
+                            ),
+                            child: Icon(icon, size: 15, color: Colors.white),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: PharmacyTheme.headerTitle,
+                                ),
+                                Text(
+                                  subtitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: PharmacyTheme.headerSub,
+                                ),
+                              ],
+                            ),
+                          ),
+                          ...actions,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: SafeArea(
+                  top: false,
+                  child: Container(
+                    color: PharmacyTheme.bgCanvas,
+                    child: child,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

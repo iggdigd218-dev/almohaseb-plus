@@ -313,6 +313,13 @@ void main() {
       expect(searchField.decoration?.filled, isFalse);
       expect(searchField.style?.color, PharmacyTheme.textDark);
 
+      // زر مسح الباركود في نقطة البيع بحجم لمس مريح للجوال (>= 40x30)
+      final posScan = find.byKey(const ValueKey('pharmacy_pos_scan_barcode'));
+      expect(posScan, findsOneWidget);
+      final posScanSize = tester.getSize(posScan);
+      expect(posScanSize.width, greaterThanOrEqualTo(40));
+      expect(posScanSize.height, greaterThanOrEqualTo(30));
+
       // فتح قائمة «طريقة الدفع» والتحقق أنها مدمجة وبيضاء وأسفل مربع الاختيار
       final paymentBtn = find.byType(PharmacyDropdown<String>).last;
       final paymentRect = tester.getRect(paymentBtn);
@@ -367,6 +374,7 @@ void main() {
       await settle(tester, cycles: 6);
       expect(find.text('إضافة صنف جديد'), findsOneWidget);
       expect(find.text('تعريف دواء جديد'), findsNothing);
+      expect(find.byKey(const ValueKey('pharmacy_inv_scan_barcode')), findsOneWidget);
 
       // فتح نافذة «إضافة صنف جديد» والتحقق من خلفيتها البيضاء وعنوانها المحدث
       await tester.tap(find.text('إضافة صنف جديد'));
@@ -384,5 +392,32 @@ void main() {
         tmp: tmp,
       );
     }
+  });
+
+  testWidgets(
+      'غلاف نوافذ الصيدلية الفرعية (PharmacyUtilityShell) يعرض سمة فاتحة ورأساً كحلياً متناسقاً حتى في الوضع الداكن',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: const PharmacyUtilityShell(
+          title: 'الإعدادات',
+          icon: Icons.settings_outlined,
+          child: Card(child: ListTile(title: Text('إعدادات الصيدلية'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final innerCtx = tester.element(find.text('إعدادات الصيدلية'));
+    expect(Theme.of(innerCtx).brightness, Brightness.light);
+    expect(Theme.of(innerCtx).scaffoldBackgroundColor, PharmacyTheme.bgCanvas);
+    expect(Theme.of(innerCtx).cardTheme.color, Colors.white);
+    expect(find.byKey(const ValueKey('pharmacy_utility_back')), findsOneWidget);
+    expect(find.text('الإعدادات'), findsOneWidget);
+    expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
   });
 }
