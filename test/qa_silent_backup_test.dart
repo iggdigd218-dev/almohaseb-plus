@@ -175,9 +175,9 @@ void main() {
         'id': 800 + i,
         'workspace_id': ws,
         'name': 'صنف متأثر $i',
-        'price': 100.0,
-        'cost_price': 50.0,
-        'qty': -50.0,
+        'sell_price': 100.0,
+        'buy_price': 50.0,
+        'quantity': -50.0,
         'unit': 'حبة',
         'is_deleted': 0,
         'created_at': now.toIso8601String(),
@@ -192,7 +192,7 @@ void main() {
         'data': {
           'items': [
             for (var i = 1; i <= 12; i++)
-              {'id': 800 + i, 'name': 'صنف سليم $i', 'qty': 25.0, 'is_deleted': 0},
+              {'id': 800 + i, 'name': 'صنف سليم $i', 'quantity': 25.0, 'is_deleted': 0},
           ],
         },
       },

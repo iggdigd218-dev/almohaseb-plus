@@ -57,7 +57,7 @@ class AutoBackupService {
           (delAt.isNotEmpty && delAt != 'null')) {
         continue;
       }
-      final q = row['qty'];
+      final q = row['quantity'] ?? row['qty'];
       if (q is num && q.toDouble() < -1e-6) neg++;
     }
     return neg;
