@@ -1744,14 +1744,20 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final pharmacistName = (rawMe?.name ?? '').trim().isNotEmpty
         ? rawMe!.name.trim()
         : 'الصيدلي';
+    final st = ref.watch(settingsProvider).valueOrNull ?? const <String, String>{};
+    final bizName = (st['businessName'] ?? st['org.name'] ?? '').trim();
+    final effectiveFacility = bizName.isNotEmpty ? bizName : 'المركز الرئيسي - الإدارة العامة';
+    final devId = repo.deviceId ?? 'local_device';
     return PharmacyWorkspaceScreen(
       repository: PharmacyRepository(
-        deviceId: repo.deviceId ?? 'local_device',
+        deviceId: devId,
         workspaceId: repo.requireWorkspaceId,
         userId: rawMe?.id,
       ),
       permissions: perms,
       currentPharmacist: pharmacistName,
+      facilityName: effectiveFacility,
+      deviceId: devId,
     );
   }
 
