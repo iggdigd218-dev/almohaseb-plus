@@ -334,6 +334,16 @@ class _HomeShellState extends ConsumerState<HomeShell>
     try {
       final repo = ref.read(repoProvider);
       final st = await repo.settings();
+      final isPharmacy = isPharmacyBusinessActivity(st['businessActivity']);
+      if (isPharmacy) {
+        if (mounted) {
+          _screenHistory
+            ..clear()
+            ..add(AppScreen.pharmacy);
+          setState(() => _screen = AppScreen.pharmacy);
+        }
+        return;
+      }
       final isRestaurant = isRestaurantBusinessActivity(st['businessActivity']);
       final accountingMode =
           !isRestaurant || (st[kRestaurantAccountingModeKey] ?? '0') == '1';
@@ -1617,6 +1627,13 @@ class _HomeShellState extends ConsumerState<HomeShell>
   }
 
   void _go(AppScreen s) {
+    final isPharmacy = ref.read(isPharmacyActivityProvider);
+    if (isPharmacy && s != AppScreen.pharmacy) {
+      return;
+    }
+    if (!isPharmacy && s == AppScreen.pharmacy) {
+      return;
+    }
     final user = ref.read(currentUserProvider).valueOrNull;
     final devRole = ref.read(deviceRoleProvider).valueOrNull?.role;
     final wsMode = ref.read(workspaceModeProvider).valueOrNull ?? 'standalone';
@@ -1739,19 +1756,85 @@ class _HomeShellState extends ConsumerState<HomeShell>
   Widget _buildPharmacyScreen() {
     final repo = ref.watch(repoProvider);
     final rawMe = ref.watch(currentUserProvider).valueOrNull;
+    final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
+    final isOwnerAsync = ref.watch(isOwnerProvider).valueOrNull;
+    final isOwner = (wsMode == 'member') ? false : (isOwnerAsync ?? true);
+    final googleLinked = ref.watch(googleLinkedProvider).valueOrNull ?? false;
+    final st = ref.watch(settingsProvider).valueOrNull ?? const <String, String>{};
+    final isIndividual = (st['account.type'] ?? '') == 'individual';
+    final isLocalStandalone =
+        (wsMode == 'standalone' && !googleLinked) || isIndividual;
+    final isVisitMode = ref.watch(isVisitModeProvider);
+    final devRole = ref.watch(deviceRoleProvider).valueOrNull?.role;
+    final canManageGroup =
+        ref.watch(canManageGroupProvider).valueOrNull ?? false;
+    final (effectiveRole, me) = DrawerItems.resolveEffectiveIdentity(
+      user: rawMe,
+      deviceRole: devRole,
+      isOwner: isOwner,
+      canManageGroup: canManageGroup,
+    );
     final perms = ref.watch(effectivePermissionsProvider).valueOrNull ??
         EffectivePermissions.none(rawMe?.email ?? '');
-    final pharmacistName = (rawMe?.name ?? '').trim().isNotEmpty
-        ? rawMe!.name.trim()
+    final pharmacistName = (me?.name ?? '').trim().isNotEmpty
+        ? me!.name.trim()
         : 'الصيدلي';
+    final bizName = (st['businessName'] ?? st['org.name'] ?? '').trim();
+
+    final isAdmin = !isVisitMode &&
+        (effectiveRole == UserRole.admin || effectiveRole == UserRole.agent) &&
+        wsMode != 'member';
+    final allowGroup = !isLocalStandalone &&
+        !isVisitMode &&
+        isOwner &&
+        wsMode != 'member' &&
+        effectiveRole == UserRole.admin &&
+        (googleLinked || wsMode == 'host' || wsMode == 'lan');
+    final allowBackup =
+        wsMode != 'member' && (isAdmin || perms.isAdmin);
+    final allowSync = !isLocalStandalone;
+    final allowWorkspaceSwitch = googleLinked && !isIndividual;
+
+    void pushUtilityScreen(String title, Widget screen) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: Text(title)),
+            body: screen,
+          ),
+        ),
+      );
+    }
+
     return PharmacyWorkspaceScreen(
       repository: PharmacyRepository(
+        dbProvider: () => repo.database,
         deviceId: repo.deviceId ?? 'local_device',
         workspaceId: repo.requireWorkspaceId,
         userId: rawMe?.id,
       ),
       permissions: perms,
       currentPharmacist: pharmacistName,
+      workspaceTitle: bizName,
+      onOpenSyncOps: allowSync
+          ? () => pushUtilityScreen('المزامنة السحابية', const SyncOpsScreen())
+          : null,
+      onOpenGroup: allowGroup
+          ? () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const GroupManagementScreen(),
+                ),
+              )
+          : null,
+      onOpenBackup: allowBackup
+          ? () => pushUtilityScreen('النسخ الاحتياطي', const BackupScreen())
+          : null,
+      onOpenSettings: isAdmin
+          ? () => pushUtilityScreen('الإعدادات', const SettingsScreen())
+          : null,
+      onSwitchWorkspace: allowWorkspaceSwitch
+          ? () => showWorkspaceManagerDialog(context, ref)
+          : null,
     );
   }
 
@@ -1875,7 +1958,13 @@ class _HomeShellState extends ConsumerState<HomeShell>
       return;
     }
 
-    // 3) أي شاشة فرعية داخل القشرة تعود مباشرة إلى الرئيسية بضغطة واحدة فقط
+    // 3) في نشاط الصيدلية: لا يوجد رجوع إلى الوضع العام — عرض حوار الخروج مباشرة
+    if (ref.read(isPharmacyActivityProvider)) {
+      _showExitConfirmationDialog();
+      return;
+    }
+
+    // 4) أي شاشة فرعية داخل القشرة تعود مباشرة إلى الرئيسية بضغطة واحدة فقط
     // (أو للكاشير المقيد بنقطة البيع: عرض حوار تأكيد الخروج مباشرة).
     final user = ref.read(currentUserProvider).valueOrNull;
     final isCashierOnly = user?.role == UserRole.cashier;
@@ -1894,7 +1983,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       return;
     }
 
-    // 4) الصفحة الرئيسية: عرض حوار تأكيد الخروج مباشرة
+    // 5) الصفحة الرئيسية: عرض حوار تأكيد الخروج مباشرة
     _showExitConfirmationDialog();
   }
 
@@ -2054,7 +2143,6 @@ class _HomeShellState extends ConsumerState<HomeShell>
       AppScreen.dashboard,
       AppScreen.accounts,
       AppScreen.pos,
-      AppScreen.pharmacy,
       AppScreen.inventory,
       AppScreen.transactions,
       AppScreen.purchases,
@@ -3203,8 +3291,23 @@ class _HomeShellState extends ConsumerState<HomeShell>
   Widget build(BuildContext context) {
     ref.watch(appLocaleProvider);
     ref.watch(hideBalancesProvider);
+    final isPharmacy = ref.watch(isPharmacyActivityProvider);
+    ref.listen<bool>(isPharmacyActivityProvider, (prev, next) {
+      if (!mounted) return;
+      if (next && _screen != AppScreen.pharmacy) {
+        _screenHistory
+          ..clear()
+          ..add(AppScreen.pharmacy);
+        setState(() => _screen = AppScreen.pharmacy);
+      } else if (!next && _screen == AppScreen.pharmacy) {
+        _screenHistory.clear();
+        setState(() => _screen = AppScreen.dashboard);
+        unawaited(_applyStartupRouting());
+      }
+    });
     ref.listen<bool>(restaurantAccountingModeProvider, (prev, next) {
       if (!mounted) return;
+      if (ref.read(isPharmacyActivityProvider)) return;
       final isRest = ref.read(isRestaurantActivityProvider);
       if (isRest && !next) {
         ref.read(navAppModeProvider.notifier).setMode(NavAppMode.pos);
@@ -3241,6 +3344,39 @@ class _HomeShellState extends ConsumerState<HomeShell>
               builder: (ctx, inMaintenance, _) {
                 if (inMaintenance) {
                   return const MaintenanceModeBarrier();
+                }
+                if (isPharmacy) {
+                  return PopScope(
+                    canPop: false,
+                    onPopInvokedWithResult: (didPop, _) => _handleRootPop(didPop),
+                    child: Scaffold(
+                      key: _scaffoldKey,
+                      body: Column(
+                        children: [
+                          Consumer(
+                            builder: (ctx, rref, _) {
+                              final wsMode =
+                                  rref.watch(workspaceModeProvider).valueOrNull ??
+                                      'standalone';
+                              final st = rref.watch(settingsProvider).valueOrNull ??
+                                  const {};
+                              final hasGoogleAuth =
+                                  rref.watch(googleLinkedProvider).valueOrNull ??
+                                      false;
+                              final isLocalStandalone = wsMode == 'standalone' &&
+                                  (st['cloudWorkspaceProvisioned'] ?? '') != '1' &&
+                                  (st['account.email'] ?? '').trim().isEmpty &&
+                                  !hasGoogleAuth;
+                              if (isLocalStandalone) return const SizedBox.shrink();
+                              return const TrialCountdownBanner();
+                            },
+                          ),
+                          const _VisitModeBanner(),
+                          Expanded(child: _buildPharmacyScreen()),
+                        ],
+                      ),
+                    ),
+                  );
                 }
                 return PopScope(
                   canPop: false,
@@ -5442,16 +5578,16 @@ class DrawerItems {
     bool isRestaurant = false,
     bool accountingMode = true,
     bool isPharmacy = false,
-  }) =>
-      AppScreen.values.where((s) {
+  }) {
+      // في نشاط الصيدلية: القالب الحصري هو الواجهة الوحيدة ولا تظهر قائمة الوضع العام
+      if (isPharmacy) {
+        return const <AppScreen>[];
+      }
+      return AppScreen.values.where((s) {
         // (3.70.0) لوحة التحكم لم تعد عنصر قائمة — هي الشاشة الرئيسية
         // الثابتة عند الإقلاع وبعد القفل (تُفتح من زر الرئيسية/الشعار).
-        if (s == AppScreen.dashboard) {
+        if (s == AppScreen.dashboard || s == AppScreen.pharmacy) {
           return false;
-        }
-        // منظومة الصيدلية تظهر فقط عند اختيار نشاط صيدلية/مستلزمات طبية.
-        if (s == AppScreen.pharmacy) {
-          return isPharmacy;
         }
         // لنشاط المطاعم والكافيهات والمأكولات: عند إيقاف وضع المحاسبة تُحجب الشاشات المحاسبية البحتة
         if (isRestaurant && !accountingMode && isHiddenInSimpleRestaurant(s)) {
@@ -5538,11 +5674,12 @@ class DrawerItems {
           return isAdmin;
         }
         // الإعدادات: متاحة لجميع المستخدمين لتخصيص المظهر واللغة والأصوات.
-        if (s == AppScreen.settings) {
-          return true;
-        }
-        return true;
-      }).toList();
+    if (s == AppScreen.settings) {
+      return true;
+    }
+    return true;
+    }).toList();
+  }
 }
 
 typedef _DrawerItems = DrawerItems;

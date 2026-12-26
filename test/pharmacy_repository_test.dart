@@ -468,9 +468,10 @@ void main() {
     expect(lineRows.single['id'], 'R-LINE-1');
   });
 
-  test('AppScreen.pharmacy is gated strictly by isPharmacyBusinessActivity', () {
+  test('Pharmacy template is exclusive: hidden from general drawers and empties drawer when pharmacy active', () {
     expect(isPharmacyBusinessActivity('صيدلية الشفاء'), isTrue);
     expect(isPharmacyBusinessActivity('pharmacy'), isTrue);
+    expect(isPharmacyBusinessActivity('مستودع أدوية'), isTrue);
     expect(isPharmacyBusinessActivity('مطعم ومقهى'), isFalse);
     expect(isPharmacyBusinessActivity('بقالة'), isFalse);
 
@@ -478,6 +479,6 @@ void main() {
     expect(defaultDrawer.contains(AppScreen.pharmacy), isFalse);
 
     final pharmacyDrawer = DrawerItems.of(isOwner: true, isPharmacy: true);
-    expect(pharmacyDrawer.contains(AppScreen.pharmacy), isTrue);
+    expect(pharmacyDrawer, isEmpty);
   });
 }
