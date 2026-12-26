@@ -33,7 +33,6 @@ void main() {
     );
     await AppDatabase.createSchema(db);
     repo = Repo(databaseProvider: () async => db);
-    await repo.initSyncInfra();
     await db.delete('workspaces');
     final now = DateTime.now().toIso8601String();
     await db.insert('workspaces', {
@@ -42,9 +41,25 @@ void main() {
       'created_at': now,
       'updated_at': now,
     });
+    await repo.setSetting('sync.deviceId', 'dev-owner');
     await repo.setSetting('sync.workspaceId', wsId);
-    await repo.setSetting('account.type', 'individual');
-    await repo.refreshWorkspaceId();
+    await db.insert(
+      'sync_meta',
+      {'key': 'workspaceId', 'value': wsId},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await db.insert(
+      'sync_meta',
+      {'key': 'workspaceMode', 'value': 'host'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await db.insert(
+      'sync_meta',
+      {'key': 'ownerDeviceId', 'value': 'dev-owner'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await repo.initSyncInfra();
+    repo.debugSetWorkspaceId(wsId);
     await db.insert('warehouses', {
       'id': 10,
       'workspace_id': wsId,
@@ -177,6 +192,7 @@ void main() {
       'deleted_at': '',
     });
 
+    expect(repo.requireWorkspaceId, wsId);
     final preview = await InventoryHealthRepairService.previewRepair(
       db,
       workspaceId: wsId,
