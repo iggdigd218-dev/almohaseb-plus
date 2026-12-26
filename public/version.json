@@ -1,5 +1,5 @@
 {
-  "version": "3.99.26+443",
+  "version": "3.99.27+444",
   "minSupported": "3.13.0",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.26-443/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.27-444/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.26-443/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.26-443/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.27-444/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.27-444/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.26-443/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.27-444/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-25T23:55:00Z",
-  "notes": "• توحيد معرّفات المخزن والصندوق الرئيسيين حتمياً لكل منشأة مع دمج آمن للأرصدة وفك حجر الحركات التراثية بلا ازدواج.\n• إيقاف إحياء الأصناف المحذوفة وتطبيق شواهد deleted_items، وتقليل حجم السحابة عبر تخطي اللقطة غير المضغوطة وتنظيف joinSnapshot_gz.\n• حظر سيادي مركزي يمنع العضو من بث المستخدمين/الصلاحيات وتسرب default، ويمنع التكرار، ويعلّق الورديات اليتيمة، وينبّه قبل حذف الحساب."
+  "publishedAt": "2026-12-26T09:15:35Z",
+  "notes": "• تطبيق تصميم Onyx Pro ERP الجديد الكامل لشاشات الصيدلية (المبيعات والمخزون والتشغيلات) وإزالة القالب السابق.\n• إصلاح فحص صحة المخزون عبر استبعاد القيود الافتتاحية المكررة ومنع تكرارها مستقبلاً، مع أداة إصلاح آمنة للمالك بعد نسخة احتياطية تلقائية.\n• تحسين عرض تنبيهات الحماية الأمنية في «فحص صحة البيانات» بلون أزرق هادئ ورسائل تطمين واضحة للعملاء."
 }
