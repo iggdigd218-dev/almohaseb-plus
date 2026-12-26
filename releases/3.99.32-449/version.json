@@ -1,0 +1,37 @@
+{
+  "version": "3.99.32+449",
+  "minSupported": "3.13.0",
+  "sha256": "134b2537ab731a4fdcb4aa35364b8a178a711c94bcff6e899f87dd1169608906",
+  "sha256Variants": {
+    "arm64": "134b2537ab731a4fdcb4aa35364b8a178a711c94bcff6e899f87dd1169608906",
+    "armv7": "b6318ca9e0a201fb3ed3f115b557e910003f3832c2c77af4aa37e7175a76f75d"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.32-449/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.32-449/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.32-449/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.32-449/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-26T22:35:54Z",
+  "notes": "• دعم قراءة وفك لقطات السحابة المضغوطة (snapshot_gz/joinSnapshot_gz) في تبديل المساحة والاسترداد الكامل.\n• حماية النسخة السحابية الصامتة (backup.json) من الاستبدال بإصدارات أقدم أو بأرصدة سالبة متضخمة.\n• توحيد منطق حركات المخزون الافتتاحية وقاطع دائرة الجرد بين كافة الأجهزة ومنع عودة الأرصدة للسالب."
+}
