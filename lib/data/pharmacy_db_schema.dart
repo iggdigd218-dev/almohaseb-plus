@@ -215,6 +215,148 @@ class PharmacyDbSchema {
     'CREATE INDEX IF NOT EXISTS idx_ph_mov_ws_date ON $tableMovements(workspace_id, date, time);',
   ];
 
+  static const Map<String, Map<String, String>> tableExpectedColumns = {
+    tableDrugs: {
+      'workspace_id': "TEXT NOT NULL DEFAULT 'default'",
+      'code': "TEXT NOT NULL DEFAULT ''",
+      'trade_name': "TEXT NOT NULL DEFAULT ''",
+      'scientific_name': "TEXT NOT NULL DEFAULT ''",
+      'strength': "TEXT NOT NULL DEFAULT ''",
+      'dosage_form': "TEXT NOT NULL DEFAULT ''",
+      'manufacturer': "TEXT NOT NULL DEFAULT ''",
+      'category': "TEXT NOT NULL DEFAULT ''",
+      'barcode_box': "TEXT NOT NULL DEFAULT ''",
+      'barcode_strip': "TEXT NOT NULL DEFAULT ''",
+      'strips_per_box': "INTEGER NOT NULL DEFAULT 1",
+      'units_per_strip': "INTEGER NOT NULL DEFAULT 1",
+      'shelf_location': "TEXT NOT NULL DEFAULT ''",
+      'cold_chain': "INTEGER NOT NULL DEFAULT 0",
+      'control_level': "TEXT NOT NULL DEFAULT 'otc'",
+      'min_stock_boxes': "INTEGER NOT NULL DEFAULT 5",
+      'preferred_supplier': "TEXT NOT NULL DEFAULT ''",
+      'buy_price_box': "REAL NOT NULL DEFAULT 0.0",
+      'sell_price_box': "REAL NOT NULL DEFAULT 0.0",
+      'sell_price_strip': "REAL NOT NULL DEFAULT 0.0",
+      'sell_price_unit': "REAL NOT NULL DEFAULT 0.0",
+      'dosage_hint': "TEXT NOT NULL DEFAULT ''",
+      'is_active': "INTEGER NOT NULL DEFAULT 1",
+      'updated_at': "TEXT NOT NULL DEFAULT ''",
+      'deleted_at': "TEXT NOT NULL DEFAULT ''",
+    },
+    tableBatches: {
+      'workspace_id': "TEXT NOT NULL DEFAULT 'default'",
+      'drug_id': "TEXT NOT NULL DEFAULT ''",
+      'batch_no': "TEXT NOT NULL DEFAULT ''",
+      'mfg_date': "TEXT NOT NULL DEFAULT ''",
+      'expiry_date': "TEXT NOT NULL DEFAULT ''",
+      'base_units_qty': "INTEGER NOT NULL DEFAULT 0",
+      'buy_price_per_box': "REAL NOT NULL DEFAULT 0.0",
+      'sell_price_per_box': "REAL NOT NULL DEFAULT 0.0",
+      'supplier_name': "TEXT NOT NULL DEFAULT ''",
+      'received_at': "TEXT NOT NULL DEFAULT ''",
+      'quarantined': "INTEGER NOT NULL DEFAULT 0",
+      'updated_at': "TEXT NOT NULL DEFAULT ''",
+      'deleted_at': "TEXT NOT NULL DEFAULT ''",
+    },
+    tableInvoices: {
+      'workspace_id': "TEXT NOT NULL DEFAULT 'default'",
+      'invoice_no': "TEXT NOT NULL DEFAULT ''",
+      'date': "TEXT NOT NULL DEFAULT ''",
+      'branch_name': "TEXT NOT NULL DEFAULT ''",
+      'warehouse_name': "TEXT NOT NULL DEFAULT ''",
+      'cashbox_code': "TEXT NOT NULL DEFAULT ''",
+      'cashbox_name': "TEXT NOT NULL DEFAULT ''",
+      'payment_method': "TEXT NOT NULL DEFAULT 'نقد'",
+      'invoice_type': "TEXT NOT NULL DEFAULT 'cash'",
+      'currency': "TEXT NOT NULL DEFAULT 'YER'",
+      'exchange_rate': "REAL NOT NULL DEFAULT 1.0",
+      'customer_name': "TEXT NOT NULL DEFAULT 'عميل نقدي'",
+      'customer_phone': "TEXT NOT NULL DEFAULT ''",
+      'doctor_name': "TEXT NOT NULL DEFAULT ''",
+      'prescription_no': "TEXT NOT NULL DEFAULT ''",
+      'insurance_company': "TEXT NOT NULL DEFAULT ''",
+      'insurance_percent': "REAL NOT NULL DEFAULT 0.0",
+      'reference_no': "TEXT NOT NULL DEFAULT ''",
+      'linked_invoice_no': "TEXT NOT NULL DEFAULT ''",
+      'statement': "TEXT NOT NULL DEFAULT ''",
+      'pharmacist_name': "TEXT NOT NULL DEFAULT ''",
+      'entered_device': "TEXT NOT NULL DEFAULT ''",
+      'entered_at': "TEXT NOT NULL DEFAULT ''",
+      'updated_at': "TEXT NOT NULL DEFAULT ''",
+      'print_count': "INTEGER NOT NULL DEFAULT 0",
+      'discount_percent': "REAL NOT NULL DEFAULT 0.0",
+      'extra_fees': "REAL NOT NULL DEFAULT 0.0",
+      'payment_split_json': "TEXT NOT NULL DEFAULT ''",
+      'status': "TEXT NOT NULL DEFAULT 'posted'",
+      'deleted_at': "TEXT NOT NULL DEFAULT ''",
+    },
+    tableInvoiceLines: {
+      'workspace_id': "TEXT NOT NULL DEFAULT 'default'",
+      'invoice_id': "TEXT NOT NULL DEFAULT ''",
+      'drug_id': "TEXT NOT NULL DEFAULT ''",
+      'batch_id': "TEXT NOT NULL DEFAULT ''",
+      'batch_no': "TEXT NOT NULL DEFAULT ''",
+      'expiry_date': "TEXT NOT NULL DEFAULT ''",
+      'unit': "TEXT NOT NULL DEFAULT 'unit'",
+      'qty': "REAL NOT NULL DEFAULT 0.0",
+      'bonus_qty': "REAL NOT NULL DEFAULT 0.0",
+      'unit_price': "REAL NOT NULL DEFAULT 0.0",
+      'note': "TEXT NOT NULL DEFAULT ''",
+      'updated_at': "TEXT NOT NULL DEFAULT ''",
+      'deleted_at': "TEXT NOT NULL DEFAULT ''",
+    },
+    tablePurchases: {
+      'workspace_id': "TEXT NOT NULL DEFAULT 'default'",
+      'doc_no': "TEXT NOT NULL DEFAULT ''",
+      'date': "TEXT NOT NULL DEFAULT ''",
+      'supplier_name': "TEXT NOT NULL DEFAULT ''",
+      'supplier_invoice_no': "TEXT NOT NULL DEFAULT ''",
+      'payment_method': "TEXT NOT NULL DEFAULT 'cash'",
+      'total_cost': "REAL NOT NULL DEFAULT 0.0",
+      'notes': "TEXT NOT NULL DEFAULT ''",
+      'by_user': "TEXT NOT NULL DEFAULT ''",
+      'updated_at': "TEXT NOT NULL DEFAULT ''",
+      'deleted_at': "TEXT NOT NULL DEFAULT ''",
+    },
+    tableShifts: {
+      'workspace_id': "TEXT NOT NULL DEFAULT 'default'",
+      'doc_no': "TEXT NOT NULL DEFAULT ''",
+      'date': "TEXT NOT NULL DEFAULT ''",
+      'closed_at': "TEXT NOT NULL DEFAULT ''",
+      'pharmacist_name': "TEXT NOT NULL DEFAULT ''",
+      'device_id': "TEXT NOT NULL DEFAULT ''",
+      'invoice_count': "INTEGER NOT NULL DEFAULT 0",
+      'cash_sales': "REAL NOT NULL DEFAULT 0.0",
+      'transfer_sales': "REAL NOT NULL DEFAULT 0.0",
+      'credit_sales': "REAL NOT NULL DEFAULT 0.0",
+      'insurance_share': "REAL NOT NULL DEFAULT 0.0",
+      'returns_total': "REAL NOT NULL DEFAULT 0.0",
+      'expected_cash': "REAL NOT NULL DEFAULT 0.0",
+      'counted_cash': "REAL NOT NULL DEFAULT 0.0",
+      'variance': "REAL NOT NULL DEFAULT 0.0",
+      'notes': "TEXT NOT NULL DEFAULT ''",
+      'updated_at': "TEXT NOT NULL DEFAULT ''",
+      'deleted_at': "TEXT NOT NULL DEFAULT ''",
+    },
+    tableMovements: {
+      'workspace_id': "TEXT NOT NULL DEFAULT 'default'",
+      'date': "TEXT NOT NULL DEFAULT ''",
+      'time': "TEXT NOT NULL DEFAULT ''",
+      'type': "TEXT NOT NULL DEFAULT 'sale'",
+      'doc_no': "TEXT NOT NULL DEFAULT ''",
+      'drug_id': "TEXT NOT NULL DEFAULT ''",
+      'drug_name': "TEXT NOT NULL DEFAULT ''",
+      'batch_id': "TEXT NOT NULL DEFAULT ''",
+      'batch_no': "TEXT NOT NULL DEFAULT ''",
+      'delta_base_units': "INTEGER NOT NULL DEFAULT 0",
+      'balance_after_base_units': "INTEGER NOT NULL DEFAULT 0",
+      'note': "TEXT NOT NULL DEFAULT ''",
+      'by_user': "TEXT NOT NULL DEFAULT ''",
+      'updated_at': "TEXT NOT NULL DEFAULT ''",
+      'deleted_at': "TEXT NOT NULL DEFAULT ''",
+    },
+  };
+
   /// إنشاء جداول وفهارس نشاط الصيدليات وترقية أي أعمدة ناقصة بأمان (Idempotent)
   static Future<void> createPharmacyTables(DatabaseExecutor db) async {
     for (final sql in createStatements) {
@@ -222,13 +364,21 @@ class PharmacyDbSchema {
     }
     await ensurePharmacyColumns(db);
     for (final sql in indexStatements) {
-      await db.execute(sql);
+      try {
+        await db.execute(sql);
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError(
+          'pharmacy.schema.index',
+          e,
+          stackTrace: st,
+        );
+      }
     }
   }
 
-  /// تعافٍ ذاتي (Auto-Heal) لإضافة أعمدة العزل والتزامن للجداول القديمة إن غابت
+  /// تعافٍ ذاتي (Auto-Heal) لإضافة كافة الأعمدة اللازمة للجداول إن غابت
   static Future<void> ensurePharmacyColumns(DatabaseExecutor db) async {
-    const requiredCols = <String, String>{
+    const fallbackSyncCols = <String, String>{
       'workspace_id': "TEXT NOT NULL DEFAULT 'default'",
       'updated_at': "TEXT NOT NULL DEFAULT ''",
       'deleted_at': "TEXT NOT NULL DEFAULT ''",
@@ -239,7 +389,9 @@ class PharmacyDbSchema {
         final info = await db.rawQuery('PRAGMA table_info($table)');
         if (info.isEmpty) continue;
         final existing = info.map((c) => '${c['name'] ?? ''}').toSet();
-        for (final entry in requiredCols.entries) {
+        final expected = tableExpectedColumns[table] ?? fallbackSyncCols;
+
+        for (final entry in expected.entries) {
           if (!existing.contains(entry.key)) {
             await db.execute(
               'ALTER TABLE $table ADD COLUMN ${entry.key} ${entry.value};',
