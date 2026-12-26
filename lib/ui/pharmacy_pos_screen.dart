@@ -85,7 +85,6 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
   List<({int id, String name, bool isDefault})> _localWarehouses = [];
   List<({int id, String name, String currency, bool isMain})> _localCashboxes = [];
   List<({int id, String name, String kind, String phone, String currency})> _localCustomers = [];
-  final List<PharmacyInvoice> _heldInvoices = [];
 
   bool _loading = false;
   bool _isPosting = false;
@@ -144,6 +143,8 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
       _cashboxes.isNotEmpty ? _cashboxes.first.name : 'الصندوق الرئيسي';
   List<PharmacyInvoice> get _postedInvoices =>
       _invoices.where((i) => i.status == 'posted').toList();
+  List<PharmacyInvoice> get _heldInvoices =>
+      _invoices.where((i) => i.status == 'held').toList();
 
   String get _effectiveDeviceId {
     final d = (widget.deviceId ?? widget.repository.deviceId).trim();
@@ -697,7 +698,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
     });
   }
 
-  void _handleHoldInvoice() {
+  Future<void> _handleHoldInvoice() async {
     if (_isViewingSaved) {
       _showToast('الفاتورة محفوظة مسبقاً.');
       return;
@@ -707,16 +708,30 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
       return;
     }
     final held = _draft.copyWith(status: 'held', updatedAt: _nowStamp());
-    setState(() {
-      _heldInvoices.removeWhere((h) => h.id == held.id);
-      _heldInvoices.insert(0, held);
-      _draft = _makeEmptyInvoice(_invoices);
-      _applyDraftToControllers(_draft);
-      _validationErrors = [];
-      _headerTab = 0;
-    });
-    _showToast('تم تعليق الفاتورة ${held.invoiceNo} للعودة إليها لاحقاً.', isSuccess: true);
-    _focusSearch();
+    try {
+      await widget.repository.saveHeldInvoice(
+        held,
+        permissions: widget.permissions,
+        enteredDevice: _effectiveDeviceId,
+      );
+      if (widget.onDataChanged != null) {
+        await widget.onDataChanged!();
+      } else {
+        await _loadStandaloneData();
+      }
+      if (!mounted) return;
+      setState(() {
+        _draft = _makeEmptyInvoice(_invoices);
+        _applyDraftToControllers(_draft);
+        _validationErrors = [];
+        _headerTab = 0;
+      });
+      _showToast('تم تعليق الفاتورة ${held.invoiceNo} وحفظها ومزامنتها بنجاح.', isSuccess: true);
+      _focusSearch();
+    } catch (e) {
+      if (!mounted) return;
+      _showToast(e.toString().replaceFirst('Bad state: ', ''), isError: true);
+    }
   }
 
   Future<void> _handlePostInvoice() async {
@@ -764,7 +779,6 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
       }
       if (!mounted) return;
       setState(() {
-        _heldInvoices.removeWhere((h) => h.id == saved.id);
         _viewingIndex = null;
         _validationErrors = [];
         _headerTab = 0;
@@ -960,23 +974,55 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                         '${inv.lines.length} صنف · الصافي: ${formatMoney(t.patientPayable)} · ${inv.updatedAt}',
                         style: const TextStyle(fontSize: 10.5, fontFeatures: PharmacyTheme.tabular),
                       ),
-                      trailing: PharmacyToolButton(
-                        icon: Icons.play_arrow,
-                        label: 'استرجاع',
-                        bg: PharmacyTheme.primary,
-                        fg: Colors.white,
-                        border: PharmacyTheme.primaryDark,
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          setState(() {
-                            _draft = inv;
-                            _viewingIndex = null;
-                            _validationErrors = [];
-                            _applyDraftToControllers(inv);
-                          });
-                          _showToast('تم استرجاع الفاتورة المعلّقة ${inv.invoiceNo}.');
-                          _focusSearch();
-                        },
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          PharmacyToolButton(
+                            icon: Icons.play_arrow,
+                            label: 'استرجاع',
+                            bg: PharmacyTheme.primary,
+                            fg: Colors.white,
+                            border: PharmacyTheme.primaryDark,
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              setState(() {
+                                _draft = inv;
+                                _viewingIndex = null;
+                                _validationErrors = [];
+                                _applyDraftToControllers(inv);
+                              });
+                              _showToast('تم استرجاع الفاتورة المعلّقة ${inv.invoiceNo}.');
+                              _focusSearch();
+                            },
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: 'حذف المسودة المعلّقة',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.delete_outline, size: 18, color: PharmacyTheme.statusCritical),
+                            onPressed: () async {
+                              try {
+                                await widget.repository.deleteHeldInvoice(
+                                  inv.id,
+                                  permissions: widget.permissions,
+                                );
+                                if (widget.onDataChanged != null) {
+                                  await widget.onDataChanged!();
+                                } else {
+                                  await _loadStandaloneData();
+                                }
+                                if (ctx.mounted) Navigator.pop(ctx);
+                                if (mounted) {
+                                  _showToast('تم حذف الفاتورة المعلّقة ${inv.invoiceNo}.');
+                                }
+                              } catch (e) {
+                                if (mounted) {
+                                  _showToast(e.toString().replaceFirst('Bad state: ', ''), isError: true);
+                                }
+                              }
+                            },
+                          ),
+                        ],
                       ),
                     );
                   },

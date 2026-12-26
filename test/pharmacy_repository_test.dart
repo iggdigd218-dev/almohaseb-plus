@@ -10,6 +10,7 @@ import 'package:nexora_app/data/pharmacy_db_schema.dart';
 import 'package:nexora_app/data/pharmacy_repository.dart';
 import 'package:nexora_app/data/repository.dart';
 import 'package:nexora_app/data/sync/apply_remote.dart';
+import 'package:nexora_app/data/sync/cloud_join.dart';
 import 'package:nexora_app/data/sync/conflict_resolver.dart';
 import 'package:nexora_app/data/sync/operation.dart';
 import 'package:nexora_app/ui/home_shell.dart';
@@ -480,5 +481,168 @@ void main() {
 
     final pharmacyDrawer = DrawerItems.of(isOwner: true, isPharmacy: true);
     expect(pharmacyDrawer, isEmpty);
+  });
+
+  test('createQuickAccount uses global id and queues EntityKind.account sync op',
+      () async {
+    final accId = await adminWsA.createQuickAccount(
+      name: 'عميل صيدلية سريع',
+      kind: 'customer',
+      phone: '777000111',
+      currency: 'YER',
+    );
+    expect(accId, greaterThan(0));
+    final qRows = await db.query(
+      'operations',
+      where: 'entity_type = ? AND entity_id = ?',
+      whereArgs: ['account', '$accId'],
+    );
+    expect(qRows.length, 1);
+    expect(qRows.single['op_type'], 'create');
+    expect(qRows.single['workspace_id'], 'WS-A');
+  });
+
+  test('purgeUnusedDemoData records delete_ sync ops for removed demo rows',
+      () async {
+    await adminWsA.seedInitialDataIfEmpty();
+    await db.delete('sync_queue');
+    await db.delete('operations');
+    final removed = await adminWsA.purgeUnusedDemoData();
+    expect(removed, 6);
+    final qRows = await db.query(
+      'operations',
+      where: 'op_type = ?',
+      whereArgs: ['delete_'],
+    );
+    expect(qRows.length, 6);
+    final drugDeletes =
+        qRows.where((r) => r['entity_type'] == 'pharmacyDrug').length;
+    final batchDeletes =
+        qRows.where((r) => r['entity_type'] == 'pharmacyBatch').length;
+    expect(drugDeletes, 3);
+    expect(batchDeletes, 3);
+  });
+
+  test('saveHeldInvoice syncs held draft without touching stock and promotes on post',
+      () async {
+    await adminWsA.saveDrug(
+      const PharmacyDrug(
+        id: 'D-HELD',
+        code: 'H-01',
+        tradeName: 'دواء تجريبي',
+        scientificName: 'مادة فعالة',
+        stripsPerBox: 2,
+        unitsPerStrip: 10,
+        buyPriceBox: 1000,
+        sellPriceBox: 1500,
+      ),
+      permissions: adminPerms,
+    );
+    await adminWsA.saveBatch(
+      const PharmacyBatch(
+        id: 'B-HELD',
+        drugId: 'D-HELD',
+        batchNo: 'LOT-H1',
+        expiryDate: '2030-06-01',
+        baseUnitsQty: 40,
+        buyPricePerBox: 1000,
+        sellPricePerBox: 1500,
+      ),
+      permissions: adminPerms,
+    );
+
+    final draft = PharmacyInvoice(
+      id: 'INV-H1',
+      invoiceNo: 'INV-00099',
+      date: todayIso(),
+      branchName: 'المركز الرئيسي',
+      warehouseName: 'المخزن الرئيسي',
+      cashboxCode: '1',
+      cashboxName: 'الصندوق الرئيسي',
+      paymentMethod: 'نقد',
+      invoiceType: InvoiceType.cash,
+      currency: 'YER',
+      exchangeRate: 1.0,
+      customerName: 'عميل نقدي',
+      customerPhone: '',
+      doctorName: '',
+      prescriptionNo: '',
+      insuranceCompany: '',
+      insurancePercent: 0,
+      referenceNo: '',
+      linkedInvoiceNo: '',
+      statement: '',
+      pharmacistName: 'صيدلي',
+      enteredDevice: 'dev_a',
+      enteredAt: '2026-12-26T10:00:00',
+      updatedAt: '2026-12-26T10:00:00',
+      status: 'held',
+      lines: const [
+        PharmacyInvoiceLine(
+          lineId: 'L-H1',
+          drugId: 'D-HELD',
+          batchId: 'B-HELD',
+          batchNo: 'LOT-H1',
+          expiryDate: '2030-06-01',
+          unit: DrugUnitKind.box,
+          qty: 1,
+          unitPrice: 1500,
+        ),
+      ],
+    );
+
+    await adminWsA.saveHeldInvoice(draft, permissions: adminPerms);
+    final bAfterHold = await adminWsA.getBatches(drugId: 'D-HELD', isAdmin: true);
+    expect(bAfterHold.single.baseUnitsQty, 40);
+    final movAfterHold = await adminWsA.getMovements();
+    expect(movAfterHold, isEmpty);
+
+    await adminWsA.postInvoice(draft, permissions: adminPerms);
+    final invs = await adminWsA.getInvoices(permissions: adminPerms);
+    expect(invs.single.status, 'posted');
+    final bAfterPost = await adminWsA.getBatches(drugId: 'D-HELD', isAdmin: true);
+    expect(bAfterPost.single.baseUnitsQty, 20);
+  });
+
+  test('CloudJoin snapshots, JSON backupTables and tablePurchases expected cols include all pharmacy data',
+      () async {
+    final cat =
+        await CloudJoin.buildCatalogSnapshot(coreRepo, skipCatalogHeal: true);
+    expect(cat.containsKey('pharmacy_drugs'), isTrue);
+
+    final full = await CloudJoin.buildWorkspaceSnapshot(
+      coreRepo,
+      includeMediaThumbs: false,
+      skipCatalogHeal: true,
+    );
+    for (final t in PharmacyDbSchema.allTables) {
+      expect(full.containsKey(t), isTrue, reason: 'snapshot missing $t');
+      expect(Repo.backupTables.contains(t), isTrue,
+          reason: 'backupTables missing $t');
+    }
+
+    final purchaseCols = PharmacyDbSchema
+        .tableExpectedColumns[PharmacyDbSchema.tablePurchases]!
+        .keys
+        .toSet();
+    expect(
+      purchaseCols.containsAll([
+        'workspace_id',
+        'doc_no',
+        'supplier_invoice_no',
+        'supplier_name',
+        'warehouse_name',
+        'date',
+        'payment_method',
+        'notes',
+        'net_total',
+        'entered_by',
+        'entered_at',
+        'updated_at',
+        'deleted_at',
+        'lines_json',
+      ]),
+      isTrue,
+    );
   });
 }

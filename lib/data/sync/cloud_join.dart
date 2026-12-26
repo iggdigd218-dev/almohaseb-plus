@@ -2071,6 +2071,7 @@ class CloudJoin {
       'categories',
       'item_categories',
       'items',
+      'pharmacy_drugs',
     ];
     final snapshot = <String, Object?>{};
     for (final t in catalogTables) {
@@ -2149,6 +2150,14 @@ class CloudJoin {
       'warehouse_transfer_items',
       'employees',
       'employee_ledger',
+      // جداول نشاط الصيدلية (مطابقة لـ SnapshotApply.kCoreSnapshotTables لضمان عدم فقدان أي بيانات عند الانضمام أو الاستعادة).
+      'pharmacy_drugs',
+      'pharmacy_batches',
+      'pharmacy_invoices',
+      'pharmacy_invoice_lines',
+      'pharmacy_purchases',
+      'pharmacy_shifts',
+      'pharmacy_movements',
     ];
     final allowMediaSync =
         (await repo.getSetting('allow_cloud_media_sync')) == '1' ||

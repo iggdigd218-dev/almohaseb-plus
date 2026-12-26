@@ -1,5 +1,5 @@
 {
-  "version": "3.99.29+446",
+  "version": "3.99.30+447",
   "minSupported": "3.13.0",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.29-446/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.30-447/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.29-446/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.29-446/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.30-447/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.30-447/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.29-446/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.30-447/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -33,5 +33,5 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "publishedAt": "2026-12-26T13:07:42Z",
-  "notes": "• عزل قالب الصيدلية بسمة فاتحة مخصصة وإصلاح القوائم المنبثقة والبحث وقائمة النقاط الثلاث لتظهر بحجم مدمج وتباين عالٍ أسفل أزرارها، وتغيير «تعريف دواء جديد» إلى «إضافة صنف جديد».\n• توحيد تصميم وأيقونات جميع نوافذ الصيدلية الفرعية (الإعدادات، العملاء، الموردون، السندات، المخازن، الصناديق، التقارير، المزامنة، النسخ الاحتياطي، وإدارة الأجهزة) بهوية نقطة البيع.\n• تحسين استجابة ماسح الباركود على الجوال (زر لمس أكبر، إغلاق لوحة المفاتيح تلقائياً، رسائل أخطاء وصلاحيات واضحة، وتبديل الكاميرا) وإضافته إلى شريط بحث المخزون."
+  "notes": "• إكمال مزامنة الصيدلية لجميع الأجهزة عبر تضمين جداول الصيدلية السبع في اللقطات السحابية ودليل الأصناف وإعادة المزامنة الشاملة (resyncAllToGroup) والنسخ الاحتياطي بصيغة JSON.\n• ربط إضافة العملاء والموردين السريعين وتنظيف/بذر البيانات التجريبية بـ SyncRecorder مع معرّفات عالمية موحّدة لمنع التعارضات عبر الأجهزة.\n• حفظ ومزامنة الفواتير المعلّقة في نقطة بيع الصيدلية عبر قاعدة البيانات وإمكانية حذفها، وتصحيح أعمدة التعافي الذاتي لجدول مشتريات الصيدلية."
 }

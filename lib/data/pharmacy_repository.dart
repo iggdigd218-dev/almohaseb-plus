@@ -649,10 +649,176 @@ class PharmacyRepository {
         txn,
         entityType: EntityKind.pharmacyInvoice,
         entityId: invoiceId,
-        opType: OpKind.create,
+        opType: existing.isEmpty ? OpKind.create : OpKind.update,
         payload: {
           ...invoiceMap,
           'lines': linesPayload,
+        },
+      );
+    });
+  }
+
+  /// حفظ أو تحديث فاتورة معلّقة (status = 'held') ومزامنتها دون التأثير على المخزون أو الوردية.
+  Future<void> saveHeldInvoice(
+    PharmacyInvoice invoice, {
+    required EffectivePermissions permissions,
+    String? enteredDevice,
+  }) async {
+    _requireActive(permissions);
+    final invoiceNo = invoice.invoiceNo.trim();
+    if (invoiceNo.isEmpty) {
+      throw StateError('رقم الفاتورة مطلوب.');
+    }
+    if (invoice.lines.isEmpty) {
+      throw StateError('لا توجد أصناف لتعليقها.');
+    }
+
+    await ensureTables();
+    final db = await _db;
+    final ws = _effectiveWorkspaceId;
+    final invoiceId =
+        invoice.id.trim().isEmpty ? newGlobalId().toString() : invoice.id.trim();
+    final nowIso = DateTime.now().toIso8601String();
+    final device = (enteredDevice ?? deviceId).trim();
+
+    await db.transaction((txn) async {
+      final existing = await txn.query(
+        PharmacyDbSchema.tableInvoices,
+        columns: ['id', 'status'],
+        where: "workspace_id = ? AND (id = ? OR invoice_no = ?) AND COALESCE(deleted_at, '') = ''",
+        whereArgs: [ws, invoiceId, invoiceNo],
+        limit: 1,
+      );
+      if (existing.isNotEmpty && existing.first['status'] == 'posted') {
+        throw StateError('لا يمكن تعليق فاتورة مرحّلة مسبقاً ($invoiceNo).');
+      }
+
+      final invoiceMap = <String, Object?>{
+        'id': invoiceId,
+        'workspace_id': ws,
+        'invoice_no': invoiceNo,
+        'date': invoice.date,
+        'branch_name': invoice.branchName,
+        'warehouse_name': invoice.warehouseName,
+        'cashbox_code': invoice.cashboxCode,
+        'cashbox_name': invoice.cashboxName,
+        'payment_method': invoice.paymentMethod,
+        'invoice_type': invoice.invoiceType.key,
+        'currency': invoice.currency,
+        'exchange_rate': invoice.exchangeRate,
+        'customer_name': invoice.customerName,
+        'customer_phone': invoice.customerPhone,
+        'doctor_name': invoice.doctorName,
+        'prescription_no': invoice.prescriptionNo,
+        'insurance_company': invoice.insuranceCompany,
+        'insurance_percent': invoice.insurancePercent,
+        'reference_no': invoice.referenceNo,
+        'linked_invoice_no': invoice.linkedInvoiceNo,
+        'statement': invoice.statement,
+        'pharmacist_name': invoice.pharmacistName,
+        'entered_device': device,
+        'entered_at': invoice.enteredAt.isNotEmpty ? invoice.enteredAt : nowIso,
+        'updated_at': nowIso,
+        'deleted_at': '',
+        'print_count': invoice.printCount,
+        'discount_percent': invoice.discountPercent,
+        'extra_fees': invoice.extraFees,
+        'payment_split_json': invoice.paymentSplit != null
+            ? jsonEncode(invoice.paymentSplit!.toMap())
+            : '',
+        'status': 'held',
+      };
+
+      await txn.insert(
+        PharmacyDbSchema.tableInvoices,
+        invoiceMap,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+
+      await txn.delete(
+        PharmacyDbSchema.tableInvoiceLines,
+        where: 'workspace_id = ? AND invoice_id = ?',
+        whereArgs: [ws, invoiceId],
+      );
+
+      final linesPayload = <Map<String, Object?>>[];
+      for (final line in invoice.lines) {
+        final lineId = line.lineId.trim().isEmpty
+            ? newGlobalId().toString()
+            : line.lineId.trim();
+        final lineMap = <String, Object?>{
+          ...line.toMap(invoiceId),
+          'id': lineId,
+          'workspace_id': ws,
+          'updated_at': nowIso,
+          'deleted_at': '',
+        };
+        await txn.insert(PharmacyDbSchema.tableInvoiceLines, lineMap);
+        linesPayload.add(lineMap);
+      }
+
+      await _recordSync(
+        txn,
+        entityType: EntityKind.pharmacyInvoice,
+        entityId: invoiceId,
+        opType: existing.isEmpty ? OpKind.create : OpKind.update,
+        payload: {
+          ...invoiceMap,
+          'lines': linesPayload,
+        },
+      );
+    });
+  }
+
+  /// حذف فاتورة معلّقة (حذف ناعم + مزامنة). يمنع حذف الفواتير المرحّلة.
+  Future<void> deleteHeldInvoice(
+    String invoiceId, {
+    required EffectivePermissions permissions,
+  }) async {
+    _requireActive(permissions);
+    final cleanId = invoiceId.trim();
+    if (cleanId.isEmpty) return;
+    await ensureTables();
+    final db = await _db;
+    final ws = _effectiveWorkspaceId;
+    final nowIso = DateTime.now().toIso8601String();
+
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        PharmacyDbSchema.tableInvoices,
+        columns: ['id', 'status'],
+        where: "workspace_id = ? AND id = ? AND COALESCE(deleted_at, '') = ''",
+        whereArgs: [ws, cleanId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return;
+      if (rows.first['status'] == 'posted') {
+        throw StateError('لا يمكن حذف فاتورة مرحّلة من قائمة الفواتير المعلّقة.');
+      }
+
+      await txn.update(
+        PharmacyDbSchema.tableInvoiceLines,
+        {'deleted_at': nowIso, 'updated_at': nowIso},
+        where: "workspace_id = ? AND invoice_id = ? AND COALESCE(deleted_at, '') = ''",
+        whereArgs: [ws, cleanId],
+      );
+      await txn.update(
+        PharmacyDbSchema.tableInvoices,
+        {'deleted_at': nowIso, 'updated_at': nowIso},
+        where: 'workspace_id = ? AND id = ?',
+        whereArgs: [ws, cleanId],
+      );
+
+      await _recordSync(
+        txn,
+        entityType: EntityKind.pharmacyInvoice,
+        entityId: cleanId,
+        opType: OpKind.delete_,
+        payload: {
+          'id': cleanId,
+          'workspace_id': ws,
+          'deleted_at': nowIso,
+          'updated_at': nowIso,
         },
       );
     });
@@ -1098,19 +1264,65 @@ class PharmacyRepository {
       if (hasMovements) return;
 
       final batchPh = List.filled(demoBatchIds.length, '?').join(',');
-      removed += await txn.update(
+      final activeBatches = await txn.query(
         PharmacyDbSchema.tableBatches,
-        {'deleted_at': nowIso, 'updated_at': nowIso},
+        columns: ['id'],
         where: "workspace_id = ? AND id IN ($batchPh) AND COALESCE(deleted_at, '') = ''",
         whereArgs: [ws, ...demoBatchIds],
       );
+      if (activeBatches.isNotEmpty) {
+        removed += await txn.update(
+          PharmacyDbSchema.tableBatches,
+          {'deleted_at': nowIso, 'updated_at': nowIso},
+          where: "workspace_id = ? AND id IN ($batchPh) AND COALESCE(deleted_at, '') = ''",
+          whereArgs: [ws, ...demoBatchIds],
+        );
+        for (final row in activeBatches) {
+          final id = (row['id'] ?? '').toString();
+          await _recordSync(
+            txn,
+            entityType: EntityKind.pharmacyBatch,
+            entityId: id,
+            opType: OpKind.delete_,
+            payload: {
+              'id': id,
+              'workspace_id': ws,
+              'deleted_at': nowIso,
+              'updated_at': nowIso,
+            },
+          );
+        }
+      }
       final drugPh = List.filled(demoDrugIds.length, '?').join(',');
-      removed += await txn.update(
+      final activeDrugs = await txn.query(
         PharmacyDbSchema.tableDrugs,
-        {'deleted_at': nowIso, 'updated_at': nowIso},
+        columns: ['id'],
         where: "workspace_id = ? AND id IN ($drugPh) AND COALESCE(deleted_at, '') = ''",
         whereArgs: [ws, ...demoDrugIds],
       );
+      if (activeDrugs.isNotEmpty) {
+        removed += await txn.update(
+          PharmacyDbSchema.tableDrugs,
+          {'deleted_at': nowIso, 'updated_at': nowIso},
+          where: "workspace_id = ? AND id IN ($drugPh) AND COALESCE(deleted_at, '') = ''",
+          whereArgs: [ws, ...demoDrugIds],
+        );
+        for (final row in activeDrugs) {
+          final id = (row['id'] ?? '').toString();
+          await _recordSync(
+            txn,
+            entityType: EntityKind.pharmacyDrug,
+            entityId: id,
+            opType: OpKind.delete_,
+            payload: {
+              'id': id,
+              'workspace_id': ws,
+              'deleted_at': nowIso,
+              'updated_at': nowIso,
+            },
+          );
+        }
+      }
     });
     return removed;
   }
@@ -1229,19 +1441,32 @@ class PharmacyRepository {
     final ws = _effectiveWorkspaceId;
     final nowIso = DateTime.now().toIso8601String();
     final safeKind = kind.trim() == 'supplier' ? 'supplier' : 'customer';
-    return db.insert('accounts', {
-      'workspace_id': ws,
-      'name': cleanName,
-      'kind': safeKind,
-      'opening_balance': openingBalance,
-      'currency': currency.trim().isEmpty ? 'YER' : currency.trim(),
-      'phone': phone.trim(),
-      'whatsapp': phone.trim(),
-      'notes': notes.trim(),
-      'archived': 0,
-      'deleted_at': '',
-      'created_at': nowIso,
-      'updated_at': nowIso,
+    return db.transaction<int>((txn) async {
+      final newId = newGlobalId();
+      final row = <String, Object?>{
+        'id': newId,
+        'workspace_id': ws,
+        'name': cleanName,
+        'kind': safeKind,
+        'opening_balance': openingBalance,
+        'currency': currency.trim().isEmpty ? 'YER' : currency.trim(),
+        'phone': phone.trim(),
+        'whatsapp': phone.trim(),
+        'notes': notes.trim(),
+        'archived': 0,
+        'deleted_at': '',
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      };
+      await txn.insert('accounts', row);
+      await _recordSync(
+        txn,
+        entityType: EntityKind.account,
+        entityId: '$newId',
+        opType: OpKind.create,
+        payload: row,
+      );
+      return newId;
     });
   }
 
@@ -1378,27 +1603,59 @@ class PharmacyRepository {
       ];
 
       for (final d in initialDrugs) {
+        final exists = await txn.query(
+          PharmacyDbSchema.tableDrugs,
+          columns: ['id'],
+          where: 'id = ?',
+          whereArgs: [d.id],
+          limit: 1,
+        );
+        if (exists.isNotEmpty) continue;
+        final row = <String, Object?>{
+          ...d.toMap(),
+          'workspace_id': ws,
+          'updated_at': nowIso,
+          'deleted_at': '',
+        };
         await txn.insert(
           PharmacyDbSchema.tableDrugs,
-          {
-            ...d.toMap(),
-            'workspace_id': ws,
-            'updated_at': nowIso,
-            'deleted_at': '',
-          },
+          row,
           conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        await _recordSync(
+          txn,
+          entityType: EntityKind.pharmacyDrug,
+          entityId: d.id,
+          opType: OpKind.create,
+          payload: row,
         );
       }
       for (final b in initialBatches) {
+        final exists = await txn.query(
+          PharmacyDbSchema.tableBatches,
+          columns: ['id'],
+          where: 'id = ?',
+          whereArgs: [b.id],
+          limit: 1,
+        );
+        if (exists.isNotEmpty) continue;
+        final row = <String, Object?>{
+          ...b.toMap(),
+          'workspace_id': ws,
+          'updated_at': nowIso,
+          'deleted_at': '',
+        };
         await txn.insert(
           PharmacyDbSchema.tableBatches,
-          {
-            ...b.toMap(),
-            'workspace_id': ws,
-            'updated_at': nowIso,
-            'deleted_at': '',
-          },
+          row,
           conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        await _recordSync(
+          txn,
+          entityType: EntityKind.pharmacyBatch,
+          entityId: b.id,
+          opType: OpKind.create,
+          payload: row,
         );
       }
     });
