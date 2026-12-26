@@ -17,6 +17,7 @@ import '../data/services/cashbox_ledger_service.dart';
 import '../data/services/data_health_service.dart';
 import '../data/services/inventory_ledger_service.dart';
 import '../data/services/opening_ledger_backfill_service.dart';
+import '../data/services/inventory_health_repair_service.dart';
 import '../data/services/sync_orchestration_service.dart';
 import '../data/sync/ledger_protocol_sync.dart';
 import '../data/sync/quarantine_presenter.dart';
@@ -45,6 +46,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
   bool _quarantineExpanded = false;
   bool _togglingProtocol = false;
   bool _backfilling = false;
+  bool _repairing = false;
   String? _error;
 
   @override
@@ -390,6 +392,98 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
       showSnack(context, 'تعذّر تنفيذ التأسيس: $e', error: true);
     } finally {
       if (mounted) setState(() => _backfilling = false);
+    }
+  }
+
+  Future<void> _runHealthRepairDialog(BuildContext context) async {
+    final repo = ref.read(repoProvider);
+    if (repo.isVisitMode) {
+      showSnack(
+        context,
+        'وضع الزيارة للمعاينة فقط — أنهِ الزيارة قبل الإصلاح.',
+        error: true,
+      );
+      return;
+    }
+    setState(() => _repairing = true);
+    try {
+      final preview = await InventoryHealthRepairService.previewRepo(repo);
+      if (!context.mounted) return;
+      if (!preview.hasWork) {
+        showSnack(
+          context,
+          'لا توجد قيود افتتاحي مكررة أو حركات بلا مخزن تحتاج إصلاحاً.',
+        );
+        return;
+      }
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('إصلاح دفتر المخزون بأمان'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'ستحفظ الأداة لقطة أمان مسبقة تلقائياً، ولن تغيّر أي رصيد في الأصناف أو المخازن:',
+                  style: TextStyle(fontSize: 12.5, height: 1.5),
+                ),
+                const SizedBox(height: 10),
+                if (preview.duplicateOpeningCount > 0)
+                  Text(
+                    '• استبعاد (Soft-Delete) ${preview.duplicateOpeningCount} قيد رصيد افتتاحي مكرر.',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                if (preview.orphanWarehouseCount > 0)
+                  Text(
+                    '• ربط ${preview.orphanWarehouseCount} حركة قديمة بلا مخزن بالمخزن الرئيسي (${preview.defaultWarehouseName}).',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                  ),
+                if (!preview.hasSingleDefaultWarehouse &&
+                    preview.orphanWarehouseMoveIds.isNotEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text(
+                      '• ملاحظة: لن تُربط الحركات بلا مخزن تلقائياً لأن عدد المخازن الرئيسية النشطة ليس واحداً.',
+                      style: TextStyle(fontSize: 11.5, height: 1.4),
+                    ),
+                  ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton.icon(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                icon: const Icon(Icons.cleaning_services_rounded, size: 18),
+                label: const Text('تأكيد الإصلاح دون تغيير الأرصدة'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (confirmed != true || !context.mounted) return;
+      final res = await InventoryHealthRepairService.executeRepair(
+        repo,
+        ownerConfirmed: true,
+      );
+      if (!context.mounted) return;
+      bump(ref);
+      await _load();
+      if (!context.mounted) return;
+      showSnack(
+        context,
+        'تم استبعاد ${res.softDeletedDuplicateOpenings} قيد مكرر وربط ${res.assignedWarehouseMoves} حركة بالمخزن الرئيسي دون تغيير الأرصدة.',
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      showSnack(context, 'تعذّر تنفيذ الإصلاح: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _repairing = false);
     }
   }
 
@@ -874,9 +968,41 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
               'تأسيسي بلا دفتر: ${inv.baselineWithoutLedgerCount} · '
               'ينقصه افتتاحي: ${inv.missingHistoricalOpeningCount} · '
               'المختلف: ${inv.mismatchedPairsCount}'
+              '${inv.duplicateOpeningsSkippedCount > 0 ? ' · افتتاحي مكرر مستبعد: ${inv.duplicateOpeningsSkippedCount}' : ''}'
               '${inv.missingWarehouseMovesCount > 0 ? ' · حركات بلا مخزن: ${inv.missingWarehouseMovesCount}' : ''}',
               style: TextStyle(fontSize: 11.5, color: text2, height: 1.5),
             ),
+            if (isOwnerOrStandalone &&
+                !isVisitMode &&
+                (inv.duplicateOpeningsSkippedCount > 0 ||
+                    (inv.missingWarehouseMovesCount > 0 &&
+                        inv.defaultWarehousesCount == 1))) ...[
+              const SizedBox(height: 10),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FilledButton.tonalIcon(
+                  onPressed: _repairing
+                      ? null
+                      : () => _runHealthRepairDialog(context),
+                  icon: _repairing
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.cleaning_services_rounded, size: 18),
+                  label: Text(
+                    inv.duplicateOpeningsSkippedCount > 0 &&
+                            inv.missingWarehouseMovesCount > 0 &&
+                            inv.defaultWarehousesCount == 1
+                        ? 'تنظيف الافتتاحي المكرر (${inv.duplicateOpeningsSkippedCount}) وربط الحركات بلا مخزن (${inv.missingWarehouseMovesCount})'
+                        : inv.duplicateOpeningsSkippedCount > 0
+                            ? 'تنظيف قيود الافتتاحي المكررة (${inv.duplicateOpeningsSkippedCount}) دون تغيير الرصيد'
+                            : 'ربط الحركات بلا مخزن (${inv.missingWarehouseMovesCount}) بالمخزن الرئيسي',
+                  ),
+                ),
+              ),
+            ],
             if (inv.itemTotalMismatchesCount > 0 ||
                 inv.valuationAnomaliesCount > 0) ...[
               const SizedBox(height: 8),

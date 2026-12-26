@@ -89,6 +89,7 @@ class InventoryDetailedHealthReport {
   final int baselineWithoutLedgerCount;
   final int missingHistoricalOpeningCount;
   final int missingWarehouseMovesCount;
+  final int duplicateOpeningsSkippedCount;
   final int itemTotalMismatchesCount;
   final int valuationAnomaliesCount;
   final List<InventoryPairHealthCheck> pairs;
@@ -105,6 +106,7 @@ class InventoryDetailedHealthReport {
     this.baselineWithoutLedgerCount = 0,
     this.missingHistoricalOpeningCount = 0,
     this.missingWarehouseMovesCount = 0,
+    this.duplicateOpeningsSkippedCount = 0,
     required this.itemTotalMismatchesCount,
     required this.valuationAnomaliesCount,
     required this.pairs,
@@ -343,36 +345,73 @@ class InventoryLedgerService {
       );
     }
 
-    // 1. حساب رصيد كل `(item_id, warehouse_id)` من دفتر الحركات غير المحذوفة.
-    final moveRows = await db.query(
-      'stock_moves',
-      columns: const [
-        'id',
-        'item_id',
-        'warehouse_id',
-        'kind',
-        'quantity',
-        'reverses_move_id',
-        'date',
-        'created_at',
-      ],
-      where: "workspace_id = ? AND COALESCE(TRIM(deleted_at), '') = ''",
-      whereArgs: [ws],
-      orderBy: 'date ASC, created_at ASC, id ASC',
-    );
-    final movesByPair = <String, List<Map<String, Object?>>>{};
+    // 1. حساب رصيد كل `(item_id, warehouse_id)` من دفتر الحركات غير المحذوفة،
+    //    مع إزالة قيود الافتتاحي المكررة (نفس move_uid أو نفس القيد التأسيسي) عبر
+    //    StockLedgerFoldResult.deduplicateOpeningMoves لمنع المضاعفة الكاذبة (4→8، 3→6، 5→10).
+    List<Map<String, Object?>> moveRows;
+    try {
+      moveRows = await db.query(
+        'stock_moves',
+        columns: const [
+          'id',
+          'item_id',
+          'warehouse_id',
+          'kind',
+          'quantity',
+          'reverses_move_id',
+          'move_uid',
+          'notes',
+          'date',
+          'created_at',
+        ],
+        where: "workspace_id = ? AND COALESCE(TRIM(deleted_at), '') = ''",
+        whereArgs: [ws],
+        orderBy: 'date ASC, created_at ASC, id ASC',
+      );
+    } on DatabaseException catch (e) {
+      if (!'$e'.contains('move_uid')) rethrow;
+      moveRows = await db.query(
+        'stock_moves',
+        columns: const [
+          'id',
+          'item_id',
+          'warehouse_id',
+          'kind',
+          'quantity',
+          'reverses_move_id',
+          'notes',
+          'date',
+          'created_at',
+        ],
+        where: "workspace_id = ? AND COALESCE(TRIM(deleted_at), '') = ''",
+        whereArgs: [ws],
+        orderBy: 'date ASC, created_at ASC, id ASC',
+      );
+    }
+    final rawMovesByItem = <int, List<StockLedgerMoveRecord>>{};
     final itemsWithAnyMoves = <int>{};
     var missingWarehouseMovesCount = 0;
     for (final m in moveRows) {
-      final itemId = (m['item_id'] as num?)?.toInt();
-      final whId = (m['warehouse_id'] as num?)?.toInt();
-      if (itemId == null || itemId <= 0) continue;
-      if (whId == null || whId <= 0) {
+      final rec = StockLedgerMoveRecord.fromMap(m);
+      if (rec.itemId <= 0) continue;
+      if (rec.warehouseId == null || rec.warehouseId! <= 0) {
         missingWarehouseMovesCount++;
-        continue;
+      } else {
+        itemsWithAnyMoves.add(rec.itemId);
       }
-      itemsWithAnyMoves.add(itemId);
-      movesByPair.putIfAbsent('$itemId:$whId', () => []).add(m);
+      rawMovesByItem.putIfAbsent(rec.itemId, () => []).add(rec);
+    }
+
+    final movesByPair = <String, List<StockLedgerMoveRecord>>{};
+    var duplicateOpeningsSkippedCount = 0;
+    for (final itemMoves in rawMovesByItem.values) {
+      final dedup = StockLedgerFoldResult.deduplicateOpeningMoves(itemMoves);
+      duplicateOpeningsSkippedCount += dedup.skippedCount;
+      for (final rec in dedup.moves) {
+        final whId = rec.warehouseId;
+        if (whId == null || whId <= 0) continue;
+        movesByPair.putIfAbsent('${rec.itemId}:$whId', () => []).add(rec);
+      }
     }
 
     final ledgerByPair = <String, double>{};
@@ -380,17 +419,15 @@ class InventoryLedgerService {
     for (final entry in movesByPair.entries) {
       var bal = 0.0;
       for (final m in entry.value) {
-        final kind = '${m['kind'] ?? ''}'.trim();
-        if (kind == StockKind.opening.code || kind == StockKind.adjust.code) {
+        if (m.kind == StockKind.opening || m.kind == StockKind.adjust) {
           hasOpeningOrAdjustByPair.add(entry.key);
         }
-        final q = ((m['quantity'] as num?) ?? 0).toDouble();
-        if (kind == StockKind.adjust.code) {
-          bal = q;
-        } else if (kind == StockKind.reversal.code) {
-          bal += q;
+        if (m.kind == StockKind.adjust) {
+          bal = m.quantity;
+        } else if (m.kind == StockKind.reversal) {
+          bal += m.quantity;
         } else {
-          bal += StockKind.signForCode(kind) * q;
+          bal += StockKind.signForCode(m.kind.code) * m.quantity;
         }
       }
       ledgerByPair[entry.key] = StockLedgerMath.roundQty(bal);
@@ -543,6 +580,7 @@ class InventoryLedgerService {
       baselineWithoutLedgerCount: baselineWithoutLedgerCount,
       missingHistoricalOpeningCount: missingHistoricalOpeningCount,
       missingWarehouseMovesCount: missingWarehouseMovesCount,
+      duplicateOpeningsSkippedCount: duplicateOpeningsSkippedCount,
       itemTotalMismatchesCount: itemTotalMismatchesCount,
       valuationAnomaliesCount: valuationAnomaliesCount,
       pairs: pairChecks,

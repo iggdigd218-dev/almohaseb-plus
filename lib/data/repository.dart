@@ -14684,6 +14684,7 @@ class Repo {
             wacAfter: wacState.wacCost,
             qtyAfter: openingQty,
             warehouseId: defWhId,
+            moveUid: 'opening_init_${requireWorkspaceId}_$id',
             notes: 'رصيد افتتاحي عند إنشاء الصنف',
             date: itemToSave.createdAt,
             createdAt: itemToSave.createdAt,
