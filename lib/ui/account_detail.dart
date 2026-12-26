@@ -1534,11 +1534,17 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
         await _requestCreditReactivationDialog(context, ref, account);
         break;
       case 'delete':
+        final activeTxCount =
+            await repo.countActiveAccountTransactions(account.id!);
+        if (!context.mounted) return;
+        final warningLine = activeTxCount > 0
+            ? '\nتنبيه: يحتوي هذا الحساب على $activeTxCount عملية نشطة حالياً وستبقى مرتبطة به في السلة.'
+            : '';
         final ok = await confirmDialog(
           context,
           title: context.tr('حذف نهائي للحساب'),
           message:
-              'سيُحذف «${account.name}» وكل عملياته. يرجى التأكد قبل المتابعة (يمكن الاستعادة من سلة المحذوفات عند الحاجة).',
+              'سيُحذف «${account.name}» وكل عملياته.$warningLine\nيرجى التأكد قبل المتابعة (يمكن الاستعادة من سلة المحذوفات عند الحاجة).',
           confirmText: context.tr('حذف نهائي'),
           danger: true,
         );

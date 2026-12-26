@@ -3388,6 +3388,104 @@ class CloudJoin {
     }
   }
 
+  /// يعلّق (`status = 'parked'`) أي ورديات مفتوحة تعود لأجهزة مطرودة/موقوفة/مفصولة
+  /// أو يتيمة بلا جهاز، وكذلك يبقي أحدث وردية مفتوحة فقط لكل جهاز ويعلّق التكرارات الأقدم.
+  @visibleForTesting
+  static Future<int> parkOrphanedWorkShiftsForWorkspace(
+    Database db, {
+    required String workspaceId,
+    String ownerDeviceId = '',
+  }) async {
+    try {
+      final openShifts = await db.query(
+        'work_shifts',
+        where: "workspace_id = ? AND status = 'open'",
+        whereArgs: [workspaceId],
+        orderBy: 'opened_at DESC, id DESC',
+      );
+      if (openShifts.isEmpty) return 0;
+
+      final devRows = await db.query(
+        'devices',
+        columns: ['id', 'is_paired', 'revoked_at', 'expelled_at'],
+        where: 'workspace_id = ?',
+        whereArgs: [workspaceId],
+      );
+      final activeDevIds = <String>{};
+      final inactiveDevIds = <String>{};
+      for (final d in devRows) {
+        final did = '${d['id'] ?? ''}'.trim();
+        if (did.isEmpty) continue;
+        final isPaired = ((d['is_paired'] as num?)?.toInt() ?? 0) == 1;
+        final revoked = '${d['revoked_at'] ?? ''}'.trim().isNotEmpty;
+        final expelled = '${d['expelled_at'] ?? ''}'.trim().isNotEmpty;
+        if (isPaired && !revoked && !expelled) {
+          activeDevIds.add(did);
+        } else {
+          inactiveDevIds.add(did);
+        }
+      }
+
+      final nowIso = DateTime.now().toIso8601String();
+      final seenOpenByDev = <String>{};
+      var parked = 0;
+
+      for (final row in openShifts) {
+        final sid = (row['id'] as num?)?.toInt();
+        if (sid == null) continue;
+        final devId = '${row['device_id'] ?? ''}'.trim();
+        if (ownerDeviceId.isNotEmpty && devId == ownerDeviceId) {
+          // لا نعلّق وردية المالك نفسه إلا إذا كان هناك تكرار أقدم لنفس جهازه.
+          if (!seenOpenByDev.add(devId)) {
+            final curNotes = '${row['notes'] ?? ''}'.trim();
+            final note = curNotes.isEmpty
+                ? 'تعليق تلقائي: وردية مكررة أقدم'
+                : '$curNotes | تعليق تلقائي: وردية مكررة أقدم';
+            await db.update(
+              'work_shifts',
+              {'status': 'parked', 'notes': note, 'updated_at': nowIso},
+              where: 'id = ?',
+              whereArgs: [sid],
+            );
+            parked++;
+          }
+          continue;
+        }
+
+        String? reason;
+        if (devId.isEmpty) {
+          reason = 'تعليق تلقائي: وردية يتيمة بلا جهاز';
+        } else if (inactiveDevIds.contains(devId)) {
+          reason = 'تعليق تلقائي: جهاز غير نشط أو مطرود';
+        } else if (devRows.isNotEmpty && !activeDevIds.contains(devId)) {
+          reason = 'تعليق تلقائي: جهاز مستبدل أو خارج السجل';
+        } else if (!seenOpenByDev.add(devId)) {
+          reason = 'تعليق تلقائي: وردية مكررة أقدم';
+        }
+
+        if (reason != null) {
+          final curNotes = '${row['notes'] ?? ''}'.trim();
+          final nextNotes = curNotes.isEmpty ? reason : '$curNotes | $reason';
+          await db.update(
+            'work_shifts',
+            {'status': 'parked', 'notes': nextNotes, 'updated_at': nowIso},
+            where: 'id = ?',
+            whereArgs: [sid],
+          );
+          parked++;
+        }
+      }
+      return parked;
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'cloud_join.parkOrphanedWorkShiftsForWorkspace',
+        e,
+        stackTrace: st,
+      );
+      return 0;
+    }
+  }
+
   static Future<bool> _syncRosterImpl(
     Repo repo,
     Database db, {
@@ -3492,6 +3590,19 @@ class CloudJoin {
             },
             conflictAlgorithm: ConflictAlgorithm.ignore,
           );
+          if (peerDevId.isNotEmpty) {
+            await db.update(
+              'users',
+              {
+                'active': 0,
+                'deleted_at': upd,
+                'updated_at': upd,
+              },
+              where:
+                  "device_id = ? AND id != ? AND COALESCE(is_me, 0) = 0 AND active = 1 AND COALESCE(TRIM(deleted_at), '') = ''",
+              whereArgs: [peerDevId, uid],
+            );
+          }
           changed = true;
         } else if (!isOwner) {
           // المدير هو مصدر الحقيقة لتعيين الأدوار والصلاحيات، فلا نسمح لـ roster السحابي
@@ -3539,6 +3650,20 @@ class CloudJoin {
             await db.update('users', patch,
                 where: 'id = ?', whereArgs: [uid]);
             changed = true;
+          }
+          if (peerDevId.isNotEmpty) {
+            final deact = await db.update(
+              'users',
+              {
+                'active': 0,
+                'deleted_at': upd,
+                'updated_at': upd,
+              },
+              where:
+                  "device_id = ? AND id != ? AND COALESCE(is_me, 0) = 0 AND active = 1 AND COALESCE(TRIM(deleted_at), '') = ''",
+              whereArgs: [peerDevId, uid],
+            );
+            if (deact > 0) changed = true;
           }
         } else if (isOwner && !isSelf) {
           // تقارب أجهزة المالك المتعددة (مثل البلس وv2): يعتمد التحديث الأحدث زمنياً دون كسر صلاحيات المالك.
@@ -3595,6 +3720,20 @@ class CloudJoin {
               );
             }
             changed = true;
+          }
+          if (peerDevId.isNotEmpty) {
+            final deact = await db.update(
+              'users',
+              {
+                'active': 0,
+                'deleted_at': upd,
+                'updated_at': upd,
+              },
+              where:
+                  "device_id = ? AND id != ? AND COALESCE(is_me, 0) = 0 AND active = 1 AND COALESCE(TRIM(deleted_at), '') = ''",
+              whereArgs: [peerDevId, uid],
+            );
+            if (deact > 0) changed = true;
           }
         }
         if (isSelf && !isOwner) {
@@ -4123,6 +4262,16 @@ class CloudJoin {
           await db.insert(
               'sync_meta', {'key': 'workspaceMode', 'value': 'host'},
               conflictAlgorithm: ConflictAlgorithm.replace);
+        }
+      }
+      if (isOwner) {
+        final parked = await parkOrphanedWorkShiftsForWorkspace(
+          db,
+          workspaceId: localWs,
+          ownerDeviceId: ourId,
+        );
+        if (parked > 0) {
+          changed = true;
         }
       }
     }
@@ -6099,15 +6248,22 @@ class CloudJoin {
     }
 
     try {
-      final userRow = await db.query('users',
-          where: 'id = ?', whereArgs: [uid], limit: 1);
-      if (userRow.isNotEmpty) {
-        await repo.queueOperation(
-          entityType: EntityKind.user,
-          entityId: '$uid',
-          opType: reuse ? OpKind.update : OpKind.create,
-          payload: Map<String, Object?>.from(userRow.first),
-        );
+      if (await repo.isWorkspaceOwner()) {
+        final userRow = await db.query('users',
+            where: 'id = ?', whereArgs: [uid], limit: 1);
+        if (userRow.isNotEmpty) {
+          final payload = Map<String, Object?>.from(userRow.first);
+          final wsVal = repo.requireWorkspaceId.trim();
+          if (wsVal.isNotEmpty && wsVal != 'default') {
+            payload['workspace_id'] = wsVal;
+          }
+          await repo.queueOperation(
+            entityType: EntityKind.user,
+            entityId: '$uid',
+            opType: reuse ? OpKind.update : OpKind.create,
+            payload: payload,
+          );
+        }
       }
     } catch (e, st) {
       DiagnosticLogger.instance.recordError('cloud_join.L5638', e, stackTrace: st);
@@ -7693,16 +7849,20 @@ class CloudJoin {
       // تعذر قراءة الطلبات — لا نحذف احتياطاً
       return false;
     }
-    // لا دعوات حية ولا طلبات معلقة: هل توجد لقطة أصلاً؟ احذفها.
-    try {
-      final exists = await _existsShallow('$root/joinSnapshot.json');
-      if (!exists) return false;
-      await _delete('$root/joinSnapshot.json');
-      return true;
-    } catch (e, st) {
-      DiagnosticLogger.instance.recordError('cloud_join.L7133', e, stackTrace: st);
-      return false;
+    // لا دعوات حية ولا طلبات معلقة: حذف joinSnapshot و joinSnapshot_gz إن وجدا.
+    var removedAny = false;
+    for (final node in const ['joinSnapshot.json', 'joinSnapshot_gz.json']) {
+      try {
+        final exists = await _existsShallow('$root/$node');
+        if (exists) {
+          await _delete('$root/$node');
+          removedAny = true;
+        }
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('cloud_join.purge_$node', e, stackTrace: st);
+      }
     }
+    return removedAny;
   }
 
   /// (المدير — دفعة 57) ضغط سجل العمليات السحابي: يحذف كل عملية

@@ -198,6 +198,77 @@ Future<({String table, String id})?> findMissingForeignParent(
         limit: 1,
       );
       if (found.isEmpty) {
+        // التطبيع المباشر للمعرّفات التراثية (<= 1000 أو مسجّلة كمرحّلة) نحو المخزن/الصندوق الرئيسي الحتمي
+        // بدلاً من حجر العملية مؤقتاً وانتظار جولة تعافٍ متأخرة.
+        final numericId = id is num ? id.toInt() : int.tryParse('$id'.trim());
+        final ws = op.workspaceId.trim().isEmpty
+            ? defaultWorkspaceIdConst
+            : op.workspaceId.trim();
+        if (parent == 'warehouses' && numericId != null && numericId > 0) {
+          final legacySet = await AppDatabase.legacyMainWarehouseIds(txn, ws);
+          if (numericId <= 1000 || legacySet.contains(numericId)) {
+            final canonId = AppDatabase.canonicalMainWarehouseIdForWorkspace(ws);
+            final canonHit = await txn.query(
+              'warehouses',
+              columns: const ['id'],
+              where:
+                  "id = ? AND workspace_id = ? AND COALESCE(deleted_at, '') = ''",
+              whereArgs: [canonId, ws],
+              limit: 1,
+            );
+            int? targetWhId = canonHit.isNotEmpty ? canonId : null;
+            if (targetWhId == null) {
+              final mainHit = await txn.query(
+                'warehouses',
+                columns: const ['id'],
+                where:
+                    "workspace_id = ? AND COALESCE(deleted_at, '') = '' AND (is_default = 1 OR UPPER(TRIM(COALESCE(code, ''))) = 'MAIN')",
+                whereArgs: [ws],
+                orderBy: 'is_default DESC, id ASC',
+                limit: 1,
+              );
+              if (mainHit.isNotEmpty) {
+                targetWhId = (mainHit.first['id'] as num?)?.toInt();
+              }
+            }
+            if (targetWhId != null && targetWhId > 0) {
+              row[entry.key] = targetWhId;
+              continue;
+            }
+          }
+        } else if (parent == 'cashboxes' && numericId != null && numericId > 0) {
+          final legacySet = await AppDatabase.legacyMainCashboxIds(txn, ws);
+          if (numericId <= 1000 || legacySet.contains(numericId)) {
+            final canonId = AppDatabase.canonicalMainCashboxIdForWorkspace(ws);
+            final canonHit = await txn.query(
+              'cashboxes',
+              columns: const ['id'],
+              where:
+                  "id = ? AND workspace_id = ? AND COALESCE(deleted_at, '') = ''",
+              whereArgs: [canonId, ws],
+              limit: 1,
+            );
+            int? targetCbId = canonHit.isNotEmpty ? canonId : null;
+            if (targetCbId == null) {
+              final mainHit = await txn.query(
+                'cashboxes',
+                columns: const ['id'],
+                where:
+                    "workspace_id = ? AND COALESCE(deleted_at, '') = '' AND (is_main = 1 OR LOWER(TRIM(COALESCE(kind, ''))) = 'main')",
+                whereArgs: [ws],
+                orderBy: 'is_main DESC, id ASC',
+                limit: 1,
+              );
+              if (mainHit.isNotEmpty) {
+                targetCbId = (mainHit.first['id'] as num?)?.toInt();
+              }
+            }
+            if (targetCbId != null && targetCbId > 0) {
+              row[entry.key] = targetCbId;
+              continue;
+            }
+          }
+        }
         return (table: parent, id: '$id');
       }
     } catch (e, st) {
@@ -2314,6 +2385,23 @@ extension ApplyRemoteOp on Repo {
                   await txn.insert('user_permissions', permRow);
                 }
               }
+              // منع ارتباط أكثر من مستخدم نشط بنفس device_id
+              final uDevId = '${row['device_id'] ?? existing.firstOrNull?['device_id'] ?? ''}'.trim();
+              final uActive = ((row['active'] ?? existing.firstOrNull?['active'] ?? 1) as num?)?.toInt() ?? 1;
+              final uDelAt = '${row['deleted_at'] ?? existing.firstOrNull?['deleted_at'] ?? ''}'.trim();
+              if (uDevId.isNotEmpty && uActive == 1 && uDelAt.isEmpty) {
+                await txn.update(
+                  'users',
+                  {
+                    'active': 0,
+                    'deleted_at': DateTime.now().toIso8601String(),
+                    'updated_at': DateTime.now().toIso8601String(),
+                  },
+                  where:
+                      "device_id = ? AND id != ? AND COALESCE(is_me, 0) = 0 AND active = 1 AND COALESCE(TRIM(deleted_at), '') = ''",
+                  whereArgs: [uDevId, uid],
+                );
+              }
             }
           } catch (e, st) {
             DiagnosticLogger.instance.recordError('sync.apply.L2284', e, stackTrace: st);
@@ -2405,7 +2493,46 @@ extension ApplyRemoteOp on Repo {
           final catId = int.tryParse(op.entityId);
           await _autoHealOrphanItems(txn, categoryId: catId);
         } else if (op.entityType == EntityKind.warehouse) {
+          final whWs = op.workspaceId.trim().isEmpty
+              ? defaultWorkspaceIdConst
+              : op.workspaceId.trim();
+          final whCode = '${row['code'] ?? ''}'.trim().toUpperCase();
+          final whIsDef = ((row['is_default'] as num?)?.toInt() ?? 0) == 1;
+          final whIdInt = int.tryParse(op.entityId) ?? 0;
+          if (whIdInt == AppDatabase.canonicalMainWarehouseIdForWorkspace(whWs) ||
+              whCode == 'MAIN' ||
+              whIsDef) {
+            try {
+              await AppDatabase.consolidateLegacyMainWarehouse(
+                txn,
+                workspaceId: whWs,
+                allowCreateCanonical: false,
+              );
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('sync.apply.consolidate_wh', e, stackTrace: st);
+            }
+          }
           await alignDefaultWarehouseSettingIfOrphanInTxn(txn);
+        } else if (op.entityType == EntityKind.cashbox) {
+          final cbWs = op.workspaceId.trim().isEmpty
+              ? defaultWorkspaceIdConst
+              : op.workspaceId.trim();
+          final cbKind = '${row['kind'] ?? ''}'.trim().toLowerCase();
+          final cbIsMain = ((row['is_main'] as num?)?.toInt() ?? 0) == 1;
+          final cbIdInt = int.tryParse(op.entityId) ?? 0;
+          if (cbIdInt == AppDatabase.canonicalMainCashboxIdForWorkspace(cbWs) ||
+              cbKind == 'main' ||
+              cbIsMain) {
+            try {
+              await AppDatabase.consolidateLegacyMainCashbox(
+                txn,
+                workspaceId: cbWs,
+                allowCreateCanonical: false,
+              );
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('sync.apply.consolidate_cb', e, stackTrace: st);
+            }
+          }
         }
         break;
       case OpKind.delete_:
@@ -3088,7 +3215,46 @@ extension ApplyRemoteOp on Repo {
           final catId = int.tryParse(op.entityId);
           await _autoHealOrphanItems(txn, categoryId: catId);
         } else if (op.entityType == EntityKind.warehouse) {
+          final whWs = op.workspaceId.trim().isEmpty
+              ? defaultWorkspaceIdConst
+              : op.workspaceId.trim();
+          final whCode = '${row['code'] ?? ''}'.trim().toUpperCase();
+          final whIsDef = ((row['is_default'] as num?)?.toInt() ?? 0) == 1;
+          final whIdInt = int.tryParse(op.entityId) ?? 0;
+          if (whIdInt == AppDatabase.canonicalMainWarehouseIdForWorkspace(whWs) ||
+              whCode == 'MAIN' ||
+              whIsDef) {
+            try {
+              await AppDatabase.consolidateLegacyMainWarehouse(
+                txn,
+                workspaceId: whWs,
+                allowCreateCanonical: false,
+              );
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('sync.apply.consolidate_wh', e, stackTrace: st);
+            }
+          }
           await alignDefaultWarehouseSettingIfOrphanInTxn(txn);
+        } else if (op.entityType == EntityKind.cashbox) {
+          final cbWs = op.workspaceId.trim().isEmpty
+              ? defaultWorkspaceIdConst
+              : op.workspaceId.trim();
+          final cbKind = '${row['kind'] ?? ''}'.trim().toLowerCase();
+          final cbIsMain = ((row['is_main'] as num?)?.toInt() ?? 0) == 1;
+          final cbIdInt = int.tryParse(op.entityId) ?? 0;
+          if (cbIdInt == AppDatabase.canonicalMainCashboxIdForWorkspace(cbWs) ||
+              cbKind == 'main' ||
+              cbIsMain) {
+            try {
+              await AppDatabase.consolidateLegacyMainCashbox(
+                txn,
+                workspaceId: cbWs,
+                allowCreateCanonical: false,
+              );
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('sync.apply.consolidate_cb', e, stackTrace: st);
+            }
+          }
         }
         // الاسترجاع على جهاز آخر يزيل السجل المقابل من سلتنا المحلية.
         await _removeTrashMirror(txn, op);
@@ -6060,66 +6226,56 @@ extension ApplyRemoteOp on Repo {
           'name': 'بلو اجمل',
           'sku': '',
           'plu': 263,
-          'is_deleted': 0,
-          'is_active': 1,
-          'deleted_at': '',
           'updated_at': nowIso,
         },
         1881515877677719296: {
           'name': 'شاشة LT-m15i',
           'sku': '',
           'plu': 336,
-          'is_deleted': 0,
-          'is_active': 1,
-          'deleted_at': '',
           'updated_at': nowIso,
         },
         1881523606480877056: {
           'name': 'جوال UMIDIG',
           'sku': '',
           'plu': 289,
-          'is_deleted': 0,
-          'is_active': 1,
-          'deleted_at': '',
           'updated_at': nowIso,
         },
         1881538924963874816: {
           'name': 'عطرهلرويس',
           'sku': '',
           'plu': 310,
-          'is_deleted': 0,
-          'is_active': 1,
-          'deleted_at': '',
           'updated_at': nowIso,
         },
         1881471873199400960: {
           'sku': '11087',
-          'is_deleted': 0,
-          'is_active': 1,
-          'deleted_at': '',
           'updated_at': nowIso,
         },
         1881073883280662016: {
           'sku': '562',
-          'is_deleted': 0,
-          'is_active': 1,
-          'deleted_at': '',
           'updated_at': nowIso,
         },
         1880941528633812992: {
           'plu': 335,
-          'is_deleted': 0,
-          'is_active': 1,
-          'deleted_at': '',
           'updated_at': nowIso,
         },
       };
       for (final entry in repairedOriginals.entries) {
+        // منع إحياء الأصناف المحذوفة أو الكتابة فوق أي تعديل أحدث من تاريخ الترميم.
+        final newerDel = await db.query(
+          'operations',
+          columns: const ['id'],
+          where:
+              "entity_type = 'item' AND entity_id = ? AND op_type IN ('delete', 'delete_') AND COALESCE(NULLIF(TRIM(timestamp), ''), device_time) > ?",
+          whereArgs: ['${entry.key}', nowIso],
+          limit: 1,
+        );
+        if (newerDel.isNotEmpty) continue;
         fixed += await db.update(
           'items',
           entry.value,
-          where: 'id = ?',
-          whereArgs: [entry.key],
+          where:
+              "id = ? AND COALESCE(is_deleted, 0) = 0 AND (deleted_at IS NULL OR TRIM(deleted_at) = '') AND (updated_at IS NULL OR TRIM(updated_at) = '' OR updated_at <= ?)",
+          whereArgs: [entry.key, nowIso],
         );
       }
 
@@ -6201,6 +6357,65 @@ extension ApplyRemoteOp on Repo {
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     } else {
+      // تمريرة تعافي آمنة v3: تعيد إغلاق أي صنف محذوف أُعيد إحياؤه سابقاً بالخطأ
+      // دون لمس أي تعديلات اسم/باركود لاحقة لتاريخ الإصلاح المرجعي.
+      final healV3 = await db.query(
+        'sync_meta',
+        columns: const ['value'],
+        where: "key = 'catalog_split_healed_v3'",
+        limit: 1,
+      );
+      if (healV3.isEmpty || '${healV3.first['value']}' != '1') {
+        const refIso = '2026-11-15T06:09:50.000Z';
+        final delOps = await db.query(
+          'operations',
+          columns: const ['entity_id', 'timestamp', 'device_time'],
+          where: "entity_type = 'item' AND op_type IN ('delete', 'delete_')",
+        );
+        final latestDelByItem = <String, String>{};
+        for (final dop in delOps) {
+          final eid = '${dop['entity_id'] ?? ''}'.trim();
+          final ts = '${dop['timestamp'] ?? dop['device_time'] ?? ''}'.trim();
+          if (eid.isEmpty || ts.isEmpty) continue;
+          final prev = latestDelByItem[eid] ?? '';
+          if (prev.isEmpty || ts.compareTo(prev) > 0) {
+            latestDelByItem[eid] = ts;
+          }
+        }
+        for (final entry in latestDelByItem.entries) {
+          final itemId = int.tryParse(entry.key);
+          if (itemId == null) continue;
+          final delTs = entry.value;
+          final rows = await db.query(
+            'items',
+            columns: const ['is_deleted', 'deleted_at', 'updated_at'],
+            where: 'id = ?',
+            whereArgs: [itemId],
+            limit: 1,
+          );
+          if (rows.isEmpty) continue;
+          final isDel = ((rows.first['is_deleted'] as num?)?.toInt() ?? 0) == 1 ||
+              '${rows.first['deleted_at'] ?? ''}'.trim().isNotEmpty;
+          final updAt = '${rows.first['updated_at'] ?? ''}'.trim();
+          if (!isDel && (updAt.isEmpty || updAt == refIso || delTs.compareTo(updAt) > 0)) {
+            fixed += await db.update(
+              'items',
+              {
+                'is_deleted': 1,
+                'is_active': 0,
+                'deleted_at': delTs,
+              },
+              where: 'id = ?',
+              whereArgs: [itemId],
+            );
+          }
+        }
+        await db.insert(
+          'sync_meta',
+          {'key': 'catalog_split_healed_v3', 'value': '1'},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
       final conflictSettings = await db.query(
         'settings',
         where: "key LIKE 'item_conflict:%' OR key LIKE 'item_id_remap:%'",

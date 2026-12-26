@@ -256,6 +256,42 @@ class SyncQueueOps {
     }
   }
 
+
+  /// تطهير أي عمليات `EntityKind.user` أو `EntityKind.userPermission` معلّقة في طابور العضو
+  /// (بقايا إصدارات أقدم) لمنع إعادة إرسالها وظهور بطاقات «مرفوض أمنياً».
+  Future<int> purgeMemberSovereignQueueOps({String? workspaceId}) async {
+    final rows = await db.rawQuery('''
+      SELECT q.id AS qid, o.id AS oid
+      FROM sync_queue q
+      INNER JOIN operations o ON o.id = q.operation_id
+      WHERE q.status IN ('pending', 'syncing')
+        AND o.entity_type IN ('user', 'userPermission', 'user_permission')
+        ${(workspaceId != null && workspaceId.trim().isNotEmpty) ? 'AND o.workspace_id = ?' : ''}
+    ''', (workspaceId != null && workspaceId.trim().isNotEmpty) ? [workspaceId.trim()] : const []);
+    if (rows.isEmpty) return 0;
+    final qids = [for (final r in rows) (r['qid'] as num).toInt()];
+    final oids = [for (final r in rows) '${r['oid']}'];
+    final now = DateTime.now().toIso8601String();
+    final qPh = List.filled(qids.length, '?').join(',');
+    await db.rawUpdate(
+      "UPDATE sync_queue SET status = ?, last_error = ?, next_try_at = '', updated_at = ? WHERE id IN ($qPh)",
+      [SyncStatus.synced.name, 'blocked_member_sovereign', now, ...qids],
+    );
+    final oPh = List.filled(oids.length, '?').join(',');
+    try {
+      await db.rawUpdate(
+        'UPDATE operations SET synced = 1, is_synced = 1 WHERE id IN ($oPh)',
+        oids,
+      );
+    } on DatabaseException {
+      await db.rawUpdate(
+        'UPDATE operations SET synced = 1 WHERE id IN ($oPh)',
+        oids,
+      );
+    }
+    return qids.length;
+  }
+
   /// تسجيل فشل مؤقت: لا توجد حالة "فشل نهائي" إطلاقًا — أي عملية تبقى
   /// في الانتظار (pending) وتُعاد جدولتها بمحاولة تالية حتى تنجح.
   /// الحقل last_error يحفظ آخر سبب فقط للعرض، دون إيقاف المحاولات.
