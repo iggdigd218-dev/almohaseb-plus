@@ -1780,6 +1780,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
         ? me!.name.trim()
         : 'الصيدلي';
     final bizName = (st['businessName'] ?? st['org.name'] ?? '').trim();
+    final effectiveFacility = bizName.isNotEmpty ? bizName : 'المركز الرئيسي - الإدارة العامة';
+    final devId = repo.deviceId ?? 'local_device';
 
     final isAdmin = !isVisitMode &&
         (effectiveRole == UserRole.admin || effectiveRole == UserRole.agent) &&
@@ -1809,13 +1811,15 @@ class _HomeShellState extends ConsumerState<HomeShell>
     return PharmacyWorkspaceScreen(
       repository: PharmacyRepository(
         dbProvider: () => repo.database,
-        deviceId: repo.deviceId ?? 'local_device',
+        deviceId: devId,
         workspaceId: repo.requireWorkspaceId,
         userId: rawMe?.id,
       ),
       permissions: perms,
       currentPharmacist: pharmacistName,
       workspaceTitle: bizName,
+      facilityName: effectiveFacility,
+      deviceId: devId,
       onOpenSyncOps: allowSync
           ? () => pushUtilityScreen('المزامنة السحابية', const SyncOpsScreen())
           : null,
