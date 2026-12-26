@@ -1,0 +1,37 @@
+{
+  "version": "3.99.26+443",
+  "minSupported": "3.13.0",
+  "sha256": "ea918b46f4c8d393e642d81f2ff68c19baca74866e59b19e36d131d21b7a11b0",
+  "sha256Variants": {
+    "arm64": "ea918b46f4c8d393e642d81f2ff68c19baca74866e59b19e36d131d21b7a11b0",
+    "armv7": "eb91de4d245924af971383392d6e056c2883b4c6adc27b5dc81fec721cab29c7"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.26-443/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.26-443/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.26-443/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.26-443/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-26T07:04:36Z",
+  "notes": "• توحيد معرّفات المخزن والصندوق الرئيسيين حتمياً لكل منشأة مع دمج آمن للأرصدة وفك حجر الحركات التراثية بلا ازدواج.\n• إيقاف إحياء الأصناف المحذوفة وتطبيق شواهد deleted_items، وتقليل حجم السحابة عبر تخطي اللقطة غير المضغوطة وتنظيف joinSnapshot_gz.\n• حظر سيادي مركزي يمنع العضو من بث المستخدمين/الصلاحيات وتسرب default، ويمنع التكرار، ويعلّق الورديات اليتيمة، وينبّه قبل حذف الحساب."
+}
