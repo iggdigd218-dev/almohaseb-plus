@@ -1,10 +1,10 @@
 {
-  "version": "3.99.29+446",
+  "version": "3.99.30+447",
   "minSupported": "3.13.0",
-  "sha256": "5492ce6ff7dfe3973a8c99edac315f643589e813e761dd54e440d7459bc7b880",
+  "sha256": "386e433e14f7aa06688d7357fa61b217b7f5f0bd8964b02c57606750c4d9d93c",
   "sha256Variants": {
-    "arm64": "5492ce6ff7dfe3973a8c99edac315f643589e813e761dd54e440d7459bc7b880",
-    "armv7": "caa01220f207398ff8f459203a3ace3a008064be2494d09d7f6e9660f58085c6"
+    "arm64": "386e433e14f7aa06688d7357fa61b217b7f5f0bd8964b02c57606750c4d9d93c",
+    "armv7": "2ba52903552580df0efa32c0f2fdd9a83156ed40bd5f87485af4e0926b0486eb"
   },
   "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
   "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.29-446/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.30-447/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.29-446/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.29-446/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.30-447/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.30-447/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.29-446/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.30-447/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-26T13:24:25Z",
-  "notes": "• عزل قالب الصيدلية بسمة فاتحة مخصصة وإصلاح القوائم المنبثقة والبحث وقائمة النقاط الثلاث لتظهر بحجم مدمج وتباين عالٍ أسفل أزرارها، وتغيير «تعريف دواء جديد» إلى «إضافة صنف جديد».\n• توحيد تصميم وأيقونات جميع نوافذ الصيدلية الفرعية (الإعدادات، العملاء، الموردون، السندات، المخازن، الصناديق، التقارير، المزامنة، النسخ الاحتياطي، وإدارة الأجهزة) بهوية نقطة البيع.\n• تحسين استجابة ماسح الباركود على الجوال (زر لمس أكبر، إغلاق لوحة المفاتيح تلقائياً، رسائل أخطاء وصلاحيات واضحة، وتبديل الكاميرا) وإضافته إلى شريط بحث المخزون."
+  "publishedAt": "2026-12-26T15:22:50Z",
+  "notes": "• إكمال مزامنة الصيدلية لجميع الأجهزة عبر تضمين جداول الصيدلية السبع في اللقطات السحابية ودليل الأصناف وإعادة المزامنة الشاملة (resyncAllToGroup) والنسخ الاحتياطي بصيغة JSON.\n• ربط إضافة العملاء والموردين السريعين وتنظيف/بذر البيانات التجريبية بـ SyncRecorder مع معرّفات عالمية موحّدة لمنع التعارضات عبر الأجهزة.\n• حفظ ومزامنة الفواتير المعلّقة في نقطة بيع الصيدلية عبر قاعدة البيانات وإمكانية حذفها، وتصحيح أعمدة التعافي الذاتي لجدول مشتريات الصيدلية."
 }
