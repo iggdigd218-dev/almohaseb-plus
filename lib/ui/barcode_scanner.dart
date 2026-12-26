@@ -4,10 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../core/keep_alive_service.dart';
-import '../core/sfx.dart';
 import '../core/platform_info.dart';
+import '../core/sfx.dart';
 
 Future<String?> scanBarcode(BuildContext context) async {
+  // إغلاق لوحة المفاتيح قبل فتح الكاميرا لتفادي تجمّد/تعارض التركيز على الجوال.
+  FocusManager.instance.primaryFocus?.unfocus();
+
   // الكاميرا غير متاحة على سطح المكتب.
   if (!PlatformInfo.isMobile) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
@@ -15,14 +18,29 @@ Future<String?> scanBarcode(BuildContext context) async {
     );
     return null;
   }
-  if (!await NexKeepAlive.hasPermission(NexKeepAlive.permCamera)) {
+
+  final hasPerm = await NexKeepAlive.hasPermission(NexKeepAlive.permCamera);
+  if (!hasPerm) {
     final granted =
         await NexKeepAlive.requestPermission(NexKeepAlive.permCamera);
-    if (!granted || !context.mounted) return null;
+    if (!context.mounted) return null;
+    if (!granted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'يلزم منح صلاحية الكاميرا من إعدادات الهاتف لمسح الباركود.',
+          ),
+          duration: Duration(seconds: 4),
+        ),
+      );
+      return null;
+    }
   }
   if (!context.mounted) return null;
-  return Navigator.of(context)
-      .push<String>(MaterialPageRoute(builder: (_) => const _BarcodeScanner()));
+
+  return Navigator.of(context, rootNavigator: true).push<String>(
+    MaterialPageRoute<String>(builder: (_) => const _BarcodeScanner()),
+  );
 }
 
 class _BarcodeScanner extends StatefulWidget {
@@ -33,7 +51,7 @@ class _BarcodeScanner extends StatefulWidget {
 }
 
 class _BarcodeScannerState extends State<_BarcodeScanner> {
-  final _controller = MobileScannerController(
+  final MobileScannerController _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
   );
   bool _handled = false;
@@ -46,8 +64,9 @@ class _BarcodeScannerState extends State<_BarcodeScanner> {
 
   void _onDetect(BarcodeCapture cap) {
     if (_handled) return;
-    final code = cap.barcodes.isNotEmpty ? cap.barcodes.first.rawValue : null;
-    if (code == null || code.isEmpty) return;
+    final raw = cap.barcodes.isNotEmpty ? cap.barcodes.first.rawValue : null;
+    final code = raw?.trim() ?? '';
+    if (code.isEmpty) return;
     _handled = true;
     Sfx.scan(); // "نق" سريع عند التقاط الباركود.
     Navigator.of(context).pop(code);
@@ -55,39 +74,111 @@ class _BarcodeScannerState extends State<_BarcodeScanner> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
         backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        title: const Text('مسح الباركود'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.flash_on),
-            onPressed: () => _controller.toggleTorch(),
+        appBar: AppBar(
+          backgroundColor: const Color(0xFF0F4C81),
+          foregroundColor: Colors.white,
+          elevation: 0,
+          title: const Row(
+            children: [
+              Icon(Icons.qr_code_scanner, size: 19, color: Colors.white),
+              SizedBox(width: 8),
+              Text(
+                'مسح الباركود',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+            ],
           ),
-        ],
-      ),
-      body: Stack(
-        alignment: Alignment.center,
-        children: [
-          MobileScanner(controller: _controller, onDetect: _onDetect),
-          Container(
-            width: 260,
-            height: 170,
-            decoration: BoxDecoration(
-              border: Border.all(color: Colors.white70, width: 3),
-              borderRadius: BorderRadius.circular(12),
+          actions: [
+            IconButton(
+              tooltip: 'تبديل الكاميرا',
+              icon: const Icon(Icons.cameraswitch_outlined),
+              onPressed: () => _controller.switchCamera(),
             ),
-          ),
-          Positioned(
-            bottom: 40,
-            child: Text(
-              'وجّه الكاميرا نحو الباركود',
-              style: TextStyle(color: Colors.white.withValues(alpha: .9)),
+            IconButton(
+              tooltip: 'الفلاش',
+              icon: const Icon(Icons.flash_on),
+              onPressed: () => _controller.toggleTorch(),
             ),
-          ),
-        ],
+          ],
+        ),
+        body: Stack(
+          alignment: Alignment.center,
+          children: [
+            MobileScanner(
+              controller: _controller,
+              onDetect: _onDetect,
+              errorBuilder: (ctx, error, _) {
+                final denied =
+                    error.errorCode == MobileScannerErrorCode.permissionDenied;
+                return Container(
+                  color: const Color(0xFF0F1E2E),
+                  padding: const EdgeInsets.all(24),
+                  alignment: Alignment.center,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.no_photography_outlined,
+                        size: 48,
+                        color: Color(0xFFFDE68A),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        denied
+                            ? 'صلاحية الكاميرا مرفوضة. فعّلها من إعدادات الهاتف ثم أعد المحاولة.'
+                            : 'تعذّر تشغيل الكاميرا (${error.errorCode.name}). تأكد أن الكاميرا غير مستخدمة من تطبيق آخر.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13.5,
+                          height: 1.5,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF0F4C81),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        icon: const Icon(Icons.close, size: 16),
+                        label: const Text('إغلاق'),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            IgnorePointer(
+              child: Container(
+                width: 260,
+                height: 170,
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.white70, width: 2.5),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+            Positioned(
+              bottom: 42,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: const Text(
+                  'وجّه الكاميرا نحو الباركود',
+                  style: TextStyle(color: Colors.white, fontSize: 12.5),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

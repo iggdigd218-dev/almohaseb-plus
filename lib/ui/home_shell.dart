@@ -34,6 +34,7 @@ import 'currencies_screen.dart';
 import 'dashboard_screen.dart';
 import 'employees_screen.dart';
 import 'inventory_screen.dart';
+import 'pharmacy_theme.dart';
 import 'pharmacy_workspace_screen.dart';
 import 'purchases_screen.dart';
 import 'reminders_screen.dart';
@@ -1797,12 +1798,14 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final allowSync = !isLocalStandalone;
     final allowWorkspaceSwitch = googleLinked && !isIndividual;
 
-    void pushUtilityScreen(String title, Widget screen) {
+    void pushUtilityScreen(String title, IconData icon, Widget screen) {
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => Scaffold(
-            appBar: AppBar(title: Text(title)),
-            body: screen,
+          builder: (_) => PharmacyUtilityShell(
+            title: title,
+            icon: icon,
+            subtitle: effectiveFacility,
+            child: screen,
           ),
         ),
       );
@@ -1821,33 +1824,69 @@ class _HomeShellState extends ConsumerState<HomeShell>
       facilityName: effectiveFacility,
       deviceId: devId,
       onOpenSyncOps: allowSync
-          ? () => pushUtilityScreen('المزامنة السحابية', const SyncOpsScreen())
-          : null,
-      onOpenGroup: allowGroup
           ? () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => const GroupManagementScreen(),
+                  builder: (ctx) => PharmacyTheme.wrapLight(
+                    ctx,
+                    const SyncOpsScreen(),
+                  ),
                 ),
               )
           : null,
+      onOpenGroup: allowGroup
+          ? () => pushUtilityScreen(
+                'إدارة الأجهزة والمجموعة',
+                Icons.devices_outlined,
+                const GroupManagementScreen(embedded: true),
+              )
+          : null,
       onOpenBackup: allowBackup
-          ? () => pushUtilityScreen('النسخ الاحتياطي', const BackupScreen())
+          ? () => pushUtilityScreen(
+                'النسخ الاحتياطي',
+                Icons.backup_outlined,
+                const BackupScreen(embedded: true),
+              )
           : null,
       onOpenSettings: isAdmin
-          ? () => pushUtilityScreen('الإعدادات', const SettingsScreen())
+          ? () => pushUtilityScreen(
+                'الإعدادات',
+                Icons.settings_outlined,
+                const SettingsScreen(),
+              )
           : null,
       onSwitchWorkspace: allowWorkspaceSwitch
           ? () => showWorkspaceManagerDialog(context, ref)
           : null,
-      onOpenCustomers: () => pushUtilityScreen('العملاء والديون', const AccountsScreen()),
+      onOpenCustomers: () => pushUtilityScreen(
+        'العملاء والديون',
+        Icons.people_outline,
+        const AccountsScreen(),
+      ),
       onOpenSuppliers: () => pushUtilityScreen(
         'الموردون والموزعون',
+        Icons.local_shipping_outlined,
         const AccountsScreen(suppliersOnly: true),
       ),
-      onOpenVouchers: () => pushUtilityScreen('سندات القبض والصرف', const VouchersScreen()),
-      onOpenWarehouses: () => pushUtilityScreen('إدارة المخازن', const WarehousesScreen()),
-      onOpenCashboxes: () => pushUtilityScreen('إدارة الصناديق', const CashboxesScreen()),
-      onOpenReports: () => pushUtilityScreen('التقارير المالية', const ReportsScreen()),
+      onOpenVouchers: () => pushUtilityScreen(
+        'سندات القبض والصرف',
+        Icons.receipt_long_outlined,
+        const VouchersScreen(),
+      ),
+      onOpenWarehouses: () => pushUtilityScreen(
+        'إدارة المخازن',
+        Icons.warehouse_outlined,
+        const WarehousesScreen(),
+      ),
+      onOpenCashboxes: () => pushUtilityScreen(
+        'إدارة الصناديق',
+        Icons.account_balance_wallet_outlined,
+        const CashboxesScreen(),
+      ),
+      onOpenReports: () => pushUtilityScreen(
+        'التقارير المالية',
+        Icons.bar_chart_outlined,
+        const ReportsScreen(),
+      ),
     );
   }
 

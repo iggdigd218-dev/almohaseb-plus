@@ -8,6 +8,8 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:nexora_app/core/cloud_config.dart';
 import 'package:nexora_app/core/database.dart';
 import 'package:nexora_app/core/models.dart';
+import 'package:nexora_app/core/rbac.dart';
+import 'package:nexora_app/data/pharmacy_repository.dart';
 import 'package:nexora_app/core/sfx.dart';
 import 'package:nexora_app/core/theme.dart';
 import 'package:nexora_app/data/pharmacy_db_schema.dart';
@@ -17,6 +19,7 @@ import 'package:nexora_app/data/sync/cloud_control_service.dart';
 import 'package:nexora_app/data/sync/subscription_guard.dart';
 import 'package:nexora_app/data/sync/sync_engine.dart';
 import 'package:nexora_app/ui/home_shell.dart';
+import 'package:nexora_app/ui/pharmacy_theme.dart';
 import 'package:nexora_app/ui/pharmacy_workspace_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -138,11 +141,11 @@ void main() {
     });
   }
 
-  Widget wrapShell(ProviderContainer container) {
+  Widget wrapShell(ProviderContainer container, {ThemeData? theme}) {
     return UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
-        theme: AppTheme.light(),
+        theme: theme ?? AppTheme.light(),
         locale: const Locale('ar'),
         supportedLocales: const [Locale('ar')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -245,5 +248,176 @@ void main() {
         tmp: tmp,
       );
     }
+  });
+
+  testWidgets(
+      'في الوضع الداكن: القوائم المنسدلة والبحث وقائمة النقاط الثلاث بيضاء مدمجة وبنص داكن، وزر المخزون «إضافة صنف جديد»',
+      (tester) async {
+    late Database db;
+    late Repo repo;
+    late SyncEngine engine;
+    late Directory tmp;
+
+    await tester.runAsync(() async {
+      (db, repo, engine, tmp) = await openTestRepo('dark_popups');
+    });
+
+    final phRepo = PharmacyRepository(
+      dbProvider: () async => db,
+      deviceId: repo.requireDeviceId,
+      workspaceId: repo.requireWorkspaceId,
+    );
+
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1400, 900);
+    try {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(),
+          locale: const Locale('ar'),
+          supportedLocales: const [Locale('ar')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: PharmacyWorkspaceScreen(
+            repository: phRepo,
+            permissions: EffectivePermissions.owner('owner@pharmacy.test'),
+            currentPharmacist: 'د. سالم',
+            workspaceTitle: 'صيدلية الشفاء',
+            deviceId: repo.requireDeviceId,
+            onOpenCustomers: () {},
+            onOpenSuppliers: () {},
+            onOpenSettings: () {},
+          ),
+        ),
+      );
+      await settle(tester, cycles: 10);
+
+      // السمة الداخلية لقالب الصيدلية فاتحة دائماً رغم الوضع الداكن للتطبيق
+      final wsContext = tester.element(
+        find.descendant(
+          of: find.byType(PharmacyWorkspaceScreen),
+          matching: find.byType(Scaffold),
+        ).first,
+      );
+      expect(Theme.of(wsContext).brightness, Brightness.light);
+      expect(Theme.of(wsContext).canvasColor, Colors.white);
+      expect(Theme.of(wsContext).popupMenuTheme.color, Colors.white);
+
+      // شريط البحث عن الباركود لا يرث خلفية داكنة وخطه داكن واضح
+      final searchField = tester.widget<TextField>(
+        find.byWidgetPredicate(
+          (w) =>
+              w is TextField &&
+              (w.decoration?.hintText?.contains('امسح الباركود') ?? false),
+        ),
+      );
+      expect(searchField.decoration?.filled, isFalse);
+      expect(searchField.style?.color, PharmacyTheme.textDark);
+
+      // زر مسح الباركود في نقطة البيع بحجم لمس مريح للجوال (>= 40x30)
+      final posScan = find.byKey(const ValueKey('pharmacy_pos_scan_barcode'));
+      expect(posScan, findsOneWidget);
+      final posScanSize = tester.getSize(posScan);
+      expect(posScanSize.width, greaterThanOrEqualTo(40));
+      expect(posScanSize.height, greaterThanOrEqualTo(30));
+
+      // فتح قائمة «طريقة الدفع» والتحقق أنها مدمجة وبيضاء وأسفل مربع الاختيار
+      final paymentBtn = find.byType(PharmacyDropdown<String>).last;
+      final paymentRect = tester.getRect(paymentBtn);
+      final paymentWidget = tester.widget<PopupMenuButton<String>>(
+        find.descendant(
+          of: paymentBtn,
+          matching: find.byType(PopupMenuButton<String>),
+        ),
+      );
+      expect(paymentWidget.color, Colors.white);
+      expect(paymentWidget.position, PopupMenuPosition.under);
+      await tester.tap(paymentBtn);
+      await tester.pumpAndSettle();
+      final mixedOption = find.text('دفع مختلط (نقد + تحويل + آجل)');
+      expect(mixedOption, findsOneWidget);
+      final optionRect = tester.getRect(mixedOption);
+      expect(optionRect.top, greaterThanOrEqualTo(paymentRect.bottom - 2));
+      expect(optionRect.width, lessThanOrEqualTo(paymentRect.width + 60));
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // فتح قائمة «العملة» والتحقق أنها مدمجة وأسفل مربع الاختيار
+      final currencyBtn = find.byType(PharmacyDropdown<String>).at(1);
+      final currencyRect = tester.getRect(currencyBtn);
+      await tester.tap(currencyBtn);
+      await tester.pumpAndSettle();
+      final sarOption = find.text('SAR - ريال سعودي');
+      expect(sarOption, findsOneWidget);
+      final sarRect = tester.getRect(sarOption);
+      expect(sarRect.top, greaterThanOrEqualTo(currencyRect.bottom - 2));
+      expect(sarRect.width, lessThanOrEqualTo(currencyRect.width + 60));
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // فتح قائمة النقاط الثلاث والتحقق أنها مدمجة وبيضاء وأسفل الزر
+      final adminMenuBtn = find.byKey(const ValueKey('pharmacy_admin_menu'));
+      final adminRect = tester.getRect(adminMenuBtn);
+      final adminMenu = tester.widget<PopupMenuButton<String>>(adminMenuBtn);
+      expect(adminMenu.color, Colors.white);
+      expect(adminMenu.position, PopupMenuPosition.under);
+      expect(adminMenu.constraints?.maxWidth, lessThanOrEqualTo(208));
+      await tester.tap(adminMenuBtn);
+      await tester.pumpAndSettle();
+      final customersItem = find.text('العملاء والديون');
+      expect(customersItem, findsOneWidget);
+      expect(tester.getRect(customersItem).top, greaterThanOrEqualTo(adminRect.bottom - 2));
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // الانتقال إلى المخزون والتشغيلات والتحقق من تغيير النص إلى «إضافة صنف جديد»
+      await tester.tap(find.text('المخزون والتشغيلات'));
+      await settle(tester, cycles: 6);
+      expect(find.text('إضافة صنف جديد'), findsOneWidget);
+      expect(find.text('تعريف دواء جديد'), findsNothing);
+      expect(find.byKey(const ValueKey('pharmacy_inv_scan_barcode')), findsOneWidget);
+
+      // فتح نافذة «إضافة صنف جديد» والتحقق من خلفيتها البيضاء وعنوانها المحدث
+      await tester.tap(find.text('إضافة صنف جديد'));
+      await tester.pumpAndSettle();
+      final dlg = tester.widget<AlertDialog>(find.byType(AlertDialog).first);
+      expect(dlg.backgroundColor, Colors.white);
+      expect(find.text('إضافة صنف جديد'), findsNWidgets(2));
+      expect(find.text('حفظ الصنف'), findsOneWidget);
+    } finally {
+      await teardownWidget(
+        tester,
+        container: null,
+        db: db,
+        engine: engine,
+        tmp: tmp,
+      );
+    }
+  });
+
+  testWidgets(
+      'غلاف نوافذ الصيدلية الفرعية (PharmacyUtilityShell) يعرض سمة فاتحة ورأساً كحلياً متناسقاً حتى في الوضع الداكن',
+      (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: const PharmacyUtilityShell(
+          title: 'الإعدادات',
+          icon: Icons.settings_outlined,
+          child: Card(child: ListTile(title: Text('إعدادات الصيدلية'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final innerCtx = tester.element(find.text('إعدادات الصيدلية'));
+    expect(Theme.of(innerCtx).brightness, Brightness.light);
+    expect(Theme.of(innerCtx).scaffoldBackgroundColor, PharmacyTheme.bgCanvas);
+    expect(Theme.of(innerCtx).cardTheme.color, Colors.white);
+    expect(find.byKey(const ValueKey('pharmacy_utility_back')), findsOneWidget);
+    expect(find.text('الإعدادات'), findsOneWidget);
+    expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
   });
 }
