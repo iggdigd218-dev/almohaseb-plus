@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../core/effective_permissions.dart';
+import '../core/rbac.dart';
 import '../core/pharmacy_rules.dart';
 import '../data/pharmacy_repository.dart';
 import 'pharmacy_pos_screen.dart';

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../core/effective_permissions.dart';
+import '../core/rbac.dart';
 import '../core/pharmacy_rules.dart';
 import '../data/pharmacy_repository.dart';
 import 'pharmacy_theme.dart';
