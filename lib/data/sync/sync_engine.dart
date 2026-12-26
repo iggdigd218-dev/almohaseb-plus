@@ -260,6 +260,12 @@ class SyncEngine {
         'item_category' || 'category' => 'فئة أصناف',
         'currency' => 'عملة',
         'user' || 'user_permission' => 'صلاحية مستخدم',
+        'pharmacyDrug' => 'دواء صيدلية',
+        'pharmacyBatch' => 'تشغيلة دواء',
+        'pharmacyInvoice' => 'فاتورة صيدلية',
+        'pharmacyPurchase' => 'فاتورة شراء صيدلية',
+        'pharmacyShift' => 'وردية صيدلية',
+        'pharmacyMovement' => 'حركة مخزون صيدلية',
         _ => 'عملية',
       };
       String itemTitle = '';
@@ -2119,6 +2125,12 @@ class SyncEngine {
                 EntityKind.warehouseTransfer => 'warehouse_transfers',
                 EntityKind.employee => 'employees',
                 EntityKind.employeeLedger => 'employee_ledger',
+                EntityKind.pharmacyDrug => 'pharmacy_drugs',
+                EntityKind.pharmacyBatch => 'pharmacy_batches',
+                EntityKind.pharmacyInvoice => 'pharmacy_invoices',
+                EntityKind.pharmacyPurchase => 'pharmacy_purchases',
+                EntityKind.pharmacyShift => 'pharmacy_shifts',
+                EntityKind.pharmacyMovement => 'pharmacy_movements',
               };
               final entityId = op.entityId;
               if (entityTable == 'transactions') {

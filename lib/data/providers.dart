@@ -68,6 +68,12 @@ final isRestaurantActivityProvider = Provider<bool>((ref) {
   return isRestaurantBusinessActivity(st?['businessActivity']);
 });
 
+/// هل النشاط التجاري الحالي ينتمي لمنظومة الصيدليات والمستودعات الطبية؟
+final isPharmacyActivityProvider = Provider<bool>((ref) {
+  final st = ref.watch(settingsProvider).valueOrNull;
+  return isPharmacyBusinessActivity(st?['businessActivity']);
+});
+
 /// هل يدعم النشاط التجاري الحالي نظام الوحدات المتعددة ومعامل التحويل؟
 final supportsMultiUnitProvider = Provider<bool>((ref) {
   final st = ref.watch(settingsProvider).valueOrNull;

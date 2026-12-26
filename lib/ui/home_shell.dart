@@ -34,9 +34,12 @@ import 'currencies_screen.dart';
 import 'dashboard_screen.dart';
 import 'employees_screen.dart';
 import 'inventory_screen.dart';
+import 'pharmacy_workspace_screen.dart';
 import 'purchases_screen.dart';
 import 'reminders_screen.dart';
 import 'warehouses_screen.dart';
+import '../core/rbac.dart';
+import '../data/pharmacy_repository.dart';
 
 import 'dart:async';
 
@@ -96,6 +99,7 @@ enum AppScreen {
   reminders('التنبيهات والتذكيرات', Icons.notifications_active_outlined, Icons.notifications_active),
   reports('التقارير', Icons.bar_chart_outlined, Icons.bar_chart),
   inventory('إدارة المنتجات', Icons.inventory_2_outlined, Icons.inventory_2),
+  pharmacy('منظومة الصيدلية', Icons.local_pharmacy_outlined, Icons.local_pharmacy),
   currencies(
     'العملات',
     Icons.currency_exchange_outlined,
@@ -1721,6 +1725,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
         AppScreen.reminders => const RemindersScreen(),
         AppScreen.reports => const ReportsScreen(),
         AppScreen.inventory => const InventoryScreen(),
+        AppScreen.pharmacy => _buildPharmacyScreen(),
         AppScreen.currencies => const CurrenciesScreen(),
         AppScreen.chat => ChatScreen(onOpenEntity: openNotificationEntity),
         AppScreen.group => const GroupManagementScreen(embedded: true),
@@ -1730,6 +1735,25 @@ class _HomeShellState extends ConsumerState<HomeShell>
         AppScreen.syncOps => const SyncOpsScreen(),
         AppScreen.settings => const SettingsScreen(),
       };
+
+  Widget _buildPharmacyScreen() {
+    final repo = ref.watch(repoProvider);
+    final rawMe = ref.watch(currentUserProvider).valueOrNull;
+    final perms = ref.watch(effectivePermissionsProvider).valueOrNull ??
+        EffectivePermissions.none(rawMe?.email ?? '');
+    final pharmacistName = (rawMe?.name ?? '').trim().isNotEmpty
+        ? rawMe!.name.trim()
+        : 'الصيدلي';
+    return PharmacyWorkspaceScreen(
+      repository: PharmacyRepository(
+        deviceId: repo.deviceId ?? 'local_device',
+        workspaceId: repo.requireWorkspaceId,
+        userId: rawMe?.id,
+      ),
+      permissions: perms,
+      currentPharmacist: pharmacistName,
+    );
+  }
 
   /// زر العملية العائم المميّز بالتدرج الدائري كما في هوية التطبيق
 
@@ -1979,6 +2003,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primary = AppColors.primaryOf(context);
     final isRestaurant = ref.watch(isRestaurantActivityProvider);
+    final isPharmacy = ref.watch(isPharmacyActivityProvider);
     final accountingMode = ref.watch(restaurantAccountingModeProvider);
     final simpleRestaurant = isRestaurant && !accountingMode;
     final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
@@ -2017,6 +2042,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       workspaceMode: effectiveWsMode,
       isRestaurant: isRestaurant,
       accountingMode: accountingMode,
+      isPharmacy: isPharmacy,
     );
     final availableSet = <AppScreen>{
       if (!simpleRestaurant && me?.role != UserRole.cashier) AppScreen.dashboard,
@@ -2028,6 +2054,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       AppScreen.dashboard,
       AppScreen.accounts,
       AppScreen.pos,
+      AppScreen.pharmacy,
       AppScreen.inventory,
       AppScreen.transactions,
       AppScreen.purchases,
@@ -2100,6 +2127,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
           AppScreen.cashboxes => 'الصناديق والمصروفات',
           AppScreen.warehouses => 'المخازن والتحويلات',
           AppScreen.employees => 'الموظفون والرواتب',
+          AppScreen.pharmacy => 'منظومة الصيدلية',
           AppScreen.reports => 'التقارير',
           AppScreen.settings => 'الإعدادات',
           _ => context.tr(s.title),
@@ -2468,6 +2496,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final primary = AppColors.primaryOf(context);
     final isRestaurant = ref.watch(isRestaurantActivityProvider);
+    final isPharmacy = ref.watch(isPharmacyActivityProvider);
     final accountingMode = ref.watch(restaurantAccountingModeProvider);
     final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
     final isOwnerAsync = ref.watch(isOwnerProvider).valueOrNull;
@@ -2504,6 +2533,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       workspaceMode: effectiveWsMode,
       isRestaurant: isRestaurant,
       accountingMode: accountingMode,
+      isPharmacy: isPharmacy,
     );
     final systemMenuScreens = DrawerItems.systemMenuScreens(
       allowed: allowed,
@@ -3424,6 +3454,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                   final stMenu =
                       rref.watch(settingsProvider).valueOrNull ?? const {};
                   final isRestaurant = rref.watch(isRestaurantActivityProvider);
+                  final isPharmacy = rref.watch(isPharmacyActivityProvider);
                   final accountingMode = rref.watch(restaurantAccountingModeProvider);
                   final wsMode =
                       rref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
@@ -3462,6 +3493,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                     workspaceMode: effectiveWsMode,
                     isRestaurant: isRestaurant,
                     accountingMode: accountingMode,
+                    isPharmacy: isPharmacy,
                   );
                   final systemMenuScreens = DrawerItems.systemMenuScreens(
                     allowed: allowed,
@@ -4461,6 +4493,7 @@ class _Drawer extends ConsumerWidget {
         AppScreen.reports => const Color(0xFF6366F1),
         AppScreen.settings => const Color(0xFF64748B),
         AppScreen.inventory => isRestaurant ? kRestaurantPrimary : const Color(0xFF8B5CF6),
+        AppScreen.pharmacy => const Color(0xFF0F4C81),
         AppScreen.currencies => AppColors.primary2,
         AppScreen.vouchers => const Color(0xFFF59E0B),
         AppScreen.cashboxes => const Color(0xFF059669),
@@ -4500,6 +4533,7 @@ class _Drawer extends ConsumerWidget {
     // (3.70.0) «إدارة المجموعة» متاحة لمالك المنشأة المرتبط بـ Google فقط (محجوبة عن الوكيل والأعضاء).
     final stDrawer = ref.watch(settingsProvider).valueOrNull ?? const {};
     final isRestaurant = isRestaurantBusinessActivity(stDrawer['businessActivity']);
+    final isPharmacy = isPharmacyBusinessActivity(stDrawer['businessActivity']);
     final accountingMode = ref.watch(restaurantAccountingModeProvider);
     final simpleRestaurant = isRestaurant && !accountingMode;
     final googleLinked = ref.watch(googleLinkedProvider).valueOrNull ?? false;
@@ -4518,6 +4552,7 @@ class _Drawer extends ConsumerWidget {
       workspaceMode: isLocalStandalone ? 'standalone' : ((wsMode == 'standalone' && googleLinked) ? 'host' : wsMode),
       isRestaurant: isRestaurant,
       accountingMode: accountingMode,
+      isPharmacy: isPharmacy,
     );
     final dark = Theme.of(context).brightness == Brightness.dark;
 
@@ -5406,12 +5441,17 @@ class DrawerItems {
     String workspaceMode = 'standalone',
     bool isRestaurant = false,
     bool accountingMode = true,
+    bool isPharmacy = false,
   }) =>
       AppScreen.values.where((s) {
         // (3.70.0) لوحة التحكم لم تعد عنصر قائمة — هي الشاشة الرئيسية
         // الثابتة عند الإقلاع وبعد القفل (تُفتح من زر الرئيسية/الشعار).
         if (s == AppScreen.dashboard) {
           return false;
+        }
+        // منظومة الصيدلية تظهر فقط عند اختيار نشاط صيدلية/مستلزمات طبية.
+        if (s == AppScreen.pharmacy) {
+          return isPharmacy;
         }
         // لنشاط المطاعم والكافيهات والمأكولات: عند إيقاف وضع المحاسبة تُحجب الشاشات المحاسبية البحتة
         if (isRestaurant && !accountingMode && isHiddenInSimpleRestaurant(s)) {

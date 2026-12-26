@@ -34,7 +34,13 @@ enum EntityKind {
   warehouseStock, // (v35) أرصدة الأصناف في المخازن (warehouse_stocks)
   warehouseTransfer, // (v35) التحويلات المخزنية (warehouse_transfers)
   employee, // (v35) ملفات الموظفين المالية (employees)
-  employeeLedger; // (v35) سجل الرواتب والسلف والخصومات (employee_ledger)
+  employeeLedger, // (v35) سجل الرواتب والسلف والخصومات (employee_ledger)
+  pharmacyDrug, // دليل الأدوية (pharmacy_drugs)
+  pharmacyBatch, // تشغيلات الأدوية (pharmacy_batches)
+  pharmacyInvoice, // فواتير نقطة بيع الصيدلية (pharmacy_invoices + lines)
+  pharmacyPurchase, // فواتير شراء الصيدلية (pharmacy_purchases)
+  pharmacyShift, // إغلاق ورديات الصيدلية (pharmacy_shifts)
+  pharmacyMovement; // حركات مخزون الصيدلية (pharmacy_movements)
 
   /// ══ (2026-09-22) أمان الإصدارات المختلطة ══
   /// كان أي نوع غير معروف يسقط على `tx` فيُدرج صف القسم/الكيان الجديد في

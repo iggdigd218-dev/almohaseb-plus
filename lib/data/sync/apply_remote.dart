@@ -68,7 +68,12 @@ int dependencyRank(SyncOperation op) {
       1,
     EntityKind.itemCategory => 2,
     EntityKind.item => 3,
-    EntityKind.tx => 4,
+    EntityKind.pharmacyDrug => 3,
+    EntityKind.tx ||
+    EntityKind.pharmacyBatch ||
+    EntityKind.pharmacyInvoice ||
+    EntityKind.pharmacyPurchase =>
+      4,
     EntityKind.voucher ||
     EntityKind.stockMove ||
     EntityKind.reminder ||
@@ -76,7 +81,9 @@ int dependencyRank(SyncOperation op) {
     EntityKind.cashboxMove ||
     EntityKind.warehouseStock ||
     EntityKind.warehouseTransfer ||
-    EntityKind.employeeLedger =>
+    EntityKind.employeeLedger ||
+    EntityKind.pharmacyShift ||
+    EntityKind.pharmacyMovement =>
       5,
     EntityKind.user || EntityKind.userPermission ||
     EntityKind.currency ||
@@ -102,8 +109,12 @@ int dependencyRankOfMap(Object? v) {
     'employee' =>
       1,
     'itemCategory' => 2,
-    'item' => 3,
-    'tx' => 4,
+    'item' || 'pharmacyDrug' => 3,
+    'tx' ||
+    'pharmacyBatch' ||
+    'pharmacyInvoice' ||
+    'pharmacyPurchase' =>
+      4,
     'voucher' ||
     'stockMove' ||
     'reminder' ||
@@ -111,7 +122,9 @@ int dependencyRankOfMap(Object? v) {
     'cashboxMove' ||
     'warehouseStock' ||
     'warehouseTransfer' ||
-    'employeeLedger' =>
+    'employeeLedger' ||
+    'pharmacyShift' ||
+    'pharmacyMovement' =>
       5,
     'user' || 'userPermission' || 'currency' || 'setting' => 6,
     _ => 7,
@@ -1236,7 +1249,9 @@ extension ApplyRemoteOp on Repo {
     }
 
     // سطور الفاتورة تُنقل داخل حمولة العملية المالية (ليست كيانًا مستقلًا).
-    final rawLines = op.payload['items'];
+    final rawLines = op.entityType == EntityKind.pharmacyInvoice
+        ? (op.payload['lines'] ?? op.payload['items'])
+        : op.payload['items'];
     final lines = rawLines is List
         ? rawLines.whereType<Map>().map(Map<String, Object?>.from).toList()
         : null;
@@ -1247,6 +1262,8 @@ extension ApplyRemoteOp on Repo {
     final row = <String, Object?>{
       for (final entry in op.payload.entries)
         if (entry.key != 'items' &&
+            !(op.entityType == EntityKind.pharmacyInvoice &&
+                entry.key == 'lines') &&
             columns.contains(entry.key) &&
             entry.key != primaryKey &&
             !(table == 'users' && entry.key == 'is_me'))
@@ -2456,6 +2473,9 @@ extension ApplyRemoteOp on Repo {
         if (op.entityType == EntityKind.tx && lines != null) {
           await _replaceInvoiceLines(txn, op, lines);
         }
+        if (op.entityType == EntityKind.pharmacyInvoice && lines != null) {
+          await _replacePharmacyInvoiceLines(txn, op, lines);
+        }
         if (op.entityType == EntityKind.warehouseTransfer && lines != null) {
           await _replaceWarehouseTransferLines(txn, op, lines);
           if (op.opType == OpKind.create &&
@@ -3200,6 +3220,9 @@ extension ApplyRemoteOp on Repo {
             cashboxId: cbId,
             now: now,
           );
+        }
+        if (op.entityType == EntityKind.pharmacyInvoice && lines != null) {
+          await _replacePharmacyInvoiceLines(txn, op, lines);
         }
         if (op.entityType == EntityKind.warehouseTransfer && lines != null) {
           await _replaceWarehouseTransferLines(txn, op, lines);
@@ -4605,6 +4628,45 @@ extension ApplyRemoteOp on Repo {
     }
   }
 
+  Future<void> _replacePharmacyInvoiceLines(
+    DatabaseExecutor txn,
+    SyncOperation op,
+    List<Map<String, Object?>> lines,
+  ) async {
+    final cols = (await txn.rawQuery('PRAGMA table_info(pharmacy_invoice_lines)'))
+        .map((c) => c['name'] as String)
+        .toSet();
+    if (cols.isEmpty) return;
+    final invId = op.entityId;
+    final ws = op.workspaceId.trim().isEmpty
+        ? defaultWorkspaceIdConst
+        : op.workspaceId.trim();
+    final nowIso = DateTime.now().toIso8601String();
+    await txn.delete(
+      'pharmacy_invoice_lines',
+      where: 'workspace_id = ? AND invoice_id = ?',
+      whereArgs: [ws, invId],
+    );
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      final row = <String, Object?>{
+        for (final e in line.entries)
+          if (cols.contains(e.key)) e.key: e.value,
+        'invoice_id': invId,
+        if (cols.contains('workspace_id')) 'workspace_id': ws,
+        if (cols.contains('updated_at')) 'updated_at': nowIso,
+        if (cols.contains('deleted_at')) 'deleted_at': '',
+      };
+      final rawId = '${row['id'] ?? line['lineId'] ?? ''}'.trim();
+      row['id'] = rawId.isNotEmpty ? rawId : '${invId}_line_$i';
+      await txn.insert(
+        'pharmacy_invoice_lines',
+        row,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+  }
+
   Future<void> _replaceWarehouseTransferLines(
     DatabaseExecutor txn,
     SyncOperation op,
@@ -5374,6 +5436,12 @@ extension ApplyRemoteOp on Repo {
         EntityKind.warehouseTransfer => 'warehouse_transfers',
         EntityKind.employee => 'employees',
         EntityKind.employeeLedger => 'employee_ledger',
+        EntityKind.pharmacyDrug => 'pharmacy_drugs',
+        EntityKind.pharmacyBatch => 'pharmacy_batches',
+        EntityKind.pharmacyInvoice => 'pharmacy_invoices',
+        EntityKind.pharmacyPurchase => 'pharmacy_purchases',
+        EntityKind.pharmacyShift => 'pharmacy_shifts',
+        EntityKind.pharmacyMovement => 'pharmacy_movements',
         EntityKind.unknown => '__unknown__',
       };
 
