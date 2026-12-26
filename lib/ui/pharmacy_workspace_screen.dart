@@ -491,12 +491,12 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
         color: PharmacyTheme.primaryDark,
         border: Border(top: BorderSide(color: Color(0xFF092138))),
       ),
-      child: Wrap(
+      child: const Wrap(
         spacing: 12,
         runSpacing: 2,
         alignment: WrapAlignment.spaceBetween,
         children: [
-          const Wrap(
+          Wrap(
             spacing: 10,
             children: [
               _ShortcutChip('F2', 'جديد'),
@@ -507,7 +507,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
               _ShortcutChip('F10', 'طباعة'),
             ],
           ),
-          const Text(
+          Text(
             'مسح الباركود نشط',
             style: TextStyle(fontSize: 10, color: Color(0xFFA8C6E2)),
           ),
@@ -665,7 +665,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                   : constraints.maxWidth >= 600
                       ? 2
                       : 1;
-              final spacing = 8.0;
+              const spacing = 8.0;
               final cardW = (constraints.maxWidth - spacing * (cols - 1)) / cols;
               return Wrap(
                 spacing: spacing,
