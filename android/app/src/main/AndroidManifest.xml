@@ -145,6 +145,13 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- تعطيل محرك Impeller على أندرويد والعودة إلى Skia المسرّع بالعتاد:
+             يعالج عيب رسم حدود المستطيلات المستديرة (drawDRRect/RRect) في
+             Flutter 3.35 على عدة معالجات رسومية لأجهزة أندرويد والذي كان
+             يتسبب بتكرار خطوط الإطارات وتراكبها فوق البطاقات والنوافذ. -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="false" />
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

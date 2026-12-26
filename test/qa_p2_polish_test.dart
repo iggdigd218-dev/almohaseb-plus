@@ -604,6 +604,15 @@ void main() {
         manifest.contains('<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>'),
         isTrue,
       );
+      // تعطيل Impeller على أندرويد يمنع تراكب/تمدد خطوط إطارات البطاقات والنوافذ (drawDRRect)
+      expect(
+        RegExp(
+          r'<meta-data[^>]*android:name="io\.flutter\.embedding\.android\.EnableImpeller"[^>]*android:value="false"',
+          multiLine: true,
+        ).hasMatch(manifest),
+        isTrue,
+        reason: 'يجب إبقاء EnableImpeller=false داخل AndroidManifest.xml لمنع تشوّه الإطارات على أندرويد',
+      );
     });
   });
 }
