@@ -8,6 +8,8 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:nexora_app/core/cloud_config.dart';
 import 'package:nexora_app/core/database.dart';
 import 'package:nexora_app/core/models.dart';
+import 'package:nexora_app/core/rbac.dart';
+import 'package:nexora_app/data/pharmacy_repository.dart';
 import 'package:nexora_app/core/sfx.dart';
 import 'package:nexora_app/core/theme.dart';
 import 'package:nexora_app/data/pharmacy_db_schema.dart';
@@ -255,20 +257,39 @@ void main() {
     late Repo repo;
     late SyncEngine engine;
     late Directory tmp;
-    ProviderContainer? container;
 
     await tester.runAsync(() async {
       (db, repo, engine, tmp) = await openTestRepo('dark_popups');
-      await repo.setSetting('businessActivity', 'صيدلية');
-      await repo.setSetting('businessName', 'صيدلية الشفاء');
-      container = await warmContainer(repo, engine);
     });
+
+    final phRepo = PharmacyRepository(
+      dbProvider: () async => db,
+      deviceId: repo.requireDeviceId,
+      workspaceId: repo.requireWorkspaceId,
+    );
 
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1400, 900);
     try {
-      await tester.pumpWidget(wrapShell(container!, theme: AppTheme.dark()));
-      await settle(tester);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(),
+          locale: const Locale('ar'),
+          supportedLocales: const [Locale('ar')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: PharmacyWorkspaceScreen(
+            repository: phRepo,
+            permissions: EffectivePermissions.owner('owner@pharmacy.test'),
+            currentPharmacist: 'د. سالم',
+            workspaceTitle: 'صيدلية الشفاء',
+            deviceId: repo.requireDeviceId,
+            onOpenCustomers: () {},
+            onOpenSuppliers: () {},
+            onOpenSettings: () {},
+          ),
+        ),
+      );
+      await settle(tester, cycles: 10);
 
       // السمة الداخلية لقالب الصيدلية فاتحة دائماً رغم الوضع الداكن للتطبيق
       final wsContext = tester.element(
@@ -310,16 +331,36 @@ void main() {
       final optionRect = tester.getRect(mixedOption);
       expect(optionRect.top, greaterThanOrEqualTo(paymentRect.bottom - 2));
       expect(optionRect.width, lessThanOrEqualTo(paymentRect.width + 60));
-      // إغلاق القائمة
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
-      // قائمة النقاط الثلاث مدمجة وبيضاء وأسفل الزر
+      // فتح قائمة «العملة» والتحقق أنها مدمجة وأسفل مربع الاختيار
+      final currencyBtn = find.byType(PharmacyDropdown<String>).at(1);
+      final currencyRect = tester.getRect(currencyBtn);
+      await tester.tap(currencyBtn);
+      await tester.pumpAndSettle();
+      final sarOption = find.text('SAR - ريال سعودي');
+      expect(sarOption, findsOneWidget);
+      final sarRect = tester.getRect(sarOption);
+      expect(sarRect.top, greaterThanOrEqualTo(currencyRect.bottom - 2));
+      expect(sarRect.width, lessThanOrEqualTo(currencyRect.width + 60));
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // فتح قائمة النقاط الثلاث والتحقق أنها مدمجة وبيضاء وأسفل الزر
       final adminMenuBtn = find.byKey(const ValueKey('pharmacy_admin_menu'));
+      final adminRect = tester.getRect(adminMenuBtn);
       final adminMenu = tester.widget<PopupMenuButton<String>>(adminMenuBtn);
       expect(adminMenu.color, Colors.white);
       expect(adminMenu.position, PopupMenuPosition.under);
       expect(adminMenu.constraints?.maxWidth, lessThanOrEqualTo(208));
+      await tester.tap(adminMenuBtn);
+      await tester.pumpAndSettle();
+      final customersItem = find.text('العملاء والديون');
+      expect(customersItem, findsOneWidget);
+      expect(tester.getRect(customersItem).top, greaterThanOrEqualTo(adminRect.bottom - 2));
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
 
       // الانتقال إلى المخزون والتشغيلات والتحقق من تغيير النص إلى «إضافة صنف جديد»
       await tester.tap(find.text('المخزون والتشغيلات'));
@@ -337,7 +378,7 @@ void main() {
     } finally {
       await teardownWidget(
         tester,
-        container: container,
+        container: null,
         db: db,
         engine: engine,
         tmp: tmp,
