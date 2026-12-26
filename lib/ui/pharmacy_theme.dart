@@ -307,15 +307,6 @@ class PharmacyTheme {
           fontWeight: FontWeight.w600,
         ),
       ),
-      floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: saveGreen,
-        foregroundColor: Colors.white,
-        elevation: 2,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(4),
-          side: const BorderSide(color: saveGreenDark),
-        ),
-      ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: primaryDark,
         contentTextStyle: TextStyle(
