@@ -1056,6 +1056,195 @@ class PharmacyRepository {
         .toList();
   }
 
+  /// حذف البيانات التجريبية الافتراضية السابقة (PH-DRUG-001/002/003)
+  /// بشرط عدم ارتباطها بأي فواتير أو حركات مخزون فعلية للمستخدم.
+  Future<int> purgeUnusedDemoData() async {
+    await ensureTables();
+    final db = await _db;
+    final ws = _effectiveWorkspaceId;
+    final idPrefix = ws == defaultWorkspaceIdConst ? '' : '${ws}_';
+    final demoDrugIds = [
+      '${idPrefix}PH-DRUG-001',
+      '${idPrefix}PH-DRUG-002',
+      '${idPrefix}PH-DRUG-003',
+    ];
+    final demoBatchIds = [
+      '${idPrefix}PH-BATCH-001',
+      '${idPrefix}PH-BATCH-002',
+      '${idPrefix}PH-BATCH-003',
+    ];
+    final nowIso = DateTime.now().toIso8601String();
+    var removed = 0;
+
+    await db.transaction((txn) async {
+      final hasInvoices = (Sqflite.firstIntValue(
+                await txn.rawQuery(
+                  "SELECT COUNT(*) FROM ${PharmacyDbSchema.tableInvoices} WHERE workspace_id = ? AND COALESCE(deleted_at, '') = ''",
+                  [ws],
+                ),
+              ) ??
+              0) >
+          0;
+      if (hasInvoices) return;
+
+      final hasMovements = (Sqflite.firstIntValue(
+                await txn.rawQuery(
+                  "SELECT COUNT(*) FROM ${PharmacyDbSchema.tableMovements} WHERE workspace_id = ? AND COALESCE(deleted_at, '') = ''",
+                  [ws],
+                ),
+              ) ??
+              0) >
+          0;
+      if (hasMovements) return;
+
+      final batchPh = List.filled(demoBatchIds.length, '?').join(',');
+      removed += await txn.update(
+        PharmacyDbSchema.tableBatches,
+        {'deleted_at': nowIso, 'updated_at': nowIso},
+        where: "workspace_id = ? AND id IN ($batchPh) AND COALESCE(deleted_at, '') = ''",
+        whereArgs: [ws, ...demoBatchIds],
+      );
+      final drugPh = List.filled(demoDrugIds.length, '?').join(',');
+      removed += await txn.update(
+        PharmacyDbSchema.tableDrugs,
+        {'deleted_at': nowIso, 'updated_at': nowIso},
+        where: "workspace_id = ? AND id IN ($drugPh) AND COALESCE(deleted_at, '') = ''",
+        whereArgs: [ws, ...demoDrugIds],
+      );
+    });
+    return removed;
+  }
+
+  Future<bool> _tableExists(DatabaseExecutor db, String table) async {
+    final rows = await db.rawQuery(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+      [table],
+    );
+    return rows.isNotEmpty;
+  }
+
+  /// قراءة المخازن الحقيقية النشطة للمنشأة الحالية من جدول warehouses.
+  Future<List<({int id, String name, bool isDefault})>> getRealWarehouses() async {
+    final db = await _db;
+    if (!await _tableExists(db, 'warehouses')) return const [];
+    final ws = _effectiveWorkspaceId;
+    final rows = await db.query(
+      'warehouses',
+      columns: const ['id', 'name', 'is_default'],
+      where:
+          "workspace_id = ? AND COALESCE(TRIM(deleted_at), '') = '' AND COALESCE(active, 1) = 1",
+      whereArgs: [ws],
+      orderBy: 'is_default DESC, id ASC',
+    );
+    return rows
+        .map((r) => (
+              id: (r['id'] as num?)?.toInt() ?? 0,
+              name: '${r['name'] ?? ''}'.trim(),
+              isDefault: ((r['is_default'] as num?)?.toInt() ?? 0) == 1,
+            ))
+        .where((w) => w.name.isNotEmpty)
+        .toList();
+  }
+
+  /// قراءة الصناديق الحقيقية النشطة للمنشأة الحالية من جدول cashboxes.
+  Future<List<({int id, String name, String currency, bool isMain})>> getRealCashboxes() async {
+    final db = await _db;
+    if (!await _tableExists(db, 'cashboxes')) return const [];
+    final ws = _effectiveWorkspaceId;
+    final rows = await db.query(
+      'cashboxes',
+      columns: const ['id', 'name', 'currency', 'is_main'],
+      where:
+          "workspace_id = ? AND COALESCE(TRIM(deleted_at), '') = '' AND COALESCE(active, 1) = 1",
+      whereArgs: [ws],
+      orderBy: 'is_main DESC, id ASC',
+    );
+    return rows
+        .map((r) => (
+              id: (r['id'] as num?)?.toInt() ?? 0,
+              name: '${r['name'] ?? ''}'.trim(),
+              currency: '${r['currency'] ?? 'YER'}'.trim().isEmpty
+                  ? 'YER'
+                  : '${r['currency'] ?? 'YER'}'.trim(),
+              isMain: ((r['is_main'] as num?)?.toInt() ?? 0) == 1,
+            ))
+        .where((c) => c.name.isNotEmpty)
+        .toList();
+  }
+
+  /// قراءة الحسابات الحقيقية (عملاء / موردون / موزعون) من جدول accounts.
+  Future<List<({int id, String name, String kind, String phone, String currency})>>
+      getRealAccounts({String? kind}) async {
+    final db = await _db;
+    if (!await _tableExists(db, 'accounts')) return const [];
+    final ws = _effectiveWorkspaceId;
+    final whereParts = <String>[
+      "workspace_id = ?",
+      "COALESCE(TRIM(deleted_at), '') = ''",
+      "COALESCE(archived, 0) = 0",
+    ];
+    final args = <Object?>[ws];
+    if (kind != null && kind.trim().isNotEmpty) {
+      whereParts.add('kind = ?');
+      args.add(kind.trim());
+    }
+    final rows = await db.query(
+      'accounts',
+      columns: const ['id', 'name', 'kind', 'phone', 'currency'],
+      where: whereParts.join(' AND '),
+      whereArgs: args,
+      orderBy: 'name ASC, id ASC',
+    );
+    return rows
+        .map((r) => (
+              id: (r['id'] as num?)?.toInt() ?? 0,
+              name: '${r['name'] ?? ''}'.trim(),
+              kind: '${r['kind'] ?? 'customer'}'.trim(),
+              phone: '${r['phone'] ?? ''}'.trim(),
+              currency: '${r['currency'] ?? 'YER'}'.trim().isEmpty
+                  ? 'YER'
+                  : '${r['currency'] ?? 'YER'}'.trim(),
+            ))
+        .where((a) => a.name.isNotEmpty)
+        .toList();
+  }
+
+  /// إضافة عميل أو مورد/موزّع مباشرة إلى جدول accounts الحقيقي للمنشأة.
+  Future<int> createQuickAccount({
+    required String name,
+    required String kind,
+    String phone = '',
+    double openingBalance = 0,
+    String currency = 'YER',
+    String notes = '',
+  }) async {
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) {
+      throw ArgumentError('يرجى إدخال الاسم.');
+    }
+    final db = await _db;
+    if (!await _tableExists(db, 'accounts')) {
+      throw StateError('جدول الحسابات غير مهيأ حالياً.');
+    }
+    final ws = _effectiveWorkspaceId;
+    final nowIso = DateTime.now().toIso8601String();
+    final safeKind = kind.trim() == 'supplier' ? 'supplier' : 'customer';
+    return db.insert('accounts', {
+      'workspace_id': ws,
+      'name': cleanName,
+      'kind': safeKind,
+      'opening_balance': openingBalance,
+      'currency': currency.trim().isEmpty ? 'YER' : currency.trim(),
+      'phone': phone.trim(),
+      'whatsapp': phone.trim(),
+      'notes': notes.trim(),
+      'archived': 0,
+      'deleted_at': '',
+      'created_at': nowIso,
+      'updated_at': nowIso,
+    });
+  }
+
   /// بذر بيانات تجريبية افتراضية داخل المنشأة الحالية إذا كانت جداولها فارغة
   Future<void> seedInitialDataIfEmpty() async {
     await ensureTables();
