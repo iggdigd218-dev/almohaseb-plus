@@ -5827,6 +5827,7 @@ extension ApplyRemoteOp on Repo {
         var handledMultiWh = false;
         var duplicateWhSkippedNote = false;
         var droppedDefaultWhIds = const <int>{};
+        var whStockRows = const <Map<String, Object?>>[];
         try {
           final rawWhStockRows = await db.rawQuery('''
             SELECT ws.id, ws.warehouse_id, ws.quantity, ws.updated_at,
@@ -5841,7 +5842,7 @@ extension ApplyRemoteOp on Repo {
           final whDedup = WarehouseStockDedupResult.deduplicate(rawWhStockRows);
           duplicateWhSkippedNote = whDedup.hadDuplicates;
           droppedDefaultWhIds = whDedup.droppedWarehouseIds;
-          final whStockRows = whDedup.rows;
+          whStockRows = whDedup.rows;
           if (whStockRows.length > 1) {
             final whMovesRaw = await _queryItemStockMovesForReconcile(
               db,

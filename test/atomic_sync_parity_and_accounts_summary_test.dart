@@ -17,7 +17,6 @@ import 'package:nexora_app/data/sync/cloud_join.dart';
 import 'package:nexora_app/data/sync/conflict_resolver.dart';
 import 'package:nexora_app/data/sync/operation.dart';
 import 'package:nexora_app/data/sync/snapshot_apply.dart';
-import 'package:nexora_app/data/sync/stock_ledger_engine.dart';
 import 'package:nexora_app/data/sync/subscription_guard.dart';
 import 'package:nexora_app/data/sync/sync_engine.dart';
 import 'package:nexora_app/ui/accounts_screen.dart';
@@ -587,7 +586,7 @@ void main() {
         });
 
         // 1) عند البيع (حركة sale بمقدار 1) في وضع المخزن الواحد مع انحراف (-6 مقابل +3)، يجب أن يصبح الرصيد +2 لا -7!
-        await env.repo.saveStockMove(
+        await env.repo.addStockMove(
           StockMove(
             itemId: 801,
             warehouseId: whId,
