@@ -16,6 +16,7 @@ import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/app_version.dart';
+import '../../core/diagnostic_logger.dart';
 import 'firebase_auth_service.dart';
 import 'operation.dart';
 
@@ -338,11 +339,26 @@ Future<String?> syncWorkspaceProtocolFromCloud({
     final body = res.body.trim();
     if (body.isEmpty || body == 'null') return null;
     final decoded = jsonDecode(body);
+    final compat = ProtocolCompatibilityGuard.inspectCloudProtocolPayload(decoded);
+    if (!compat.compatible) {
+      await setWorkspaceProtocolUpdateRequired(
+        db,
+        workspaceId: ws,
+        requiredLabel: compat.requiredLabel,
+      );
+    } else {
+      await clearWorkspaceProtocolUpdateRequired(db, workspaceId: ws);
+    }
     final mode = parseCloudLedgerProtocolPayload(decoded);
     if (mode == null) return null;
     await setLocalWorkspaceLedgerProtocol(db, workspaceId: ws, mode: mode);
     return mode;
-  } catch (_) {
+  } catch (e, st) {
+    DiagnosticLogger.instance.recordError(
+      'ledger_protocol_sync.syncWorkspaceProtocolFromCloud',
+      e,
+      stackTrace: st,
+    );
     return null;
   }
 }
@@ -408,5 +424,173 @@ Future<({bool pushed, String? error})> pushWorkspaceProtocolToCloud({
     return (pushed: false, error: 'cloud-http-${res.statusCode}');
   } catch (e) {
     return (pushed: false, error: '$e');
+  }
+}
+
+
+/// نتيجة فحص توافق إصدار التطبيق مع متطلبات البروتوكول السحابي للمنشأة.
+class ProtocolCompatibilityStatus {
+  const ProtocolCompatibilityStatus({
+    required this.compatible,
+    this.requiredVersion = '',
+    this.requiredBuild = 0,
+    this.reason = '',
+  });
+
+  final bool compatible;
+  final String requiredVersion;
+  final int requiredBuild;
+  final String reason;
+
+  bool get updateRequired => !compatible;
+
+  String get requiredLabel {
+    if (requiredVersion.isNotEmpty && requiredBuild > 0) {
+      return '$requiredVersion+$requiredBuild';
+    }
+    if (requiredVersion.isNotEmpty) return requiredVersion;
+    if (requiredBuild > 0) return '+$requiredBuild';
+    return '';
+  }
+}
+
+/// بوابة التوافق الصارمة لإصدار المزامنة السحابية:
+/// تمنع أي نسخة أقدم من الكتابة أو التعديل الصامت إذا فرضت المنشأة حدّاً أدنى أعلى.
+class ProtocolCompatibilityGuard {
+  ProtocolCompatibilityGuard._();
+
+  static const int kCurrentSafeSyncFloorBuild = 449;
+
+  static ProtocolCompatibilityStatus checkRequirements({
+    String? requiredVersion,
+    int? requiredBuild,
+    String? localVersion,
+    int? localBuild,
+  }) {
+    final curBuild = localBuild ?? kAppBuild;
+    final curVerStr = (localVersion ?? kAppVersion).trim();
+    final curVer = AppSemVer.tryParse('$curVerStr+$curBuild') ??
+        AppSemVer.tryParse(curVerStr);
+    final reqVerStr = (requiredVersion ?? '').trim();
+    final reqBuild = requiredBuild ?? 0;
+
+    if (reqBuild > 0 && curBuild > 0 && curBuild < reqBuild) {
+      return ProtocolCompatibilityStatus(
+        compatible: false,
+        requiredVersion: reqVerStr,
+        requiredBuild: reqBuild,
+        reason:
+            'بناء التطبيق ($curBuild) أقدم من الحد الأدنى المطلوب للمنشأة ($reqBuild).',
+      );
+    }
+
+    if (reqVerStr.isNotEmpty && curVer != null) {
+      final minVer = AppSemVer.tryParse(reqVerStr);
+      if (minVer != null && curVer < minVer) {
+        return ProtocolCompatibilityStatus(
+          compatible: false,
+          requiredVersion: reqVerStr,
+          requiredBuild: reqBuild,
+          reason:
+              'إصدار التطبيق (${curVer.name}) أقدم من الحد الأدنى المطلوب ($reqVerStr).',
+        );
+      }
+    }
+
+    return const ProtocolCompatibilityStatus(compatible: true);
+  }
+
+  static ProtocolCompatibilityStatus inspectCloudProtocolPayload(
+    Object? raw, {
+    String? localVersion,
+    int? localBuild,
+  }) {
+    if (raw is! Map) {
+      return const ProtocolCompatibilityStatus(compatible: true);
+    }
+    final reqVerRaw =
+        '${raw['min_supported_version'] ?? raw['min_device_version'] ?? ''}'.trim();
+    final reqBuildRaw = raw['min_supported_build'] ?? raw['min_device_build'];
+    var reqBuild = reqBuildRaw is num
+        ? reqBuildRaw.toInt()
+        : (int.tryParse('${reqBuildRaw ?? ''}'.trim()) ?? 0);
+    if (reqBuild == 0 && reqVerRaw.contains('+')) {
+      final plusIdx = reqVerRaw.indexOf('+');
+      reqBuild = int.tryParse(reqVerRaw.substring(plusIdx + 1).trim()) ?? 0;
+    }
+    return checkRequirements(
+      requiredVersion: reqVerRaw,
+      requiredBuild: reqBuild,
+      localVersion: localVersion,
+      localBuild: localBuild,
+    );
+  }
+}
+
+Future<void> setWorkspaceProtocolUpdateRequired(
+  DatabaseExecutor ex, {
+  required String workspaceId,
+  required String requiredLabel,
+}) async {
+  final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
+  final val = requiredLabel.trim().isEmpty ? '1' : requiredLabel.trim();
+  try {
+    await ex.insert(
+      'sync_meta',
+      {'key': 'protocol_update_required:$ws', 'value': val},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  } catch (e, st) {
+    DiagnosticLogger.instance.recordError(
+      'ledger_protocol_sync.setWorkspaceProtocolUpdateRequired',
+      e,
+      stackTrace: st,
+    );
+  }
+}
+
+Future<void> clearWorkspaceProtocolUpdateRequired(
+  DatabaseExecutor ex, {
+  required String workspaceId,
+}) async {
+  final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
+  try {
+    await ex.delete(
+      'sync_meta',
+      where: 'key = ?',
+      whereArgs: ['protocol_update_required:$ws'],
+    );
+  } catch (e, st) {
+    DiagnosticLogger.instance.recordError(
+      'ledger_protocol_sync.clearWorkspaceProtocolUpdateRequired',
+      e,
+      stackTrace: st,
+    );
+  }
+}
+
+Future<String?> getWorkspaceProtocolUpdateRequired(
+  DatabaseExecutor ex,
+  String workspaceId,
+) async {
+  final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
+  try {
+    final rows = await ex.query(
+      'sync_meta',
+      columns: const ['value'],
+      where: 'key = ?',
+      whereArgs: ['protocol_update_required:$ws'],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final val = '${rows.first['value'] ?? ''}'.trim();
+    return val.isEmpty ? null : val;
+  } catch (e, st) {
+    DiagnosticLogger.instance.recordError(
+      'ledger_protocol_sync.getWorkspaceProtocolUpdateRequired',
+      e,
+      stackTrace: st,
+    );
+    return null;
   }
 }

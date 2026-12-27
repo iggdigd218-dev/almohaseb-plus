@@ -36,6 +36,7 @@ import 'firebase_auth_service.dart';
 import 'chat_hooks.dart';
 import 'operation.dart';
 import 'subscription_guard.dart';
+import 'sync_diagnostics.dart';
 import 'sync_engine.dart';
 import 'sync_quarantine.dart';
 
@@ -319,6 +320,10 @@ class CloudFirebaseTransport implements SyncTransport {
   @override
   Future<void> push(SyncOperation op) async {
     final db = await _db;
+    final reqUpdate = await getWorkspaceProtocolUpdateRequired(db, workspaceId);
+    if (reqUpdate != null) {
+      throw StateError('PROTOCOL_UPDATE_REQUIRED:$reqUpdate');
+    }
     // 1. حصر عمليات الرفع على السجلات التي تحمل الوسم `is_synced == 0` في SQLite.
     try {
       final existingRows = await db.query(
@@ -573,6 +578,14 @@ class CloudFirebaseTransport implements SyncTransport {
     }
 
     final db = await _db;
+    final reqUpdate = await getWorkspaceProtocolUpdateRequired(db, workspaceId);
+    if (reqUpdate != null) {
+      final err = StateError('PROTOCOL_UPDATE_REQUIRED:$reqUpdate');
+      for (final op in ops) {
+        results.add((op: op, error: err));
+      }
+      return results;
+    }
     final barrierMs = await getAtomicSyncBarrier();
     final allowMediaSync =
         (await repo.getSetting('allow_cloud_media_sync')) == '1' ||
@@ -887,6 +900,17 @@ class CloudFirebaseTransport implements SyncTransport {
       );
     } catch (e, st) {
       DiagnosticLogger.instance.recordError('cloud_firebase_transport.L796', e, stackTrace: st);
+    }
+    final reqUpdateAfterProto =
+        await getWorkspaceProtocolUpdateRequired(db, workspaceId);
+    if (reqUpdateAfterProto != null) {
+      SyncDiagnostics.instance.pullFinished(
+        ok: false,
+        applied: 0,
+        error: 'يلزم تحديث التطبيق إلى ($reqUpdateAfterProto) قبل استكمال المزامنة حفاظاً على سلامة الأرصدة.',
+        context: 'cloud_firebase_transport.protocol_gate',
+      );
+      return 0;
     }
     try {
       await ApplyRemoteOp.healCorruptedItemCatalog(db);

@@ -21,6 +21,7 @@ import 'cloud_join.dart';
 import 'conflict_resolver.dart';
 import 'firebase_auth_service.dart';
 import 'snapshot_apply.dart';
+import 'unified_snapshot_reader.dart';
 import 'sync_activity.dart';
 import 'sync_diagnostics.dart';
 
@@ -635,28 +636,7 @@ class CatalogSyncGuard {
     }
   }
 
-  static Map<String, Object?>? _extractSnapMap(Map<dynamic, dynamic>? rec) {
-    if (rec == null) return null;
-    if (rec['payload'] is Map && (rec['payload'] as Map)['data'] is Map) {
-      return Map<String, Object?>.from((rec['payload'] as Map)['data'] as Map);
-    }
-    if (rec['data'] is Map) {
-      return Map<String, Object?>.from(rec['data'] as Map);
-    }
-    if (rec['accounts'] != null ||
-        rec['items'] != null ||
-        rec['transactions'] != null) {
-      return Map<String, Object?>.from(rec);
-    }
-    return null;
-  }
 
-  static int _snapshotFreshnessMs(Map<dynamic, dynamic>? rec) {
-    if (rec == null) return 0;
-    final wm = CloudJoin.extractSnapshotWatermarkMs(rec);
-    if (wm > 0) return wm;
-    return CloudJoin.parseSyncMs(rec['createdAt']);
-  }
 
   static int _rowTimestampMs(Map<dynamic, dynamic> row, {int fallbackMs = 0}) {
     for (final raw in [row['updated_at'], row['deleted_at'], row['created_at']]) {
@@ -844,106 +824,37 @@ class CatalogSyncGuard {
       );
     }
 
-    // عند ترميم stubs أو رصد اختلاف بصمة، نفضّل `/catalog_snapshot.json` الخفيفة أولاً.
-    Map<String, dynamic>? joinRec;
-    Map<String, dynamic>? liveRec;
+    // عند ترميم stubs أو رصد اختلاف بصمة، نفضّل `/catalog_snapshot.json` الخفيفة أولاً عبر البوابة الموحدة.
+    UnifiedSnapshotCandidate? chosenCand;
     if (hasStubs || forceCatalogCheck) {
-      try {
-        final catRec = await CloudJoin.getJson('$root/catalog_snapshot.json');
-        final catData = _extractSnapMap(catRec);
-        if (catData != null && catData.isNotEmpty) {
-          liveRec = catRec;
-        }
-      } catch (e, st) {
-        DiagnosticLogger.instance.recordError('catalog_sync_guard.L667', e, stackTrace: st);
-      }
+      chosenCand = await UnifiedSnapshotReader.fetchFirstValid(
+        root,
+        const ['catalog_snapshot.json'],
+        fetchJson: CloudJoin.getJson,
+        verifyIntegrity: true,
+        diagnosticTag: 'catalog_sync_guard.catalog',
+      );
     }
-    if (liveRec == null) {
-      for (final path in const ['joinSnapshot_gz.json', 'joinSnapshot.json']) {
-        try {
-          final cand = await CloudJoin.getJson('$root/$path');
-          if (cand != null && cand.isNotEmpty) {
-            joinRec = cand;
-            break;
-          }
-        } catch (e, st) {
-          DiagnosticLogger.instance.recordError('catalog_sync_guard.L672', e, stackTrace: st);
-        }
-      }
-      for (final path in const ['snapshot_gz.json', 'snapshot.json']) {
-        try {
-          final cand = await CloudJoin.getJson('$root/$path');
-          if (cand != null && cand.isNotEmpty) {
-            liveRec = cand;
-            break;
-          }
-        } catch (e, st) {
-          DiagnosticLogger.instance.recordError('catalog_sync_guard.L675', e, stackTrace: st);
-        }
-      }
+    if (chosenCand == null) {
+      final pair = await UnifiedSnapshotReader.fetchWorkspaceSnapshotPair(
+        root,
+        fetchJson: CloudJoin.getJson,
+        verifyIntegrity: true,
+        diagnosticTag: 'catalog_sync_guard.snap',
+      );
+      chosenCand = UnifiedSnapshotReader.selectFresherPair(pair.join, pair.live);
     }
-    final joinData = await SnapshotApply.extractSnapshotDataAsync(joinRec) ??
-        _extractSnapMap(joinRec);
-    final liveData = await SnapshotApply.extractSnapshotDataAsync(liveRec) ??
-        _extractSnapMap(liveRec);
+    chosenCand ??= await UnifiedSnapshotReader.fetchFirstValid(
+      root,
+      const ['backup.json'],
+      fetchJson: CloudJoin.getJson,
+      verifyIntegrity: true,
+      diagnosticTag: 'catalog_sync_guard.backup',
+    );
 
-    Map<String, dynamic>? chosenRec;
-    Map<String, Object?>? snapData;
-    if (joinData != null && joinData.isNotEmpty && liveData != null && liveData.isNotEmpty) {
-      final joinTs = _snapshotFreshnessMs(joinRec);
-      final liveTs = _snapshotFreshnessMs(liveRec);
-      if (liveTs > joinTs) {
-        chosenRec = liveRec;
-        snapData = liveData;
-      } else {
-        chosenRec = joinRec;
-        snapData = joinData;
-      }
-    } else if (joinData != null && joinData.isNotEmpty) {
-      chosenRec = joinRec;
-      snapData = joinData;
-    } else if (liveData != null && liveData.isNotEmpty) {
-      chosenRec = liveRec;
-      snapData = liveData;
-    } else {
-      try {
-        final backupRec = await CloudJoin.getJson('$root/backup.json');
-        final backupData = _extractSnapMap(backupRec);
-        if (backupData != null && backupData.isNotEmpty) {
-          chosenRec = backupRec;
-          snapData = backupData;
-        }
-      } catch (e, st) {
-        DiagnosticLogger.instance.recordError('catalog_sync_guard.L706', e, stackTrace: st);
-      }
-    }
-
-    if (snapData == null || snapData.isEmpty || chosenRec == null) return 0;
-    final Map<String, Object?> safeSnapData = snapData;
-
-    // التحقق من تكامل اللقطة بالبصمة وعدد الصفوف متى وُجدت قبل لمس أي بيانات محلية
-    final expectedChecksum = '${chosenRec['checksum'] ?? ''}'.trim();
-    final expectedCounts = chosenRec['counts'] is Map
-        ? {
-            for (final e in (chosenRec['counts'] as Map).entries)
-              if (e.value is num) '${e.key}': (e.value as num).toInt(),
-          }
-        : null;
-    if (expectedChecksum.isNotEmpty ||
-        (expectedCounts != null && expectedCounts.isNotEmpty)) {
-      try {
-        SnapshotApply.verifySnapshotIntegrity(
-          safeSnapData,
-          expectedChecksum: expectedChecksum,
-          expectedCounts: expectedCounts,
-        );
-      } catch (e) {
-        debugPrint('CatalogSyncGuard: snapshot integrity failed: $e');
-        return 0;
-      }
-    }
-
-    final remoteCompactedTs = _snapshotFreshnessMs(chosenRec);
+    if (chosenCand == null || chosenCand.data.isEmpty) return 0;
+    final Map<String, Object?> safeSnapData = chosenCand.data;
+    final remoteCompactedTs = chosenCand.freshnessMs;
     final isCompactedGap = remoteCompactedTs > 0 &&
         (effectiveCursor == 0 || effectiveCursor < remoteCompactedTs) &&
         remoteCompactedTs > lastCheckedCompactedTs;
