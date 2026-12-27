@@ -1606,10 +1606,32 @@ extension ApplyRemoteOp on Repo {
               }
             }
             if (table == 'stock_moves') {
-              // (المرحلة 2) دفتر أستاذ المخزون غير قابل للتعديل المباشر (append-only):
-              // بدلاً من UPDATE المباشر (المحظور بمشغّلات SQLite)، نحسب صافي الأثر
-              // التراكمي ونُدرج قيد reversal/تعديل غير قابل للطفو بنفس الصافي.
-              if (op.opType == OpKind.update) {
+              // (3.99.34 — صيانة بدون مساس بالأرصدة) عند ربط حركة يتيمة بالمخزن الرئيسي
+              // من أداة صحة البيانات (بدون تغيير كمية أو نوع)، نطبّق تحديث التعريف فقط.
+              final isNoStockDeltaRepair = op.payload['__no_stock_delta'] == 1 ||
+                  op.payload['__no_stock_delta'] == true;
+              if (op.opType == OpKind.update && isNoStockDeltaRepair) {
+                final patch = <String, Object?>{};
+                if (row.containsKey('warehouse_id')) {
+                  patch['warehouse_id'] = row['warehouse_id'];
+                }
+                if (row.containsKey('notes')) {
+                  patch['notes'] = row['notes'];
+                }
+                if (columns.contains('updated_at')) {
+                  patch['updated_at'] = '${row['updated_at'] ?? now}';
+                }
+                if (patch.isNotEmpty) {
+                  await AppDatabase.runWithStockMoveResetAllowed(txn, () async {
+                    await txn.update(
+                      'stock_moves',
+                      patch,
+                      where: 'id = ?',
+                      whereArgs: [op.entityId],
+                    );
+                  });
+                }
+              } else if (op.opType == OpKind.update) {
                 try {
                   final alreadyAppliedUpd = await txn.query(
                     'stock_moves',
@@ -2207,7 +2229,9 @@ extension ApplyRemoteOp on Repo {
               final moveQty = StockLedgerMath.roundQty(
                   (insertRow['quantity'] as num?)?.toDouble() ?? 0.0);
               final kindStr = '${insertRow['kind'] ?? 'sale'}'.trim();
-              if (!isInsertedDeleted && itemId != null && moveQty != 0) {
+              if (!isInsertedDeleted &&
+                  itemId != null &&
+                  (moveQty != 0 || kindStr == 'adjust')) {
                 // تُطبَّق حركة المخزون دائماً كفرق تراكمي (Delta) على الرصيد المحلي الحالي،
                 // ولا تُتخطى إلا إذا كان الصنف غير موجود محلياً وأُنشئ لتوّه بلقطة شملت هذه الحركة.
                 final alreadyAppliedByItemOp = _snapshotAppliedMoveIds
@@ -2558,6 +2582,23 @@ extension ApplyRemoteOp on Repo {
       case OpKind.delete_:
         final delTime = (op.deviceTime.isNotEmpty) ? op.deviceTime : (op.timestamp.isNotEmpty ? op.timestamp : now);
         if (op.entityType == EntityKind.stockMove) {
+          final isNoStockDeltaDelete = op.payload['__no_stock_delta'] == 1 ||
+              op.payload['__no_stock_delta'] == true;
+          if (isNoStockDeltaDelete && existing.isNotEmpty) {
+            await AppDatabase.runWithStockMoveResetAllowed(txn, () async {
+              await txn.update(
+                'stock_moves',
+                {
+                  'deleted_at': delTime,
+                  if (columns.contains('updated_at')) 'updated_at': now,
+                },
+                where: 'id = ?',
+                whereArgs: [op.entityId],
+              );
+            });
+            await _mirrorTrash(txn, op, existing);
+            break;
+          }
           if (existing.isNotEmpty) {
             try {
               final oldMove = existing.first;

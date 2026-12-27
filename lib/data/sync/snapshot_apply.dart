@@ -140,6 +140,9 @@ class SnapshotApply {
     'pharmacy_purchases',
     'pharmacy_shifts',
     'pharmacy_movements',
+    'reminders',
+    'user_permissions',
+    'item_valuations',
     'trash',
     'activity',
     'templates',
@@ -349,6 +352,7 @@ class SnapshotApply {
         'employee_ledger',
         'pharmacy_movements',
         'pharmacy_shifts',
+        'reminders',
         'pharmacy_purchases',
         'pharmacy_invoice_lines',
         'pharmacy_invoices',
@@ -418,6 +422,15 @@ class SnapshotApply {
         for (final t in clearTables) {
           await txn.delete(t);
         }
+        if (snap.containsKey('user_permissions')) {
+          await txn.delete('user_permissions');
+        } else {
+          await txn.delete(
+            'user_permissions',
+            where: "COALESCE(TRIM(store_id), '') != '' AND store_id != ?",
+            whereArgs: [wsId],
+          );
+        }
       });
       // وسم أي عمليات سابقة في operations كمُزامَنة ومفصولة ما قبل اللقطة (is_pre_snapshot = 1)
       // بدلاً من مسحها: لحماية عدم تكرار التطبيق السحابي ومنع إعادة الرفع فوق اللقطة النظيفة،
@@ -473,6 +486,9 @@ class SnapshotApply {
       };
       final knownItemIds = <Object?>{
         for (final r in await txn.query('items', columns: ['id'])) r['id'],
+      };
+      final knownAccountIds = <Object?>{
+        for (final r in await txn.query('accounts', columns: ['id'])) r['id'],
       };
       final embeddedTxItems = <Map>[];
 
@@ -615,6 +631,29 @@ class SnapshotApply {
                 map['item_id'] = null;
               }
             }
+            if (table == 'reminders') {
+              if ('${map['created_at'] ?? ''}'.trim().isEmpty) map['created_at'] = nowIso;
+              if ('${map['updated_at'] ?? ''}'.trim().isEmpty) map['updated_at'] = nowIso;
+              if ('${map['due_at'] ?? ''}'.trim().isEmpty) map['due_at'] = nowIso;
+              if (map['account_id'] != null && !knownAccountIds.contains(map['account_id'])) {
+                map['account_id'] = null;
+              }
+            }
+            if (table == 'item_valuations') {
+              final vItemId = map['item_id'];
+              if (vItemId == null || !knownItemIds.contains(vItemId)) {
+                continue;
+              }
+              if ('${map['updated_at'] ?? ''}'.trim().isEmpty) map['updated_at'] = nowIso;
+            }
+            if (table == 'user_permissions') {
+              final em = '${map['user_email'] ?? ''}'.trim().toLowerCase();
+              if (em.isEmpty) continue;
+              map['user_email'] = em;
+              if ('${map['store_id'] ?? ''}'.trim().isEmpty) {
+                map['store_id'] = wsId;
+              }
+            }
             if (table == 'devices') {
               // تصفية الحقول غير الموجودة في جدول devices المحلي (مثل أعمدة LAN أو حقول السحابة)
               map.removeWhere((k, _) => !_deviceColumns.contains(k));
@@ -695,6 +734,9 @@ class SnapshotApply {
             if (table == 'items' && map['id'] != null) {
               knownItemIds.add(map['id']);
             }
+            if (table == 'accounts' && map['id'] != null) {
+              knownAccountIds.add(map['id']);
+            }
           } catch (e) {
             debugPrint('SnapshotApply insertAll($table) error: $e');
             if (criticalTables.contains(table)) {
@@ -770,6 +812,7 @@ class SnapshotApply {
       await insertAll('item_categories');
       await insertAll('users');
       await insertAll('devices');
+      await insertAll('user_permissions');
       await insertAll('currencies');
       await insertAll('cashboxes');
       await insertAll('expense_categories');
@@ -809,6 +852,8 @@ class SnapshotApply {
       await insertAll('vouchers');
       await insertAll('work_shifts');
       await insertAll('stock_moves');
+      await insertAll('item_valuations');
+      await insertAll('reminders');
       await insertAll('cashbox_moves');
       await insertAll('warehouse_stocks');
       await insertAll('warehouse_transfers');

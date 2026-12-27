@@ -2158,6 +2158,11 @@ class CloudJoin {
       'pharmacy_purchases',
       'pharmacy_shifts',
       'pharmacy_movements',
+      // (3.99.34 — تدقيق ذري) شمول التذكيرات والقوالب والصلاحيات وتقييم المخزون (WAC) في اللقطة.
+      'reminders',
+      'templates',
+      'user_permissions',
+      'item_valuations',
     ];
     final allowMediaSync =
         (await repo.getSetting('allow_cloud_media_sync')) == '1' ||
@@ -2174,7 +2179,16 @@ class CloudJoin {
       }
       List<Map<String, Object?>> rows;
       try {
-        rows = await db.query(t);
+        if (t == 'user_permissions') {
+          final activeWs = await repo.activeWorkspaceId();
+          rows = await db.query(
+            t,
+            where: "COALESCE(TRIM(store_id), '') = '' OR store_id = ?",
+            whereArgs: [activeWs],
+          );
+        } else {
+          rows = await db.query(t);
+        }
       } catch (e, st) {
         DiagnosticLogger.instance.recordError('cloud_join.L2027', e, stackTrace: st);
         snapshot[t] = const <Map<String, Object?>>[];

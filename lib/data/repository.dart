@@ -567,6 +567,8 @@ class Repo {
     }
   }
 
+  bool get hasDeviceId => _deviceId != null && _deviceId!.trim().isNotEmpty;
+
   String get requireDeviceId {
     if (_deviceId == null) {
       // (دفعة 57) إنهاء التراجع الصامت 'DEVICE-UNKNOWN': معرف زائف كان
@@ -16550,7 +16552,9 @@ class Repo {
           }
           for (final t in targets) {
             final uidSuffix = t.whId != null ? 'wh${t.whId}' : 'nowh';
-            lastInsertedMoveId = await txn.insert('stock_moves', {
+            final moveId = newGlobalId();
+            final moveMap = <String, Object?>{
+              'id': moveId,
               'workspace_id': effectiveWs,
               'item_id': itemId,
               'kind': StockKind.adjust.code,
@@ -16564,13 +16568,25 @@ class Repo {
               'notes': noteText,
               'date': baselineIso,
               'created_at': baselineIso,
-            });
+            };
+            lastInsertedMoveId = await txn.insert('stock_moves', moveMap);
+            if (hasDeviceId) {
+              await queueOperation(
+                entityType: EntityKind.stockMove,
+                entityId: '$moveId',
+                opType: OpKind.create,
+                payload: {...moveMap, '__from_baseline': 1},
+                executor: txn,
+              );
+            }
           }
         } else {
           final singleWhId = whStockRows.length == 1
               ? (whStockRows.first['warehouse_id'] as num?)?.toInt()
               : null;
-          lastInsertedMoveId = await txn.insert('stock_moves', {
+          final moveId = newGlobalId();
+          final moveMap = <String, Object?>{
+            'id': moveId,
             'workspace_id': effectiveWs,
             'item_id': itemId,
             'kind': StockKind.adjust.code,
@@ -16584,7 +16600,17 @@ class Repo {
             'notes': noteText,
             'date': baselineIso,
             'created_at': baselineIso,
-          });
+          };
+          lastInsertedMoveId = await txn.insert('stock_moves', moveMap);
+          if (hasDeviceId) {
+            await queueOperation(
+              entityType: EntityKind.stockMove,
+              entityId: '$moveId',
+              opType: OpKind.create,
+              payload: {...moveMap, '__from_baseline': 1},
+              executor: txn,
+            );
+          }
         }
 
         await StockLedgerStore.saveItemValuation(
