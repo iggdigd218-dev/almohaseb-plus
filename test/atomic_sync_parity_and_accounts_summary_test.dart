@@ -512,16 +512,23 @@ void main() {
               subscriptionProvider.overrideWith((ref) async => SubscriptionState.none),
             ],
           );
+          Future<void> warm(Future<Object?> f) async {
+            try {
+              await f.timeout(const Duration(seconds: 5));
+            } catch (_) {}
+          }
           await Future.wait([
-            container!.read(currenciesProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const []),
-            container!.read(accountsProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const []),
-            container!.read(allAccountsProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const []),
-            container!.read(accountTxCountsProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const {}),
-            container!.read(accountLatestTxDatesProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const {}),
-            container!.read(summaryProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const SummaryData()),
-            container!.read(settingsProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const {}),
-            container!.read(currentUserProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => null),
-            container!.read(isOwnerProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => true),
+            warm(container!.read(currenciesProvider.future)),
+            warm(container!.read(accountsProvider.future)),
+            warm(container!.read(allAccountsProvider.future)),
+            warm(container!.read(accountTxCountsProvider.future)),
+            warm(container!.read(accountLatestTxDatesProvider.future)),
+            warm(container!.read(summaryProvider.future)),
+            warm(container!.read(settingsProvider.future)),
+            warm(container!.read(currentUserProvider.future)),
+            warm(container!.read(isOwnerProvider.future)),
+            warm(container!.read(effectivePermissionsProvider.future)),
+            warm(container!.read(canManageGroupProvider.future)),
           ]);
         });
 
@@ -813,15 +820,22 @@ void main() {
               subscriptionProvider.overrideWith((ref) async => SubscriptionState.none),
             ],
           );
+          Future<void> warm(Future<Object?> f) async {
+            try {
+              await f.timeout(const Duration(seconds: 5));
+            } catch (_) {}
+          }
           await Future.wait([
-            container!.read(warehousesProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const []),
-            container!.read(itemsProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const []),
-            container!.read(warehouseStocksProvider(null).future).timeout(const Duration(seconds: 5), onTimeout: () => const []),
-            container!.read(warehouseStocksProvider(whId).future).timeout(const Duration(seconds: 5), onTimeout: () => const []),
-            container!.read(stockTransfersProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const []),
-            container!.read(settingsProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const {}),
-            container!.read(currentUserProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => null),
-            container!.read(isOwnerProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => true),
+            warm(container!.read(warehousesProvider.future)),
+            warm(container!.read(defaultWarehouseIdProvider.future)),
+            warm(container!.read(itemsProvider.future)),
+            warm(container!.read(warehouseStocksProvider(null).future)),
+            warm(container!.read(warehouseStocksProvider(whId).future)),
+            warm(container!.read(warehouseTransfersProvider.future)),
+            warm(container!.read(settingsProvider.future)),
+            warm(container!.read(currentUserProvider.future)),
+            warm(container!.read(isOwnerProvider.future)),
+            warm(container!.read(effectivePermissionsProvider.future)),
           ]);
         });
 
