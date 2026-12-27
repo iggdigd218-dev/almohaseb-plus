@@ -535,7 +535,11 @@ void main() {
         final now = DateTime.now();
         final nowIso = now.toIso8601String();
         // الإبقاء على مخزن رئيسي واحد فقط في المنشأة وفقدان وسم is_default = 0
-        final whId = AppDatabase.canonicalMainWarehouseIdForWorkspace('WS-SWH-01');
+        final whId = (await AppDatabase.consolidateLegacyMainWarehouse(
+          env.db,
+          workspaceId: 'WS-SWH-01',
+          allowCreateCanonical: true,
+        ))!;
         await env.db.delete(
           'warehouses',
           where: 'workspace_id = ? AND id != ?',
@@ -655,7 +659,11 @@ void main() {
       ProviderContainer? container;
       try {
         final now = DateTime.now().toIso8601String();
-        final whId = AppDatabase.canonicalMainWarehouseIdForWorkspace('WS-UI-WH');
+        final whId = (await AppDatabase.consolidateLegacyMainWarehouse(
+          env.db,
+          workspaceId: 'WS-UI-WH',
+          allowCreateCanonical: true,
+        ))!;
         await env.db.delete(
           'warehouses',
           where: 'workspace_id = ? AND id != ?',
