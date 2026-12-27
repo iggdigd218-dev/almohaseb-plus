@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +38,10 @@ void main() {
     await initializeDateFormatting('ar');
     await initializeDateFormatting('en');
     Sfx.setMuted(true);
+    await (FontLoader('AppNaskh')
+          ..addFont(rootBundle.load('assets/fonts/NotoNaskhArabic-Regular.ttf'))
+          ..addFont(rootBundle.load('assets/fonts/NotoNaskhArabic-Bold.ttf')))
+        .load();
   });
 
   Future<({Directory dir, Database db, Repo repo, SyncEngine engine})> openEnv(

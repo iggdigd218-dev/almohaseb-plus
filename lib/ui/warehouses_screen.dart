@@ -564,42 +564,24 @@ class _WarehousesTab extends ConsumerWidget {
                                         fontWeight: FontWeight.w800,
                                       ),
                                     ),
-                                    const SizedBox(height: 3),
-                                    Wrap(
-                                      spacing: 6,
-                                      runSpacing: 4,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        if ([
+                                    if ([
+                                      if (w.code.isNotEmpty) w.code,
+                                      if (w.location.isNotEmpty) w.location,
+                                    ].isNotEmpty) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        [
                                           if (w.code.isNotEmpty) w.code,
                                           if (w.location.isNotEmpty) w.location,
-                                        ].isNotEmpty)
-                                          Text(
-                                            [
-                                              if (w.code.isNotEmpty) w.code,
-                                              if (w.location.isNotEmpty)
-                                                w.location,
-                                            ].join(' • '),
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              color:
-                                                  AppColors.text3Of(context),
-                                            ),
-                                          ),
-                                        if (w.isDefault)
-                                          Pill(
-                                            'رئيسي',
-                                            color:
-                                                AppColors.primaryOf(context),
-                                          ),
-                                        if (w.id == defId)
-                                          Pill(
-                                            'افتراضي للجهاز',
-                                            color: AppColors.greenOf(context),
-                                          ),
-                                      ],
-                                    ),
+                                        ].join(' • '),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.text3Of(context),
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -628,6 +610,26 @@ class _WarehousesTab extends ConsumerWidget {
                               ),
                             ],
                           ),
+                          if (w.isDefault || w.id == defId) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (w.isDefault)
+                                  Pill(
+                                    'رئيسي',
+                                    color: AppColors.primaryOf(context),
+                                  ),
+                                if (w.id == defId)
+                                  Pill(
+                                    'افتراضي للجهاز',
+                                    color: AppColors.greenOf(context),
+                                  ),
+                              ],
+                            ),
+                          ],
                           const SizedBox(height: 10),
                           Wrap(
                             spacing: 8,
