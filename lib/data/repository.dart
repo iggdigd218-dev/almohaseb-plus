@@ -44,6 +44,7 @@ import 'sync/inventory_reconcile_guard.dart';
 import 'sync/ledger_protocol_sync.dart';
 import 'sync/recorder.dart';
 import 'sync/snapshot_apply.dart';
+import 'sync/unified_snapshot_reader.dart';
 import 'sync/stock_ledger_engine.dart';
 import 'sync/subscription_guard.dart';
 import 'sync/sync_diagnostics.dart';
@@ -17190,108 +17191,19 @@ class Repo {
     final root =
         '${url.replaceAll(RegExp(r'/+$'), '')}/workspaces/${Uri.encodeComponent(ws)}';
 
-    Future<Map<String, Object?>?> extractSnapData(
-        Map<String, Object?>? rec) async {
-      if (rec == null) return null;
-      final extracted = await SnapshotApply.extractSnapshotDataAsync(rec);
-      if (extracted != null) return extracted;
-      if (rec['payload'] is Map && (rec['payload'] as Map)['data'] is Map) {
-        return Map<String, Object?>.from((rec['payload'] as Map)['data'] as Map);
-      }
-      if (rec['data'] is Map) {
-        return Map<String, Object?>.from(rec['data'] as Map);
-      }
-      if (rec['accounts'] != null ||
-          rec['items'] != null ||
-          rec['transactions'] != null) {
-        return Map<String, Object?>.from(rec);
-      }
-      return null;
-    }
-
-    bool snapHasContent(Map<String, Object?>? data) =>
-        data != null &&
-        ((data['accounts'] is List && (data['accounts'] as List).isNotEmpty) ||
-            (data['items'] is List && (data['items'] as List).isNotEmpty) ||
-            (data['transactions'] is List &&
-                (data['transactions'] as List).isNotEmpty) ||
-            (data['currencies'] is List &&
-                (data['currencies'] as List).isNotEmpty) ||
-            (data['workspaces'] is List &&
-                (data['workspaces'] as List).isNotEmpty));
-
-    int snapFreshnessMs(Map<String, Object?>? rec) {
-      if (rec == null) return 0;
-      final wm = CloudJoin.extractSnapshotWatermarkMs(rec);
-      if (wm > 0) return wm;
-      return CloudJoin.parseSyncMs(rec['createdAt']);
-    }
-
-    Map<String, Object?>? joinRec;
-    Map<String, Object?>? liveRec;
-    for (final path in const ['joinSnapshot_gz.json', 'joinSnapshot.json']) {
-      try {
-        final cand = await CloudJoin.getJson('$root/$path');
-        if (cand != null && cand.isNotEmpty) {
-          joinRec = cand;
-          break;
-        }
-      } catch (e, st) {
-        DiagnosticLogger.instance.recordError('repo.L16544', e, stackTrace: st);
-      }
-    }
-    for (final path in const ['snapshot_gz.json', 'snapshot.json']) {
-      try {
-        final cand = await CloudJoin.getJson('$root/$path');
-        if (cand != null && cand.isNotEmpty) {
-          liveRec = cand;
-          break;
-        }
-      } catch (e, st) {
-        DiagnosticLogger.instance.recordError('repo.L16547', e, stackTrace: st);
-      }
-    }
-
-    final joinData = await extractSnapData(joinRec);
-    final liveData = await extractSnapData(liveRec);
-    final joinValid = snapHasContent(joinData);
-    final liveValid = snapHasContent(liveData);
-
-    Map<String, Object?>? snapRec;
-    Map<String, Object?>? snap;
-    if (joinValid && liveValid) {
-      final joinTs = snapFreshnessMs(joinRec);
-      final liveTs = snapFreshnessMs(liveRec);
-      if (liveTs > joinTs) {
-        snapRec = liveRec;
-        snap = liveData;
-      } else {
-        snapRec = joinRec;
-        snap = joinData;
-      }
-    } else if (joinValid) {
-      snapRec = joinRec;
-      snap = joinData;
-    } else if (liveValid) {
-      snapRec = liveRec;
-      snap = liveData;
-    }
-
-    var snapshotCompactedTs = 0;
-    var snapChecksum = '';
-    Map<String, int>? snapCounts;
-    if (snapRec != null && snap != null) {
-      snapshotCompactedTs = snapFreshnessMs(snapRec);
-      snapChecksum = '${snapRec['checksum'] ?? ''}'.trim();
-      if (snapRec['counts'] is Map) {
-        snapCounts = {
-          for (final e in (snapRec['counts'] as Map).entries)
-            if (e.value is num) '${e.key}': (e.value as num).toInt(),
-        };
-      }
-    }
-
-    final hasValidContent = snapHasContent(snap);
+    final pair = await UnifiedSnapshotReader.fetchWorkspaceSnapshotPair(
+      root,
+      fetchJson: CloudJoin.getJson,
+      verifyIntegrity: true,
+      throwOnIntegrityError: true,
+      diagnosticTag: 'repo.wipeLocalAndImportCloudSnapshot',
+    );
+    final chosen = UnifiedSnapshotReader.selectFresherPair(pair.join, pair.live);
+    final snap = chosen?.data;
+    final snapshotCompactedTs = chosen?.freshnessMs ?? 0;
+    final snapChecksum = chosen?.checksum ?? '';
+    final snapCounts = chosen?.counts;
+    final hasValidContent = chosen?.hasValidContent ?? false;
 
     if (!hasValidContent || snap == null) {
       // حظر صارم: لا نمسح أي جدول محلي إذا فشل التنزيل أو كانت اللقطة السحابية فارغة.

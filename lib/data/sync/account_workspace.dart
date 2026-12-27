@@ -30,7 +30,7 @@ import 'cloud_firebase_transport.dart';
 import 'cloud_join.dart';
 import 'recovery_packet.dart';
 import 'recovery_wizard_logic.dart';
-import 'snapshot_apply.dart';
+import 'unified_snapshot_reader.dart';
 import 'workspace_recovery.dart';
 import 'device_id.dart';
 import 'device_registry.dart';
@@ -2860,16 +2860,8 @@ class AccountWorkspace {
       backupCandidate = null;
     }
 
-    bool isWorkspaceSnapshotName(String sourceName) =>
-        sourceName == 'snapshot_gz.json' || sourceName == 'snapshot.json';
-
-    _PulledWorkspaceCandidate? bestSnap;
-    for (final snapName in const [
-      'joinSnapshot_gz.json',
-      'snapshot_gz.json',
-      'joinSnapshot.json',
-      'snapshot.json',
-    ]) {
+    UnifiedSnapshotCandidate? bestUnifiedSnap;
+    for (final snapName in UnifiedSnapshotReader.kSwitchAllCandidates) {
       try {
         final snapRes = await _authedGet(
           '$wsUrl/$snapName',
@@ -2883,102 +2875,15 @@ class AccountWorkspace {
             snapRes.body.trim() != 'null') {
           final snapDecoded = jsonDecode(utf8.decode(snapRes.bodyBytes));
           if (snapDecoded is Map) {
-            final snapMap = Map<String, Object?>.from(snapDecoded);
-            final payloadEnvelope = snapMap['payload'] is Map
-                ? snapMap['payload'] as Map
-                : null;
-            final extractedData =
-                await SnapshotApply.extractSnapshotDataAsync(snapMap);
-            final rawDataMap = extractedData ??
-                ((snapMap['accounts'] != null ||
-                        snapMap['items'] != null ||
-                        snapMap['transactions'] != null ||
-                        snapMap['settings'] != null)
-                    ? snapMap
-                    : null);
-            if (rawDataMap != null && rawDataMap.isNotEmpty) {
-              final dataMap = Map<String, Object?>.from(rawDataMap);
-              final expectedChecksum =
-                  '${snapMap['checksum'] ?? payloadEnvelope?['checksum'] ?? ''}'
-                      .trim();
-              final countsRaw =
-                  snapMap['counts'] ?? payloadEnvelope?['counts'];
-              final expectedCounts = countsRaw is Map
-                  ? <String, int>{
-                      for (final e in countsRaw.entries)
-                        if (e.value is num)
-                          '${e.key}': (e.value as num).toInt(),
-                    }
-                  : null;
-              if (expectedChecksum.isNotEmpty ||
-                  (expectedCounts != null && expectedCounts.isNotEmpty)) {
-                try {
-                  SnapshotApply.verifySnapshotIntegrity(
-                    dataMap,
-                    expectedChecksum: expectedChecksum,
-                    expectedCounts: expectedCounts,
-                  );
-                } catch (e, st) {
-                  DiagnosticLogger.instance.recordError('account_workspace.L2808', e, stackTrace: st);
-                  // رفض أي لقطة تالفة أو متلاعب ببصمتها وعدم اعتماد بياناتها أو خطها الزمني.
-                  continue;
-                }
-              }
-
-              var wm = CloudJoin.extractSnapshotWatermarkMs(snapMap);
-              if (wm == 0 && payloadEnvelope != null) {
-                wm = CloudJoin.extractSnapshotWatermarkMs(payloadEnvelope);
-              }
-              final freshness = wm > 0
-                  ? wm
-                  : CloudJoin.parseSyncMs(
-                      snapMap['createdAt'] ??
-                          snapMap['created_at'] ??
-                          payloadEnvelope?['created_at'],
-                    );
-              final candidatePayload = <String, Object?>{
-                'format': 'nexora-backup',
-                'data': dataMap,
-              };
-              final cand = _PulledWorkspaceCandidate(
-                sourceName: snapName,
-                payload: candidatePayload,
-                recordCount: _countPayloadRecords(candidatePayload),
-                watermarkMs: wm,
-                freshnessMs: freshness,
-                isAtomicSnapshot: true,
+            final parsed = await UnifiedSnapshotReader.parseAndVerify(
+              snapDecoded,
+              sourceName: snapName,
+            );
+            if (parsed != null) {
+              bestUnifiedSnap = UnifiedSnapshotReader.selectBestSwitchSnapshot(
+                bestUnifiedSnap,
+                parsed,
               );
-
-              final candPreferWorkspace =
-                  isWorkspaceSnapshotName(cand.sourceName) &&
-                      !isWorkspaceSnapshotName(bestSnap?.sourceName ?? '');
-              final candPreferGzipSameScope =
-                  cand.sourceName == 'snapshot_gz.json' &&
-                      bestSnap?.sourceName == 'snapshot.json';
-
-              if (bestSnap == null) {
-                bestSnap = cand;
-              } else if (cand.recordCount > 0 && bestSnap.recordCount == 0) {
-                bestSnap = cand;
-              } else if (cand.recordCount == 0 && bestSnap.recordCount > 0) {
-                // الاحتفاظ باللقطة غير الفارغة
-              } else if (cand.freshnessMs > 0 && bestSnap.freshnessMs > 0) {
-                if (cand.freshnessMs > bestSnap.freshnessMs ||
-                    (cand.freshnessMs == bestSnap.freshnessMs &&
-                        (cand.recordCount > bestSnap.recordCount ||
-                            (cand.recordCount == bestSnap.recordCount &&
-                                (candPreferWorkspace ||
-                                    candPreferGzipSameScope))))) {
-                  bestSnap = cand;
-                }
-              } else if (cand.recordCount > bestSnap.recordCount ||
-                  (cand.recordCount == bestSnap.recordCount &&
-                      (cand.watermarkMs > bestSnap.watermarkMs ||
-                          (cand.watermarkMs == bestSnap.watermarkMs &&
-                              (candPreferWorkspace ||
-                                  candPreferGzipSameScope))))) {
-                bestSnap = cand;
-              }
             }
           }
         }
@@ -2986,6 +2891,19 @@ class AccountWorkspace {
         DiagnosticLogger.instance.recordError('account_workspace.L2864', e, stackTrace: st);
       }
     }
+    final _PulledWorkspaceCandidate? bestSnap = bestUnifiedSnap == null
+        ? null
+        : _PulledWorkspaceCandidate(
+            sourceName: bestUnifiedSnap.sourceName,
+            payload: <String, Object?>{
+              'format': 'nexora-backup',
+              'data': bestUnifiedSnap.data,
+            },
+            recordCount: bestUnifiedSnap.recordCount,
+            watermarkMs: bestUnifiedSnap.watermarkMs,
+            freshnessMs: bestUnifiedSnap.freshnessMs,
+            isAtomicSnapshot: true,
+          );
 
     _PulledWorkspaceCandidate? chosenCandidate;
     if (backupCandidate == null) {

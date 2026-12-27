@@ -1,5 +1,5 @@
 {
-  "version": "3.99.32+449",
+  "version": "3.99.33+450",
   "minSupported": "3.13.0",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.32-449/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.33-450/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.32-449/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.32-449/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.33-450/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.33-450/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.32-449/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.33-450/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-26T22:15:00Z",
-  "notes": "• دعم قراءة وفك لقطات السحابة المضغوطة (snapshot_gz/joinSnapshot_gz) في تبديل المساحة والاسترداد الكامل.\n• حماية النسخة السحابية الصامتة (backup.json) من الاستبدال بإصدارات أقدم أو بأرصدة سالبة متضخمة.\n• توحيد منطق حركات المخزون الافتتاحية وقاطع دائرة الجرد بين كافة الأجهزة ومنع عودة الأرصدة للسالب."
+  "publishedAt": "2026-12-27T00:35:00Z",
+  "notes": "• توحيد قراءة كافة اللقطات السحابية المضغوطة والعادية عبر البوابة الموحدة UnifiedSnapshotReader.\n• إضافة بوابة التوافق الصارمة ProtocolCompatibilityGuard لمنع مزامنة الإصدارات دون الحد الأدنى المطلوب.\n• اختبارات تحقق شاملة لقراءة اللقطات الموحدة وحظر الكتابة عند عدم تطابق إصدار البروتوكول."
 }
