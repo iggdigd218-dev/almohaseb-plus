@@ -13,6 +13,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../core/database.dart';
 import '../backup_engine.dart';
 import '../repository.dart';
+import '../sync/operation.dart';
 import '../sync/stock_ledger_engine.dart';
 
 class InventoryHealthRepairPreview {
@@ -235,6 +236,21 @@ class InventoryHealthRepairService {
             whereArgs: [id, ws],
           );
           softDeleted += updated;
+          if (updated > 0 && repo.hasDeviceId) {
+            await repo.queueOperation(
+              entityType: EntityKind.stockMove,
+              entityId: '$id',
+              opType: OpKind.delete_,
+              payload: {
+                'id': id,
+                'workspace_id': ws,
+                'deleted_at': nowIso,
+                '__no_stock_delta': 1,
+                '__from_repair': 1,
+              },
+              executor: txn,
+            );
+          }
         }
 
         if (fresh.hasSingleDefaultWarehouse &&
@@ -250,6 +266,22 @@ class InventoryHealthRepairService {
               whereArgs: [id, ws],
             );
             assigned += updated;
+            if (updated > 0 && repo.hasDeviceId) {
+              await repo.queueOperation(
+                entityType: EntityKind.stockMove,
+                entityId: '$id',
+                opType: OpKind.update,
+                payload: {
+                  'id': id,
+                  'workspace_id': ws,
+                  'warehouse_id': whId,
+                  'updated_at': nowIso,
+                  '__no_stock_delta': 1,
+                  '__from_repair': 1,
+                },
+                executor: txn,
+              );
+            }
           }
         }
       });

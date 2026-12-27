@@ -301,6 +301,15 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                 );
               }
 
+              final activeScopeLabel = widget.suppliersOnly
+                  ? context.tr('الموردون')
+                  : (selectedCustomCat != null &&
+                          selectedCustomCat.trim().isNotEmpty
+                      ? selectedCustomCat.trim()
+                      : (filter.kind != null
+                          ? context.tr(filter.kind!.label)
+                          : context.tr('الكل')));
+
               if (isDesktop) {
                 return RefreshIndicator(
                   onRefresh: () async => bump(ref),
@@ -311,6 +320,8 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                         items: items,
                         currencies: curs,
                         hidden: hidden,
+                        scopeLabel: activeScopeLabel,
+                        selectedCurrencyCode: filter.currency,
                       ),
                       const SizedBox(height: 12),
                       if (_desktopGridMode)
@@ -353,21 +364,38 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                 );
               }
 
-              return RefreshIndicator(
-                onRefresh: () async => bump(ref),
-                child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 90),
-                  itemCount: items.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 6),
-                  itemBuilder: (_, i) => _AccountCard(
-                    index: i,
-                    item: items[i],
-                    currencies: curs,
-                    hidden: hidden,
-                    compact: compactView,
-                    txCount: txCounts[items[i].account.id] ?? 0,
+              return Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+                    child: _MobileAccountsCategorySummaryCard(
+                      key: const ValueKey('accounts_category_summary_card'),
+                      items: items,
+                      currencies: curs,
+                      hidden: hidden,
+                      scopeLabel: activeScopeLabel,
+                      selectedCurrencyCode: filter.currency,
+                    ),
                   ),
-                ),
+                  Expanded(
+                    child: RefreshIndicator(
+                      onRefresh: () async => bump(ref),
+                      child: ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(12, 2, 12, 90),
+                        itemCount: items.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 6),
+                        itemBuilder: (_, i) => _AccountCard(
+                          index: i,
+                          item: items[i],
+                          currencies: curs,
+                          hidden: hidden,
+                          compact: compactView,
+                          txCount: txCounts[items[i].account.id] ?? 0,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               );
             },
           ),
@@ -630,56 +658,424 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
   }
 }
 
+class _CategoryTotalsBreakdown {
+  final CurrencyDef currency;
+  final double owedToUs; // لك (مجموع الأرصدة الموجبة: عليهم)
+  final double owedByUs; // عليك (مجموع الأرصدة السالبة: لهم)
+  final int accountCount;
+
+  const _CategoryTotalsBreakdown({
+    required this.currency,
+    required this.owedToUs,
+    required this.owedByUs,
+    required this.accountCount,
+  });
+}
+
+List<_CategoryTotalsBreakdown> _computeTotalsByCurrency(
+  List<AccountWithBalance> items,
+  List<CurrencyDef> currencies,
+  String? selectedCurrencyCode,
+) {
+  final curByCode = <String, CurrencyDef>{
+    for (final c in currencies) c.code.trim().toUpperCase(): c,
+  };
+  final fallback =
+      currencies.isNotEmpty ? currencies.first : kDefaultCurrencies.first;
+  final buckets = <String, ({CurrencyDef cur, double toUs, double byUs, int cnt})>{};
+
+  for (final it in items) {
+    final code = it.account.currency.trim().isEmpty
+        ? fallback.code.trim().toUpperCase()
+        : it.account.currency.trim().toUpperCase();
+    if (selectedCurrencyCode != null &&
+        selectedCurrencyCode.trim().isNotEmpty &&
+        code != selectedCurrencyCode.trim().toUpperCase()) {
+      continue;
+    }
+    final cur = curByCode[code] ??
+        CurrencyDef(code, code, code, 2);
+    final bal = Fmt.roundMoney(it.balance, cur.decimal);
+    final prev = buckets[code] ?? (cur: cur, toUs: 0.0, byUs: 0.0, cnt: 0);
+    buckets[code] = (
+      cur: prev.cur,
+      toUs: prev.toUs + (bal > 0 ? bal : 0.0),
+      byUs: prev.byUs + (bal < 0 ? bal.abs() : 0.0),
+      cnt: prev.cnt + 1,
+    );
+  }
+
+  if (buckets.isEmpty) {
+    final targetCode = (selectedCurrencyCode ?? '').trim().toUpperCase();
+    final cur = targetCode.isNotEmpty
+        ? (curByCode[targetCode] ?? fallback)
+        : fallback;
+    return [
+      _CategoryTotalsBreakdown(
+        currency: cur,
+        owedToUs: 0,
+        owedByUs: 0,
+        accountCount: 0,
+      ),
+    ];
+  }
+
+  final ordered = <_CategoryTotalsBreakdown>[];
+  for (final c in currencies) {
+    final code = c.code.trim().toUpperCase();
+    final b = buckets.remove(code);
+    if (b != null) {
+      ordered.add(_CategoryTotalsBreakdown(
+        currency: b.cur,
+        owedToUs: Fmt.roundMoney(b.toUs, b.cur.decimal),
+        owedByUs: Fmt.roundMoney(b.byUs, b.cur.decimal),
+        accountCount: b.cnt,
+      ));
+    }
+  }
+  for (final b in buckets.values) {
+    ordered.add(_CategoryTotalsBreakdown(
+      currency: b.cur,
+      owedToUs: Fmt.roundMoney(b.toUs, b.cur.decimal),
+      owedByUs: Fmt.roundMoney(b.byUs, b.cur.decimal),
+      accountCount: b.cnt,
+    ));
+  }
+  return ordered;
+}
+
+class _MobileAccountsCategorySummaryCard extends StatefulWidget {
+  final List<AccountWithBalance> items;
+  final List<CurrencyDef> currencies;
+  final bool hidden;
+  final String scopeLabel;
+  final String? selectedCurrencyCode;
+
+  const _MobileAccountsCategorySummaryCard({
+    super.key,
+    required this.items,
+    required this.currencies,
+    required this.hidden,
+    required this.scopeLabel,
+    this.selectedCurrencyCode,
+  });
+
+  @override
+  State<_MobileAccountsCategorySummaryCard> createState() =>
+      _MobileAccountsCategorySummaryCardState();
+}
+
+class _MobileAccountsCategorySummaryCardState
+    extends State<_MobileAccountsCategorySummaryCard> {
+  String? _pickedCurrencyCode;
+
+  @override
+  Widget build(BuildContext context) {
+    final breakdowns = _computeTotalsByCurrency(
+      widget.items,
+      widget.currencies,
+      widget.selectedCurrencyCode,
+    );
+    final active = breakdowns.firstWhere(
+      (b) =>
+          _pickedCurrencyCode != null &&
+          b.currency.code.toUpperCase() == _pickedCurrencyCode!.toUpperCase(),
+      orElse: () => breakdowns.first,
+    );
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primary = AppColors.primaryOf(context);
+    const owedToUsColor = Color(0xFF10B981);
+    const owedByUsColor = Color(0xFFEF4444);
+
+    final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
+    final borderColor =
+        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+    final mutedColor =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+    final dividerColor =
+        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+
+    String fmtAmt(double amount) => widget.hidden
+        ? '••••••'
+        : '${Fmt.moneyFor(amount, active.currency)} ${active.currency.symbol}';
+
+    return Container(
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.16 : 0.035),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 9),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                decoration: BoxDecoration(
+                  color: primary.withValues(alpha: isDark ? 0.2 : 0.1),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '${context.tr('إجمالي')}: ${widget.scopeLabel}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: primary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '(${widget.items.length} ${context.tr('حساب')})',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: mutedColor,
+                ),
+              ),
+              const Spacer(),
+              if (breakdowns.length > 1)
+                Flexible(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final b in breakdowns) ...[
+                          const SizedBox(width: 4),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () {
+                              Sfx.tap();
+                              setState(() =>
+                                  _pickedCurrencyCode = b.currency.code);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: active.currency.code == b.currency.code
+                                    ? primary.withValues(
+                                        alpha: isDark ? 0.26 : 0.14)
+                                    : (isDark
+                                        ? const Color(0xFF0F172A)
+                                        : const Color(0xFFF1F5F9)),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: active.currency.code ==
+                                          b.currency.code
+                                      ? primary
+                                      : Colors.transparent,
+                                  width: 1,
+                                ),
+                              ),
+                              child: Text(
+                                b.currency.symbol,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: active.currency.code ==
+                                          b.currency.code
+                                      ? primary
+                                      : mutedColor,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Text(
+                  active.currency.name,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: mutedColor,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 7),
+          Divider(height: 1, thickness: 1, color: dividerColor),
+          const SizedBox(height: 7),
+          IntrinsicHeight(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          color: owedToUsColor.withValues(
+                              alpha: isDark ? 0.22 : 0.12),
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: const Icon(
+                          Icons.arrow_upward_rounded,
+                          size: 15,
+                          color: owedToUsColor,
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              context.tr('لك'),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: owedToUsColor,
+                              ),
+                            ),
+                            Text(
+                              fmtAmt(active.owedToUs),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                VerticalDivider(
+                  width: 16,
+                  thickness: 1,
+                  color: dividerColor,
+                ),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          color: owedByUsColor.withValues(
+                              alpha: isDark ? 0.22 : 0.12),
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: const Icon(
+                          Icons.arrow_downward_rounded,
+                          size: 15,
+                          color: owedByUsColor,
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              context.tr('عليك'),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: owedByUsColor,
+                              ),
+                            ),
+                            Text(
+                              fmtAmt(active.owedByUs),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _DesktopAccountsSummaryStrip extends StatelessWidget {
   final List<AccountWithBalance> items;
   final List<CurrencyDef> currencies;
   final bool hidden;
+  final String scopeLabel;
+  final String? selectedCurrencyCode;
   const _DesktopAccountsSummaryStrip({
     required this.items,
     required this.currencies,
     required this.hidden,
+    required this.scopeLabel,
+    this.selectedCurrencyCode,
   });
 
   @override
   Widget build(BuildContext context) {
-    final mainCur =
-        currencies.isNotEmpty ? currencies.first : kDefaultCurrencies.first;
-    var debtTotal = 0.0;
-    var creditTotal = 0.0;
-    for (final it in items) {
-      if (it.account.currency != mainCur.code) continue;
-      final bal = Fmt.roundMoney(it.balance, mainCur.decimal);
-      if (bal > 0) debtTotal += bal;
-      if (bal < 0) creditTotal += bal.abs();
-    }
+    final breakdowns = _computeTotalsByCurrency(
+      items,
+      currencies,
+      selectedCurrencyCode,
+    );
+    final active = breakdowns.first;
+    final mainCur = active.currency;
+    final debtTotal = active.owedToUs;
+    final creditTotal = active.owedByUs;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final cards = [
           DesktopHeroStatCard(
-            title: context.tr('إجمالي الحسابات المعروضة'),
+            title: '${context.tr('إجمالي الحسابات المعروضة')} ($scopeLabel)',
             value: '${items.length}',
             caption: context.tr('حساب نشط'),
             icon: Icons.groups_rounded,
             color: AppColors.primaryOf(context),
           ),
           DesktopHeroStatCard(
-            title: '${context.tr('مجموع عليه')} (${mainCur.code})',
+            title: '${context.tr('لك')} (${mainCur.code})',
             value: hidden
                 ? '••••••'
                 : '${Fmt.moneyFor(debtTotal, mainCur)} ${mainCur.symbol}',
             caption: context.tr('مستحق لنا'),
             icon: Icons.arrow_upward_rounded,
-            color: const Color(0xFFEF4444),
+            color: const Color(0xFF10B981),
           ),
           DesktopHeroStatCard(
-            title: '${context.tr('مجموع له')} (${mainCur.code})',
+            title: '${context.tr('عليك')} (${mainCur.code})',
             value: hidden
                 ? '••••••'
                 : '${Fmt.moneyFor(creditTotal, mainCur)} ${mainCur.symbol}',
-            caption: context.tr('رصيد دائن'),
+            caption: context.tr('رصيد علينا'),
             icon: Icons.arrow_downward_rounded,
-            color: const Color(0xFF10B981),
+            color: const Color(0xFFEF4444),
           ),
         ];
         if (constraints.maxWidth >= 700) {

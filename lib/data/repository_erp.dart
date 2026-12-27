@@ -1426,7 +1426,7 @@ extension RepoErpExtension on Repo {
       'warehouses',
       columns: ['id'],
       where:
-          "workspace_id = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(is_default, 0) = 1",
+          "workspace_id = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1 AND COALESCE(is_default, 0) = 1",
       whereArgs: [requireWorkspaceId],
       orderBy: 'id ASC',
       limit: 1,
@@ -1440,7 +1440,7 @@ extension RepoErpExtension on Repo {
       columns: ['id'],
       where: "workspace_id = ? AND COALESCE(deleted_at,'') = ''",
       whereArgs: [requireWorkspaceId],
-      orderBy: 'is_default DESC, id ASC',
+      orderBy: 'COALESCE(active, 1) DESC, is_default DESC, id ASC',
       limit: 1,
     );
     if (anyRows.isNotEmpty) {
@@ -1467,11 +1467,19 @@ extension RepoErpExtension on Repo {
     int? fromTransferId,
   }) async {
     final nowIso = DateTime.now().toIso8601String();
-    // إذا لم يكن للصنف أي صف في warehouse_stocks بعد، نرحّل رصيده الحالي للمخزن الرئيسي أولاً
-    final anyRows = await txn.query(
-      'warehouse_stocks',
-      where: 'workspace_id = ? AND item_id = ?',
-      whereArgs: [requireWorkspaceId, itemId],
+    // إذا لم يكن للصنف أي صف في warehouse_stocks على مخزن غير محذوف بعد، نرحّل رصيده الحالي للمخزن الرئيسي أولاً
+    final anyRows = await txn.rawQuery(
+      '''
+      SELECT ws.id
+      FROM warehouse_stocks ws
+      INNER JOIN warehouses w ON w.id = ws.warehouse_id
+      WHERE ws.workspace_id = ?
+        AND w.workspace_id = ?
+        AND ws.item_id = ?
+        AND COALESCE(TRIM(w.deleted_at), '') = ''
+      LIMIT 1
+      ''',
+      [requireWorkspaceId, requireWorkspaceId, itemId],
     );
     if (anyRows.isEmpty) {
       final itemRows = await txn.query(
@@ -1534,11 +1542,40 @@ extension RepoErpExtension on Repo {
       whereArgs: [requireWorkspaceId, warehouseId, itemId],
       limit: 1,
     );
-    final currentWhQty = StockLedgerMath.roundQty(
+    var currentWhQty = StockLedgerMath.roundQty(
       whRows.isNotEmpty
           ? (((whRows.first['quantity'] as num?) ?? 0).toDouble())
           : 0.0,
     );
+    // [Single-Warehouse Guard] إذا لم يكن في المنشأة سوى مخزن واحد غير محذوف
+    // وانحرف warehouse_stocks عن items.quantity (مثل -6 مقابل +3 في نقطة البيع)،
+    // نعتمد items.quantity كأساس للحركة حتى لا ينقلب الرصيد فجأة للسالب عند البيع.
+    if (!setExact) {
+      final nonDelWhs = await txn.query(
+        'warehouses',
+        columns: const ['id'],
+        where: "workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+        whereArgs: [requireWorkspaceId],
+      );
+      if (nonDelWhs.length == 1 &&
+          (nonDelWhs.first['id'] as num?)?.toInt() == warehouseId) {
+        final itQtyRows = await txn.query(
+          'items',
+          columns: const ['quantity'],
+          where: 'id = ?',
+          whereArgs: [itemId],
+          limit: 1,
+        );
+        if (itQtyRows.isNotEmpty) {
+          final itemCurQty = StockLedgerMath.roundQty(
+            ((itQtyRows.first['quantity'] as num?) ?? 0).toDouble(),
+          );
+          if ((currentWhQty - itemCurQty).abs() > 0.0001) {
+            currentWhQty = itemCurQty;
+          }
+        }
+      }
+    }
     final nextWhQty = StockLedgerMath.roundQty(
       setExact ? (exactQuantity ?? currentWhQty) : (currentWhQty + delta),
     );
@@ -1763,6 +1800,112 @@ extension RepoErpExtension on Repo {
         },
       );
     });
+  }
+
+  /// مزامنة أرصدة `warehouse_stocks` في وضع المخزن الواحد مع `items.quantity`
+  /// وإرجاع عدد الصفوف التي تم إصلاحها أو استكمالها.
+  Future<int> alignSingleWarehouseMirrorFromItems({
+    bool emitSync = true,
+  }) async {
+    final db = await _db;
+    final ws = requireWorkspaceId;
+    var updated = 0;
+    await db.transaction((txn) async {
+      final whRows = await txn.query(
+        'warehouses',
+        columns: const ['id', 'is_default', 'active'],
+        where: "workspace_id = ? AND COALESCE(deleted_at,'') = ''",
+        whereArgs: [ws],
+        orderBy: 'is_default DESC, id ASC',
+      );
+      if (whRows.length != 1) return;
+      final singleWhId = (whRows.first['id'] as num).toInt();
+      final nowIso = DateTime.now().toIso8601String();
+      if (((whRows.first['is_default'] as num?)?.toInt() ?? 0) != 1 ||
+          ((whRows.first['active'] as num?)?.toInt() ?? 1) != 1) {
+        await txn.update(
+          'warehouses',
+          {'is_default': 1, 'active': 1, 'updated_at': nowIso},
+          where: 'id = ? AND workspace_id = ?',
+          whereArgs: [singleWhId, ws],
+        );
+      }
+      final rec = await newRecorder(txn);
+      final activeItems = await txn.query(
+        'items',
+        columns: const ['id', 'quantity', 'min_quantity'],
+        where:
+            "COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? AND COALESCE(deleted_at, '') = '' AND COALESCE(is_deleted, 0) = 0",
+        whereArgs: [ws, ws],
+      );
+      final existingRows = await txn.query(
+        'warehouse_stocks',
+        where: 'workspace_id = ? AND warehouse_id = ?',
+        whereArgs: [ws, singleWhId],
+      );
+      final byItem = <int, Map<String, Object?>>{
+        for (final r in existingRows)
+          if (r['item_id'] != null) (r['item_id'] as num).toInt(): r,
+      };
+      for (final it in activeItems) {
+        final itemId = (it['id'] as num?)?.toInt();
+        if (itemId == null) continue;
+        final itemQty = StockLedgerMath.roundQty(
+          ((it['quantity'] as num?) ?? 0).toDouble(),
+        );
+        final itemMin = ((it['min_quantity'] as num?) ?? 0).toDouble();
+        final curWs = byItem[itemId];
+        if (curWs == null) {
+          final wsId = newGlobalId();
+          final wsRow = <String, Object?>{
+            'id': wsId,
+            'workspace_id': ws,
+            'warehouse_id': singleWhId,
+            'item_id': itemId,
+            'quantity': itemQty,
+            'min_quantity': itemMin,
+            'updated_at': nowIso,
+          };
+          await txn.insert('warehouse_stocks', wsRow);
+          if (emitSync && hasDeviceId) {
+            await rec.record(
+              entityType: EntityKind.warehouseStock,
+              entityId: '$wsId',
+              opType: OpKind.create,
+              payload: wsRow,
+            );
+          }
+          updated++;
+        } else {
+          final curQty = StockLedgerMath.roundQty(
+            ((curWs['quantity'] as num?) ?? 0).toDouble(),
+          );
+          if ((curQty - itemQty).abs() > 0.0001) {
+            final wsId = (curWs['id'] as num).toInt();
+            await txn.update(
+              'warehouse_stocks',
+              {'quantity': itemQty, 'updated_at': nowIso},
+              where: 'id = ?',
+              whereArgs: [wsId],
+            );
+            if (emitSync && hasDeviceId) {
+              await rec.record(
+                entityType: EntityKind.warehouseStock,
+                entityId: '$wsId',
+                opType: OpKind.update,
+                payload: {
+                  ...curWs,
+                  'quantity': itemQty,
+                  'updated_at': nowIso,
+                },
+              );
+            }
+            updated++;
+          }
+        }
+      }
+    });
+    return updated;
   }
 
   Future<List<WarehouseStock>> warehouseStocks({

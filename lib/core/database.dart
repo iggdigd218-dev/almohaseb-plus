@@ -269,15 +269,26 @@ class AppDatabase {
             !legacyWhIds.contains((r['id'] as num?)?.toInt() ?? 0))
           (r['id'] as num?)?.toInt() ?? 0,
     }..remove(0);
+    final existingWhIds = <int>{
+      for (final r in allWhRows)
+        if ((r['id'] as num?)?.toInt() != null) (r['id'] as num).toInt(),
+    };
+    final deletedWhIds = <int>{
+      for (final r in allWhRows)
+        if ('${r['deleted_at'] ?? ''}'.trim().isNotEmpty &&
+            (r['id'] as num?)?.toInt() != null)
+          (r['id'] as num).toInt(),
+    };
     for (final tbl in const ['transactions', 'transaction_items', 'stock_moves', 'warehouse_stocks']) {
       try {
         final orphans = await db.rawQuery(
-          'SELECT DISTINCT warehouse_id FROM $tbl WHERE workspace_id = ? AND warehouse_id IS NOT NULL AND warehouse_id > 0 AND warehouse_id <= 1000',
+          'SELECT DISTINCT warehouse_id FROM $tbl WHERE workspace_id = ? AND warehouse_id IS NOT NULL AND warehouse_id > 0',
           [ws],
         );
         for (final r in orphans) {
           final wid = (r['warehouse_id'] as num?)?.toInt() ?? 0;
-          if (wid > 0 && wid != canonicalId && !activeRealIds.contains(wid)) {
+          if (wid <= 0 || wid == canonicalId || activeRealIds.contains(wid)) continue;
+          if (wid <= 1000 || deletedWhIds.contains(wid) || !existingWhIds.contains(wid)) {
             targetIds.add(wid);
           }
         }
@@ -447,7 +458,43 @@ class AppDatabase {
       await _recordLegacyIds(db, 'legacy_main_wh_ids:$ws', targetIds);
     }
 
-    // هـ) ضمان وجود صف warehouse_stocks لكل صنف نشط على المخزن الحتمي
+    // هـ) التأكد من وجود مخزن افتراضي رئيسي واحد على الأقل عند عدم تعيين أي مخزن افتراضي نشط
+    var effectiveSingleWhId = canonicalId;
+    try {
+      final postWhs = await db.query(
+        'warehouses',
+        columns: const ['id', 'is_default', 'active'],
+        where: "workspace_id = ? AND COALESCE(deleted_at, '') = ''",
+        whereArgs: [ws],
+        orderBy: 'is_default DESC, id ASC',
+      );
+      if (postWhs.isNotEmpty) {
+        final hasActiveDefault = postWhs.any(
+          (w) =>
+              ((w['is_default'] as num?)?.toInt() ?? 0) == 1 &&
+              ((w['active'] as num?)?.toInt() ?? 1) == 1,
+        );
+        if (!hasActiveDefault) {
+          final targetDefId = postWhs.any(
+                  (w) => (w['id'] as num?)?.toInt() == canonicalId)
+              ? canonicalId
+              : (postWhs.first['id'] as num).toInt();
+          await db.update(
+            'warehouses',
+            {'is_default': 1, 'active': 1, 'updated_at': nowIso},
+            where: 'id = ? AND workspace_id = ?',
+            whereArgs: [targetDefId, ws],
+          );
+        }
+        if (postWhs.length == 1) {
+          effectiveSingleWhId = (postWhs.first['id'] as num).toInt();
+        }
+      }
+    } catch (e) {
+      debugPrint('consolidateLegacyMainWarehouse default repair warning: $e');
+    }
+
+    // و) ضمان وجود صف warehouse_stocks لكل صنف نشط على المخزن الحتمي
     try {
       await db.rawInsert(
         '''
@@ -462,8 +509,45 @@ class AppDatabase {
             WHERE workspace_id = ? AND warehouse_id = ?
           )
         ''',
-        [ws, canonicalId, nowIso, ws, ws, ws, canonicalId],
+        [ws, effectiveSingleWhId, nowIso, ws, ws, ws, effectiveSingleWhId],
       );
+
+      // ز) في وضع المخزن الواحد، مطابقة أي انحراف قديم في warehouse_stocks مع items.quantity
+      // لحماية نقطة البيع من تحوّل الرصيد الموجب إلى سالب عند أول عملية بيع.
+      final activeWhCountRows = await db.query(
+        'warehouses',
+        columns: const ['id'],
+        where: "workspace_id = ? AND COALESCE(deleted_at, '') = ''",
+        whereArgs: [ws],
+      );
+      if (activeWhCountRows.length == 1) {
+        final singleWhId = (activeWhCountRows.first['id'] as num).toInt();
+        final driftedRows = await db.rawQuery(
+          '''
+          SELECT ws.id AS ws_id, i.quantity AS item_qty
+          FROM warehouse_stocks ws
+          INNER JOIN items i ON i.id = ws.item_id
+          WHERE ws.workspace_id = ?
+            AND ws.warehouse_id = ?
+            AND COALESCE(i.deleted_at, '') = ''
+            AND COALESCE(i.is_deleted, 0) = 0
+            AND COALESCE(NULLIF(TRIM(i.workspace_id), ''), ?) = ?
+            AND ABS(COALESCE(ws.quantity, 0) - COALESCE(i.quantity, 0)) > 0.0001
+          ''',
+          [ws, singleWhId, ws, ws],
+        );
+        for (final dr in driftedRows) {
+          await db.update(
+            'warehouse_stocks',
+            {
+              'quantity': ((dr['item_qty'] as num?) ?? 0.0).toDouble(),
+              'updated_at': nowIso,
+            },
+            where: 'id = ?',
+            whereArgs: [dr['ws_id']],
+          );
+        }
+      }
     } catch (e) {
       debugPrint('consolidateLegacyMainWarehouse backfill warning: $e');
     }
