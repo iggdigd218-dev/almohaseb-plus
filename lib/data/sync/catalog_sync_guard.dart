@@ -831,7 +831,7 @@ class CatalogSyncGuard {
         root,
         const ['catalog_snapshot.json'],
         fetchJson: CloudJoin.getJson,
-        verifyIntegrity: true,
+        verifyIntegrity: false,
         diagnosticTag: 'catalog_sync_guard.catalog',
       );
     }
@@ -839,7 +839,7 @@ class CatalogSyncGuard {
       final pair = await UnifiedSnapshotReader.fetchWorkspaceSnapshotPair(
         root,
         fetchJson: CloudJoin.getJson,
-        verifyIntegrity: true,
+        verifyIntegrity: false,
         diagnosticTag: 'catalog_sync_guard.snap',
       );
       chosenCand = UnifiedSnapshotReader.selectFresherPair(pair.join, pair.live);
@@ -848,11 +848,17 @@ class CatalogSyncGuard {
       root,
       const ['backup.json'],
       fetchJson: CloudJoin.getJson,
-      verifyIntegrity: true,
+      verifyIntegrity: false,
       diagnosticTag: 'catalog_sync_guard.backup',
     );
 
     if (chosenCand == null || chosenCand.data.isEmpty) return 0;
+    try {
+      UnifiedSnapshotReader.verifyCandidate(chosenCand);
+    } catch (e) {
+      debugPrint('CatalogSyncGuard: snapshot integrity failed: $e');
+      return 0;
+    }
     final Map<String, Object?> safeSnapData = chosenCand.data;
     final remoteCompactedTs = chosenCand.freshnessMs;
     final isCompactedGap = remoteCompactedTs > 0 &&

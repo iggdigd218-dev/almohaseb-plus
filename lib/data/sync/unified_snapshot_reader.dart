@@ -91,6 +91,18 @@ class UnifiedSnapshotReader {
           (data['workspaces'] is List &&
               (data['workspaces'] as List).isNotEmpty));
 
+  static void verifyCandidate(UnifiedSnapshotCandidate cand) {
+    if (cand.checksum.isEmpty &&
+        (cand.counts == null || cand.counts!.isEmpty)) {
+      return;
+    }
+    SnapshotApply.verifySnapshotIntegrity(
+      cand.data,
+      expectedChecksum: cand.checksum,
+      expectedCounts: cand.counts,
+    );
+  }
+
   static Future<UnifiedSnapshotCandidate?> parseAndVerify(
     Map<dynamic, dynamic>? rawRec, {
     required String sourceName,
