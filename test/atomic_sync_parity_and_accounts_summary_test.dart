@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:nexora_app/core/cloud_config.dart';
 import 'package:nexora_app/core/database.dart';
+import 'package:nexora_app/core/sfx.dart';
 import 'package:nexora_app/core/diagnostic_logger.dart';
 import 'package:nexora_app/core/models.dart';
 import 'package:nexora_app/core/theme.dart';
@@ -25,9 +28,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
+  debugDefaultBackendUrlOverride = '';
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
+
+  setUpAll(() async {
+    await initializeDateFormatting('ar');
+    await initializeDateFormatting('en');
+    Sfx.setMuted(true);
+  });
 
   Future<({Directory dir, Database db, Repo repo, SyncEngine engine})> openEnv(
     String prefix, {
@@ -98,8 +108,31 @@ void main() {
     ({Directory dir, Database db, Repo repo, SyncEngine engine}) env,
   ) async {
     env.engine.stop();
-    if (env.db.isOpen) await env.db.close();
+    if (env.db.isOpen) {
+      await env.db.close().timeout(const Duration(seconds: 5), onTimeout: () {});
+    }
     if (env.dir.existsSync()) await env.dir.delete(recursive: true);
+  }
+
+  Future<void> disposeWidgetEnv(
+    WidgetTester tester, {
+    ({Directory dir, Database db, Repo repo, SyncEngine engine})? env,
+    ProviderContainer? container,
+  }) async {
+    CloudControlService.instance.stop();
+    env?.engine.stop();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump(const Duration(seconds: 15));
+    await tester.runAsync(() async {
+      container?.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      if (env != null) {
+        await closeEnv(env);
+      }
+    });
   }
 
   setUp(() {
@@ -336,6 +369,40 @@ void main() {
             'created_at': laterIso,
             'deleted_at': '',
           });
+          await d.insert('items', {
+            'id': 503,
+            'workspace_id': wsId,
+            'name': 'صنف بحركة يتيمة بلا مخزن',
+            'unit': 'حبة',
+            'quantity': 3.0,
+            'buy_price': 15.0,
+            'sell_price': 25.0,
+            'currency': 'YER',
+            'created_at': oldIso,
+            'updated_at': oldIso,
+            'deleted_at': '',
+          });
+          await d.insert('warehouse_stocks', {
+            'workspace_id': wsId,
+            'warehouse_id': 1,
+            'item_id': 503,
+            'quantity': 3.0,
+            'updated_at': oldIso,
+          });
+          await d.insert('stock_moves', {
+            'id': 7004,
+            'workspace_id': wsId,
+            'item_id': 503,
+            'warehouse_id': null,
+            'kind': 'purchase',
+            'quantity': 3.0,
+            'unit_price': 15.0,
+            'move_uid': 'orphan_purchase_${wsId}_503',
+            'notes': 'شراء بلا تحديد مخزن',
+            'date': laterIso,
+            'created_at': laterIso,
+            'deleted_at': '',
+          });
         }
 
         await seedBoth(owner.db);
@@ -384,11 +451,11 @@ void main() {
         expect((peerItem502.first['quantity'] as num).toDouble(), closeTo(4.0, 0.01));
 
         final peerDupMove =
-            await peer.db.query('stock_moves', where: 'id = 7003', limit: 1);
+            await peer.db.query('stock_moves', where: 'id = 7002', limit: 1);
         expect('${peerDupMove.first['deleted_at'] ?? ''}'.trim(), isNotEmpty);
 
         final peerOrphanMove =
-            await peer.db.query('stock_moves', where: 'id = 7002', limit: 1);
+            await peer.db.query('stock_moves', where: 'id = 7004', limit: 1);
         expect((peerOrphanMove.first['warehouse_id'] as num?)?.toInt(), 1);
       } finally {
         await closeEnv(owner);
@@ -404,53 +471,63 @@ void main() {
       tester.view.physicalSize = const Size(412, 900);
       addTearDown(tester.view.reset);
 
-      final env = await openEnv('ui_', wsId: 'WS-UI-ACC', deviceId: 'DEV-UI');
+      ({Directory dir, Database db, Repo repo, SyncEngine engine})? env;
       ProviderContainer? container;
       try {
-        final now = DateTime.now().toIso8601String();
-        // عميل عليه 1000
-        await env.db.insert('accounts', {
-          'id': 1,
-          'workspace_id': 'WS-UI-ACC',
-          'name': 'عميل مدين',
-          'kind': 'customer',
-          'opening_balance': 1000.0,
-          'currency': 'YER',
-          'category': 'vip',
-          'created_at': now,
-          'updated_at': now,
-          'deleted_at': '',
-        });
-        // مورد له 400
-        await env.db.insert('accounts', {
-          'id': 2,
-          'workspace_id': 'WS-UI-ACC',
-          'name': 'مورد دائن',
-          'kind': 'supplier',
-          'opening_balance': -400.0,
-          'currency': 'YER',
-          'created_at': now,
-          'updated_at': now,
-          'deleted_at': '',
-        });
-        await env.repo.addAccountCategory('vip');
-
-        container = ProviderContainer(
-          overrides: [
-            repoProvider.overrideWithValue(env.repo),
-            syncEngineProvider.overrideWithValue(env.engine),
-            subscriptionProvider.overrideWith((ref) async => SubscriptionState.none),
-          ],
-        );
         await tester.runAsync(() async {
-          await container!.read(currenciesProvider.future);
-          await container.read(accountsProvider.future);
-          await container.read(settingsProvider.future);
+          final opened = await openEnv('ui_', wsId: 'WS-UI-ACC', deviceId: 'DEV-UI');
+          env = opened;
+          final now = DateTime.now().toIso8601String();
+          // عميل عليه 1000
+          await opened.db.insert('accounts', {
+            'id': 1,
+            'workspace_id': 'WS-UI-ACC',
+            'name': 'عميل مدين',
+            'kind': 'customer',
+            'opening_balance': 1000.0,
+            'currency': 'YER',
+            'category': 'vip',
+            'created_at': now,
+            'updated_at': now,
+            'deleted_at': '',
+          });
+          // مورد له 400
+          await opened.db.insert('accounts', {
+            'id': 2,
+            'workspace_id': 'WS-UI-ACC',
+            'name': 'مورد دائن',
+            'kind': 'supplier',
+            'opening_balance': -400.0,
+            'currency': 'YER',
+            'created_at': now,
+            'updated_at': now,
+            'deleted_at': '',
+          });
+          await opened.repo.addAccountCategory('vip');
+
+          container = ProviderContainer(
+            overrides: [
+              repoProvider.overrideWithValue(opened.repo),
+              syncEngineProvider.overrideWithValue(opened.engine),
+              subscriptionProvider.overrideWith((ref) async => SubscriptionState.none),
+            ],
+          );
+          await Future.wait([
+            container!.read(currenciesProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const []),
+            container!.read(accountsProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const []),
+            container!.read(allAccountsProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const []),
+            container!.read(accountTxCountsProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const {}),
+            container!.read(accountLatestTxDatesProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const {}),
+            container!.read(summaryProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const SummaryData()),
+            container!.read(settingsProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const {}),
+            container!.read(currentUserProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => null),
+            container!.read(isOwnerProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => true),
+          ]);
         });
 
         await tester.pumpWidget(
           UncontrolledProviderScope(
-            container: container,
+            container: container!,
             child: MaterialApp(
               locale: const Locale('ar'),
               supportedLocales: const [Locale('ar'), Locale('en')],
@@ -518,11 +595,7 @@ void main() {
           findsOneWidget,
         );
       } finally {
-        CloudControlService.instance.stop();
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(milliseconds: 200));
-        container?.dispose();
-        await tester.runAsync(() => closeEnv(env));
+        await disposeWidgetEnv(tester, env: env, container: container);
       }
     },
   );
@@ -655,97 +728,106 @@ void main() {
       tester.view.physicalSize = const Size(412, 900);
       addTearDown(tester.view.reset);
 
-      final env = await openEnv('ui_wh_', wsId: 'WS-UI-WH', deviceId: 'DEV-UI-WH');
+      ({Directory dir, Database db, Repo repo, SyncEngine engine})? env;
       ProviderContainer? container;
       try {
-        final now = DateTime.now().toIso8601String();
-        final whId = (await AppDatabase.consolidateLegacyMainWarehouse(
-          env.db,
-          workspaceId: 'WS-UI-WH',
-          allowCreateCanonical: true,
-        ))!;
-        await env.db.delete(
-          'warehouses',
-          where: 'workspace_id = ? AND id != ?',
-          whereArgs: ['WS-UI-WH', whId],
-        );
-        await env.db.insert('items', {
-          'id': 901,
-          'workspace_id': 'WS-UI-WH',
-          'name': 'صنف موجب',
-          'unit': 'حبة',
-          'buy_price': 100.0,
-          'sell_price': 150.0,
-          'quantity': 5.0,
-          'currency': 'YER',
-          'created_at': now,
-          'updated_at': now,
-          'deleted_at': '',
-          'is_deleted': 0,
-        });
-        await env.db.insert('items', {
-          'id': 902,
-          'workspace_id': 'WS-UI-WH',
-          'name': 'صنف سالب',
-          'unit': 'حبة',
-          'buy_price': 100.0,
-          'sell_price': 150.0,
-          'quantity': -3.0,
-          'currency': 'YER',
-          'created_at': now,
-          'updated_at': now,
-          'deleted_at': '',
-          'is_deleted': 0,
-        });
-        await env.db.insert('items', {
-          'id': 903,
-          'workspace_id': 'WS-UI-WH',
-          'name': 'صنف صفري',
-          'unit': 'حبة',
-          'buy_price': 100.0,
-          'sell_price': 150.0,
-          'quantity': 0.0,
-          'currency': 'YER',
-          'created_at': now,
-          'updated_at': now,
-          'deleted_at': '',
-          'is_deleted': 0,
-        });
-        await env.db.insert('warehouse_stocks', {
-          'id': 9501,
-          'workspace_id': 'WS-UI-WH',
-          'warehouse_id': whId,
-          'item_id': 901,
-          'quantity': 5.0,
-          'min_quantity': 0.0,
-          'updated_at': now,
-        });
-        await env.db.insert('warehouse_stocks', {
-          'id': 9502,
-          'workspace_id': 'WS-UI-WH',
-          'warehouse_id': whId,
-          'item_id': 902,
-          'quantity': -3.0,
-          'min_quantity': 0.0,
-          'updated_at': now,
-        });
-
-        container = ProviderContainer(
-          overrides: [
-            repoProvider.overrideWithValue(env.repo),
-            syncEngineProvider.overrideWithValue(env.engine),
-            subscriptionProvider.overrideWith((ref) async => SubscriptionState.none),
-          ],
-        );
         await tester.runAsync(() async {
-          await container!.read(warehousesProvider.future);
-          await container.read(itemsProvider.future);
-          await container.read(warehouseStocksProvider(null).future);
+          final opened = await openEnv('ui_wh_', wsId: 'WS-UI-WH', deviceId: 'DEV-UI-WH');
+          env = opened;
+          final now = DateTime.now().toIso8601String();
+          final whId = (await AppDatabase.consolidateLegacyMainWarehouse(
+            opened.db,
+            workspaceId: 'WS-UI-WH',
+            allowCreateCanonical: true,
+          ))!;
+          await opened.db.delete(
+            'warehouses',
+            where: 'workspace_id = ? AND id != ?',
+            whereArgs: ['WS-UI-WH', whId],
+          );
+          await opened.db.insert('items', {
+            'id': 901,
+            'workspace_id': 'WS-UI-WH',
+            'name': 'صنف موجب',
+            'unit': 'حبة',
+            'buy_price': 100.0,
+            'sell_price': 150.0,
+            'quantity': 5.0,
+            'currency': 'YER',
+            'created_at': now,
+            'updated_at': now,
+            'deleted_at': '',
+            'is_deleted': 0,
+          });
+          await opened.db.insert('items', {
+            'id': 902,
+            'workspace_id': 'WS-UI-WH',
+            'name': 'صنف سالب',
+            'unit': 'حبة',
+            'buy_price': 100.0,
+            'sell_price': 150.0,
+            'quantity': -3.0,
+            'currency': 'YER',
+            'created_at': now,
+            'updated_at': now,
+            'deleted_at': '',
+            'is_deleted': 0,
+          });
+          await opened.db.insert('items', {
+            'id': 903,
+            'workspace_id': 'WS-UI-WH',
+            'name': 'صنف صفري',
+            'unit': 'حبة',
+            'buy_price': 100.0,
+            'sell_price': 150.0,
+            'quantity': 0.0,
+            'currency': 'YER',
+            'created_at': now,
+            'updated_at': now,
+            'deleted_at': '',
+            'is_deleted': 0,
+          });
+          await opened.db.insert('warehouse_stocks', {
+            'id': 9501,
+            'workspace_id': 'WS-UI-WH',
+            'warehouse_id': whId,
+            'item_id': 901,
+            'quantity': 5.0,
+            'min_quantity': 0.0,
+            'updated_at': now,
+          });
+          await opened.db.insert('warehouse_stocks', {
+            'id': 9502,
+            'workspace_id': 'WS-UI-WH',
+            'warehouse_id': whId,
+            'item_id': 902,
+            'quantity': -3.0,
+            'min_quantity': 0.0,
+            'updated_at': now,
+          });
+
+          container = ProviderContainer(
+            overrides: [
+              repoProvider.overrideWithValue(opened.repo),
+              syncEngineProvider.overrideWithValue(opened.engine),
+              subscriptionProvider.overrideWith((ref) async => SubscriptionState.none),
+            ],
+          );
+          await Future.wait([
+            container!.read(warehousesProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const []),
+            container!.read(itemsProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const []),
+            container!.read(warehouseStocksProvider(null).future).timeout(const Duration(seconds: 5), onTimeout: () => const []),
+            container!.read(warehouseStocksProvider(whId).future).timeout(const Duration(seconds: 5), onTimeout: () => const []),
+            container!.read(stockTransfersProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const []),
+            container!.read(settingsProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => const {}),
+            container!.read(currentUserProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => null),
+            container!.read(isOwnerProvider.future).timeout(const Duration(seconds: 5), onTimeout: () => true),
+          ]);
         });
 
         await tester.pumpWidget(
           UncontrolledProviderScope(
-            container: container,
+            container: container!,
             child: MaterialApp(
               locale: const Locale('ar'),
               supportedLocales: const [Locale('ar'), Locale('en')],
@@ -781,11 +863,7 @@ void main() {
         expect(find.textContaining('السالب (1)'), findsOneWidget);
         expect(find.textContaining('الصفري (1)'), findsOneWidget);
       } finally {
-        CloudControlService.instance.stop();
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(milliseconds: 200));
-        container?.dispose();
-        await tester.runAsync(() => closeEnv(env));
+        await disposeWidgetEnv(tester, env: env, container: container);
       }
     },
   );
