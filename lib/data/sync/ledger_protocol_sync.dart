@@ -492,7 +492,7 @@ class ProtocolCompatibilityGuard {
           requiredVersion: reqVerStr,
           requiredBuild: reqBuild,
           reason:
-              'إصدار التطبيق (${curVer.name}) أقدم من الحد الأدنى المطلوب ($reqVerStr).',
+              'إصدار التطبيق ($curVer) أقدم من الحد الأدنى المطلوب ($reqVerStr).',
         );
       }
     }
