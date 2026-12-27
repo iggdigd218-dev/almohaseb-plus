@@ -694,7 +694,7 @@ List<_CategoryTotalsBreakdown> _computeTotalsByCurrency(
       continue;
     }
     final cur = curByCode[code] ??
-        CurrencyDef(code: code, name: code, symbol: code, rate: 1, decimal: 2);
+        CurrencyDef(code, code, code, 2);
     final bal = Fmt.roundMoney(it.balance, cur.decimal);
     final prev = buckets[code] ?? (cur: cur, toUs: 0.0, byUs: 0.0, cnt: 0);
     buckets[code] = (

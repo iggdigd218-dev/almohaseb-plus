@@ -142,12 +142,36 @@ class _WarehousesTab extends ConsumerWidget {
       ),
       data: (whs) {
         final stocks = stocksAsync.valueOrNull ?? const <WarehouseStock>[];
+        final isSingleWarehouse = whs.length == 1;
+        final activeItemById = <int, Item>{
+          for (final it in items)
+            if (it.id != null) it.id!: it,
+        };
         final qtyByWh = <int, double>{};
         final countByWh = <int, int>{};
+        final singleWhQtyByItem = <int, double>{};
+        final singleWhId = isSingleWarehouse ? whs.first.id : null;
         for (final s in stocks) {
+          if (activeItemById.isNotEmpty && !activeItemById.containsKey(s.itemId)) {
+            continue;
+          }
+          if (singleWhId != null && s.warehouseId == singleWhId) {
+            singleWhQtyByItem[s.itemId] = s.quantity;
+          }
           if (s.quantity.abs() > 0.0001) {
             qtyByWh[s.warehouseId] = (qtyByWh[s.warehouseId] ?? 0) + s.quantity;
             countByWh[s.warehouseId] = (countByWh[s.warehouseId] ?? 0) + 1;
+          }
+        }
+        var singleWhDriftCount = 0;
+        if (singleWhId != null) {
+          for (final it in items) {
+            final id = it.id;
+            if (id == null) continue;
+            final wsQty = singleWhQtyByItem[id];
+            if (wsQty == null || (wsQty - it.quantity).abs() > 0.0001) {
+              singleWhDriftCount++;
+            }
           }
         }
 
@@ -249,7 +273,7 @@ class _WarehousesTab extends ConsumerWidget {
                           for (final w in whs)
                             DesktopTableRowData(
                               onTap: () =>
-                                  _openWarehouseStockSheet(context, ref, w),
+                                  _openWarehouseStockSheet(context, ref, w, isSingleWarehouse: isSingleWarehouse),
                               cells: [
                                 Row(
                                   children: [
@@ -319,7 +343,9 @@ class _WarehousesTab extends ConsumerWidget {
                                       color: AppColors.text2Of(context)),
                                 ),
                                 Text(
-                                  '${countByWh[w.id] ?? 0} صنف',
+                                  isSingleWarehouse
+                                      ? '${countByWh[w.id] ?? 0} متوفر / ${items.length} صنف'
+                                      : '${countByWh[w.id] ?? 0} صنف',
                                   style: desktopTabularStyle(context,
                                       fontSize: 12.5,
                                       color: AppColors.primaryOf(context)),
@@ -339,7 +365,7 @@ class _WarehousesTab extends ConsumerWidget {
                                         visualDensity: VisualDensity.compact,
                                       ),
                                       onPressed: () => _openWarehouseStockSheet(
-                                          context, ref, w),
+                                          context, ref, w, isSingleWarehouse: isSingleWarehouse),
                                       icon: const Icon(
                                           Icons.inventory_2_outlined,
                                           size: 15),
@@ -418,6 +444,57 @@ class _WarehousesTab extends ConsumerWidget {
         return ListView(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
           children: [
+            if (singleWhDriftCount > 0) ...[
+              Card(
+                color: AppColors.accentOf(context).withValues(alpha: 0.12),
+                margin: const EdgeInsets.only(bottom: 10),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.sync_problem_rounded,
+                            color: AppColors.accentOf(context),
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'يوجد $singleWhDriftCount صنف برصيد غير متطابق بين المخزن ونقطة البيع',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      FilledButton.icon(
+                        onPressed: () async {
+                          final fixed = await ref
+                              .read(repoProvider)
+                              .alignSingleWarehouseMirrorFromItems();
+                          Sfx.success();
+                          bump(ref);
+                          if (context.mounted) {
+                            showSnack(
+                              context,
+                              'تمت مطابقة أرصدة $fixed صنف في المخزن الرئيسي بنجاح',
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.sync_rounded, size: 17),
+                        label: const Text('مزامنة المخزن مع نقطة البيع'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -452,7 +529,7 @@ class _WarehousesTab extends ConsumerWidget {
                   margin: const EdgeInsets.only(bottom: 10),
                   child: InkWell(
                     borderRadius: AppRadius.cardAll,
-                    onTap: () => _openWarehouseStockSheet(context, ref, w),
+                    onTap: () => _openWarehouseStockSheet(context, ref, w, isSingleWarehouse: isSingleWarehouse),
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Column(
@@ -524,7 +601,9 @@ class _WarehousesTab extends ConsumerWidget {
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
                                   Text(
-                                    '${countByWh[w.id] ?? 0} صنف',
+                                    isSingleWarehouse
+                                        ? '${countByWh[w.id] ?? 0} متوفر / ${items.length} صنف'
+                                        : '${countByWh[w.id] ?? 0} صنف',
                                     style: TextStyle(
                                       fontWeight: FontWeight.w900,
                                       color: AppColors.primaryOf(context),
@@ -551,7 +630,7 @@ class _WarehousesTab extends ConsumerWidget {
                                     size: 16),
                                 label: const Text('جرد المخزن'),
                                 onPressed: () =>
-                                    _openWarehouseStockSheet(context, ref, w),
+                                    _openWarehouseStockSheet(context, ref, w, isSingleWarehouse: isSingleWarehouse),
                               ),
                               if (w.id != null && w.id != defId)
                                 ActionChip(
@@ -1011,94 +1090,188 @@ Future<void> _openWarehouseDialog(
 Future<void> _openWarehouseStockSheet(
   BuildContext context,
   WidgetRef ref,
-  Warehouse wh,
-) async {
+  Warehouse wh, {
+  bool isSingleWarehouse = false,
+}) async {
+  var filterMode = 0; // 0: الكل، 1: المتوفر، 2: السالب، 3: الصفري
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (ctx) => Consumer(
-      builder: (ctx, ref, _) {
-        final stocksAsync = ref.watch(warehouseStocksProvider(wh.id));
-        final items = ref.watch(itemsProvider).valueOrNull ?? const <Item>[];
-        final itemById = {for (final i in items) if (i.id != null) i.id!: i};
-
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.75,
-          minChildSize: 0.4,
-          maxChildSize: 0.94,
-          builder: (_, sc) => Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'مخزون: ${wh.name}',
-                        style: const TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w800),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setSheetState) => Consumer(
+        builder: (ctx, ref, _) {
+          final stocksAsync = ref.watch(warehouseStocksProvider(wh.id));
+          final items = ref.watch(itemsProvider).valueOrNull ?? const <Item>[];
+          final itemById = <int, Item>{
+            for (final i in items)
+              if (i.id != null) i.id!: i,
+          };
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.78,
+            minChildSize: 0.4,
+            maxChildSize: 0.94,
+            builder: (_, sc) => Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'مخزون: ${wh.name}',
+                          style: const TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w800),
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const Divider(height: 1),
-              Expanded(
-                child: stocksAsync.when(
-                  loading: () =>
-                      const Center(child: CircularProgressIndicator()),
-                  error: (e, _) => Center(child: Text('$e')),
-                  data: (stocks) {
-                    final nonEmpty =
-                        stocks.where((s) => s.quantity.abs() > 0.0001).toList();
-                    if (nonEmpty.isEmpty) {
-                      return const EmptyState(
-                        icon: Icons.inventory_2_outlined,
-                        title: 'المخزن فارغ حالياً',
-                      );
-                    }
-                    return ListView.separated(
-                      controller: sc,
-                      padding: const EdgeInsets.all(12),
-                      itemCount: nonEmpty.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (_, i) {
-                        final st = nonEmpty[i];
-                        final it = itemById[st.itemId];
-                        return ListTile(
-                          title: Text(
-                            it?.name ?? 'صنف #${st.itemId}',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          subtitle: it != null && it.sku.isNotEmpty
-                              ? Text(it.sku)
-                              : null,
-                          trailing: Text(
-                            '${Fmt.qty(st.quantity)} ${it?.unit ?? ''}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              color: st.quantity <= st.minQuantity &&
-                                      st.minQuantity > 0
-                                  ? AppColors.dangerOf(context)
-                                  : AppColors.primaryOf(context),
+                const Divider(height: 1),
+                Expanded(
+                  child: stocksAsync.when(
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (e, _) => Center(child: Text('$e')),
+                    data: (stocks) {
+                      final stockByItemId = <int, WarehouseStock>{};
+                      for (final s in stocks) {
+                        if (itemById.isEmpty || itemById.containsKey(s.itemId)) {
+                          stockByItemId[s.itemId] = s;
+                        }
+                      }
+                      final allEntries = <WarehouseStock>[...stockByItemId.values];
+                      if (isSingleWarehouse) {
+                        for (final it in items) {
+                          final id = it.id;
+                          if (id != null && !stockByItemId.containsKey(id)) {
+                            allEntries.add(
+                              WarehouseStock(
+                                warehouseId: wh.id ?? 0,
+                                itemId: id,
+                                quantity: 0,
+                                minQuantity: it.minQuantity,
+                                updatedAt: it.updatedAt,
+                              ),
+                            );
+                          }
+                        }
+                      }
+                      final negCount = allEntries
+                          .where((s) => s.quantity < -0.0001)
+                          .length;
+                      final posCount = allEntries
+                          .where((s) => s.quantity > 0.0001)
+                          .length;
+                      final zeroCount = allEntries
+                          .where((s) => s.quantity.abs() <= 0.0001)
+                          .length;
+                      final filtered = switch (filterMode) {
+                        1 => allEntries
+                            .where((s) => s.quantity > 0.0001)
+                            .toList(),
+                        2 => allEntries
+                            .where((s) => s.quantity < -0.0001)
+                            .toList(),
+                        3 => allEntries
+                            .where((s) => s.quantity.abs() <= 0.0001)
+                            .toList(),
+                        _ => allEntries,
+                      };
+                      return Column(
+                        children: [
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                            child: Row(
+                              children: [
+                                ChoiceChip(
+                                  label: Text('الكل (${allEntries.length})'),
+                                  selected: filterMode == 0,
+                                  onSelected: (_) =>
+                                      setSheetState(() => filterMode = 0),
+                                ),
+                                const SizedBox(width: 6),
+                                ChoiceChip(
+                                  label: Text('المتوفر ($posCount)'),
+                                  selected: filterMode == 1,
+                                  onSelected: (_) =>
+                                      setSheetState(() => filterMode = 1),
+                                ),
+                                const SizedBox(width: 6),
+                                ChoiceChip(
+                                  label: Text('السالب ($negCount)'),
+                                  selected: filterMode == 2,
+                                  onSelected: (_) =>
+                                      setSheetState(() => filterMode = 2),
+                                ),
+                                const SizedBox(width: 6),
+                                ChoiceChip(
+                                  label: Text('الصفري ($zeroCount)'),
+                                  selected: filterMode == 3,
+                                  onSelected: (_) =>
+                                      setSheetState(() => filterMode = 3),
+                                ),
+                              ],
                             ),
                           ),
-                        );
-                      },
-                    );
-                  },
+                          Expanded(
+                            child: filtered.isEmpty
+                                ? const EmptyState(
+                                    icon: Icons.inventory_2_outlined,
+                                    title: 'لا توجد أصناف ضمن هذا التصنيف',
+                                  )
+                                : ListView.separated(
+                                    controller: sc,
+                                    padding: const EdgeInsets.all(12),
+                                    itemCount: filtered.length,
+                                    separatorBuilder: (_, __) =>
+                                        const Divider(height: 1),
+                                    itemBuilder: (_, i) {
+                                      final st = filtered[i];
+                                      final it = itemById[st.itemId];
+                                      final isNegative = st.quantity < -0.0001;
+                                      final isLow = !isNegative &&
+                                          st.quantity <= st.minQuantity &&
+                                          st.minQuantity > 0;
+                                      return ListTile(
+                                        title: Text(
+                                          it?.name ?? 'صنف #${st.itemId}',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700),
+                                        ),
+                                        subtitle:
+                                            it != null && it.sku.isNotEmpty
+                                                ? Text(it.sku)
+                                                : null,
+                                        trailing: Text(
+                                          '${Fmt.qty(st.quantity)} ${it?.unit ?? ''}',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            color: (isNegative || isLow)
+                                                ? AppColors.dangerOf(context)
+                                                : AppColors.primaryOf(context),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ],
-          ),
-        );
-      },
+              ],
+            ),
+          );
+        },
+      ),
     ),
   );
 }

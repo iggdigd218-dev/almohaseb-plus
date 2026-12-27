@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -15,12 +14,14 @@ import 'package:nexora_app/data/services/inventory_health_repair_service.dart';
 import 'package:nexora_app/data/sync/apply_remote.dart';
 import 'package:nexora_app/data/sync/cloud_control_service.dart';
 import 'package:nexora_app/data/sync/cloud_join.dart';
+import 'package:nexora_app/data/sync/conflict_resolver.dart';
 import 'package:nexora_app/data/sync/operation.dart';
 import 'package:nexora_app/data/sync/snapshot_apply.dart';
 import 'package:nexora_app/data/sync/stock_ledger_engine.dart';
 import 'package:nexora_app/data/sync/subscription_guard.dart';
 import 'package:nexora_app/data/sync/sync_engine.dart';
 import 'package:nexora_app/ui/accounts_screen.dart';
+import 'package:nexora_app/ui/warehouses_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -366,26 +367,12 @@ void main() {
         final opRows = await owner.db.query('operations', orderBy: 'timestamp ASC');
         expect(opRows, isNotEmpty);
 
-        final applyRemote = ApplyRemoteOp(() async => peer.db);
+        final resolver = ConflictResolver();
         for (final r in opRows) {
-          final rawPayload = jsonDecode('${r['payload'] ?? '{}'}');
-          final op = SyncOperation(
-            id: '${r['id']}',
-            deviceId: '${r['device_id']}',
-            workspaceId: '${r['workspace_id']}',
-            userId: (r['user_id'] as num?)?.toInt(),
-            entityType: EntityKindName.from('${r['entity_type']}'),
-            entityId: '${r['entity_id']}',
-            opType: OpKindName.from('${r['op_type']}'),
-            version: (r['version'] as num?)?.toInt() ?? 1,
-            parentOpId: '${r['parent_op_id'] ?? ''}',
-            payload: rawPayload is Map
-                ? Map<String, Object?>.from(rawPayload)
-                : const <String, Object?>{},
-            deviceTime: '${r['device_time']}',
-            timestamp: '${r['timestamp']}',
+          final op = SyncOperation.fromMap(r);
+          await peer.db.transaction(
+            (txn) => peer.repo.applyRemoteOperation(txn, op, resolver),
           );
-          await applyRemote.apply(op);
         }
 
         // القرين توحّد رصيده على صنف 501 إلى 6.0، واحتفظ برصيد 4.0 لصنف 502 دون خصم عند حذف المكرر
@@ -531,6 +518,261 @@ void main() {
           find.descendant(of: cardFinder, matching: find.textContaining('400')),
           findsOneWidget,
         );
+      } finally {
+        CloudControlService.instance.stop();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 200));
+        container?.dispose();
+        await tester.runAsync(() => closeEnv(env));
+      }
+    },
+  );
+
+  test(
+    'حماية وضع المخزن الواحد: البيع فوق انحراف مخزني سالب + consolidateLegacyMainWarehouse + reconcile/baseline',
+    () async {
+      final env = await openEnv('single_wh_guard_', wsId: 'WS-SWH-01', deviceId: 'DEV-SWH');
+      try {
+        final now = DateTime.now();
+        final nowIso = now.toIso8601String();
+        // الإبقاء على مخزن رئيسي واحد فقط في المنشأة وفقدان وسم is_default = 0
+        final whId = AppDatabase.canonicalMainWarehouseIdForWorkspace('WS-SWH-01');
+        await env.db.delete(
+          'warehouses',
+          where: 'workspace_id = ? AND id != ?',
+          whereArgs: ['WS-SWH-01', whId],
+        );
+        await env.db.update(
+          'warehouses',
+          {'is_default': 0},
+          where: 'id = ? AND workspace_id = ?',
+          whereArgs: [whId, 'WS-SWH-01'],
+        );
+        await env.db.insert('items', {
+          'id': 801,
+          'workspace_id': 'WS-SWH-01',
+          'name': 'توصيلات LT 2a',
+          'unit': 'حبة',
+          'buy_price': 300.0,
+          'sell_price': 500.0,
+          'quantity': 3.0,
+          'currency': 'YER',
+          'created_at': nowIso,
+          'updated_at': nowIso,
+          'deleted_at': '',
+          'is_deleted': 0,
+        });
+        await env.db.insert('items', {
+          'id': 802,
+          'workspace_id': 'WS-SWH-01',
+          'name': 'صنف صفري بلا صف مخزني',
+          'unit': 'حبة',
+          'buy_price': 100.0,
+          'sell_price': 150.0,
+          'quantity': 0.0,
+          'currency': 'YER',
+          'created_at': nowIso,
+          'updated_at': nowIso,
+          'deleted_at': '',
+          'is_deleted': 0,
+        });
+        await env.db.insert('warehouse_stocks', {
+          'id': 9101,
+          'workspace_id': 'WS-SWH-01',
+          'warehouse_id': whId,
+          'item_id': 801,
+          'quantity': -6.0,
+          'min_quantity': 0.0,
+          'updated_at': nowIso,
+        });
+
+        // 1) عند البيع (حركة sale بمقدار 1) في وضع المخزن الواحد مع انحراف (-6 مقابل +3)، يجب أن يصبح الرصيد +2 لا -7!
+        await env.repo.saveStockMove(
+          StockMove(
+            itemId: 801,
+            warehouseId: whId,
+            kind: StockKind.sale,
+            quantity: 1.0,
+            unitPrice: 500.0,
+            date: now,
+            createdAt: now,
+          ),
+        );
+        final itemAfterSale =
+            await env.db.query('items', where: 'id = 801', limit: 1);
+        final wsAfterSale = await env.db.query(
+          'warehouse_stocks',
+          where: 'warehouse_id = ? AND item_id = 801', whereArgs: [whId],
+          limit: 1,
+        );
+        expect((itemAfterSale.first['quantity'] as num).toDouble(), closeTo(2.0, 0.001));
+        expect((wsAfterSale.first['quantity'] as num).toDouble(), closeTo(2.0, 0.001));
+
+        // 2) محاكاة انحراف جديد (-8 في warehouse_stocks مقابل 2 في items) وإصلاحه عبر baseline + alignSingleWarehouseMirrorFromItems
+        await env.db.update(
+          'warehouse_stocks',
+          {'quantity': -8.0},
+          where: 'warehouse_id = ? AND item_id = 801', whereArgs: [whId],
+        );
+        final aligned = await env.repo.alignSingleWarehouseMirrorFromItems(emitSync: false);
+        expect(aligned, greaterThanOrEqualTo(2)); // 801 repaired (-8->2) + 802 backfilled (0)
+
+        final wsFixed = await env.db.query(
+          'warehouse_stocks',
+          where: 'warehouse_id = ? AND item_id = 801', whereArgs: [whId],
+          limit: 1,
+        );
+        expect((wsFixed.first['quantity'] as num).toDouble(), closeTo(2.0, 0.001));
+        final wsBackfilled = await env.db.query(
+          'warehouse_stocks',
+          where: 'warehouse_id = ? AND item_id = 802', whereArgs: [whId],
+          limit: 1,
+        );
+        expect(wsBackfilled, isNotEmpty);
+
+        // 3) verify consolidateLegacyMainWarehouse restores is_default = 1
+        await env.db.update('warehouses', {'is_default': 0}, where: 'id = ?', whereArgs: [whId]);
+        await AppDatabase.consolidateLegacyMainWarehouse(
+          env.db,
+          workspaceId: 'WS-SWH-01',
+          allowCreateCanonical: false,
+        );
+        final mainWhAfter = await env.db.query('warehouses', where: 'id = ?', whereArgs: [whId], limit: 1);
+        expect((mainWhAfter.first['is_default'] as num?)?.toInt(), 1);
+      } finally {
+        await closeEnv(env);
+      }
+    },
+  );
+
+  testWidgets(
+    'شاشة المخازن تعرض الأصناف المتوفرة والإجمالي مع فلاتر السالب والصفري في جرد المخزن',
+    (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(412, 900);
+      addTearDown(tester.view.reset);
+
+      final env = await openEnv('ui_wh_', wsId: 'WS-UI-WH', deviceId: 'DEV-UI-WH');
+      ProviderContainer? container;
+      try {
+        final now = DateTime.now().toIso8601String();
+        final whId = AppDatabase.canonicalMainWarehouseIdForWorkspace('WS-UI-WH');
+        await env.db.delete(
+          'warehouses',
+          where: 'workspace_id = ? AND id != ?',
+          whereArgs: ['WS-UI-WH', whId],
+        );
+        await env.db.insert('items', {
+          'id': 901,
+          'workspace_id': 'WS-UI-WH',
+          'name': 'صنف موجب',
+          'unit': 'حبة',
+          'buy_price': 100.0,
+          'sell_price': 150.0,
+          'quantity': 5.0,
+          'currency': 'YER',
+          'created_at': now,
+          'updated_at': now,
+          'deleted_at': '',
+          'is_deleted': 0,
+        });
+        await env.db.insert('items', {
+          'id': 902,
+          'workspace_id': 'WS-UI-WH',
+          'name': 'صنف سالب',
+          'unit': 'حبة',
+          'buy_price': 100.0,
+          'sell_price': 150.0,
+          'quantity': -3.0,
+          'currency': 'YER',
+          'created_at': now,
+          'updated_at': now,
+          'deleted_at': '',
+          'is_deleted': 0,
+        });
+        await env.db.insert('items', {
+          'id': 903,
+          'workspace_id': 'WS-UI-WH',
+          'name': 'صنف صفري',
+          'unit': 'حبة',
+          'buy_price': 100.0,
+          'sell_price': 150.0,
+          'quantity': 0.0,
+          'currency': 'YER',
+          'created_at': now,
+          'updated_at': now,
+          'deleted_at': '',
+          'is_deleted': 0,
+        });
+        await env.db.insert('warehouse_stocks', {
+          'id': 9501,
+          'workspace_id': 'WS-UI-WH',
+          'warehouse_id': whId,
+          'item_id': 901,
+          'quantity': 5.0,
+          'min_quantity': 0.0,
+          'updated_at': now,
+        });
+        await env.db.insert('warehouse_stocks', {
+          'id': 9502,
+          'workspace_id': 'WS-UI-WH',
+          'warehouse_id': whId,
+          'item_id': 902,
+          'quantity': -3.0,
+          'min_quantity': 0.0,
+          'updated_at': now,
+        });
+
+        container = ProviderContainer(
+          overrides: [
+            repoProvider.overrideWithValue(env.repo),
+            syncEngineProvider.overrideWithValue(env.engine),
+            subscriptionProvider.overrideWith((ref) async => SubscriptionState.none),
+          ],
+        );
+        await tester.runAsync(() async {
+          await container!.read(warehousesProvider.future);
+          await container.read(itemsProvider.future);
+          await container.read(warehouseStocksProvider(null).future);
+        });
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              locale: const Locale('ar'),
+              supportedLocales: const [Locale('ar'), Locale('en')],
+              localizationsDelegates: const [
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+              ],
+              theme: AppTheme.light(),
+              home: const Directionality(
+                textDirection: TextDirection.rtl,
+                child: Scaffold(body: WarehousesScreen()),
+              ),
+            ),
+          ),
+        );
+        for (var i = 0; i < 4; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 40)),
+          );
+          await tester.pump(const Duration(milliseconds: 80));
+        }
+
+        expect(find.textContaining('2 متوفر / 3 صنف'), findsOneWidget);
+        await tester.tap(find.text('جرد المخزن').first);
+        for (var i = 0; i < 3; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 40)),
+          );
+          await tester.pump(const Duration(milliseconds: 80));
+        }
+        expect(find.textContaining('الكل (3)'), findsOneWidget);
+        expect(find.textContaining('السالب (1)'), findsOneWidget);
+        expect(find.textContaining('الصفري (1)'), findsOneWidget);
       } finally {
         CloudControlService.instance.stop();
         await tester.pumpWidget(const SizedBox.shrink());

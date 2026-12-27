@@ -4991,12 +4991,18 @@ extension ApplyRemoteOp on Repo {
     );
     if (targetWhRows.isEmpty) return false;
 
-    final anyRows = await txn.query(
-      'warehouse_stocks',
-      columns: const <String>['id'],
-      where: 'item_id = ?',
-      whereArgs: [itemId],
-      limit: 1,
+    final anyRows = await txn.rawQuery(
+      '''
+      SELECT ws.id
+      FROM warehouse_stocks ws
+      INNER JOIN warehouses w ON w.id = ws.warehouse_id
+      WHERE ws.workspace_id = ?
+        AND w.workspace_id = ?
+        AND ws.item_id = ?
+        AND COALESCE(TRIM(w.deleted_at), '') = ''
+      LIMIT 1
+      ''',
+      [ws, ws, itemId],
     );
     final itemRows = await txn.query(
       'items',
@@ -5238,21 +5244,52 @@ extension ApplyRemoteOp on Repo {
         : int.tryParse('${rawItemId ?? ''}') ?? 0;
     if (itemId <= 0) return;
     try {
-      final rows = await txn.rawQuery(
-        '''
-        SELECT SUM(ws.quantity) AS total_qty, COUNT(*) AS cnt
-        FROM warehouse_stocks ws
-        INNER JOIN warehouses w ON w.id = ws.warehouse_id
-        WHERE ws.item_id = ?
-          AND COALESCE(TRIM(w.deleted_at), '') = ''
-        ''',
-        [itemId],
+      final itemWsRows = await txn.query(
+        'items',
+        columns: const ['workspace_id'],
+        where: 'id = ?',
+        whereArgs: [itemId],
+        limit: 1,
       );
-      final cnt = (rows.firstOrNull?['cnt'] as num?)?.toInt() ?? 0;
-      if (cnt <= 0) return;
-      final totalQty = StockLedgerMath.roundQty(
-        (rows.firstOrNull?['total_qty'] as num?)?.toDouble() ?? 0.0,
-      );
+      final rawWs = itemWsRows.isNotEmpty
+          ? '${itemWsRows.first['workspace_id'] ?? ''}'.trim()
+          : '';
+      final rows = rawWs.isNotEmpty
+          ? await txn.rawQuery(
+              '''
+              SELECT ws.id, ws.warehouse_id, ws.quantity, ws.updated_at,
+                     COALESCE(w.is_default, 0) AS is_default
+              FROM warehouse_stocks ws
+              INNER JOIN warehouses w ON w.id = ws.warehouse_id
+              WHERE ws.item_id = ?
+                AND ws.workspace_id = ?
+                AND w.workspace_id = ?
+                AND COALESCE(TRIM(w.deleted_at), '') = ''
+              ''',
+              [itemId, rawWs, rawWs],
+            )
+          : await txn.rawQuery(
+              '''
+              SELECT ws.id, ws.warehouse_id, ws.quantity, ws.updated_at,
+                     COALESCE(w.is_default, 0) AS is_default
+              FROM warehouse_stocks ws
+              INNER JOIN warehouses w ON w.id = ws.warehouse_id
+              WHERE ws.item_id = ?
+                AND ws.workspace_id = w.workspace_id
+                AND COALESCE(TRIM(w.deleted_at), '') = ''
+              ''',
+              [itemId],
+            );
+      if (rows.isEmpty) return;
+      final dedup = WarehouseStockDedupResult.deduplicate(rows);
+      if (dedup.rows.isEmpty) return;
+      var sum = 0.0;
+      for (final r in dedup.rows) {
+        sum = StockLedgerMath.roundQty(
+          sum + ((r['quantity'] as num?)?.toDouble() ?? 0.0),
+        );
+      }
+      final totalQty = StockLedgerMath.roundQty(sum);
       await txn.update(
         'items',
         {'quantity': totalQty, 'updated_at': now},
@@ -6033,6 +6070,42 @@ extension ApplyRemoteOp on Repo {
           reason = 'آخر كمية صريحة في سجل العمليات';
         }
 
+        if (applyWrites && !handledMultiWh) {
+          final targetWhQty = StockLedgerMath.roundQty(reconciledQty ?? currentQty);
+          if (whStockRows.length == 1) {
+            final singleWsRow = whStockRows.first;
+            final curSingleWhQty = StockLedgerMath.roundQty(
+              (singleWsRow['quantity'] as num?)?.toDouble() ?? 0.0,
+            );
+            if ((curSingleWhQty - targetWhQty).abs() > 0.0001 &&
+                singleWsRow['id'] != null) {
+              await db.update(
+                'warehouse_stocks',
+                {'quantity': targetWhQty, 'updated_at': now},
+                where: 'id = ?',
+                whereArgs: [singleWsRow['id']],
+              );
+            }
+          } else if (whStockRows.isEmpty && reconciledQty != null) {
+            final singleWhRows = await db.query(
+              'warehouses',
+              columns: const ['id'],
+              where: "workspace_id = ? AND COALESCE(TRIM(deleted_at), '') = ''",
+              whereArgs: [effectiveItemWs],
+            );
+            if (singleWhRows.length == 1) {
+              await db.insert('warehouse_stocks', {
+                'id': newGlobalId(),
+                'workspace_id': effectiveItemWs,
+                'warehouse_id': (singleWhRows.first['id'] as num).toInt(),
+                'item_id': itemId,
+                'quantity': targetWhQty,
+                'min_quantity': 0.0,
+                'updated_at': now,
+              });
+            }
+          }
+        }
         if (reconciledQty != null &&
             (currentQty - reconciledQty).abs() > 0.0001) {
           if (applyWrites) {
