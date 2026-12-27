@@ -555,48 +555,55 @@ class _WarehousesTab extends ConsumerWidget {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Row(
+                                    Text(
+                                      w.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
                                       children: [
-                                        Flexible(
-                                          child: Text(
-                                            w.name,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 15,
-                                              fontWeight: FontWeight.w800,
+                                        if ([
+                                          if (w.code.isNotEmpty) w.code,
+                                          if (w.location.isNotEmpty) w.location,
+                                        ].isNotEmpty)
+                                          Text(
+                                            [
+                                              if (w.code.isNotEmpty) w.code,
+                                              if (w.location.isNotEmpty)
+                                                w.location,
+                                            ].join(' • '),
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color:
+                                                  AppColors.text3Of(context),
                                             ),
                                           ),
-                                        ),
-                                        if (w.isDefault) ...[
-                                          const SizedBox(width: 6),
+                                        if (w.isDefault)
                                           Pill(
                                             'رئيسي',
-                                            color: AppColors.primaryOf(context),
+                                            color:
+                                                AppColors.primaryOf(context),
                                           ),
-                                        ],
-                                        if (w.id == defId) ...[
-                                          const SizedBox(width: 6),
+                                        if (w.id == defId)
                                           Pill(
                                             'افتراضي للجهاز',
                                             color: AppColors.greenOf(context),
                                           ),
-                                        ],
                                       ],
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      [
-                                        if (w.code.isNotEmpty) w.code,
-                                        if (w.location.isNotEmpty) w.location,
-                                      ].join(' • '),
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.text3Of(context),
-                                      ),
                                     ),
                                   ],
                                 ),
                               ),
+                              const SizedBox(width: 8),
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
@@ -605,6 +612,7 @@ class _WarehousesTab extends ConsumerWidget {
                                         ? '${countByWh[w.id] ?? 0} متوفر / ${items.length} صنف'
                                         : '${countByWh[w.id] ?? 0} صنف',
                                     style: TextStyle(
+                                      fontSize: 12.5,
                                       fontWeight: FontWeight.w900,
                                       color: AppColors.primaryOf(context),
                                     ),
