@@ -1450,22 +1450,30 @@ class AccountWorkspace {
           (rawActiveUid.isNotEmpty && !rawActiveUid.startsWith('email:'))
               ? rawActiveUid
               : '';
-      if (activeUid.isNotEmpty) {
-        try {
-          await _authedPut(
-            '$root/workspaces/$encWs/members/${Uri.encodeComponent(activeUid)}.json',
-            body: jsonEncode({
-              'role': 'owner',
-              'role_code': 'admin',
-              'uid': activeUid,
-              if (ownerEmail.isNotEmpty) 'email': ownerEmail,
-              'joined_via': 'support_reset_code',
-              'joined_at': now,
-            }),
-          );
-        } catch (e, st) {
-          DiagnosticLogger.instance.recordError('account_workspace.L1421', e, stackTrace: st);
-        }
+      if (activeUid.isEmpty) {
+        return const PasswordResetOutcome(
+          success: false,
+          error:
+              'تعذّر الحصول على هوية سحابية موثّقة لهذا الجهاز. تحقق من الاتصال وأعد المحاولة قبل استهلاك الكود.',
+        );
+      }
+      final memberPutRes = await _authedPut(
+        '$root/workspaces/$encWs/members/${Uri.encodeComponent(activeUid)}.json',
+        body: jsonEncode({
+          'role': 'owner',
+          'role_code': 'admin',
+          'uid': activeUid,
+          if (ownerEmail.isNotEmpty) 'email': ownerEmail,
+          'joined_via': 'support_reset_code',
+          'joined_at': now,
+        }),
+      );
+      if (memberPutRes.statusCode < 200 || memberPutRes.statusCode >= 300) {
+        return PasswordResetOutcome(
+          success: false,
+          error:
+              'تعذّر توثيق صلاحية هذا الجهاز في السحابة (HTTP ${memberPutRes.statusCode}). لم يُستهلك الكود — أعد المحاولة أو تواصل مع الإدارة.',
+        );
       }
 
       final patchMetaRes = await _authedPatch(
@@ -2841,6 +2849,10 @@ class AccountWorkspace {
     try {
       final backupPulled = await AutoBackupService.pullWorkspaceBackup(repo,
           backendUrl: backendUrl, workspaceId: toWorkspaceId);
+      if (AutoBackupService.lastPullStatusCode == 401 ||
+          AutoBackupService.lastPullStatusCode == 403) {
+        anyAuthDenied = true;
+      }
       if (backupPulled != null) {
         final bCount = _countPayloadRecords(backupPulled);
         final bFreshness = CloudJoin.parseSyncMs(
@@ -3018,6 +3030,42 @@ class AccountWorkspace {
       }
     }
 
+    // فحص ما إذا كانت قاعدة البيانات المحلية للمنشأة المستهدفة موجودة مسبقاً على الجهاز وتحتوي على بياناتها
+    bool hasExistingLocalTargetDb = false;
+    int existingLocalRecordsCount = 0;
+    if (!repo.hasCustomDatabaseProvider &&
+        toWorkspaceId.isNotEmpty &&
+        toWorkspaceId != 'default') {
+      try {
+        final diskList =
+            await AppDatabase.instance.scanWorkspaceDatabasesOnDisk();
+        for (final item in diskList) {
+          if ((item['workspaceId'] ?? '').trim() == toWorkspaceId) {
+            final stName = (item['storeName'] ?? '').trim();
+            final accCount = int.tryParse(item['accountsCount'] ?? '0') ?? 0;
+            if (accCount > 0 ||
+                (stName.isNotEmpty &&
+                    stName != 'متجري' &&
+                    stName != 'منشأتي')) {
+              hasExistingLocalTargetDb = true;
+              existingLocalRecordsCount = accCount;
+            }
+            break;
+          }
+        }
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('account_workspace.L3045', e, stackTrace: st);
+      }
+    }
+
+    // صمام أمان حاسم: إذا رفضت السحابة الوصول لبيانات الدفاتر (401/403) ولا توجد قاعدة محلية
+    // معتمدة للمنشأة على هذا الجهاز، يُحظر بناء قشرة فارغة من meta.json — يُعاد رفض المصادقة صراحةً
+    // لمنع إدخال المالك إلى منشأة فارغة عالقة بأخطاء 401.
+    if (pulled == null && anyAuthDenied && !hasExistingLocalTargetDb) {
+      lastSwitchAuthDenied = true;
+      return AccountLinkOutcome.switchUnavailable;
+    }
+
     // إذا لم توجد backup.json أو snapshot.json بعد، ولكن توجد meta.json أو subscription.json
     // أو كانت المنشأة مسجلة في السحابة وعملياتها في /operations، نبني حمولة استعادة أولية
     // ليتم التحول فوراً إلى المساحة الأصلية ويسحب CloudFirebaseTransport.pull كافة العمليات من /operations.
@@ -3063,34 +3111,6 @@ class AccountWorkspace {
             'settings': settingsRows,
           },
         };
-      }
-    }
-
-    // فحص ما إذا كانت قاعدة البيانات المحلية للمنشأة المستهدفة موجودة مسبقاً على الجهاز وتحتوي على بياناتها
-    bool hasExistingLocalTargetDb = false;
-    int existingLocalRecordsCount = 0;
-    if (!repo.hasCustomDatabaseProvider &&
-        toWorkspaceId.isNotEmpty &&
-        toWorkspaceId != 'default') {
-      try {
-        final diskList =
-            await AppDatabase.instance.scanWorkspaceDatabasesOnDisk();
-        for (final item in diskList) {
-          if ((item['workspaceId'] ?? '').trim() == toWorkspaceId) {
-            final stName = (item['storeName'] ?? '').trim();
-            final accCount = int.tryParse(item['accountsCount'] ?? '0') ?? 0;
-            if (accCount > 0 ||
-                (stName.isNotEmpty &&
-                    stName != 'متجري' &&
-                    stName != 'منشأتي')) {
-              hasExistingLocalTargetDb = true;
-              existingLocalRecordsCount = accCount;
-            }
-            break;
-          }
-        }
-      } catch (e, st) {
-        DiagnosticLogger.instance.recordError('account_workspace.L3045', e, stackTrace: st);
       }
     }
 
@@ -3434,11 +3454,21 @@ class AccountWorkspace {
       // 5) تهيئة وتوثيق الهوية السحابية وتثبيت /members/{uid} بدور owner أولاً
       // قبل أي استدعاء لـ pull() أو syncRoster() أو restoreManagerOwnership()
       // لمنع رفض 401/403 عند ترقية جهاز كان مسجلاً كعضو سابقاً.
-      await FirebaseAuthRest.resetAnonymousSession(repo);
-      await FirebaseAuthRest.ensureScopedAnonymous(repo, toWorkspaceId);
-      await FirebaseAuthRest.initSilentAuth(repo);
-      FirebaseAuthRest.primeAccountInMemory(account);
-      await FirebaseAuthRest.saveSession(repo, account);
+      final preserveActiveAnon = account.idToken.isNotEmpty &&
+          account.uid.isNotEmpty &&
+          account.uid == FirebaseAuthRest.anonymousUid;
+      if (preserveActiveAnon) {
+        await FirebaseAuthRest.bindCurrentAnonymousScope(repo, toWorkspaceId);
+        FirebaseAuthRest.primeAccountInMemory(account);
+        await FirebaseAuthRest.saveSession(repo, account);
+        await FirebaseAuthRest.persistActiveSession(repo);
+      } else {
+        await FirebaseAuthRest.resetAnonymousSession(repo);
+        await FirebaseAuthRest.ensureScopedAnonymous(repo, toWorkspaceId);
+        await FirebaseAuthRest.initSilentAuth(repo);
+        FirebaseAuthRest.primeAccountInMemory(account);
+        await FirebaseAuthRest.saveSession(repo, account);
+      }
       if (account.email.trim().isNotEmpty) {
         final cleanAcctEmail = account.email.trim().toLowerCase();
         await repo.setSetting('account.email', cleanAcctEmail);
@@ -5357,6 +5387,22 @@ class AccountWorkspace {
       );
       if (switchRes == AccountLinkOutcome.failed ||
           switchRes == AccountLinkOutcome.switchUnavailable) {
+        // التراجع الآمن عن ربط المعرف بقاعدة فارغة غير مصرح بها لمنع ترسّخ قشرة معطوبة.
+        try {
+          if (currentWs != target) {
+            await repo.setSetting('sync.workspaceId', '');
+            await DatabaseHelper.instance.close();
+            if (currentWs.isNotEmpty && currentWs != 'default') {
+              await AppDatabase.instance.openForWorkspace(currentWs);
+              repo.debugSetWorkspaceId(currentWs);
+            } else {
+              await AppDatabase.instance.openForWorkspace('default');
+              repo.debugSetWorkspaceId('default');
+            }
+          }
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('account_workspace.switchRollback', e, stackTrace: st);
+        }
         return false;
       }
     } else if (backendUrl.isNotEmpty) {
