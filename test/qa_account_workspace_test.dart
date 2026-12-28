@@ -832,4 +832,126 @@ void main() {
     expect(barRow['value'], '1765000800000',
         reason: 'اعتماد snapshot_gz.json يحفظ الحاجز الذري للمزامنة');
   });
+
+  test('ACCT-06 رفض 401 على الدفاتر مع 200 على meta لا ينشئ قشرة فارغة',
+      () async {
+    final before = repo.requireWorkspaceId;
+    await seedLocalAccount('عميل محلي محمي');
+    const deniedWs = 'WS-DENIED401';
+    final deniedClient = MockClient((req) async {
+      final p = req.url.path;
+      if (p == '/workspaces/_registry/accounts_index/${account.uid}.json') {
+        return http.Response(
+          jsonEncode({'workspaceId': deniedWs, 'email': account.email}),
+          200,
+        );
+      }
+      if (p == '/workspaces/$deniedWs/meta.json') {
+        return http.Response(
+          jsonEncode({
+            'storeName': 'منشأة محمية',
+            'owner_email': 'other.owner@example.com',
+          }),
+          200,
+        );
+      }
+      if (p.startsWith('/workspaces/$deniedWs/')) {
+        return http.Response(
+          jsonEncode({'error': 'Permission denied'}),
+          401,
+        );
+      }
+      return http.Response('null', 200);
+    });
+
+    final outcome = await http.runWithClient(
+      () => AccountWorkspace.linkAccountOnly(
+        repo,
+        backendUrl: url,
+        account: account,
+      ),
+      () => deniedClient,
+    );
+
+    expect(outcome, AccountLinkOutcome.switchUnavailable);
+    expect(AccountWorkspace.lastSwitchAuthDenied, isTrue);
+    expect(repo.requireWorkspaceId, before);
+    final accNames = (await repo.accounts()).map((a) => a.name).toList();
+    expect(accNames, contains('عميل محلي محمي'));
+  });
+
+  test('ACCT-07 فشل تسجيل members يمنع استهلاك كود الاسترجاع', () async {
+    const resetWs = 'WS-RESET401';
+    const resetCode = '123456';
+    final futureExp = DateTime.now().millisecondsSinceEpoch + 3600000;
+    var codeConsumed = false;
+    var metaUpdated = false;
+    FirebaseAuthRest.clearMockForTest();
+    FirebaseAuthRest.setMockTokenForTest(token: 'TOK-ANON', uid: 'UID-ANON-1');
+    addTearDown(FirebaseAuthRest.clearMockForTest);
+
+    final client = MockClient((req) async {
+      final p = req.url.path;
+      if (p == '/workspaces/_registry/password_reset_codes/$resetCode.json' &&
+          req.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'workspace_id': resetWs,
+            'owner_email': 'owner@example.com',
+            'used': false,
+            'expires_at': futureExp,
+          }),
+          200,
+        );
+      }
+      if (p == '/workspaces/$resetWs/password_reset_code.json' &&
+          req.method == 'GET') {
+        return http.Response(
+          jsonEncode({
+            'code': resetCode,
+            'workspace_id': resetWs,
+            'used': false,
+            'attempts': 0,
+            'expires_at': futureExp,
+          }),
+          200,
+        );
+      }
+      if (p == '/workspaces/$resetWs/meta.json' && req.method == 'GET') {
+        return http.Response(
+          jsonEncode({'storeName': 'متجر اختبار', 'owner_email': 'owner@example.com'}),
+          200,
+        );
+      }
+      if (p == '/workspaces/$resetWs/members/UID-ANON-1.json' &&
+          req.method == 'PUT') {
+        return http.Response(jsonEncode({'error': 'Permission denied'}), 401);
+      }
+      if (p == '/workspaces/$resetWs/meta.json' && req.method == 'PATCH') {
+        metaUpdated = true;
+        return http.Response('{}', 200);
+      }
+      if (p == '/workspaces/$resetWs/password_reset_code.json' &&
+          req.method == 'PATCH') {
+        codeConsumed = true;
+        return http.Response('{}', 200);
+      }
+      return http.Response('null', 200);
+    });
+
+    final res = await http.runWithClient(
+      () => AccountWorkspace.verifyAndConsumeResetCode(
+        backendUrl: url,
+        identifier: 'owner@example.com',
+        code: resetCode,
+        newPassword: 'NewStrongPassword123',
+        repo: repo,
+      ),
+      () => client,
+    );
+
+    expect(res.success, isFalse);
+    expect(metaUpdated, isFalse);
+    expect(codeConsumed, isFalse);
+  });
 }

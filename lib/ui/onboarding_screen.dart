@@ -779,8 +779,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         if (cloudRes.isNetworkOrTimeoutError) {
           _authError = AppLocalizations.of(context).errNoInternet;
         } else if (AccountWorkspace.lastSwitchAuthDenied) {
-          _authError =
-              'تعذّر استرداد بيانات المنشأة من السحابة لعدم توفر صلاحية مصادقة (401). سجل الدخول بالبريد وكلمة المرور الصحيحة أو استخدم «نسيت كلمة المرور؟» لتأكيد الملكية.';
+          final hasRealEmail = cleanAuthEmail.contains('@') &&
+              !AccountWorkspace.isInternalPhoneEmail(cleanAuthEmail);
+          _authError = hasRealEmail
+              ? 'صلاحية هذا الجهاز غير موثّقة في السحابة بعد (401). اضغط «تسجيل الدخول عبر حساب Google» بنفس البريد ($cleanAuthEmail)، أو استخدم «نسيت كلمة المرور؟» (كود الاسترجاع من الإدارة أو رابط البريد) لتفعيل هذا الجهاز واستعادة كافة البيانات.'
+              : 'صلاحية هذا الجهاز غير موثّقة في السحابة بعد (401). استخدم «نسيت كلمة المرور؟ ← كود الاسترجاع من الإدارة» لتفعيل هذا الجهاز واستعادة كافة البيانات.';
         } else {
           _authError = AppLocalizations.of(context).errAccountOrWorkspaceNotFound;
         }
@@ -874,12 +877,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final effectiveEmail = rec.ownerEmail.trim().isNotEmpty
         ? rec.ownerEmail.trim().toLowerCase()
         : 'phone.${rec.workspaceId.toLowerCase()}@almohaseb.local';
-    final realUid = FirebaseAuthRest.currentUid.trim();
-    final account = FirebaseAccount(
-      uid: (realUid.isNotEmpty && !realUid.startsWith('email:')) ? realUid : '',
+    final liveAccount = FirebaseAuthRest.activeTokenAccount(
       email: effectiveEmail,
       displayName: rec.storeName,
     );
+    final realUid = FirebaseAuthRest.currentUid.trim();
+    final account = liveAccount ??
+        FirebaseAccount(
+          uid: (realUid.isNotEmpty && !realUid.startsWith('email:'))
+              ? realUid
+              : '',
+          email: effectiveEmail,
+          displayName: rec.storeName,
+        );
     await _resolveWorkspaceOrRedirectToRegister(
       account: account,
       isLoginFlow: true,

@@ -137,10 +137,12 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
     );
     if (!restored) {
       if (!mounted) return;
+      final authDenied = AccountWorkspace.lastSwitchAuthDenied;
       setState(() {
         _busy = false;
-        _errorMsg =
-            'تعذّر فتح المنشأة السابقة واستعادة بياناتها. تأكد من الاتصال بالإنترنت وحاول مرة أخرى.';
+        _errorMsg = authDenied
+            ? 'صلاحية هذا الجهاز غير موثّقة في السحابة بعد (401). سجّل الدخول بحساب Google المالك أو استخدم «نسيت كلمة المرور؟» (كود الاسترجاع من الإدارة أو رابط البريد) لتفعيل هذا الجهاز واستعادة كافة البيانات.'
+            : 'تعذّر فتح المنشأة السابقة واستعادة بياناتها. تأكد من الاتصال بالإنترنت وحاول مرة أخرى.';
       });
       return;
     }

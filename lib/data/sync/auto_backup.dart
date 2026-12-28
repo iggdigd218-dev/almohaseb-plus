@@ -179,6 +179,9 @@ class AutoBackupService {
     }
   }
 
+  /// آخر رمز HTTP عاد من pullWorkspaceBackup (لتمييز 401/403 عن غياب النسخة الفعلي).
+  static int lastPullStatusCode = 0;
+
   /// سحب النسخة الصامتة لمساحة محددة — يُستخدم في الاسترداد الذاتي عند
   /// الإقلاع والاسترداد اليدوي وتبديل الحساب. null إن لم توجد نسخة.
   static Future<Map<String, Object?>?> pullWorkspaceBackup(
@@ -186,6 +189,7 @@ class AutoBackupService {
     required String backendUrl,
     required String workspaceId,
   }) async {
+    lastPullStatusCode = 0;
     final root = backendUrl.replaceAll(RegExp(r'/+$'), '');
     Map<String, dynamic>? rec;
     try {
@@ -233,6 +237,7 @@ class AutoBackupService {
                 const Duration(seconds: 30));
       }
     }
+    lastPullStatusCode = res.statusCode;
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw StateError('Cloud HTTP ${res.statusCode}');
     }

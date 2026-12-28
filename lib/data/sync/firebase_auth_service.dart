@@ -938,6 +938,62 @@ class FirebaseAuthRest {
     }
   }
 
+  /// تثبيت نطاق الهوية المجهولة الحالية للمساحة الجديدة **دون مسحها**،
+  /// حتى لا يُفقد توكن/UID الموثّق مسبقاً في `/members/{uid}` (مثل كود الاسترجاع).
+  static Future<void> bindCurrentAnonymousScope(
+      Repo repo, String workspaceId) async {
+    _repo = repo;
+    try {
+      final deviceId = await ensureDeviceId(repo);
+      final scope = '${workspaceId.trim()}|$deviceId';
+      await repo.setSetting(_anonScopeKey, scope);
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('firebase_auth.bindScope', e, stackTrace: st);
+    }
+  }
+
+  /// يعيد تمثيل الحساب النشط محمّلاً بالتوكن الحقيقي (idToken + refreshToken)
+  /// المطابق لهوية Firebase الفعلية الحالية، سواء أكانت جلسة حساب أم جلسة مجهولة موثقة.
+  static FirebaseAccount? activeTokenAccount({
+    required String email,
+    String displayName = '',
+  }) {
+    final cleanEmail = email.trim().toLowerCase();
+    final cleanName = displayName.trim();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (_accountTokenValid &&
+        _accountUid != null &&
+        _accountUid!.isNotEmpty &&
+        _accountIdToken != null &&
+        _accountIdToken!.isNotEmpty) {
+      final remSec = ((_accountExpiryMs - nowMs) ~/ 1000).clamp(60, 3600);
+      return FirebaseAccount(
+        uid: _accountUid!,
+        email: cleanEmail,
+        displayName: cleanName,
+        idToken: _accountIdToken!,
+        refreshToken: _accountRefreshToken ?? '',
+        expiresInSeconds: remSec,
+      );
+    }
+    if (hasValidToken &&
+        _anonUid != null &&
+        _anonUid!.isNotEmpty &&
+        _anonIdToken != null &&
+        _anonIdToken!.isNotEmpty) {
+      final remSec = ((_anonExpiryMs - nowMs) ~/ 1000).clamp(60, 3600);
+      return FirebaseAccount(
+        uid: _anonUid!,
+        email: cleanEmail,
+        displayName: cleanName,
+        idToken: _anonIdToken!,
+        refreshToken: _anonRefreshToken ?? '',
+        expiresInSeconds: remSec,
+      );
+    }
+    return null;
+  }
+
   /// uid الفعّال لهذا الجهاز والمطابق تماماً للتوكن المعاد من `cloudIdToken()`.
   /// (401) هذا هو مفتاح عقدة `/members/{uid}` التي تستند إليها قواعد الأمان:
   /// يعيد `_accountUid` عندما يكون توكن الحساب صالحاً وفعّالاً، ويتحول تلقائياً
