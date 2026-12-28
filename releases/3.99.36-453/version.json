@@ -1,0 +1,37 @@
+{
+  "version": "3.99.36+453",
+  "minSupported": "3.13.0",
+  "sha256": "397dd72a2b43b665ea47a9478628a34263683a8f4cd58b9fa78e1bc9c04b78cd",
+  "sha256Variants": {
+    "arm64": "397dd72a2b43b665ea47a9478628a34263683a8f4cd58b9fa78e1bc9c04b78cd",
+    "armv7": "0c69d85f5db2d9e3e349bd85c83f5946cff85fa26fe31eef4bff990f5949fa9a"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.36-453/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.36-453/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.36-453/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.36-453/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-28T04:15:28Z",
+  "notes": "• توحيد بوابة كتابة المخزون لمنع تكرار الحركات مع فهرس تفرد وترحيل تلقائي آمن ولقطة أمان مسبقة.\n• تفعيل حاجز جيل المزامنة syncEpoch لحماية الأرصدة وتنظيف أرصدة المخازن اليتيمة للمالك فقط.\n• توحيد قوالب الأنشطة الستة وتقييد اختيار المخزن في الصيدلية بصلاحية إدارة المخازن."
+}
