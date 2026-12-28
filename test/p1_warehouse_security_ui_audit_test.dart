@@ -7,6 +7,7 @@ import 'package:nexora_app/core/diagnostic_logger.dart';
 import 'package:nexora_app/core/models.dart';
 import 'package:nexora_app/data/repository.dart';
 import 'package:nexora_app/data/services/inventory_ledger_service.dart';
+import 'package:nexora_app/data/sync/apply_remote.dart';
 import 'package:nexora_app/data/sync/conflict_resolver.dart';
 import 'package:nexora_app/data/sync/operation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -200,7 +201,7 @@ void main() {
         () => repo.createWarehouseTransfer(
           fromWarehouseId: 1,
           toWarehouseId: 2,
-          lines: const [(itemId: 101, quantity: 1, unitPrice: 0)],
+          items: const [WarehouseTransferItem(itemId: 101, itemName: 'صنف اختبار', qty: 1)],
         ),
         throwsA(isA<Object>()),
       );
@@ -273,7 +274,7 @@ void main() {
           id: 'op-unauth-wh-1',
           deviceId: 'dev-member',
           workspaceId: wsId,
-          userId: '21',
+          userId: 21,
           entityType: EntityKind.warehouse,
           entityId: '99',
           opType: OpKind.create,
@@ -287,7 +288,7 @@ void main() {
           id: 'op-unauth-bypass-1',
           deviceId: 'dev-member',
           workspaceId: wsId,
-          userId: '21',
+          userId: 21,
           entityType: EntityKind.stockMove,
           entityId: '9001',
           opType: OpKind.create,
@@ -312,7 +313,7 @@ void main() {
           (txn) => repo.applyRemoteOperation(
             txn,
             op,
-            const ConflictResolver(),
+            ConflictResolver(),
             onQuarantined: (reason, _) => quarantinedReasons.add(reason),
           ),
         );
