@@ -315,6 +315,7 @@ class InventoryLedgerService {
       columns: const ['id', 'name', 'quantity'],
       where:
           "COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? "
+          "AND COALESCE(archived, 0) = 0 "
           "AND (is_deleted = 0 OR is_deleted IS NULL) "
           "AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')",
       whereArgs: [ws, ws],

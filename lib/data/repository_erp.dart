@@ -1809,6 +1809,17 @@ extension RepoErpExtension on Repo {
   Future<int> alignSingleWarehouseMirrorFromItems({
     bool emitSync = true,
   }) async {
+    final res = await alignSingleWarehouseMirrorWithReason(emitSync: emitSync);
+    return res.updated;
+  }
+
+  /// مواءمة مرآة المخزن الرئيسي الوحيد مع إرجاع سبب صريح عند التعذّر
+  /// (مثل وجود مخازن غير نشطة `active = 0` لا يجوز دمجها أو حذفها تلقائياً،
+  /// أو وجود صفوف `warehouse_stocks` مكررة لنفس الصنف).
+  Future<({int updated, String? blockedReason, int duplicateStockRows})>
+      alignSingleWarehouseMirrorWithReason({
+    bool emitSync = true,
+  }) async {
     _ensureNotVisitMode();
     if (!await isWorkspaceOwner()) {
       throw StateError('مطابقة مرآة المخزن الرئيسي محصورة بمالك المنشأة فقط.');
@@ -1816,6 +1827,8 @@ extension RepoErpExtension on Repo {
     final db = await _db;
     final ws = requireWorkspaceId;
     var updated = 0;
+    String? blockedReason;
+    var duplicateStockRows = 0;
     await db.transaction((txn) async {
       final whRows = await txn.query(
         'warehouses',
@@ -1824,7 +1837,21 @@ extension RepoErpExtension on Repo {
         whereArgs: [ws],
         orderBy: 'is_default DESC, id ASC',
       );
-      if (whRows.length != 1) return;
+      if (whRows.length != 1) {
+        final inactiveCount = whRows
+            .where((r) => ((r['active'] as num?)?.toInt() ?? 1) != 1)
+            .length;
+        if (inactiveCount > 0) {
+          blockedReason =
+              'تعذّرت المطابقة الآلية لوجود $inactiveCount مخزن غير نشط (معطّل) يحتفظ بسجلات سابقة — راجعه يدوياً دون دمج تلقائي.';
+        } else if (whRows.length > 1) {
+          blockedReason =
+              'تعمل المطابقة الآلية في وضع المخزن الرئيسي الوحيد فقط (الموجود حالياً ${whRows.length} مخازن نشطة).';
+        } else {
+          blockedReason = 'لا يوجد مخزن رئيسي نشط للمطابقة حالياً.';
+        }
+        return;
+      }
       final singleWhId = (whRows.first['id'] as num).toInt();
       final nowIso = DateTime.now().toIso8601String();
       if (((whRows.first['is_default'] as num?)?.toInt() ?? 0) != 1 ||
@@ -1841,7 +1868,7 @@ extension RepoErpExtension on Repo {
         'items',
         columns: const ['id', 'quantity', 'min_quantity'],
         where:
-            "COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null') AND COALESCE(is_deleted, 0) = 0",
+            "COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? AND COALESCE(archived, 0) = 0 AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null') AND COALESCE(is_deleted, 0) = 0",
         whereArgs: [ws, ws],
       );
       final existingRows = await txn.query(
@@ -1849,10 +1876,12 @@ extension RepoErpExtension on Repo {
         where: 'workspace_id = ? AND warehouse_id = ?',
         whereArgs: [ws, singleWhId],
       );
-      final byItem = <int, Map<String, Object?>>{
-        for (final r in existingRows)
-          if (r['item_id'] != null) (r['item_id'] as num).toInt(): r,
-      };
+      final byItemRows = <int, List<Map<String, Object?>>>{};
+      for (final r in existingRows) {
+        final iid = (r['item_id'] as num?)?.toInt();
+        if (iid == null) continue;
+        byItemRows.putIfAbsent(iid, () => <Map<String, Object?>>[]).add(r);
+      }
       for (final it in activeItems) {
         final itemId = (it['id'] as num?)?.toInt();
         if (itemId == null) continue;
@@ -1860,8 +1889,8 @@ extension RepoErpExtension on Repo {
           ((it['quantity'] as num?) ?? 0).toDouble(),
         );
         final itemMin = ((it['min_quantity'] as num?) ?? 0).toDouble();
-        final curWs = byItem[itemId];
-        if (curWs == null) {
+        final curRows = byItemRows[itemId];
+        if (curRows == null || curRows.isEmpty) {
           final wsId = newGlobalId();
           final wsRow = <String, Object?>{
             'id': wsId,
@@ -1882,7 +1911,17 @@ extension RepoErpExtension on Repo {
             );
           }
           updated++;
+        } else if (curRows.length > 1) {
+          duplicateStockRows += curRows.length - 1;
+          DiagnosticLogger.instance.recordError(
+            'warehouse_mirror.duplicate_rows',
+            StateError(
+              'تم رصد ${curRows.length} صفوف مكررة في warehouse_stocks للصنف #$itemId داخل المخزن #$singleWhId — تم تخطي الاستبدال الصامت.',
+            ),
+          );
+          continue;
         } else {
+          final curWs = curRows.first;
           final curQty = StockLedgerMath.roundQty(
             ((curWs['quantity'] as num?) ?? 0).toDouble(),
           );
@@ -1910,8 +1949,16 @@ extension RepoErpExtension on Repo {
           }
         }
       }
+      if (duplicateStockRows > 0 && blockedReason == null) {
+        blockedReason =
+            'تم رصد $duplicateStockRows صف مكرر في أرصدة المخزن — تم تخطي استبدالها تلقائياً لحماية البيانات.';
+      }
     });
-    return updated;
+    return (
+      updated: updated,
+      blockedReason: blockedReason,
+      duplicateStockRows: duplicateStockRows,
+    );
   }
 
   Future<List<WarehouseStock>> warehouseStocks({

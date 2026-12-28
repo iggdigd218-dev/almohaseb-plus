@@ -474,6 +474,66 @@ void main() {
       );
     });
 
+    test('alignSingleWarehouseMirrorWithReason يعيد سبباً صريحاً مع المخازن المعطّلة ويستبعد المؤرشف', () async {
+      await seedWorkspace(asOwner: true);
+      final nowIso = DateTime.now().toIso8601String();
+      await db.insert('warehouses', {
+        'id': 1,
+        'workspace_id': wsId,
+        'name': 'الرئيسي',
+        'is_default': 1,
+        'active': 1,
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      });
+      await db.insert('items', {
+        'id': 901,
+        'workspace_id': wsId,
+        'name': 'صنف نشط',
+        'quantity': 5,
+        'archived': 0,
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      });
+      await db.insert('items', {
+        'id': 902,
+        'workspace_id': wsId,
+        'name': 'صنف مؤرشف',
+        'quantity': 7,
+        'archived': 1,
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      });
+
+      final activeOnly = await repo.alignSingleWarehouseMirrorWithReason(emitSync: false);
+      expect(activeOnly.updated, 1);
+      expect(activeOnly.blockedReason, isNull);
+      final archivedWs = await db.query(
+        'warehouse_stocks',
+        where: 'item_id = 902',
+      );
+      expect(archivedWs, isEmpty);
+
+      // إضافة مخزن قديم غير نشط (active = 0) بدون دمجه أو حذفه تلقائياً
+      await db.insert('warehouses', {
+        'id': 2,
+        'workspace_id': wsId,
+        'name': 'مخزن قديم معطل',
+        'is_default': 0,
+        'active': 0,
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      });
+      final withInactive = await repo.alignSingleWarehouseMirrorWithReason(emitSync: false);
+      expect(withInactive.updated, 0);
+      expect(withInactive.blockedReason, contains('غير نشط'));
+      final inactiveStillThere = await db.query(
+        'warehouses',
+        where: 'id = 2 AND active = 0',
+      );
+      expect(inactiveStillThere.length, 1);
+    });
+
     test('تطابق pubspec.yaml مع app_version.dart', () {
       final pubspec = File('pubspec.yaml').readAsStringSync();
       expect(pubspec, contains('version: $kAppVersion+$kAppBuild'));

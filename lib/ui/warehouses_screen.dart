@@ -166,17 +166,29 @@ class _WarehousesTab extends ConsumerWidget {
             if (it.id != null) it.id!: it,
         };
         final qtyByWh = <int, double>{};
-        final countByWh = <int, int>{};
+        final itemIdsByWh = <int, Set<int>>{};
+        final seenStockKeys = <String>{};
+        final dupItemIdsByWh = <int, Set<int>>{};
         for (final s in stocks) {
           if (activeItemById.isNotEmpty && !activeItemById.containsKey(s.itemId)) {
             continue;
           }
-
+          final dupKey = '${s.warehouseId}:${s.itemId}';
+          if (!seenStockKeys.add(dupKey)) {
+            dupItemIdsByWh
+                .putIfAbsent(s.warehouseId, () => <int>{})
+                .add(s.itemId);
+          }
           if (s.quantity.abs() > 0.0001) {
             qtyByWh[s.warehouseId] = (qtyByWh[s.warehouseId] ?? 0) + s.quantity;
-            countByWh[s.warehouseId] = (countByWh[s.warehouseId] ?? 0) + 1;
+            itemIdsByWh
+                .putIfAbsent(s.warehouseId, () => <int>{})
+                .add(s.itemId);
           }
         }
+        final countByWh = <int, int>{
+          for (final e in itemIdsByWh.entries) e.key: e.value.length,
+        };
 
 
         if (isDesktop) {
@@ -582,6 +594,17 @@ class _WarehousesTab extends ConsumerWidget {
                                     color: AppColors.greenOf(context),
                                   ),
                               ],
+                            ),
+                          ],
+                          if ((dupItemIdsByWh[w.id]?.isNotEmpty ?? false)) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              'تنبيه: تم رصد صفوف مخزون مكررة لـ ${dupItemIdsByWh[w.id]!.length} صنف داخل هذا المخزن.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.dangerOf(context),
+                              ),
                             ),
                           ],
                           const SizedBox(height: 10),
