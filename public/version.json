@@ -1,6 +1,6 @@
 {
   "version": "3.99.35+452",
-  "minSupported": "3.13.0",
+  "minSupported": "3.99.35",
   "sha256": "",
   "sha256Variants": {
     "arm64": "",

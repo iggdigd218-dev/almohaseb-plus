@@ -1839,6 +1839,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
       workspaceTitle: bizName,
       facilityName: effectiveFacility,
       deviceId: devId,
+      canManageWarehouses:
+          isOwner || (me?.can('manage_warehouses') ?? false),
       onOpenSyncOps: allowSync
           ? () => Navigator.of(context).push(
                 MaterialPageRoute<void>(

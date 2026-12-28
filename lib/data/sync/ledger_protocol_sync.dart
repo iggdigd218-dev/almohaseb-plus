@@ -24,6 +24,13 @@ import 'operation.dart';
 const String kLedgerProtocolModeLegacy = 'legacy_compatible';
 const String kLedgerProtocolModeV2Immutable = 'v2_immutable';
 
+/// جيل المزامنة الحالي (Phase 2 — Core Refactor).
+/// أي جهاز يحمل جيلاً أقدم من `sync_epoch` المسحوب من السحابة يُمنع من دفع
+/// طابوره القديم حتى يأخذ نسخة أمان ويسحب لقطة نظيفة جديدة.
+const int kCurrentSyncEpoch = 2;
+const String kSyncEpochMetaPrefix = 'sync_epoch:';
+const String kSyncEpochFenceMetaPrefix = 'sync_epoch_fence_required:';
+
 /// أقل إصدار يدعم وضع العملية الواحدة (`stockMove` فقط) والهوية الحتمية للمخزن الرئيسي.
 const String kLedgerProtocolMinSingleOpVersion = '3.99.11';
 
@@ -349,6 +356,19 @@ Future<String?> syncWorkspaceProtocolFromCloud({
     } else {
       await clearWorkspaceProtocolUpdateRequired(db, workspaceId: ws);
     }
+    final remoteEpoch = parseCloudSyncEpochPayload(decoded);
+    if (remoteEpoch != null && remoteEpoch > 0) {
+      final localEpoch = await getLocalWorkspaceSyncEpoch(db, ws);
+      if (remoteEpoch > localEpoch) {
+        await setWorkspaceSyncEpochFenceRequired(
+          db,
+          workspaceId: ws,
+          requiredEpoch: remoteEpoch,
+        );
+      } else {
+        await clearWorkspaceSyncEpochFenceRequired(db, workspaceId: ws);
+      }
+    }
     final mode = parseCloudLedgerProtocolPayload(decoded);
     if (mode == null) return null;
     await setLocalWorkspaceLedgerProtocol(db, workspaceId: ws, mode: mode);
@@ -369,6 +389,7 @@ Future<({bool pushed, String? error})> pushWorkspaceProtocolToCloud({
   required String backendUrl,
   required String workspaceId,
   required String mode,
+  int? syncEpoch,
   String deviceId = '',
   Future<String?> Function()? idTokenProvider,
   http.Client? client,
@@ -391,7 +412,11 @@ Future<({bool pushed, String? error})> pushWorkspaceProtocolToCloud({
   final targetUri = tok == null ? uri : uri.replace(query: 'auth=${Uri.encodeQueryComponent(tok)}');
   final payload = jsonEncode(<String, Object?>{
     'mode': normalized,
+    'sync_epoch': syncEpoch ?? kCurrentSyncEpoch,
     'min_device_version': kLedgerProtocolMinSingleOpVersion,
+    'min_supported_version': kAppVersion,
+    'min_supported_build':
+        ProtocolCompatibilityGuard.kCurrentSafeSyncFloorBuild,
     'updated_at': DateTime.now().toUtc().toIso8601String(),
     if (deviceId.trim().isNotEmpty) 'updated_by_device': deviceId.trim(),
   });
@@ -459,7 +484,7 @@ class ProtocolCompatibilityStatus {
 class ProtocolCompatibilityGuard {
   ProtocolCompatibilityGuard._();
 
-  static const int kCurrentSafeSyncFloorBuild = 449;
+  static const int kCurrentSafeSyncFloorBuild = 452;
 
   static ProtocolCompatibilityStatus checkRequirements({
     String? requiredVersion,
@@ -593,4 +618,157 @@ Future<String?> getWorkspaceProtocolUpdateRequired(
     );
     return null;
   }
+}
+
+/// يستخرج قيمة `sync_epoch` الرقمية من حمولة `meta/ledger_protocol` السحابية.
+int? parseCloudSyncEpochPayload(Object? raw) {
+  if (raw is! Map) return null;
+  final v = raw['sync_epoch'] ?? raw['syncEpoch'];
+  if (v is num) return v.toInt();
+  return int.tryParse('${v ?? ''}'.trim());
+}
+
+Future<int> getLocalWorkspaceSyncEpoch(
+  DatabaseExecutor ex,
+  String workspaceId,
+) async {
+  final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
+  try {
+    final rows = await ex.query(
+      'sync_meta',
+      columns: const ['value'],
+      where: 'key = ?',
+      whereArgs: ['$kSyncEpochMetaPrefix$ws'],
+      limit: 1,
+    );
+    if (rows.isNotEmpty) {
+      final parsed = int.tryParse('${rows.first['value'] ?? ''}'.trim());
+      if (parsed != null && parsed > 0) return parsed;
+    }
+  } catch (e, st) {
+    DiagnosticLogger.instance.recordError(
+      'ledger_protocol_sync.getLocalWorkspaceSyncEpoch',
+      e,
+      stackTrace: st,
+    );
+  }
+  return kCurrentSyncEpoch;
+}
+
+Future<void> setLocalWorkspaceSyncEpoch(
+  DatabaseExecutor ex, {
+  required String workspaceId,
+  required int epoch,
+}) async {
+  final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
+  try {
+    await ex.insert(
+      'sync_meta',
+      {'key': '$kSyncEpochMetaPrefix$ws', 'value': '$epoch'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  } catch (e, st) {
+    DiagnosticLogger.instance.recordError(
+      'ledger_protocol_sync.setLocalWorkspaceSyncEpoch',
+      e,
+      stackTrace: st,
+    );
+  }
+}
+
+Future<void> setWorkspaceSyncEpochFenceRequired(
+  DatabaseExecutor ex, {
+  required String workspaceId,
+  required int requiredEpoch,
+}) async {
+  final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
+  try {
+    await ex.insert(
+      'sync_meta',
+      {'key': '$kSyncEpochFenceMetaPrefix$ws', 'value': '$requiredEpoch'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  } catch (e, st) {
+    DiagnosticLogger.instance.recordError(
+      'ledger_protocol_sync.setWorkspaceSyncEpochFenceRequired',
+      e,
+      stackTrace: st,
+    );
+  }
+}
+
+Future<void> clearWorkspaceSyncEpochFenceRequired(
+  DatabaseExecutor ex, {
+  required String workspaceId,
+}) async {
+  final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
+  try {
+    await ex.delete(
+      'sync_meta',
+      where: 'key = ?',
+      whereArgs: ['$kSyncEpochFenceMetaPrefix$ws'],
+    );
+  } catch (e, st) {
+    DiagnosticLogger.instance.recordError(
+      'ledger_protocol_sync.clearWorkspaceSyncEpochFenceRequired',
+      e,
+      stackTrace: st,
+    );
+  }
+}
+
+Future<int?> getWorkspaceSyncEpochFenceRequired(
+  DatabaseExecutor ex,
+  String workspaceId,
+) async {
+  final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
+  try {
+    final rows = await ex.query(
+      'sync_meta',
+      columns: const ['value'],
+      where: 'key = ?',
+      whereArgs: ['$kSyncEpochFenceMetaPrefix$ws'],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final parsed = int.tryParse('${rows.first['value'] ?? ''}'.trim());
+    return (parsed != null && parsed > 0) ? parsed : null;
+  } catch (e, st) {
+    DiagnosticLogger.instance.recordError(
+      'ledger_protocol_sync.getWorkspaceSyncEpochFenceRequired',
+      e,
+      stackTrace: st,
+    );
+    return null;
+  }
+}
+
+/// حاجز `syncEpoch`: عند ارتفاع الجيل السحابي فوق الجيل المحلي، يُجمَّد رفع
+/// الطابور القديم وتُطلق لقطة أمان محلية قبل السماح بسحب لقطة نظيفة جديدة.
+Future<({bool fenced, int requiredEpoch, String? message})>
+    handleRemoteSyncEpochFence(
+  DatabaseExecutor ex, {
+  required String workspaceId,
+  required int remoteEpoch,
+  Future<void> Function()? createLocalSafetySnapshot,
+}) async {
+  final localEpoch = await getLocalWorkspaceSyncEpoch(ex, workspaceId);
+  if (remoteEpoch <= localEpoch) {
+    await clearWorkspaceSyncEpochFenceRequired(ex, workspaceId: workspaceId);
+    return (fenced: false, requiredEpoch: remoteEpoch, message: null);
+  }
+  await setWorkspaceSyncEpochFenceRequired(
+    ex,
+    workspaceId: workspaceId,
+    requiredEpoch: remoteEpoch,
+  );
+  if (createLocalSafetySnapshot != null) {
+    await createLocalSafetySnapshot();
+  }
+  return (
+    fenced: true,
+    requiredEpoch: remoteEpoch,
+    message:
+        'تم ترقية بنية المزامنة في المنشأة إلى الجيل ($remoteEpoch) بينما جهازك على الجيل ($localEpoch). تم إيقاف رفع العمليات القديمة لحماية الأرصدة؛ يُرجى حفظ نسخة أمان ثم سحب لقطة حديثة من السحابة.',
+  );
 }

@@ -325,6 +325,12 @@ class CloudFirebaseTransport implements SyncTransport {
     if (reqUpdate != null) {
       throw StateError('PROTOCOL_UPDATE_REQUIRED:$reqUpdate');
     }
+    final reqEpoch = await getWorkspaceSyncEpochFenceRequired(db, workspaceId);
+    if (reqEpoch != null) {
+      throw StateError(
+        'SYNC_EPOCH_FENCE_REQUIRED:$reqEpoch:تم ترقية بنية المزامنة في المنشأة إلى الجيل ($reqEpoch). تم إيقاف رفع العمليات القديمة لحماية الأرصدة؛ يُرجى حفظ نسخة أمان ثم سحب لقطة حديثة من السحابة.',
+      );
+    }
     // 1. حصر عمليات الرفع على السجلات التي تحمل الوسم `is_synced == 0` في SQLite.
     try {
       final existingRows = await db.query(
@@ -583,6 +589,16 @@ class CloudFirebaseTransport implements SyncTransport {
     final reqUpdate = await getWorkspaceProtocolUpdateRequired(db, workspaceId);
     if (reqUpdate != null) {
       final err = StateError('PROTOCOL_UPDATE_REQUIRED:$reqUpdate');
+      for (final op in ops) {
+        results.add((op: op, error: err));
+      }
+      return results;
+    }
+    final reqEpoch = await getWorkspaceSyncEpochFenceRequired(db, workspaceId);
+    if (reqEpoch != null) {
+      final err = StateError(
+        'SYNC_EPOCH_FENCE_REQUIRED:$reqEpoch:تم ترقية بنية المزامنة في المنشأة إلى الجيل ($reqEpoch). تم إيقاف رفع العمليات القديمة لحماية الأرصدة؛ يُرجى حفظ نسخة أمان ثم سحب لقطة حديثة من السحابة.',
+      );
       for (final op in ops) {
         results.add((op: op, error: err));
       }
@@ -912,6 +928,18 @@ class CloudFirebaseTransport implements SyncTransport {
         applied: 0,
         error: 'يلزم تحديث التطبيق إلى ($reqUpdateAfterProto) قبل استكمال المزامنة حفاظاً على سلامة الأرصدة.',
         context: 'cloud_firebase_transport.protocol_gate',
+      );
+      return 0;
+    }
+    final reqEpochAfterProto =
+        await getWorkspaceSyncEpochFenceRequired(db, workspaceId);
+    if (reqEpochAfterProto != null) {
+      SyncDiagnostics.instance.pullFinished(
+        ok: false,
+        applied: 0,
+        error:
+            'تم ترقية بنية المزامنة في المنشأة إلى الجيل ($reqEpochAfterProto). يُرجى حفظ نسخة أمان محلية ثم سحب لقطة حديثة نظيفة من السحابة.',
+        context: 'cloud_firebase_transport.sync_epoch_fence',
       );
       return 0;
     }

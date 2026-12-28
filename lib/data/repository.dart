@@ -13,7 +13,7 @@ import 'package:sqflite/sqflite.dart';
 import '../core/accounting.dart';
 import '../core/accounting_settings.dart';
 import '../core/app_version.dart';
-import '../core/business_activity.dart';
+import '../core/activity_templates.dart';
 import '../core/category_tree.dart' as category_tree;
 import '../core/ids.dart';
 import '../core/database.dart';
@@ -46,6 +46,7 @@ import 'sync/recorder.dart';
 import 'sync/snapshot_apply.dart';
 import 'sync/unified_snapshot_reader.dart';
 import 'sync/stock_ledger_engine.dart';
+import 'sync/stock_write_gateway.dart';
 import 'sync/subscription_guard.dart';
 import 'sync/sync_diagnostics.dart';
 import 'sync/sync_queue.dart';
@@ -14493,17 +14494,13 @@ class Repo {
       final rows = await txn.query(
         'settings',
         columns: ['key', 'value'],
-        where: "key IN ('allowNegativeStock', 'businessActivity')",
+        where: "key IN ('allowNegativeStock', 'templateId')",
       );
-      String allowNeg = '';
-      String activity = '';
-      for (final row in rows) {
-        final k = '${row['key'] ?? ''}';
-        final v = '${row['value'] ?? ''}';
-        if (k == 'allowNegativeStock') allowNeg = v;
-        if (k == 'businessActivity') activity = v;
-      }
-      return allowNeg == '1' || isRestaurantBusinessActivity(activity);
+      final map = <String, String>{
+        for (final row in rows)
+          '${row['key'] ?? ''}': '${row['value'] ?? ''}'.trim(),
+      };
+      return ActivityTemplateRegistry.allowNegativeStockFromSettingsMap(map);
     } catch (_) {
       return false;
     }
@@ -15815,6 +15812,19 @@ class Repo {
       rec: rec,
     );
     final singleOpMode = await isSingleStockMoveProtocolActive(txn);
+    final preMoveUid = (m.moveUid ?? '').trim();
+    if (preMoveUid.isNotEmpty) {
+      final dupRows = await txn.query(
+        'stock_moves',
+        columns: const ['id'],
+        where: 'workspace_id = ? AND move_uid = ?',
+        whereArgs: [requireWorkspaceId, preMoveUid],
+        limit: 1,
+      );
+      if (dupRows.isNotEmpty) {
+        return (id: (dupRows.first['id'] as num).toInt(), lowStock: null);
+      }
+    }
     final moveId = m.id ?? newGlobalId();
     final safeQty = StockLedgerMath.roundQty(m.quantity);
     final r = await txn.query(
@@ -15985,24 +15995,28 @@ class Repo {
       moveMap['wac_after'] = nextWac.wacCost;
       moveMap['qty_after'] = resultingQty;
 
-      await txn.insert('stock_moves', moveMap);
+      final gwRes = await StockWriteGateway.recordMoveAndRecomputeInTxn(
+        txn,
+        moveMap: moveMap,
+        nextWarehouseQty: null,
+        nextItemTotalQty: resultingQty,
+        nowIso: now,
+      );
+      moveMap['move_uid'] = gwRes.moveUid;
+      if (gwRes.deduplicated) {
+        return (id: gwRes.moveId, lowStock: null);
+      }
       await StockLedgerStore.saveItemValuation(
         txn,
         workspaceId: requireWorkspaceId,
         itemId: m.itemId,
         currency: itemCur,
         state: nextWac,
-        lastMoveId: moveId,
+        lastMoveId: gwRes.moveId,
         nowIso: now,
       );
 
       final delta = StockLedgerMath.roundQty(resultingQty - it.quantity);
-      await txn.update(
-        'items',
-        {'quantity': resultingQty, 'updated_at': now},
-        where: 'id = ?',
-        whereArgs: [m.itemId],
-      );
       String moveDevName = kDefaultMemberName;
       try {
         final devNameRows = await txn.query(
@@ -16078,7 +16092,11 @@ class Repo {
       moveMap['id'] = moveId;
       moveMap['workspace_id'] = requireWorkspaceId;
       moveMap['warehouse_id'] = effectiveWhId;
-      await txn.insert('stock_moves', moveMap);
+      final gwRes = await StockWriteGateway.insertStockMoveIdempotent(
+        txn,
+        moveMap: moveMap,
+      );
+      moveMap['move_uid'] = gwRes.moveUid;
     }
     return (id: moveId, lowStock: lowStock);
   }
@@ -16787,6 +16805,39 @@ class Repo {
                   'item_id': itemId,
                   'warehouse_id': m['warehouse_id'],
                   'deleted_at': nowIso,
+                  '__no_stock_delta': 1,
+                  '__from_repair': 1,
+                },
+                executor: txn,
+              );
+            }
+            archived++;
+          }
+          // حذف صفوف warehouse_stocks اليتيمة لنفس الصنف المحذوف/المفقود المؤكد
+          // (الجدول لا يضم deleted_at — يتم الحذف بعد لقطة الأمان وضمن نفس المعاملة).
+          final whOrphans = await txn.query(
+            'warehouse_stocks',
+            columns: const ['id', 'warehouse_id', 'item_id'],
+            where: 'workspace_id = ? AND item_id = ?',
+            whereArgs: [ws, itemId],
+          );
+          for (final wsRow in whOrphans) {
+            final wsRowId = wsRow['id'];
+            await txn.delete(
+              'warehouse_stocks',
+              where: 'id = ? AND workspace_id = ?',
+              whereArgs: [wsRowId, ws],
+            );
+            if (hasDeviceId) {
+              await queueOperation(
+                entityType: EntityKind.warehouseStock,
+                entityId: '$wsRowId',
+                opType: OpKind.delete_,
+                payload: {
+                  'id': wsRowId,
+                  'workspace_id': ws,
+                  'item_id': itemId,
+                  'warehouse_id': wsRow['warehouse_id'],
                   '__no_stock_delta': 1,
                   '__from_repair': 1,
                 },

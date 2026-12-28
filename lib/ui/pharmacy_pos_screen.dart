@@ -45,6 +45,7 @@ class PharmacyPosScreen extends StatefulWidget {
   final String facilityName;
   final String? deviceId;
   final bool lockPrices;
+  final bool? canManageWarehouses;
   final List<PharmacyDrug>? drugsOverride;
   final List<PharmacyBatch>? batchesOverride;
   final List<PharmacyInvoice>? invoicesOverride;
@@ -61,6 +62,7 @@ class PharmacyPosScreen extends StatefulWidget {
     this.facilityName = 'المركز الرئيسي - الإدارة العامة',
     this.deviceId,
     this.lockPrices = false,
+    this.canManageWarehouses,
     this.drugsOverride,
     this.batchesOverride,
     this.invoicesOverride,
@@ -1673,12 +1675,17 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                           final items = names
                               .map((n) => DropdownMenuItem<String>(value: n, child: Text(n)))
                               .toList();
+                          final canSwitchWarehouse =
+                              widget.canManageWarehouses ??
+                                  widget.permissions.canManageWarehouses;
                           return _dropdownBox<String>(
                             value: _draft.warehouseName,
-                            enabled: !_isViewingSaved,
+                            enabled: !_isViewingSaved && canSwitchWarehouse,
                             items: items,
                             onChanged: (v) {
-                              if (v != null) setState(() => _draft = _draft.copyWith(warehouseName: v));
+                              if (v != null && canSwitchWarehouse) {
+                                setState(() => _draft = _draft.copyWith(warehouseName: v));
+                              }
                             },
                           );
                         },

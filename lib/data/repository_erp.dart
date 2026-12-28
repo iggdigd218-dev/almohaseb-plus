@@ -1596,11 +1596,11 @@ extension RepoErpExtension on Repo {
         'quantity': nextWhQty,
         'updated_at': nowIso,
       };
-      await txn.update(
-        'warehouse_stocks',
-        {'quantity': nextWhQty, 'updated_at': nowIso},
-        where: 'id = ?',
-        whereArgs: [wsRowId],
+      await StockWriteGateway.writeWarehouseStockQuantityInTxn(
+        txn,
+        rowId: wsRowId,
+        quantity: nextWhQty,
+        updatedAt: nowIso,
       );
     } else {
       wsRowId = newGlobalId();
@@ -1927,11 +1927,11 @@ extension RepoErpExtension on Repo {
           );
           if ((curQty - itemQty).abs() > 0.0001) {
             final wsId = (curWs['id'] as num).toInt();
-            await txn.update(
-              'warehouse_stocks',
-              {'quantity': itemQty, 'updated_at': nowIso},
-              where: 'id = ?',
-              whereArgs: [wsId],
+            await StockWriteGateway.writeWarehouseStockQuantityInTxn(
+              txn,
+              rowId: wsId,
+              quantity: itemQty,
+              updatedAt: nowIso,
             );
             if (emitSync && hasDeviceId) {
               await rec.record(
@@ -2155,11 +2155,11 @@ extension RepoErpExtension on Repo {
           allowNegative: true,
           fromTransferId: transferId,
         );
-        await txn.update(
-          'items',
-          {'quantity': totalAfter, 'updated_at': nowIso},
-          where: 'id = ?',
-          whereArgs: [line.itemId],
+        await StockWriteGateway.writeItemQuantityInTxn(
+          txn,
+          itemId: line.itemId,
+          quantity: totalAfter,
+          updatedAt: nowIso,
         );
 
         final lineId = newGlobalId();
@@ -2329,11 +2329,11 @@ extension RepoErpExtension on Repo {
           fromTransferId: reversalId,
         );
 
-        await txn.update(
-          'items',
-          {'quantity': totalAfter, 'updated_at': nowIso},
-          where: 'id = ?',
-          whereArgs: [itemId],
+        await StockWriteGateway.writeItemQuantityInTxn(
+          txn,
+          itemId: itemId,
+          quantity: totalAfter,
+          updatedAt: nowIso,
         );
 
         final revLineId = newGlobalId();

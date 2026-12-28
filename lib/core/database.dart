@@ -4102,6 +4102,11 @@ class AppDatabase {
       'idx_stock_moves_uid',
       'CREATE INDEX IF NOT EXISTS idx_stock_moves_uid ON stock_moves(move_uid)',
     );
+    await _tryCreateIndex(
+      db,
+      'uq_stock_moves_ws_move_uid',
+      "CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_moves_ws_move_uid ON stock_moves(workspace_id, move_uid) WHERE move_uid IS NOT NULL AND TRIM(move_uid) != ''",
+    );
 
     final now = DateTime.now().toIso8601String();
     final explicitWs = (workspaceId ?? '').trim();
