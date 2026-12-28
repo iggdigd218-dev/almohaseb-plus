@@ -188,25 +188,29 @@ class Phase2BaselineMigrationService {
           for (final r in stRows)
             '${r['key'] ?? ''}': '${r['value'] ?? ''}'.trim(),
         };
-        if ((stMap[kTemplateIdSettingKey] ?? '').isEmpty) {
-          final resolvedId = ActivityTemplateRegistry.resolveTemplateId(
-            legacyBusinessActivity: stMap['businessActivity'],
-          );
-          final manifest = ActivityTemplateRegistry.manifestFor(resolvedId);
+        final hadExplicitTemplate =
+            (stMap[kTemplateIdSettingKey] ?? '').isNotEmpty;
+        final resolvedId = ActivityTemplateRegistry.resolveTemplateId(
+          templateId: stMap[kTemplateIdSettingKey],
+          legacyBusinessActivity: stMap['businessActivity'],
+        );
+        final manifest = ActivityTemplateRegistry.manifestFor(resolvedId);
+        if (!hadExplicitTemplate) {
           migratedTemplateId = resolvedId.name;
-          final capEntries = manifest.toCapabilitySettings();
-          for (final entry in capEntries.entries) {
-            // لا تطمس اختياراً صريحاً سبق أن ضبطه المستخدم مثل allowNegativeStock = '1'
-            final existingVal = stMap[entry.key] ?? '';
-            if (existingVal.isNotEmpty && entry.key != kTemplateIdSettingKey) {
-              continue;
-            }
-            await txn.insert(
-              'settings',
-              {'key': entry.key, 'value': entry.value},
-              conflictAlgorithm: ConflictAlgorithm.replace,
-            );
+        }
+        final capEntries = manifest.toCapabilitySettings();
+        for (final entry in capEntries.entries) {
+          // لا تطمس أي اختيار صريح سبق ضبطه، لكن املأ templateId و suppressNegativeAlert
+          // وبقية أعلام القدرات المفقودة حتى تعمل apply_remote.dart للمطاعم القائمة.
+          final existingVal = stMap[entry.key] ?? '';
+          if (existingVal.isNotEmpty) {
+            continue;
           }
+          await txn.insert(
+            'settings',
+            {'key': entry.key, 'value': entry.value},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
         }
       }
 

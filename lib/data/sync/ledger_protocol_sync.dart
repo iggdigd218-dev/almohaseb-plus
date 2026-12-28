@@ -484,7 +484,7 @@ class ProtocolCompatibilityStatus {
 class ProtocolCompatibilityGuard {
   ProtocolCompatibilityGuard._();
 
-  static const int kCurrentSafeSyncFloorBuild = 452;
+  static const int kCurrentSafeSyncFloorBuild = 449;
 
   static ProtocolCompatibilityStatus checkRequirements({
     String? requiredVersion,
@@ -645,6 +645,17 @@ Future<int> getLocalWorkspaceSyncEpoch(
       final parsed = int.tryParse('${rows.first['value'] ?? ''}'.trim());
       if (parsed != null && parsed > 0) return parsed;
     }
+    final migRows = await ex.query(
+      'sync_meta',
+      columns: const ['value'],
+      where: 'key = ?',
+      whereArgs: const ['p2_baseline_migration_v1'],
+      limit: 1,
+    );
+    if (migRows.isNotEmpty &&
+        '${migRows.first['value'] ?? ''}'.trim() == '1') {
+      return kCurrentSyncEpoch;
+    }
   } catch (e, st) {
     DiagnosticLogger.instance.recordError(
       'ledger_protocol_sync.getLocalWorkspaceSyncEpoch',
@@ -652,7 +663,7 @@ Future<int> getLocalWorkspaceSyncEpoch(
       stackTrace: st,
     );
   }
-  return kCurrentSyncEpoch;
+  return 1;
 }
 
 Future<void> setLocalWorkspaceSyncEpoch(

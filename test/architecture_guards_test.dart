@@ -47,13 +47,17 @@ void main() {
       }
     });
 
-    test('منع UPDATE items/warehouse_stocks ... quantity الخام خارج StockWriteGateway', () {
+    test('منع أي تعديل مباشر لكمية items/warehouse_stocks خارج StockWriteGateway', () {
       final libDir = Directory('lib');
       final rawUpdatePattern = RegExp(
         r'UPDATE\s+(items|warehouse_stocks)\s+SET[\s\S]{0,120}?quantity\s*=',
         caseSensitive: false,
       );
-      final violations = <String>[];
+      final ormUpdatePattern = RegExp(
+        r"\.update\(\s*'(items|warehouse_stocks)'\s*,[\s\S]{0,240}?'quantity'\s*:",
+      );
+      final rawViolations = <String>[];
+      final ormViolations = <String>[];
       for (final entity in libDir.listSync(recursive: true)) {
         if (entity is! File || !entity.path.endsWith('.dart')) continue;
         final normalized = entity.path.replaceAll('\\', '/');
@@ -62,14 +66,25 @@ void main() {
         }
         final content = entity.readAsStringSync();
         if (rawUpdatePattern.hasMatch(content)) {
-          violations.add(normalized);
+          rawViolations.add(normalized);
+        }
+        // استثناء الترحيلات الموثقة في lib/core/database.dart فقط.
+        if (!normalized.endsWith('lib/core/database.dart') &&
+            ormUpdatePattern.hasMatch(content)) {
+          ormViolations.add(normalized);
         }
       }
       expect(
-        violations,
+        rawViolations,
         isEmpty,
         reason:
-            'عُثر على UPDATE خام لكمية items/warehouse_stocks خارج StockWriteGateway: $violations',
+            'عُثر على UPDATE خام لكمية items/warehouse_stocks خارج StockWriteGateway: $rawViolations',
+      );
+      expect(
+        ormViolations,
+        isEmpty,
+        reason:
+            'عُثر على .update مباشر يحوي quantity خارج StockWriteGateway: $ormViolations',
       );
     });
 

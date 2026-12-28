@@ -214,6 +214,12 @@ void main() {
     expect((disabledWh['active'] as num).toInt(), 0);
     expect(await repo.getSetting(kTemplateIdSettingKey), 'restaurant');
     expect(await repo.getSetting(kAllowNegativeStockSettingKey), '1');
+    expect(await repo.getSetting(kSuppressNegativeAlertSettingKey), '1');
+    // بعد اكتمال الترحيل يصبح الجيل المحلي الافتراضي kCurrentSyncEpoch (2)
+    expect(
+      await getLocalWorkspaceSyncEpoch(db, wsId),
+      kCurrentSyncEpoch,
+    );
 
     // التشغيل الثاني متكافئ ولا يُعيد الترحيل
     final secondRun = await Phase2BaselineMigrationService.runOnce(
@@ -411,6 +417,16 @@ void main() {
   });
 
   test('حاجز syncEpoch يمنع الدفع القديم ويطلب لقطة أمان محلية', () async {
+    // قبل الترحيل وبلا صف صريح يجب أن يرجع الجيل المحلي 1 (وليس 2)
+    expect(await getLocalWorkspaceSyncEpoch(db, wsId), 1);
+    final autoFence = await handleRemoteSyncEpochFence(
+      db,
+      workspaceId: wsId,
+      remoteEpoch: kCurrentSyncEpoch,
+    );
+    expect(autoFence.fenced, isTrue);
+    await clearWorkspaceSyncEpochFenceRequired(db, workspaceId: wsId);
+
     await setLocalWorkspaceSyncEpoch(db, workspaceId: wsId, epoch: 1);
     var snapshotCalled = false;
     final fence = await handleRemoteSyncEpochFence(

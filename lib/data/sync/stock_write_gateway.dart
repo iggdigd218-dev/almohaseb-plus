@@ -101,11 +101,26 @@ class StockWriteGateway {
     required Object itemId,
     required double quantity,
     required String updatedAt,
+    Map<String, Object?>? extraColumns,
   }) async {
     final rounded = StockLedgerMath.roundQty(quantity);
-    await txn.rawUpdate(
-      'UPDATE items SET quantity = ?, updated_at = ? WHERE id = ?',
-      [rounded, updatedAt, itemId],
+    if (extraColumns == null || extraColumns.isEmpty) {
+      await txn.rawUpdate(
+        'UPDATE items SET quantity = ?, updated_at = ? WHERE id = ?',
+        [rounded, updatedAt, itemId],
+      );
+      return;
+    }
+    final payload = <String, Object?>{
+      ...extraColumns,
+      'quantity': rounded,
+      'updated_at': updatedAt,
+    };
+    await txn.update(
+      'items',
+      payload,
+      where: 'id = ?',
+      whereArgs: [itemId],
     );
   }
 

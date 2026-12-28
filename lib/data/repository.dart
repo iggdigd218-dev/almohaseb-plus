@@ -15314,17 +15314,16 @@ class Repo {
         }
       }
 
-      await txn.update(
-        'items',
-        {
-          'quantity': mergedQty,
+      await StockWriteGateway.writeItemQuantityInTxn(
+        txn,
+        itemId: keepId,
+        quantity: mergedQty,
+        updatedAt: nowIso,
+        extraColumns: const {
           'is_deleted': 0,
           'is_active': 1,
           'deleted_at': '',
-          'updated_at': nowIso,
         },
-        where: 'id = ?',
-        whereArgs: [keepId],
       );
 
       if (dropRows.isNotEmpty) {
@@ -16184,11 +16183,11 @@ class Repo {
             : (it.quantity + signedDelta),
       );
       newQtyAfter = newQty;
-      await txn.update(
-        'items',
-        {'quantity': newQty, 'updated_at': now},
-        where: 'id = ?',
-        whereArgs: [m.itemId],
+      await StockWriteGateway.writeItemQuantityInTxn(
+        txn,
+        itemId: m.itemId,
+        quantity: newQty,
+        updatedAt: now,
       );
 
       final itemCur =
@@ -16570,12 +16569,14 @@ class Repo {
               whId: oldT.whId,
               qty: adjustedWhQty,
             );
-            await txn.update(
-              'warehouse_stocks',
-              {'quantity': adjustedWhQty, 'updated_at': baselineIso},
-              where: 'id = ?',
-              whereArgs: [oldT.rowId],
-            );
+            if (oldT.rowId != null) {
+              await StockWriteGateway.writeWarehouseStockQuantityInTxn(
+                txn,
+                rowId: oldT.rowId!,
+                quantity: adjustedWhQty,
+                updatedAt: baselineIso,
+              );
+            }
           }
           for (final t in targets) {
             final uidSuffix = t.whId != null ? 'wh${t.whId}' : 'nowh';
@@ -16618,11 +16619,11 @@ class Repo {
             final singleRowId = whStockRows.first['id'];
             if ((curSingleQty - currentQty).abs() > 0.0001 &&
                 singleRowId != null) {
-              await txn.update(
-                'warehouse_stocks',
-                {'quantity': currentQty, 'updated_at': baselineIso},
-                where: 'id = ?',
-                whereArgs: [singleRowId],
+              await StockWriteGateway.writeWarehouseStockQuantityInTxn(
+                txn,
+                rowId: singleRowId,
+                quantity: currentQty,
+                updatedAt: baselineIso,
               );
               if (hasDeviceId) {
                 await queueOperation(
