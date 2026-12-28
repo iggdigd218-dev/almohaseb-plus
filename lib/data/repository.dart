@@ -14494,7 +14494,7 @@ class Repo {
       final rows = await txn.query(
         'settings',
         columns: ['key', 'value'],
-        where: "key IN ('allowNegativeStock', 'templateId')",
+        where: "key IN ('allowNegativeStock', 'templateId', 'businessActivity')",
       );
       final map = <String, String>{
         for (final row in rows)

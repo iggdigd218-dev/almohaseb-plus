@@ -67,6 +67,8 @@ void main() {
       'created_at': now,
       'updated_at': now,
     });
+    await repo.initSyncInfra();
+    repo.debugSetWorkspaceId(wsId);
   }
 
   setUp(() async {

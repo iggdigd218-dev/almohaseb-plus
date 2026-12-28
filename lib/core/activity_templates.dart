@@ -217,15 +217,15 @@ class ActivityTemplateRegistry {
   static bool allowNegativeStockFromSettingsMap(Map<String, String> settings) {
     final explicit = (settings[kAllowNegativeStockSettingKey] ?? '').trim();
     if (explicit == '1') return true;
-    final tplId = ActivityTemplateId.tryParse(settings[kTemplateIdSettingKey]);
-    if (tplId != null) {
-      return manifestFor(tplId).allowNegativeStock;
-    }
-    return false;
+    final resolvedId = resolveTemplateId(
+      templateId: settings[kTemplateIdSettingKey],
+      legacyBusinessActivity: settings['businessActivity'],
+    );
+    return manifestFor(resolvedId).allowNegativeStock;
   }
 
   /// يقرأ قدرة كتم تنبيهات العجز أوفلاين من الإعدادات الصريحة أولاً ثم من Manifest
-  /// عبر `templateId` فقط — دون قراءة أو تفرّع باسم النشاط النصي.
+  /// عبر `templateId` (أو الترحيل الآمن من الاسم القديم إن لم يكتمل الترحيل بعد).
   static bool suppressNegativeAlertFromSettingsMap(
     Map<String, String> settings,
   ) {
@@ -235,10 +235,10 @@ class ActivityTemplateRegistry {
     final explicitAllowNeg =
         (settings[kAllowNegativeStockSettingKey] ?? '').trim();
     if (explicitAllowNeg == '1') return true;
-    final tplId = ActivityTemplateId.tryParse(settings[kTemplateIdSettingKey]);
-    if (tplId != null) {
-      return manifestFor(tplId).suppressNegativeAlert;
-    }
-    return false;
+    final resolvedId = resolveTemplateId(
+      templateId: settings[kTemplateIdSettingKey],
+      legacyBusinessActivity: settings['businessActivity'],
+    );
+    return manifestFor(resolvedId).suppressNegativeAlert;
   }
 }
