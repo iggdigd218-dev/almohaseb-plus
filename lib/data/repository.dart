@@ -8722,6 +8722,10 @@ class Repo {
   /// Failure to verify identity never grants privileges (fail closed).
   Future<bool> can(String perm) async {
     try {
+      if (perm == 'manage_warehouses' &&
+          await isWorkspaceOwner().timeout(const Duration(seconds: 2))) {
+        return true;
+      }
       final me = await currentUser().timeout(const Duration(seconds: 2));
       return me != null && me.active && me.can(perm);
     } catch (_) {
@@ -16081,7 +16085,11 @@ class Repo {
 
   /// يسجّل حركة مخزنية ويحدّث كمية الصنف تلقائيًا.
   Future<int> addStockMove(StockMove m) async {
-    await _ensureCan('add_tx');
+    if (m.kind == StockKind.adjust) {
+      await _ensureCan('manage_warehouses');
+    } else {
+      await _ensureCan('add_tx');
+    }
     final db = await _db;
     late final int id;
     ({int itemId, String name, double qty, double minQty})? lowStock;
@@ -16685,6 +16693,112 @@ class Repo {
       }
     });
     return baselined;
+  }
+
+  /// استعلام قراءة فقط لحركات صنف محدد داخل لوحة فحص صحة البيانات.
+  Future<List<Map<String, Object?>>> stockMovesForHealthAudit(
+    int itemId,
+  ) async {
+    final db = await _db;
+    final ws = requireWorkspaceId;
+    return db.query(
+      'stock_moves',
+      columns: const [
+        'id',
+        'warehouse_id',
+        'kind',
+        'quantity',
+        'notes',
+        'date',
+        'created_at',
+      ],
+      where:
+          "workspace_id = ? AND item_id = ? AND COALESCE(TRIM(deleted_at), '') = ''",
+      whereArgs: [ws, itemId],
+      orderBy: 'date DESC, created_at DESC, id DESC',
+      limit: 100,
+    );
+  }
+
+  /// حذف ناعم/أرشفة الحركات اليتيمة لأصناف محذوفة أو مفقودة — متاح للمالك فقط.
+  /// يأخذ لقطة أمان مسبقة ويسجّل `deleted_at` فقط دون تعديل أي رصيد صنف/مخزن،
+  /// ويرفع عمليات المزامنة مع `__no_stock_delta: 1` و`__from_repair: 1`.
+  Future<int> softDeleteOrphanStockMoves(
+    List<int> orphanItemIds, {
+    bool createSafetySnapshot = true,
+  }) async {
+    _ensureNotVisitMode();
+    if (!await isWorkspaceOwner()) {
+      throw StateError(
+        'حذف الحركات اليتيمة متاح لحساب المالك/المدير فقط.',
+      );
+    }
+    final uniqueIds = orphanItemIds.toSet().toList(growable: false);
+    if (uniqueIds.isEmpty) return 0;
+
+    if (createSafetySnapshot) {
+      await BackupEngine.createSafetySnapshotBeforeRestore(this);
+    }
+
+    final db = await _db;
+    final ws = requireWorkspaceId;
+    final nowIso = DateTime.now().toIso8601String();
+    var archived = 0;
+
+    await db.transaction((txn) async {
+      await AppDatabase.runWithStockMoveResetAllowed(txn, () async {
+        for (final itemId in uniqueIds) {
+          // تأكيد صارم أن الصنف محذوف أو غير موجود فعلياً قبل أرشفة حركاته
+          final activeItem = await txn.query(
+            'items',
+            columns: const ['id'],
+            where:
+                "id = ? AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? "
+                "AND (is_deleted = 0 OR is_deleted IS NULL) "
+                "AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')",
+            whereArgs: [itemId, ws, ws],
+            limit: 1,
+          );
+          if (activeItem.isNotEmpty) continue;
+
+          final moves = await txn.query(
+            'stock_moves',
+            columns: const ['id', 'warehouse_id', 'item_id'],
+            where:
+                "workspace_id = ? AND item_id = ? AND COALESCE(TRIM(deleted_at), '') = ''",
+            whereArgs: [ws, itemId],
+          );
+          for (final m in moves) {
+            final moveId = (m['id'] as num).toInt();
+            await txn.update(
+              'stock_moves',
+              {'deleted_at': nowIso},
+              where: 'id = ? AND workspace_id = ?',
+              whereArgs: [moveId, ws],
+            );
+            if (hasDeviceId) {
+              await queueOperation(
+                entityType: EntityKind.stockMove,
+                entityId: '$moveId',
+                opType: OpKind.delete_,
+                payload: {
+                  'id': moveId,
+                  'workspace_id': ws,
+                  'item_id': itemId,
+                  'warehouse_id': m['warehouse_id'],
+                  'deleted_at': nowIso,
+                  '__no_stock_delta': 1,
+                  '__from_repair': 1,
+                },
+                executor: txn,
+              );
+            }
+            archived++;
+          }
+        }
+      });
+    });
+    return archived;
   }
 
   /// ملخّص المخزون: التكلفة والقيمة والربح المحقق والمتوقع (محوّل للعملة الافتراضية).

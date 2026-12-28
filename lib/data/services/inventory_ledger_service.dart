@@ -39,6 +39,8 @@ class InventoryPairHealthCheck {
   final bool isBaselineWithoutLedger;
   final bool isMissingHistoricalOpening;
   final double missingOpeningDelta;
+  final bool isOrphanItem;
+  final int orphanMovesCount;
 
   const InventoryPairHealthCheck({
     required this.itemId,
@@ -54,12 +56,23 @@ class InventoryPairHealthCheck {
     this.isBaselineWithoutLedger = false,
     this.isMissingHistoricalOpening = false,
     this.missingOpeningDelta = 0.0,
+    this.isOrphanItem = false,
+    this.orphanMovesCount = 0,
   });
 
   bool get isMatched => pairMatched && itemTotalMatched;
 
   bool get needsOpeningBackfill =>
       isBaselineWithoutLedger || isMissingHistoricalOpening;
+
+  /// (ب) اختلاف الدفتر عن رصيد مخزن متوازن على صنف نشط
+  bool get isLedgerVsBalancedMismatch =>
+      !isOrphanItem &&
+      (needsOpeningBackfill || (itemTotalMatched && !pairMatched));
+
+  /// (ج) انحراف حرج فعلي بين مجموع المخازن وإجمالي الصنف النشط
+  bool get isCriticalWarehouseVsItemMismatch =>
+      !isOrphanItem && !itemTotalMatched;
 
   bool get isRealMismatch => !isMatched && !needsOpeningBackfill;
 }
@@ -120,6 +133,25 @@ class InventoryDetailedHealthReport {
       baselineWithoutLedgerCount + missingHistoricalOpeningCount;
   bool get hasDuplicateMainWarehouse => defaultWarehousesCount > 1;
   bool get isValid => mismatches.isEmpty;
+
+  /// (أ) حركات/أرصدة يتيمة لأصناف محذوفة أو مفقودة
+  List<InventoryPairHealthCheck> get orphanPairs =>
+      pairs.where((p) => p.isOrphanItem).toList(growable: false);
+
+  /// (ب) اختلاف الدفتر عن الرصيد المتطابق على أصناف نشطة (غير متطابقة)
+  List<InventoryPairHealthCheck> get ledgerVsBalancedMismatchPairs =>
+      pairs
+          .where((p) => !p.isOrphanItem && !p.isMatched && p.itemTotalMatched)
+          .toList(growable: false);
+
+  /// (ج) انحراف حرج فعلي بين مجموع المخازن وإجمالي الصنف النشط
+  List<InventoryPairHealthCheck> get criticalWarehouseVsItemPairs =>
+      pairs
+          .where((p) => p.isCriticalWarehouseVsItemMismatch)
+          .toList(growable: false);
+
+  int get totalOrphanMovesCount =>
+      orphanPairs.fold<int>(0, (acc, p) => acc + p.orphanMovesCount);
 
   List<InventoryPairHealthCheck> get mismatchedPairs =>
       pairs.where((p) => p.isRealMismatch).toList(growable: false);
@@ -282,8 +314,10 @@ class InventoryLedgerService {
       'items',
       columns: const ['id', 'name', 'quantity'],
       where:
-          "workspace_id = ? AND COALESCE(deleted_at, '') = '' AND COALESCE(is_deleted, 0) = 0",
-      whereArgs: [ws],
+          "COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? "
+          "AND (is_deleted = 0 OR is_deleted IS NULL) "
+          "AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')",
+      whereArgs: [ws, ws],
     );
     final itemNameById = <int, String>{};
     final itemQtyById = <int, double>{};
@@ -390,6 +424,7 @@ class InventoryLedgerService {
     }
     final rawMovesByItem = <int, List<StockLedgerMoveRecord>>{};
     final itemsWithAnyMoves = <int>{};
+    final movesCountByPair = <String, int>{};
     var missingWarehouseMovesCount = 0;
     for (final m in moveRows) {
       final rec = StockLedgerMoveRecord.fromMap(m);
@@ -398,6 +433,8 @@ class InventoryLedgerService {
         missingWarehouseMovesCount++;
       } else {
         itemsWithAnyMoves.add(rec.itemId);
+        final pk = '${rec.itemId}:${rec.warehouseId}';
+        movesCountByPair[pk] = (movesCountByPair[pk] ?? 0) + 1;
       }
       rawMovesByItem.putIfAbsent(rec.itemId, () => []).add(rec);
     }
@@ -524,6 +561,8 @@ class InventoryLedgerService {
           'pair=$pair ledger=$ledgerQty warehouse_stocks=$stockQty',
         );
       }
+      final isOrphanItem = !itemNameById.containsKey(itemId);
+      final orphanMoves = isOrphanItem ? (movesCountByPair[pair] ?? 0) : 0;
       final check = InventoryPairHealthCheck(
         itemId: itemId,
         itemName: itemNameById[itemId] ?? 'صنف #$itemId',
@@ -535,10 +574,14 @@ class InventoryLedgerService {
         warehouseSumQty: wsSumByItem[itemId] ?? 0.0,
         pairMatched: pairMatched,
         itemTotalMatched: itemTotalOk,
-        isBaselineWithoutLedger: isBaselineNoLedger,
-        isMissingHistoricalOpening: isMissingHistoricalOpening,
+        isBaselineWithoutLedger: !isOrphanItem && isBaselineNoLedger,
+        isMissingHistoricalOpening: !isOrphanItem && isMissingHistoricalOpening,
         missingOpeningDelta:
-            (isBaselineNoLedger || isMissingHistoricalOpening) ? missingOpeningDelta : 0.0,
+            (!isOrphanItem && (isBaselineNoLedger || isMissingHistoricalOpening))
+                ? missingOpeningDelta
+                : 0.0,
+        isOrphanItem: isOrphanItem,
+        orphanMovesCount: orphanMoves,
       );
       pairChecks.add(check);
       if (check.isBaselineWithoutLedger) {

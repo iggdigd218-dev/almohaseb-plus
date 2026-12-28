@@ -18,6 +18,7 @@ import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 
+import '../../core/app_version.dart';
 import '../../core/database.dart';
 import '../../core/desktop_net.dart';
 import '../../core/diagnostic_logger.dart';
@@ -528,6 +529,7 @@ class CloudFirebaseTransport implements SyncTransport {
       {
         'last_sync_at': resolvedSyncIso,
         'last_seen_at': resolvedSyncIso,
+        'app_version': appFullVersion,
       },
       where: 'id = ?',
       whereArgs: [op.deviceId],
@@ -837,6 +839,7 @@ class CloudFirebaseTransport implements SyncTransport {
           {
             'last_sync_at': resolvedSyncIso,
             'last_seen_at': resolvedSyncIso,
+            'app_version': appFullVersion,
           },
           where: 'id = ?',
           whereArgs: [p.op.deviceId],
@@ -1661,6 +1664,7 @@ class CloudFirebaseTransport implements SyncTransport {
           {
             'last_sync_at': syncIso,
             'last_seen_at': syncIso,
+            'app_version': appFullVersion,
           },
           where: 'id = ?',
           whereArgs: [ourId],
@@ -1703,6 +1707,8 @@ class CloudFirebaseTransport implements SyncTransport {
                   'last_seen_at': syncIso,
                   'last_seen': kServerValueTimestamp,
                   'lastSeenAt': kServerValueTimestamp,
+                  'app_version': appFullVersion,
+                  'installed_version': appFullVersion,
                 }),
               )
               .timeout(const Duration(seconds: 5));

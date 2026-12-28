@@ -143,6 +143,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
   List<Warehouse> _warehouses = const [];
   List<Cashbox> _cashboxes = const [];
   int? _selectedWarehouseId;
+  bool _canManageWarehouses = false;
   int? _selectedCashboxId;
   Future<void>? _posSelectorsFuture;
 
@@ -2430,13 +2431,21 @@ class _PosScreenState extends ConsumerState<PosScreen>
       final whs = await repo.warehouses();
       final cbs = await repo.cashboxes();
       final defWhId = await repo.defaultWarehouseId();
+      final isOwner = await repo.isWorkspaceOwner();
+      final canWh = isOwner || await repo.can('manage_warehouses');
+      final assignedWhId = whs.any((w) => w.id == defWhId)
+          ? defWhId
+          : (whs.isNotEmpty ? whs.first.id : null);
       if (!mounted) return;
       setState(() {
         _warehouses = whs;
         _cashboxes = cbs;
-        _selectedWarehouseId ??= whs.any((w) => w.id == defWhId)
-            ? defWhId
-            : (whs.isNotEmpty ? whs.first.id : null);
+        _canManageWarehouses = canWh;
+        if (!canWh) {
+          _selectedWarehouseId = assignedWhId;
+        } else {
+          _selectedWarehouseId ??= assignedWhId;
+        }
       });
     } catch (_) {}
   }
@@ -2587,11 +2596,13 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             ? _selectedWarehouseId
                             : null,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'المخزن',
+                    decoration: InputDecoration(
+                      labelText: _canManageWarehouses
+                          ? 'المخزن'
+                          : 'المخزن (مقفل)',
                       isDense: true,
                       contentPadding:
-                          EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                          const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     ),
                     items: [
                       for (final w in _warehouses)
@@ -2604,7 +2615,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                           ),
                         ),
                     ],
-                    onChanged: (v) {
+                    onChanged: !_canManageWarehouses ? null : (v) {
                       setState(() => _selectedWarehouseId = v);
                       if (!_canSellUnrestricted && _draft.isNotEmpty) {
                         final overNames = <String>[];

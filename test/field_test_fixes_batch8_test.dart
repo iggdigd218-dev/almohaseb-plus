@@ -457,22 +457,17 @@ void main() {
         await tester.pump(const Duration(milliseconds: 250));
         await tester.pump(const Duration(milliseconds: 250));
 
-        final badgeFinder = find.text('البروتوكول الموحّد المعتمد');
-        if (badgeFinder.evaluate().isEmpty &&
-            find.byType(Scrollable).evaluate().isNotEmpty) {
-          await tester.scrollUntilVisible(
-            badgeFinder,
-            200,
-            scrollable: find.byType(Scrollable).first,
-          );
-          await tester.pumpAndSettle();
-        }
-
+        // (P1) إزالة لوحة البروتوكول والجمل التقنية الداخلية من شاشة فحص صحة البيانات
+        expect(find.text('البروتوكول الموحّد المعتمد'), findsNothing);
+        expect(
+          find.text('التحكم بوضع المزامنة للمنشأة — للمالك فقط'),
+          findsNothing,
+        );
         expect(
           find.text('التراجع الفوري إلى الوضع المتوافق القديم'),
           findsNothing,
         );
-        expect(badgeFinder, findsWidgets);
+        expect(find.text('المزامنة والأجهزة'), findsOneWidget);
       } finally {
         await tester.runAsync(closeFreshDb);
       }

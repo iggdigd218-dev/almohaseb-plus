@@ -726,21 +726,27 @@ void main() {
           expect(detailFinder, findsOneWidget);
           expect(reviewBtn, findsOneWidget);
 
-          final enableBtn = find.text('تفعيل الوضع الموحّد السريع لهذه المنشأة');
-          if (enableBtn.evaluate().isEmpty) {
-            await tester.scrollUntilVisible(enableBtn, 150, scrollable: scrollable);
-          }
-          await tester.ensureVisible(enableBtn);
-          await tester.pumpAndSettle();
-          final enableWidget = tester.widget<FilledButton>(
-            find.ancestor(
-              of: enableBtn,
-              matching: find.byWidgetPredicate((w) => w is FilledButton),
-            ),
+          // (P1) إزالة لوحة التحكم بالبروتوكول والجمل التقنية الداخلية، واستبدالها بحالة إصدار دقيقة.
+          expect(
+            find.text('تفعيل الوضع الموحّد السريع لهذه المنشأة'),
+            findsNothing,
           );
-          expect(enableWidget.onPressed, isNull);
+          expect(
+            find.text('التحكم بوضع المزامنة للمنشأة — للمالك فقط'),
+            findsNothing,
+          );
+          expect(find.text('البروتوكول الموحّد المعتمد'), findsNothing);
+          expect(
+            find.text('التراجع الفوري إلى الوضع المتوافق القديم'),
+            findsNothing,
+          );
+          final outdatedBadge = find.text('غير متوافق');
+          if (outdatedBadge.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(outdatedBadge, 150, scrollable: scrollable);
+          }
+          expect(outdatedBadge, findsWidgets);
 
-          // تحديث الجهاز القديم إلى 3.99.14 وإعادة فحص الشاشة.
+          // تحديث الجهاز القديم إلى 3.99.14 وإعادة فحص الشاشة -> يظهر «يحتاج تحديثاً» لأن الإصدار الحالي أعلى.
           await tester.runAsync(() async {
             await node.db.update(
               'devices',
@@ -752,39 +758,11 @@ void main() {
           await tester.tap(find.byTooltip('تحديث الفحص'));
           await drainAsync();
 
-          if (enableBtn.evaluate().isEmpty) {
-            await tester.scrollUntilVisible(enableBtn, 150, scrollable: scrollable);
+          final needsUpdateBadge = find.text('يحتاج تحديثاً');
+          if (needsUpdateBadge.evaluate().isEmpty) {
+            await tester.scrollUntilVisible(needsUpdateBadge, 150, scrollable: scrollable);
           }
-          await tester.ensureVisible(enableBtn);
-          await tester.pumpAndSettle();
-          await tester.tap(enableBtn);
-          await tester.pumpAndSettle();
-
-          // حوار التحذير الإلزامي بدون خيار التراجع للوضع القديم.
-          expect(
-            find.textContaining(
-              'تأكد من تحديث جميع أجهزة المنشأة وعدم وجود جهاز على الإصدار الأقدم قبل التفعيل.',
-            ),
-            findsOneWidget,
-          );
-          expect(
-            find.textContaining('يمكنك التراجع إلى الوضع المتوافق القديم في أي وقت'),
-            findsNothing,
-          );
-          final approvedBadge = find.text('البروتوكول الموحّد المعتمد');
-          await tester.tap(find.text('اعتماد وتفعيل الوضع الموحّد السريع'));
-          await drainAsync(untilFound: approvedBadge);
-          expect(
-            await tester.runAsync(
-              () => resolveWorkspaceLedgerProtocolMode(node.db, wsId),
-            ),
-            equals(kLedgerProtocolModeV2Immutable),
-          );
-          // (Fix 5) التأكد من عدم وجود زر التراجع الفوري للوضع المتوافق القديم.
-          expect(
-            find.text('التراجع الفوري إلى الوضع المتوافق القديم'),
-            findsNothing,
-          );
+          expect(needsUpdateBadge, findsWidgets);
 
           // التحقق من فتح نافذة مراجعة الحجر الصحي عبر الزر المباشر.
           if (reviewBtn.evaluate().isEmpty) {

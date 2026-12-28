@@ -425,13 +425,13 @@ class _SubscriptionDetailsSectionState
     if (sub == null || sub.status == 'none') {
       return Card(
         child: ListTile(
-          leading: const Icon(Icons.workspace_premium_outlined),
-          title: const Text('تفاصيل الاشتراك'),
-          subtitle: Text(
+          dense: true,
+          leading: const Icon(Icons.workspace_premium_outlined, size: 20),
+          title: Text(
             subAsync.isLoading
                 ? 'جارٍ تحميل حالة الاشتراك…'
-                : 'فعّل المزامنة السحابية أولاً لبدء الفترة التجريبية.',
-            style: const TextStyle(fontSize: 11.5, height: 1.5),
+                : 'فعّل المزامنة السحابية لبدء الاشتراك',
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
           ),
         ),
       );
@@ -485,18 +485,13 @@ class _SubscriptionDetailsSectionState
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('تفاصيل الاشتراك',
-                          style: TextStyle(
-                              fontSize: 14, fontWeight: FontWeight.w800)),
-                      Text(label,
-                          style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: color)),
-                    ],
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: color,
+                    ),
                   ),
                 ),
               ],

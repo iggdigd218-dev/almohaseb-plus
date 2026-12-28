@@ -23,11 +23,24 @@ class _WarehousesScreenState extends ConsumerState<WarehousesScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabs;
   int _desktopTab = 0;
+  bool? _hasAccess;
 
   @override
   void initState() {
     super.initState();
     _tabs = TabController(length: 2, vsync: this);
+    _checkWarehouseAccess();
+  }
+
+  Future<void> _checkWarehouseAccess() async {
+    try {
+      final repo = ref.read(repoProvider);
+      final allowed = await repo.isWorkspaceOwner() ||
+          await repo.can('manage_warehouses');
+      if (mounted) setState(() => _hasAccess = allowed);
+    } catch (_) {
+      if (mounted) setState(() => _hasAccess = false);
+    }
   }
 
   @override
@@ -38,6 +51,16 @@ class _WarehousesScreenState extends ConsumerState<WarehousesScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (_hasAccess == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_hasAccess == false) {
+      return const EmptyState(
+        icon: Icons.lock_outline_rounded,
+        title: 'غير مصرح بالوصول إلى المخازن',
+        message: 'تتطلب هذه الشاشة صلاحية إدارة المخازن والتحويلات من مالك المنشأة.',
+      );
+    }
     final isDesktop = isDesktopLayout(context);
     if (isDesktop) {
       return Column(
@@ -149,31 +172,17 @@ class _WarehousesTab extends ConsumerWidget {
         };
         final qtyByWh = <int, double>{};
         final countByWh = <int, int>{};
-        final singleWhQtyByItem = <int, double>{};
-        final singleWhId = isSingleWarehouse ? whs.first.id : null;
         for (final s in stocks) {
           if (activeItemById.isNotEmpty && !activeItemById.containsKey(s.itemId)) {
             continue;
           }
-          if (singleWhId != null && s.warehouseId == singleWhId) {
-            singleWhQtyByItem[s.itemId] = s.quantity;
-          }
+
           if (s.quantity.abs() > 0.0001) {
             qtyByWh[s.warehouseId] = (qtyByWh[s.warehouseId] ?? 0) + s.quantity;
             countByWh[s.warehouseId] = (countByWh[s.warehouseId] ?? 0) + 1;
           }
         }
-        var singleWhDriftCount = 0;
-        if (singleWhId != null) {
-          for (final it in items) {
-            final id = it.id;
-            if (id == null) continue;
-            final wsQty = singleWhQtyByItem[id];
-            if (wsQty == null || (wsQty - it.quantity).abs() > 0.0001) {
-              singleWhDriftCount++;
-            }
-          }
-        }
+
 
         if (isDesktop) {
           final totalUnits = qtyByWh.values.fold<double>(0, (s, v) => s + v);
@@ -444,57 +453,7 @@ class _WarehousesTab extends ConsumerWidget {
         return ListView(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
           children: [
-            if (singleWhDriftCount > 0) ...[
-              Card(
-                color: AppColors.accentOf(context).withValues(alpha: 0.12),
-                margin: const EdgeInsets.only(bottom: 10),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.sync_problem_rounded,
-                            color: AppColors.accentOf(context),
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'يوجد $singleWhDriftCount صنف برصيد غير متطابق بين المخزن ونقطة البيع',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      FilledButton.icon(
-                        onPressed: () async {
-                          final fixed = await ref
-                              .read(repoProvider)
-                              .alignSingleWarehouseMirrorFromItems();
-                          Sfx.success();
-                          bump(ref);
-                          if (context.mounted) {
-                            showSnack(
-                              context,
-                              'تمت مطابقة أرصدة $fixed صنف في المخزن الرئيسي بنجاح',
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.sync_rounded, size: 17),
-                        label: const Text('مزامنة المخزن مع نقطة البيع'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+
             Wrap(
               spacing: 8,
               runSpacing: 8,

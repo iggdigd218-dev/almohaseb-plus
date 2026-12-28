@@ -1669,6 +1669,8 @@ extension RepoErpExtension on Repo {
   }
 
   Future<void> setDefaultWarehouseId(int warehouseId) async {
+    _ensureNotVisitMode();
+    await _ensureCan('manage_warehouses');
     await setSetting(kSettingLegacyDefaultWarehouseId, '$warehouseId');
     await setSyncedSetting(kSettingDefaultWarehouseId, '$warehouseId');
   }
@@ -1684,7 +1686,7 @@ extension RepoErpExtension on Repo {
     if (w.name.trim().isEmpty) {
       throw StateError('أدخل اسم المخزن.');
     }
-    await _ensureCan('edit_tx');
+    await _ensureCan('manage_warehouses');
     final db = await _db;
     final nowIso = DateTime.now().toIso8601String();
     late final int id;
@@ -1742,7 +1744,7 @@ extension RepoErpExtension on Repo {
 
   Future<void> deleteWarehouse(int id) async {
     _ensureNotVisitMode();
-    await _ensureCan('delete_tx');
+    await _ensureCan('manage_warehouses');
     final db = await _db;
     final rows = await db.query(
       'warehouses',
@@ -1807,6 +1809,10 @@ extension RepoErpExtension on Repo {
   Future<int> alignSingleWarehouseMirrorFromItems({
     bool emitSync = true,
   }) async {
+    _ensureNotVisitMode();
+    if (!await isWorkspaceOwner()) {
+      throw StateError('مطابقة مرآة المخزن الرئيسي محصورة بمالك المنشأة فقط.');
+    }
     final db = await _db;
     final ws = requireWorkspaceId;
     var updated = 0;
@@ -1835,7 +1841,7 @@ extension RepoErpExtension on Repo {
         'items',
         columns: const ['id', 'quantity', 'min_quantity'],
         where:
-            "COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? AND COALESCE(deleted_at, '') = '' AND COALESCE(is_deleted, 0) = 0",
+            "COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null') AND COALESCE(is_deleted, 0) = 0",
         whereArgs: [ws, ws],
       );
       final existingRows = await txn.query(
@@ -2011,7 +2017,7 @@ extension RepoErpExtension on Repo {
         throw StateError('الكمية المحولة لكل صنف يجب أن تكون أكبر من صفر.');
       }
     }
-    await _ensureCan('edit_tx');
+    await _ensureCan('manage_warehouses');
     final db = await _db;
     final dt = date ?? DateTime.now();
     final nowIso = DateTime.now().toIso8601String();
@@ -2145,7 +2151,7 @@ extension RepoErpExtension on Repo {
     String reason = '',
   }) async {
     _ensureNotVisitMode();
-    await _ensureCan('edit_tx');
+    await _ensureCan('manage_warehouses');
     final db = await _db;
     final nowDt = DateTime.now();
     final nowIso = nowDt.toIso8601String();

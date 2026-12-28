@@ -565,16 +565,21 @@ void main() {
 
         final cardFinder = find.byKey(const ValueKey('accounts_category_summary_card'));
         expect(cardFinder, findsOneWidget);
+        // الصف العلوي ("إجمالي: الكل" وعدد الحسابات) محذوف بالكامل
         expect(
-          find.descendant(of: cardFinder, matching: find.textContaining('الكل')),
-          findsOneWidget,
+          find.descendant(of: cardFinder, matching: find.textContaining('إجمالي:')),
+          findsNothing,
         );
         expect(
           find.descendant(of: cardFinder, matching: find.text('لك')),
-          findsOneWidget,
+          findsAtLeastNWidgets(2), // عنوان الخانة + وسم الصافي لأن الصافي موجب
         );
         expect(
           find.descendant(of: cardFinder, matching: find.text('عليك')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: cardFinder, matching: find.text('الصافي')),
           findsOneWidget,
         );
         expect(
@@ -585,8 +590,12 @@ void main() {
           find.descendant(of: cardFinder, matching: find.textContaining('400')),
           findsOneWidget,
         );
+        expect(
+          find.descendant(of: cardFinder, matching: find.textContaining('600')),
+          findsOneWidget,
+        );
 
-        // التبديل إلى شريحة "مورد" يحدث البطاقة لإجمالي الموردين فقط (لك 0، عليك 400)
+        // التبديل إلى شريحة "مورد" يحدث البطاقة لإجمالي الموردين فقط (لك 0، عليك 400، الصافي 400 عليك)
         await tester.tap(find.text('مورد').first);
         for (var i = 0; i < 3; i++) {
           await tester.runAsync(
@@ -595,7 +604,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 80));
         }
         expect(
-          find.descendant(of: cardFinder, matching: find.textContaining('مورد')),
+          find.descendant(of: cardFinder, matching: find.text('الصافي')),
           findsOneWidget,
         );
         expect(
@@ -604,7 +613,11 @@ void main() {
         );
         expect(
           find.descendant(of: cardFinder, matching: find.textContaining('400')),
-          findsOneWidget,
+          findsNWidgets(2), // عليك 400 + الصافي 400
+        );
+        expect(
+          find.descendant(of: cardFinder, matching: find.text('عليك')),
+          findsNWidgets(2), // عنوان الخانة + وسم الصافي السالب
         );
       } finally {
         await disposeWidgetEnv(tester, env: env, container: container);

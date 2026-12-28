@@ -300,6 +300,22 @@ class _HomeShellState extends ConsumerState<HomeShell>
     // 🌐 مركز التحكم السحابي ومراقب الانضمام — يعملان فقط عند الجاهزية السحابية الفعلية
     unawaited(() async {
       final repo = ref.read(repoProvider);
+      try {
+        final st = await repo.settings();
+        final ownDevId = (st['sync.deviceId'] ?? '').trim();
+        if (ownDevId.isNotEmpty) {
+          final db = await repo.database;
+          await db.update(
+            'devices',
+            {
+              'app_version': appFullVersion,
+              'last_seen_at': DateTime.now().toIso8601String(),
+            },
+            where: 'id = ?',
+            whereArgs: [ownDevId],
+          );
+        }
+      } catch (_) {}
       if (await SubscriptionGuard.isWorkspaceCloudReady(repo)) {
         if (!mounted) return;
         CloudControlService.instance.startPeriodicHeartbeat(repo);
@@ -1872,11 +1888,27 @@ class _HomeShellState extends ConsumerState<HomeShell>
         Icons.receipt_long_outlined,
         const VouchersScreen(),
       ),
-      onOpenWarehouses: () => pushUtilityScreen(
-        'إدارة المخازن',
-        Icons.warehouse_outlined,
-        const WarehousesScreen(),
-      ),
+      onOpenWarehouses: () async {
+        final repo = ref.read(repoProvider);
+        final allowed = await repo.isWorkspaceOwner() ||
+            await repo.can('manage_warehouses');
+        if (!allowed) {
+          if (mounted) {
+            showSnack(
+              context,
+              'ليست لديك صلاحية إدارة المخازن والتحويلات.',
+              error: true,
+            );
+          }
+          return;
+        }
+        if (!mounted) return;
+        pushUtilityScreen(
+          'إدارة المخازن',
+          Icons.warehouse_outlined,
+          const WarehousesScreen(),
+        );
+      },
       onOpenCashboxes: () => pushUtilityScreen(
         'إدارة الصناديق',
         Icons.account_balance_wallet_outlined,
@@ -5715,9 +5747,9 @@ class DrawerItems {
         if (s == AppScreen.cashboxes || s == AppScreen.employees) {
           return isAdmin || isAccountant;
         }
-        // المخازن والتحويلات: للمدير والمحاسب ومن يملك تعديل العمليات والجرد.
+        // المخازن والتحويلات: للمالك أو من يملك صلاحية manage_warehouses صراحةً فقط.
         if (s == AppScreen.warehouses) {
-          return isAdmin || isAccountant || can('edit_tx');
+          return isOwner || (user?.can('manage_warehouses') ?? false);
         }
         // العملات: صلاحية إدارة العملات.
         if (s == AppScreen.currencies) return can('manage_currencies');

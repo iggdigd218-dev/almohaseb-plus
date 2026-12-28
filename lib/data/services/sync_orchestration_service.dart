@@ -13,6 +13,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:sqflite/sqflite.dart';
 
+import '../../core/app_version.dart';
 import '../../core/cloud_config.dart';
 import '../../core/token_cipher.dart';
 import '../repository.dart';
@@ -124,6 +125,7 @@ class ActiveDeviceReadiness {
   final String lastSeenAt;
   final bool isOwner;
   final bool supportsSingleOp;
+  final DeviceVersionStatus versionStatus;
 
   const ActiveDeviceReadiness({
     required this.id,
@@ -133,7 +135,10 @@ class ActiveDeviceReadiness {
     required this.lastSeenAt,
     required this.isOwner,
     required this.supportsSingleOp,
+    this.versionStatus = DeviceVersionStatus.upToDate,
   });
+
+  bool get isUpToDate => versionStatus == DeviceVersionStatus.upToDate;
 }
 
 /// لقطة قراءة فقط 100% لصحة طابور المزامنة والحجر الصحي وبروتوكول المنشأة.
@@ -166,6 +171,12 @@ class SyncHealthSnapshot {
 
   List<ActiveDeviceReadiness> get outdatedDevices =>
       activeDevices.where((d) => !d.supportsSingleOp).toList(growable: false);
+
+  bool get allDevicesUpToDate =>
+      activeDevices.every((d) => d.isUpToDate);
+
+  List<ActiveDeviceReadiness> get devicesNeedingUpdate =>
+      activeDevices.where((d) => !d.isUpToDate).toList(growable: false);
 }
 
 /// خدمة موحّدة لمسارات المزامنة الآمنة (الرفع، التنزيل، منع التكرار، والحجر الصحي).
@@ -402,8 +413,24 @@ class SyncOrchestrationService {
           orderBy: 'is_owner DESC, last_seen_at DESC, id ASC',
         );
       }
+      String? ownerVer;
+      for (final r in rows) {
+        if (((r['is_owner'] as num?) ?? 0).toInt() == 1) {
+          final v = '${r['app_version'] ?? ''}'.trim();
+          if (v.isNotEmpty) {
+            ownerVer = v;
+            break;
+          }
+        }
+      }
+      final refVer = resolveReferenceAppVersion(ownerVersion: ownerVer);
       for (final r in rows) {
         final ver = '${r['app_version'] ?? ''}'.trim();
+        final status = compareDeviceVersion(
+          ver,
+          referenceVersion: refVer.toString(),
+          minCompatibleVersion: kLedgerProtocolMinSingleOpVersion,
+        );
         devices.add(
           ActiveDeviceReadiness(
             id: '${r['id'] ?? ''}',
@@ -415,6 +442,7 @@ class SyncOrchestrationService {
             lastSeenAt: '${r['last_seen_at'] ?? ''}'.trim(),
             isOwner: ((r['is_owner'] as num?) ?? 0).toInt() == 1,
             supportsSingleOp: deviceVersionSupportsSingleStockMove(ver),
+            versionStatus: status,
           ),
         );
       }
