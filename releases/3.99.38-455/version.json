@@ -1,0 +1,37 @@
+{
+  "version": "3.99.38+455",
+  "minSupported": "3.13.0",
+  "sha256": "40aa70738e84eaa994bd8301e4ad73b52d21390f2e47370925b33be048225ca5",
+  "sha256Variants": {
+    "arm64": "40aa70738e84eaa994bd8301e4ad73b52d21390f2e47370925b33be048225ca5",
+    "armv7": "77305a514da532294c9d4bffd11fb15e9ad7e42d4877b2fef6b757be1b7b8385"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.38-455/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.38-455/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.38-455/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.38-455/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-28T21:47:16Z",
+  "notes": "• منع إنشاء قشرة منشأة فارغة عند رفض السحابة الوصول للدفاتر (HTTP 401/403) مع توجيه واضح لتوثيق الجهاز أو الدخول بحساب Google المالك.\n• الحفاظ على الهوية المجهولة الموثّقة والتوكن الحقيقي (idToken/refreshToken) بعد كود الاسترجاع بدلاً من مسحها عند ربط المساحة.\n• التحقق الإلزامي من نجاح تسجيل صلاحية الجهاز داخل members قبل استهلاك كود الاسترجاع أو تعديل بيانات المنشأة، والتراجع الآمن عند تعذّر التبديل."
+}
