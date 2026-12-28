@@ -957,6 +957,7 @@ const kPerms = <Perm>[
   Perm('manage_currencies', 'إدارة العملات'),
   Perm('manage_employees', 'إدارة الموظفين'),
   Perm('manage_payroll', 'صرف الرواتب والسلف'),
+  Perm('manage_warehouses', 'إدارة المخازن والتحويلات'),
 ];
 
 /// الصلاحيات الافتراضية لكل دور — منقولة حرفيًا من `defaultPerms`.
@@ -967,7 +968,8 @@ Map<String, bool> defaultPerms(UserRole role) {
     // الوكيل يملك الصلاحيات التشغيلية والتقارير، دون صلاحية إدارة الأجهزة والمستخدمين (محصورة بالمالك).
     case UserRole.agent:
       return {
-        for (final p in kPerms) p.key: p.key != 'manage_users',
+        for (final p in kPerms)
+          p.key: p.key != 'manage_users' && p.key != 'manage_warehouses',
       };
     case UserRole.accountant:
       return {
@@ -983,6 +985,7 @@ Map<String, bool> defaultPerms(UserRole role) {
         'manage_users': false,
         'manage_employees': false,
         'manage_payroll': false,
+        'manage_warehouses': false,
       };
     case UserRole.cashier:
       return {
@@ -998,6 +1001,7 @@ Map<String, bool> defaultPerms(UserRole role) {
         'manage_users': false,
         'manage_employees': false,
         'manage_payroll': false,
+        'manage_warehouses': false,
       };
     case UserRole.dataentry:
       return {
@@ -1013,6 +1017,7 @@ Map<String, bool> defaultPerms(UserRole role) {
         'manage_users': false,
         'manage_employees': false,
         'manage_payroll': false,
+        'manage_warehouses': false,
       };
     case UserRole.viewer:
       return {
@@ -1028,6 +1033,7 @@ Map<String, bool> defaultPerms(UserRole role) {
         'manage_users': false,
         'manage_employees': false,
         'manage_payroll': false,
+        'manage_warehouses': false,
       };
   }
 }
@@ -1089,6 +1095,9 @@ class AppUser {
     if (role == UserRole.admin) return true;
     if (role == UserRole.agent) {
       if (perm == 'manage_users') return false;
+      if (perm == 'manage_warehouses') {
+        return permissions['manage_warehouses'] == true;
+      }
       if (perm == 'can_discount') {
         return canApplyDiscount ||
             (permissions['can_discount'] ??
@@ -1101,6 +1110,9 @@ class AppUser {
       return permissions[perm] ?? defaultPerms(role)[perm] ?? false;
     }
     if (perm == 'delete_tx' || perm == 'can_delete_tx') return false;
+    if (perm == 'manage_warehouses') {
+      return permissions['manage_warehouses'] == true;
+    }
     if (perm == 'can_discount') {
       return canApplyDiscount || (permissions['can_discount'] ?? false);
     }

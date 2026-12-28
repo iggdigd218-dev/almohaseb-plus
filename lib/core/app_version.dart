@@ -5,10 +5,10 @@
 library;
 
 /// إصدار التطبيق المعروض (يطابق pubspec.yaml).
-const String kAppVersion = '3.99.34';
+const String kAppVersion = '3.99.35';
 
 /// رقم البناء (ما بعد + في pubspec.yaml).
-const int kAppBuild = 451;
+const int kAppBuild = 452;
 
 /// النص المعروض للمستخدم.
 String get appVersionLabel => 'الإصدار $kAppVersion';
@@ -75,4 +75,39 @@ class AppSemVer implements Comparable<AppSemVer> {
   @override
   String toString() =>
       build > 0 ? '$major.$minor.$patch+$build' : '$major.$minor.$patch';
+}
+
+
+/// حالة توافق وحداثة إصدار الجهاز مقابل الإصدار المرجعي (المالك أو أحدث إصدار).
+enum DeviceVersionStatus {
+  /// مطابق أو أحدث من الإصدار المرجعي.
+  upToDate,
+  /// متوافق مع البروتوكول لكنه أقدم من الإصدار المرجعي.
+  needsUpdate,
+  /// غير معروف أو أقدم من الحد الأدنى المتوافق.
+  incompatible,
+}
+
+/// مقارنة رقمية صارمة لإصدار جهاز (SemVer + Build) دون مقارنة نصية.
+DeviceVersionStatus compareDeviceVersion(
+  String rawDeviceVersion, {
+  String? referenceVersion,
+  String? minCompatibleVersion,
+}) {
+  final dev = AppSemVer.tryParse(rawDeviceVersion.trim());
+  if (dev == null) return DeviceVersionStatus.incompatible;
+  final minVer = AppSemVer.tryParse(minCompatibleVersion ?? '') ??
+      const AppSemVer(3, 99, 11);
+  if (dev < minVer) return DeviceVersionStatus.incompatible;
+  final refVer = AppSemVer.tryParse(referenceVersion ?? '') ?? AppSemVer.current;
+  if (dev < refVer) return DeviceVersionStatus.needsUpdate;
+  return DeviceVersionStatus.upToDate;
+}
+
+/// يختار أعلى إصدار مرجعي بين الإصدار الحالي وإصدار جهاز المالك (إن وُجد).
+AppSemVer resolveReferenceAppVersion({String? ownerVersion}) {
+  final current = AppSemVer.current;
+  final owner = AppSemVer.tryParse((ownerVersion ?? '').trim());
+  if (owner == null) return current;
+  return owner > current ? owner : current;
 }

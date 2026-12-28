@@ -38,6 +38,24 @@ class _WarehousesScreenState extends ConsumerState<WarehousesScreen>
 
   @override
   Widget build(BuildContext context) {
+    final isOwnerAsync = ref.watch(isOwnerProvider);
+    final meAsync = ref.watch(currentUserProvider);
+    final isLoadingAccess = isOwnerAsync.isLoading ||
+        (isOwnerAsync.valueOrNull == false && meAsync.isLoading);
+    if (isLoadingAccess) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final isOwner = isOwnerAsync.valueOrNull ?? false;
+    final me = meAsync.valueOrNull;
+    final hasAccess =
+        isOwner || (me != null && me.active && me.can('manage_warehouses'));
+    if (!hasAccess) {
+      return const EmptyState(
+        icon: Icons.lock_outline_rounded,
+        title: 'غير مصرح بالوصول إلى المخازن',
+        message: 'تتطلب هذه الشاشة صلاحية إدارة المخازن والتحويلات من مالك المنشأة.',
+      );
+    }
     final isDesktop = isDesktopLayout(context);
     if (isDesktop) {
       return Column(
@@ -148,32 +166,30 @@ class _WarehousesTab extends ConsumerWidget {
             if (it.id != null) it.id!: it,
         };
         final qtyByWh = <int, double>{};
-        final countByWh = <int, int>{};
-        final singleWhQtyByItem = <int, double>{};
-        final singleWhId = isSingleWarehouse ? whs.first.id : null;
+        final itemIdsByWh = <int, Set<int>>{};
+        final seenStockKeys = <String>{};
+        final dupItemIdsByWh = <int, Set<int>>{};
         for (final s in stocks) {
           if (activeItemById.isNotEmpty && !activeItemById.containsKey(s.itemId)) {
             continue;
           }
-          if (singleWhId != null && s.warehouseId == singleWhId) {
-            singleWhQtyByItem[s.itemId] = s.quantity;
+          final dupKey = '${s.warehouseId}:${s.itemId}';
+          if (!seenStockKeys.add(dupKey)) {
+            dupItemIdsByWh
+                .putIfAbsent(s.warehouseId, () => <int>{})
+                .add(s.itemId);
           }
           if (s.quantity.abs() > 0.0001) {
             qtyByWh[s.warehouseId] = (qtyByWh[s.warehouseId] ?? 0) + s.quantity;
-            countByWh[s.warehouseId] = (countByWh[s.warehouseId] ?? 0) + 1;
+            itemIdsByWh
+                .putIfAbsent(s.warehouseId, () => <int>{})
+                .add(s.itemId);
           }
         }
-        var singleWhDriftCount = 0;
-        if (singleWhId != null) {
-          for (final it in items) {
-            final id = it.id;
-            if (id == null) continue;
-            final wsQty = singleWhQtyByItem[id];
-            if (wsQty == null || (wsQty - it.quantity).abs() > 0.0001) {
-              singleWhDriftCount++;
-            }
-          }
-        }
+        final countByWh = <int, int>{
+          for (final e in itemIdsByWh.entries) e.key: e.value.length,
+        };
+
 
         if (isDesktop) {
           final totalUnits = qtyByWh.values.fold<double>(0, (s, v) => s + v);
@@ -444,57 +460,7 @@ class _WarehousesTab extends ConsumerWidget {
         return ListView(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
           children: [
-            if (singleWhDriftCount > 0) ...[
-              Card(
-                color: AppColors.accentOf(context).withValues(alpha: 0.12),
-                margin: const EdgeInsets.only(bottom: 10),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.sync_problem_rounded,
-                            color: AppColors.accentOf(context),
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'يوجد $singleWhDriftCount صنف برصيد غير متطابق بين المخزن ونقطة البيع',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      FilledButton.icon(
-                        onPressed: () async {
-                          final fixed = await ref
-                              .read(repoProvider)
-                              .alignSingleWarehouseMirrorFromItems();
-                          Sfx.success();
-                          bump(ref);
-                          if (context.mounted) {
-                            showSnack(
-                              context,
-                              'تمت مطابقة أرصدة $fixed صنف في المخزن الرئيسي بنجاح',
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.sync_rounded, size: 17),
-                        label: const Text('مزامنة المخزن مع نقطة البيع'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -628,6 +594,17 @@ class _WarehousesTab extends ConsumerWidget {
                                     color: AppColors.greenOf(context),
                                   ),
                               ],
+                            ),
+                          ],
+                          if ((dupItemIdsByWh[w.id]?.isNotEmpty ?? false)) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              'تنبيه: تم رصد صفوف مخزون مكررة لـ ${dupItemIdsByWh[w.id]!.length} صنف داخل هذا المخزن.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.dangerOf(context),
+                              ),
                             ),
                           ],
                           const SizedBox(height: 10),

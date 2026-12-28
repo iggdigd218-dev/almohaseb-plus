@@ -1030,6 +1030,56 @@ extension ApplyRemoteOp on Repo {
       }
     }
 
+    // حماية المخازن وأعلام التجاوز: رفض وحجر أي عملية غير مصرح بها من جهاز عضو
+    // وتنبيه المالك دون المساس بالأرصدة.
+    final isInvBypassOp = SovereignAuthorityGuard.hasInventoryBypassFlags(op);
+    final isWhPrivOp =
+        SovereignAuthorityGuard.isWarehousePrivilegeMutation(op);
+    if (isInvBypassOp || isWhPrivOp) {
+      final whAllowed =
+          await SovereignAuthorityGuard.isSenderAuthorizedForWarehouse(
+        txn,
+        op,
+        ownDeviceId: ownDevId,
+      );
+      if (!whAllowed) {
+        final qDetails = isInvBypassOp
+            ? 'Blocked non-owner device ${op.deviceId} from using inventory bypass flags on ${op.entityType.name}:${op.entityId}'
+            : 'Blocked unauthorized device ${op.deviceId} without manage_warehouses from mutating ${op.entityType.name}:${op.entityId}';
+        await SyncQuarantineStore.quarantineOp(
+          txn,
+          op: op,
+          reason: SyncQuarantineStore.kReasonSovereignViolation,
+          details: qDetails,
+        );
+        try {
+          await txn.insert('notifications', {
+            'workspace_id': op.workspaceId,
+            'title': 'تم رفض عملية مخزنية غير مصرح بها',
+            'body': isInvBypassOp
+                ? 'تم حجر عملية من الجهاز (${op.deviceId}) حاولت استخدام صلاحية المالك في تعديل/صيانة المخزون.'
+                : 'تم حجر عملية مخزنية (${op.entityType.name}) من الجهاز (${op.deviceId}) لعدم امتلاكه صلاحية إدارة المخازن.',
+            'kind': 'warning',
+            'seen': 0,
+            'entity_type': 'security_warehouse',
+            'entity_id': op.id,
+            'created_at': DateTime.now().toIso8601String(),
+          });
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError(
+            'apply_remote.security_warehouse_alert',
+            e,
+            stackTrace: st,
+          );
+        }
+        onQuarantined?.call(
+          SyncQuarantineStore.kReasonSovereignViolation,
+          qDetails,
+        );
+        return false;
+      }
+    }
+
     // (2026-09-28) حماية سيادية: لا يمكن لأي عملية سحابية قادمة من جهاز عضو
     // أن تعدل حساب المالك الرئيسي أو تخفض رتبته أو تحذفه. يُسمح فقط بتحديث
     // ملف المالك غير المُلغي/غير الخافض للرتبة إذا كان المرسل جهاز مالك شريك موثّق.

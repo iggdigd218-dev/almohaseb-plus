@@ -511,6 +511,29 @@ class CloudControlService {
           devPayload['email'] = memberEmail;
         }
         await _patchJson(devUrl, devPayload);
+        try {
+          final localDb = await repo.database;
+          await localDb.update(
+            'devices',
+            {
+              'app_version': '$kAppVersion+$kAppBuild',
+              'last_seen_at': DateTime.now().toIso8601String(),
+            },
+            where: 'id = ?',
+            whereArgs: [devId],
+          );
+        } catch (_) {}
+        try {
+          final rosterUrl =
+              '$base/workspaces/$encWs/roster/$encDev.json';
+          await _patchJson(rosterUrl, {
+            'app_version': '$kAppVersion+$kAppBuild',
+            'installed_version': '$kAppVersion+$kAppBuild',
+            'last_seen': {'.sv': 'timestamp'},
+            'lastSeenAt': {'.sv': 'timestamp'},
+            'last_seen_at': {'.sv': 'timestamp'},
+          });
+        } catch (_) {}
       }
 
       // حفظ رمز الإشعارات وبيانات المنشأة مع عقدة الاشتراك (للمدير فقط)

@@ -432,8 +432,10 @@ void main() {
     test('SET-08 وجود خدمة العملاء تحت الدعم والمساعدة وطلبات الخروج تحت الموظفين', () {
       final settingsSrc = File('lib/ui/settings_screen.dart').readAsStringSync();
       expect(settingsSrc, contains("'الدعم والمساعدة'"));
-      expect(settingsSrc, contains("'خدمة العملاء (واتساب)'"));
-      expect(settingsSrc, contains("'إدارة الموظفين'"));
+      expect(settingsSrc, contains("'دعم واتساب'"));
+      expect(settingsSrc, contains("'الإشعارات والأدوات السريعة'"));
+      expect(settingsSrc, contains("'الحساب والاشتراك'"));
+      expect(settingsSrc, contains("'الصيانة والفحص'"));
       expect(settingsSrc, contains("'طلبات خروج الموظفين'"));
     });
 

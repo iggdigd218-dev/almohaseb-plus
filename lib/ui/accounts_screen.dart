@@ -383,7 +383,7 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                       child: ListView.separated(
                         padding: const EdgeInsets.fromLTRB(12, 2, 12, 90),
                         itemCount: items.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 6),
+                        separatorBuilder: (_, __) => const SizedBox(height: 4),
                         itemBuilder: (_, i) => _AccountCard(
                           index: i,
                           item: items[i],
@@ -784,17 +784,38 @@ class _MobileAccountsCategorySummaryCardState
     );
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primary = AppColors.primaryOf(context);
     const owedToUsColor = Color(0xFF10B981);
     const owedByUsColor = Color(0xFFEF4444);
-
-    final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
-    final borderColor =
-        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
-    final mutedColor =
+    final neutralColor =
         isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-    final dividerColor =
-        isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0);
+
+    final net = Fmt.roundMoney(
+      active.owedToUs - active.owedByUs,
+      active.currency.decimal,
+    );
+    final netColor = net > 0
+        ? owedToUsColor
+        : (net < 0 ? owedByUsColor : neutralColor);
+    final netTag = net > 0
+        ? context.tr('لك')
+        : (net < 0 ? context.tr('عليك') : context.tr('متوازن'));
+
+    // تظليل ذهبي برتقالي خفيف جداً مع إطار ذهبي ناعم (ومتناسق في الوضع الداكن)
+    final cardBg = isDark
+        ? const Color(0xFF261E14)
+        : const Color(0xFFFFF8EC);
+    final borderColor = isDark
+        ? const Color(0xFF785A28).withValues(alpha: 0.72)
+        : const Color(0xFFE9C98B);
+    final dividerColor = isDark
+        ? const Color(0xFF785A28).withValues(alpha: 0.45)
+        : const Color(0xFFEED5A4);
+    final activeChipBg = isDark
+        ? const Color(0xFFD97706).withValues(alpha: 0.28)
+        : const Color(0xFFF59E0B).withValues(alpha: 0.18);
+    final activeChipBorder = isDark
+        ? const Color(0xFFFBBF24)
+        : const Color(0xFFD97706);
 
     String fmtAmt(double amount) => widget.hidden
         ? '••••••'
@@ -803,212 +824,209 @@ class _MobileAccountsCategorySummaryCardState
     return Container(
       decoration: BoxDecoration(
         color: cardBg,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: borderColor, width: 1),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.16 : 0.035),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+            color: (isDark ? Colors.black : const Color(0xFFB45309))
+                .withValues(alpha: isDark ? 0.18 : 0.05),
+            blurRadius: 6,
+            offset: const Offset(0, 1.5),
           ),
         ],
       ),
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 9),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                decoration: BoxDecoration(
-                  color: primary.withValues(alpha: isDark ? 0.2 : 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  '${context.tr('إجمالي')}: ${widget.scopeLabel}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: primary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                '(${widget.items.length} ${context.tr('حساب')})',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: mutedColor,
-                ),
-              ),
-              const Spacer(),
-              if (breakdowns.length > 1)
-                Flexible(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final b in breakdowns) ...[
-                          const SizedBox(width: 4),
-                          InkWell(
+          if (breakdowns.length > 1) ...[
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (int i = 0; i < breakdowns.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 5),
+                      Builder(
+                        builder: (_) {
+                          final b = breakdowns[i];
+                          final isSelected =
+                              active.currency.code == b.currency.code;
+                          return InkWell(
                             borderRadius: BorderRadius.circular(8),
                             onTap: () {
                               Sfx.tap();
-                              setState(() =>
-                                  _pickedCurrencyCode = b.currency.code);
+                              setState(
+                                () => _pickedCurrencyCode = b.currency.code,
+                              );
                             },
                             child: Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
+                                horizontal: 8,
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: active.currency.code == b.currency.code
-                                    ? primary.withValues(
-                                        alpha: isDark ? 0.26 : 0.14)
+                                color: isSelected
+                                    ? activeChipBg
                                     : (isDark
-                                        ? const Color(0xFF0F172A)
-                                        : const Color(0xFFF1F5F9)),
+                                        ? const Color(0xFF1F2937)
+                                            .withValues(alpha: 0.7)
+                                        : Colors.white.withValues(alpha: 0.75)),
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(
-                                  color: active.currency.code ==
-                                          b.currency.code
-                                      ? primary
-                                      : Colors.transparent,
+                                  color: isSelected
+                                      ? activeChipBorder
+                                      : dividerColor,
                                   width: 1,
                                 ),
                               ),
                               child: Text(
                                 b.currency.symbol,
                                 style: TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: 10,
                                   fontWeight: FontWeight.w800,
-                                  color: active.currency.code ==
-                                          b.currency.code
-                                      ? primary
-                                      : mutedColor,
+                                  color: isSelected
+                                      ? (isDark
+                                          ? const Color(0xFFFCD34D)
+                                          : const Color(0xFFB45309))
+                                      : neutralColor,
                                 ),
                               ),
                             ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                )
-              else
-                Text(
-                  active.currency.name,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: mutedColor,
-                  ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
                 ),
-            ],
-          ),
-          const SizedBox(height: 7),
-          Divider(height: 1, thickness: 1, color: dividerColor),
-          const SizedBox(height: 7),
+              ),
+            ),
+            const SizedBox(height: 5),
+          ],
           IntrinsicHeight(
             child: Row(
               children: [
                 Expanded(
-                  child: Row(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Container(
-                        width: 24,
-                        height: 24,
-                        decoration: BoxDecoration(
-                          color: owedToUsColor.withValues(
-                              alpha: isDark ? 0.22 : 0.12),
-                          borderRadius: BorderRadius.circular(7),
-                        ),
-                        child: const Icon(
-                          Icons.arrow_upward_rounded,
-                          size: 15,
+                      Text(
+                        context.tr('لك'),
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
                           color: owedToUsColor,
                         ),
                       ),
-                      const SizedBox(width: 7),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              context.tr('لك'),
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                color: owedToUsColor,
-                              ),
-                            ),
-                            Text(
-                              fmtAmt(active.owedToUs),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                          ],
+                      const SizedBox(height: 1),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          fmtAmt(active.owedToUs),
+                          maxLines: 1,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            color: owedToUsColor,
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
                 VerticalDivider(
-                  width: 16,
+                  width: 12,
                   thickness: 1,
                   color: dividerColor,
                 ),
                 Expanded(
-                  child: Row(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Container(
-                        width: 24,
-                        height: 24,
-                        decoration: BoxDecoration(
-                          color: owedByUsColor.withValues(
-                              alpha: isDark ? 0.22 : 0.12),
-                          borderRadius: BorderRadius.circular(7),
-                        ),
-                        child: const Icon(
-                          Icons.arrow_downward_rounded,
-                          size: 15,
+                      Text(
+                        context.tr('عليك'),
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
                           color: owedByUsColor,
                         ),
                       ),
-                      const SizedBox(width: 7),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              context.tr('عليك'),
-                              style: const TextStyle(
-                                fontSize: 11,
+                      const SizedBox(height: 1),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          fmtAmt(active.owedByUs),
+                          maxLines: 1,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            color: owedByUsColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                VerticalDivider(
+                  width: 12,
+                  thickness: 1,
+                  color: dividerColor,
+                ),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            context.tr('الصافي'),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: netColor,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4.5,
+                              vertical: 0.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: netColor.withValues(
+                                alpha: isDark ? 0.22 : 0.13,
+                              ),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              netTag,
+                              style: TextStyle(
+                                fontSize: 9,
                                 fontWeight: FontWeight.w800,
-                                color: owedByUsColor,
+                                color: netColor,
                               ),
                             ),
-                            Text(
-                              fmtAmt(active.owedByUs),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                          ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 1),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          fmtAmt(net.abs()),
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                            color: netColor,
+                          ),
                         ),
                       ),
                     ],
@@ -2041,7 +2059,7 @@ class _AccountCard extends StatelessWidget {
         color: cardBg,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          color: isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1),
           width: 1,
         ),
         boxShadow: [
@@ -2065,12 +2083,14 @@ class _AccountCard extends StatelessWidget {
               ),
             );
           },
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: compact ? 6.5 : 9.5,
-            ),
-            child: Row(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: compact ? 6 : 8.5,
+              ),
+              child: Row(
               children: [
                 Container(
                   width: compact ? 32 : 38,
@@ -2229,6 +2249,7 @@ class _AccountCard extends StatelessWidget {
                 ),
               ],
             ),
+          ),
           ),
         ),
       ),

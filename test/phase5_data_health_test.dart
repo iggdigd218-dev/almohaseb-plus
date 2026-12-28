@@ -498,7 +498,7 @@ void main() {
 
           expect(find.textContaining('قراءة فقط 100%'), findsOneWidget);
           expect(find.textContaining('تنبيه فوري'), findsOneWidget);
-          expect(find.textContaining('يمنع تفعيل الوضع الموحّد السريع'), findsOneWidget);
+          expect(find.textContaining('غير متوافق'), findsWidgets);
           expect(find.textContaining('موبايل قديم'), findsOneWidget);
         } finally {
           await tester.runAsync(() => _closeNode(node));
