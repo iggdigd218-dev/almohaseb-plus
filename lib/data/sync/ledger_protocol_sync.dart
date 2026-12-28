@@ -484,7 +484,7 @@ class ProtocolCompatibilityStatus {
 class ProtocolCompatibilityGuard {
   ProtocolCompatibilityGuard._();
 
-  static const int kCurrentSafeSyncFloorBuild = 449;
+  static const int kCurrentSafeSyncFloorBuild = 453;
 
   static ProtocolCompatibilityStatus checkRequirements({
     String? requiredVersion,

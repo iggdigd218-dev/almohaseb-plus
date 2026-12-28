@@ -1,6 +1,6 @@
 {
-  "version": "3.99.35+452",
-  "minSupported": "3.13.0",
+  "version": "3.99.36+453",
+  "minSupported": "3.99.36",
   "sha256": "",
   "sha256Variants": {
     "arm64": "",
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.35-452/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.36-453/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.35-452/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.35-452/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.36-453/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.36-453/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.35-452/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.36-453/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -33,5 +33,5 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "publishedAt": "2026-12-28T02:47:29Z",
-  "notes": "• حصر صلاحية إدارة المخازن والتحويلات بالمالك أو المصرح له وحجب أي عمليات مخزنية غير مخولة عبر المزامنة.\n• تبسيط شاشة الحسابات وفحص صحة البيانات وتصنيف الحركات اليتيمة وفحص مطابقة إصدارات الأجهزة بدقة.\n• تنظيم الإعدادات وتقليل التكدس البصري مع حماية مرآة المخزن الرئيسي وتوضيح أسباب تعذّر المطابقة."
+  "notes": "• توحيد بوابة كتابة المخزون لمنع تكرار الحركات مع فهرس تفرد وترحيل تلقائي آمن ولقطة أمان مسبقة.\n• تفعيل حاجز جيل المزامنة syncEpoch لحماية الأرصدة وتنظيف أرصدة المخازن اليتيمة للمالك فقط.\n• توحيد قوالب الأنشطة الستة وتقييد اختيار المخزن في الصيدلية بصلاحية إدارة المخازن."
 }
