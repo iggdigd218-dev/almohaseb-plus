@@ -316,11 +316,18 @@ void main() {
       expect(src, isNot(contains("showSecuredLogout(ref);\n                  },\n                  child: Padding(\n                    padding: const EdgeInsets.symmetric(\n                      horizontal: 12,\n                      vertical: 12,\n                    ),\n                    child: Row(\n                      children: [\n                        Icon(\n                          Icons.logout_rounded,")));
     });
 
-    test('DRW-02 توحيد التحديثات داخل «جهاز العمل والتحديثات» فقط بلا تكرار في الدرج', () {
+    test('DRW-02 نقل «التحديثات» إلى القائمة الجانبية مع إبقاء UpdateSection موحّداً', () {
       final homeSrc = File('lib/ui/home_shell.dart').readAsStringSync();
       final settingsSrc = File('lib/ui/settings_screen.dart').readAsStringSync();
       expect(homeSrc, isNot(contains('UpdateSection()')));
       expect(homeSrc, contains('appVersionLabel'));
+      expect(homeSrc, contains("context.tr('التحديثات')"));
+      expect(homeSrc, contains('Icons.system_update_rounded'));
+      expect(homeSrc, contains('DeviceAndUpdatesScreen()'));
+      expect(homeSrc, contains('تطوير: منير الوصابي 774190040'));
+      expect(settingsSrc, isNot(contains("'جهاز العمل والتحديثات'")));
+      expect(settingsSrc, isNot(contains('تطبيق أصلي بالكامل')));
+      expect(settingsSrc, isNot(contains('_FloatingPosSection')));
       expect(RegExp(r'const UpdateSection\(\)').allMatches(settingsSrc).length, 1);
     });
 
@@ -432,7 +439,9 @@ void main() {
     test('SET-08 وجود خدمة العملاء تحت الدعم والمساعدة وطلبات الخروج تحت الموظفين', () {
       final settingsSrc = File('lib/ui/settings_screen.dart').readAsStringSync();
       expect(settingsSrc, contains("'الدعم والمساعدة'"));
-      expect(settingsSrc, contains("'دعم واتساب'"));
+      expect(settingsSrc, contains("'الدعم الفني الرسمي'"));
+      expect(settingsSrc, contains("'تطوير: منير الوصابي 774190040'"));
+      expect(settingsSrc, contains('tel:967774190040'));
       expect(settingsSrc, contains("'الإشعارات والأدوات السريعة'"));
       expect(settingsSrc, contains("'الحساب والاشتراك'"));
       expect(settingsSrc, contains("'الصيانة والفحص'"));

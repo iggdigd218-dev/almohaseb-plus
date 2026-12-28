@@ -1824,25 +1824,25 @@ class _AccountsHeaderControlsState
                   ),
                 ],
                 child: Container(
-                  width: 38,
-                  height: 38,
+                  width: 32,
+                  height: 32,
                   decoration: BoxDecoration(
                     color: hasActiveFilter
                         ? AppColors.primarySoftOf(context)
                         : (isDark
-                            ? const Color(0xFF1E293B)
-                            : const Color(0xFFF1F5F9)),
-                    borderRadius: BorderRadius.circular(11),
+                            ? const Color(0x260284C7)
+                            : const Color(0xFFE0F2FE)),
+                    borderRadius: BorderRadius.circular(9),
                     border: Border.all(
                       color: hasActiveFilter
                           ? primary
-                          : AppColors.borderOf(context),
+                          : const Color(0xFFBAE6FD),
                     ),
                   ),
                   child: Icon(
                     Icons.more_vert_rounded,
-                    size: 20,
-                    color: hasActiveFilter ? primary : AppColors.textOf(context),
+                    size: 17,
+                    color: hasActiveFilter ? primary : const Color(0xFF0284C7),
                   ),
                 ),
               ),
@@ -1865,6 +1865,7 @@ class _AccountsHeaderControlsState
                               .state = null;
                         },
                         color: primary,
+                        icon: Icons.grid_view_rounded,
                       ),
                       if (!widget.suppliersOnly)
                         for (final k in AccountKind.values) ...[
@@ -1884,6 +1885,14 @@ class _AccountsHeaderControlsState
                               );
                             },
                             color: primary,
+                            icon: switch (k) {
+                              AccountKind.customer =>
+                                Icons.person_outline_rounded,
+                              AccountKind.supplier =>
+                                Icons.local_shipping_outlined,
+                              AccountKind.general =>
+                                Icons.account_balance_outlined,
+                            },
                           ),
                         ],
                       for (final customCat in widget.customCategories) ...[
@@ -1903,6 +1912,7 @@ class _AccountsHeaderControlsState
                                 curr == customCat ? null : customCat;
                           },
                           color: const Color(0xFF0F766E),
+                          icon: Icons.label_outline_rounded,
                         ),
                       ],
                     ],
@@ -1955,12 +1965,16 @@ class _AccountsHeaderControlsState
     bool active,
     VoidCallback onTap, {
     Color? color,
+    IconData? icon,
   }) {
     final effectiveColor = color ?? const Color(0xFF0284C7);
     final isDark = Theme.of(c).brightness == Brightness.dark;
     final fgOnActive = effectiveColor == kRestaurantPrimary && !isDark
         ? kRestaurantPrimaryDark
         : effectiveColor;
+    final fgColor = active
+        ? fgOnActive
+        : (isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569));
 
     return InkWell(
       onTap: () {
@@ -1970,28 +1984,51 @@ class _AccountsHeaderControlsState
       borderRadius: BorderRadius.circular(16),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6.5),
         decoration: BoxDecoration(
           color: active
               ? effectiveColor.withValues(alpha: isDark ? 0.28 : 0.14)
-              : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9)),
+              : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC)),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: active ? effectiveColor : Colors.transparent,
-            width: 1.2,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: active ? FontWeight.w800 : FontWeight.w600,
             color: active
-                ? fgOnActive
+                ? effectiveColor
                 : (isDark
-                    ? const Color(0xFF94A3B8)
-                    : const Color(0xFF475569)),
+                    ? const Color(0xFF334155)
+                    : const Color(0xFFE2E8F0)),
+            width: active ? 1.2 : 0.9,
           ),
+          boxShadow: [
+            if (active)
+              BoxShadow(
+                color: effectiveColor.withValues(alpha: isDark ? 0.22 : 0.16),
+                blurRadius: 6,
+                offset: const Offset(0, 1.5),
+              )
+            else if (!isDark)
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 3,
+                offset: const Offset(0, 1),
+              ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 13, color: fgColor),
+              const SizedBox(width: 4),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                color: fgColor,
+              ),
+            ),
+          ],
         ),
       ),
     );

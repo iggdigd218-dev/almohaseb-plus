@@ -5394,6 +5394,53 @@ class _Drawer extends ConsumerWidget {
                       isRestaurant: isRestaurant,
                     ),
                   ],
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(14),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const DeviceAndUpdatesScreen(),
+                            ),
+                          );
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 11,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.system_update_rounded,
+                                color: Color(0xFF0284C7),
+                                size: 22,
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Text(
+                                  context.tr('التحديثات'),
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textOf(context),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                   if (isMasterAdmin)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 3),
@@ -5461,13 +5508,27 @@ class _Drawer extends ConsumerWidget {
             ),
             const Divider(height: 1),
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                appVersionLabel,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  color: AppColors.text3Of(context),
-                ),
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    appVersionLabel,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: AppColors.text3Of(context),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'تطوير: منير الوصابي 774190040',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.text3Of(context),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

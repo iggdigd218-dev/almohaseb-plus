@@ -433,7 +433,7 @@ void main() {
 
         expect(find.byKey(const ValueKey('settings_language_card')), findsNothing);
         expect(find.text('المظهر واللغة'), findsOneWidget);
-        expect(find.text('جهاز العمل والتحديثات'), findsOneWidget);
+        expect(find.text('جهاز العمل والتحديثات'), findsNothing);
 
         expect(find.text('بيانات المؤسسة'), findsNothing);
         expect(find.text('الأمان'), findsNothing);
