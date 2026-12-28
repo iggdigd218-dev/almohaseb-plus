@@ -1,0 +1,37 @@
+{
+  "version": "3.99.37+454",
+  "minSupported": "3.13.0",
+  "sha256": "dd4cc6c8238bc8fe291d24d9e363375a128540faff2a3ef48a4ccb7d28e013b1",
+  "sha256Variants": {
+    "arm64": "dd4cc6c8238bc8fe291d24d9e363375a128540faff2a3ef48a4ccb7d28e013b1",
+    "armv7": "46d60465353de9cb2e8e0779a2a1ab19585ff9f2f0ae2b30cb40b245ee5576c2"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.37-454/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.37-454/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.37-454/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.37-454/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-28T07:10:04Z",
+  "notes": "• توثيق المطور (منير الوصابي 774190040) في شاشة التحديثات وصفحة البداية والقائمة الجانبية وبطاقة الدعم الفني الرسمي.\n• تحسين شريط تصنيفات الحسابات بأيقونات دلالية وتظليل بطاقي خفيف، وتصغير وتلوين زر الثلاث نقاط باللون السماوي، وضغط بطاقات مؤشرات الكمبيوتر.\n• نقل شاشة «التحديثات» إلى القائمة الجانبية لجميع الأدوار، واختصار الإعدادات إلى 6 أقسام نقية، وإزالة الزر العائم فوق التطبيقات نهائياً."
+}
