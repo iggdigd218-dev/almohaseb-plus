@@ -1044,21 +1044,93 @@ class SovereignAuthorityGuard {
   /// (المخازن، التحويلات المخزنية، قيود التسوية `adjust`، أو تعديل `warehouse_stocks` المباشر).
   static bool isWarehousePrivilegeMutation(SyncOperation op) {
     if (op.entityType == EntityKind.warehouse ||
-        op.entityType == EntityKind.warehouseTransfer) {
+        op.entityType == EntityKind.warehouseTransfer ||
+        op.entityType == EntityKind.warehouseStock) {
+      // لا نثق بأعلام العميل (`__from_stock_move` / `__from_warehouse_transfer` / `__is_wh_seed`)
+      // كإعفاء أعمى — كل عملية `warehouseStock` تخضع للتحقق الفعلي من السجل الأم داخل قاعدة البيانات.
       return true;
-    }
-    if (op.entityType == EntityKind.warehouseStock) {
-      final p = op.payload;
-      final isDerivedFromStockMove = p['__from_stock_move'] != null ||
-          p['__from_stock_move_delete'] != null ||
-          p['__from_warehouse_transfer'] != null;
-      final isWhSeed = p['__is_wh_seed'] == 1 || p['__is_wh_seed'] == true;
-      return !isDerivedFromStockMove && !isWhSeed;
     }
     if (op.entityType == EntityKind.stockMove) {
       final kind = '${op.payload['kind'] ?? ''}'.trim().toLowerCase();
       if (kind == 'adjust') return true;
     }
+    return false;
+  }
+
+  /// يتحقق فعلياً داخل قاعدة البيانات من أن عملية `warehouseStock` مشتقة من حركة أم موثقة
+  /// (وليس مجرد علم مزوّر أرسله العميل):
+  ///   - `__from_stock_move`: يجب أن يوجد صف غير محذوف في `stock_moves` بنفس `id` و`workspace_id`
+  ///     و`item_id` و`warehouse_id`، وألا يكون `kind = 'adjust'` لغير مصرح له.
+  ///   - `__from_stock_move_delete`: يجب أن يوجد صف محذوف ناعماً (`deleted_at != ''`) في `stock_moves`
+  ///     بنفس `id` و`item_id` و`warehouse_id`.
+  ///   - `__from_warehouse_transfer`: يجب أن يوجد صف غير محذوف في `warehouse_transfers` بنفس `id`،
+  ///     مع بقاء التحويلات مقيدة بصلاحية `manage_warehouses` (لا إعفاء لغير المخوّل).
+  ///   - `__is_wh_seed`: مرفوض تماماً من غير المالك، ولا يُمرّر للمالك إلا عند عدم وجود صف مسبق لنفس الزوج.
+  static Future<bool> verifyWarehouseStockDerivationInDb(
+    DatabaseExecutor txn,
+    SyncOperation op,
+  ) async {
+    if (op.entityType != EntityKind.warehouseStock) return false;
+    final p = op.payload;
+    final ws = op.workspaceId.trim().isEmpty ? 'default' : op.workspaceId.trim();
+    final itemId = (p['item_id'] as num?)?.toInt();
+    final whId = (p['warehouse_id'] as num?)?.toInt();
+    if (itemId == null || itemId <= 0 || whId == null || whId <= 0) {
+      return false;
+    }
+
+    final fromMove = p['__from_stock_move'];
+    if (fromMove != null) {
+      final moveId = fromMove is num
+          ? fromMove.toInt()
+          : int.tryParse('$fromMove'.trim());
+      if (moveId == null || moveId <= 0) return false;
+      final rows = await txn.query(
+        'stock_moves',
+        columns: const ['id', 'kind', 'item_id', 'warehouse_id', 'deleted_at'],
+        where:
+            "id = ? AND COALESCE(NULLIF(TRIM(workspace_id), ''), 'default') = ?",
+        whereArgs: [moveId, ws],
+        limit: 1,
+      );
+      if (rows.isEmpty) return false;
+      final r = rows.first;
+      if ('${r['deleted_at'] ?? ''}'.trim().isNotEmpty) return false;
+      if ((r['item_id'] as num?)?.toInt() != itemId) return false;
+      final moveWhId = (r['warehouse_id'] as num?)?.toInt();
+      if (moveWhId != null && moveWhId > 0 && moveWhId != whId) return false;
+      final kind = '${r['kind'] ?? ''}'.trim().toLowerCase();
+      // قيود التسوية adjust تتطلب صلاحية manage_warehouses صراحةً ولا تُعفى عبر الاشتقاق.
+      if (kind == 'adjust') return false;
+      return true;
+    }
+
+    final fromMoveDel = p['__from_stock_move_delete'];
+    if (fromMoveDel != null) {
+      final moveId = fromMoveDel is num
+          ? fromMoveDel.toInt()
+          : int.tryParse('$fromMoveDel'.trim());
+      if (moveId == null || moveId <= 0) return false;
+      final rows = await txn.query(
+        'stock_moves',
+        columns: const ['id', 'kind', 'item_id', 'warehouse_id', 'deleted_at'],
+        where:
+            "id = ? AND COALESCE(NULLIF(TRIM(workspace_id), ''), 'default') = ?",
+        whereArgs: [moveId, ws],
+        limit: 1,
+      );
+      if (rows.isEmpty) return false;
+      final r = rows.first;
+      if ('${r['deleted_at'] ?? ''}'.trim().isEmpty) return false;
+      if ((r['item_id'] as num?)?.toInt() != itemId) return false;
+      final moveWhId = (r['warehouse_id'] as num?)?.toInt();
+      if (moveWhId != null && moveWhId > 0 && moveWhId != whId) return false;
+      final kind = '${r['kind'] ?? ''}'.trim().toLowerCase();
+      if (kind == 'adjust') return false;
+      return true;
+    }
+
+    // `__from_warehouse_transfer` و `__is_wh_seed` لا تُعفى إطلاقاً لغير المالك/المخوّل.
     return false;
   }
 

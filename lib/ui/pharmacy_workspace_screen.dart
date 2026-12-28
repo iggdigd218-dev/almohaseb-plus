@@ -35,6 +35,7 @@ class PharmacyWorkspaceScreen extends StatefulWidget {
   final String? workspaceTitle;
   final String facilityName;
   final String? deviceId;
+  final bool? canManageWarehouses;
   final VoidCallback? onOpenSettings;
   final VoidCallback? onOpenSyncOps;
   final VoidCallback? onOpenBackup;
@@ -55,6 +56,7 @@ class PharmacyWorkspaceScreen extends StatefulWidget {
     this.workspaceTitle,
     this.facilityName = 'المركز الرئيسي - الإدارة العامة',
     this.deviceId,
+    this.canManageWarehouses,
     this.onOpenSettings,
     this.onOpenSyncOps,
     this.onOpenBackup,
@@ -583,6 +585,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
           facilityName: widget.facilityName,
           deviceId: _effectiveDeviceId,
           lockPrices: _effectiveLocked,
+          canManageWarehouses: widget.canManageWarehouses,
           drugsOverride: _drugs,
           batchesOverride: _batches,
           invoicesOverride: _invoices,

@@ -26,6 +26,7 @@ import 'conflict_resolver.dart';
 import 'device_id.dart';
 import 'firebase_auth_service.dart';
 import 'google_auth_service.dart';
+import 'ledger_protocol_sync.dart';
 import 'logout_requests.dart';
 import 'operation.dart';
 import 'recorder.dart';
@@ -33,6 +34,7 @@ import 'subscription_guard.dart';
 import 'sync_activity.dart';
 import 'sync_queue.dart';
 import 'sync_diagnostics.dart';
+import 'sync_entity_registry.dart';
 import 'sync_quarantine.dart';
 import 'workspace_service.dart';
 import '../../core/cloud_config.dart';
@@ -1946,6 +1948,14 @@ class SyncEngine {
       final user =
           await repo.deviceAssignedUser() ?? await repo.currentUser();
       final targetWs = _cloudTransport?.workspaceId ?? activeWs;
+      final epochFence = await getWorkspaceSyncEpochFenceRequired(db, targetWs);
+      if (epochFence != null) {
+        SyncDiagnostics.instance.recordPushError(
+          'تم ترقية بنية المزامنة في المنشأة إلى الجيل ($epochFence). تم إيقاف رفع العمليات القديمة لحماية الأرصدة؛ يُرجى حفظ نسخة أمان محلية ثم سحب لقطة حديثة من السحابة.',
+          context: 'processQueue → syncEpochFence',
+        );
+        return;
+      }
       // (دفعة التدقيق) دفعة الدردشة الخالصة (رسائل ومحادثات فقط) لا
       // تُحجب بصلاحيات العمليات المالية — الدردشة حق لكل أعضاء المجموعة.
       final chatOnlyBatch = !(await q.hasPendingNonChatOps());
@@ -2099,39 +2109,9 @@ class SyncEngine {
                       isSynced: rawOp.isSynced,
                     )
                   : rawOp;
-              final entityTable = switch (op.entityType) {
-                EntityKind.tx => 'transactions',
-                EntityKind.account => 'accounts',
-                EntityKind.item => 'items',
-                EntityKind.itemCategory => 'item_categories',
-                EntityKind.stockMove => 'stock_moves',
-                EntityKind.voucher => 'vouchers',
-                EntityKind.user => 'users',
-                EntityKind.currency => 'currencies',
-                EntityKind.setting => 'settings',
-                EntityKind.section => 'sections',
-                EntityKind.unknown => '(غير معروف)',
-                EntityKind.category => 'categories',
-                EntityKind.conversation => 'conversations',
-                EntityKind.message => 'messages',
-                EntityKind.userPermission => 'user_permissions',
-                EntityKind.reminder => 'reminders',
-                EntityKind.workShift => 'work_shifts',
-                EntityKind.cashbox => 'cashboxes',
-                EntityKind.cashboxMove => 'cashbox_moves',
-                EntityKind.expenseCategory => 'expense_categories',
-                EntityKind.warehouse => 'warehouses',
-                EntityKind.warehouseStock => 'warehouse_stocks',
-                EntityKind.warehouseTransfer => 'warehouse_transfers',
-                EntityKind.employee => 'employees',
-                EntityKind.employeeLedger => 'employee_ledger',
-                EntityKind.pharmacyDrug => 'pharmacy_drugs',
-                EntityKind.pharmacyBatch => 'pharmacy_batches',
-                EntityKind.pharmacyInvoice => 'pharmacy_invoices',
-                EntityKind.pharmacyPurchase => 'pharmacy_purchases',
-                EntityKind.pharmacyShift => 'pharmacy_shifts',
-                EntityKind.pharmacyMovement => 'pharmacy_movements',
-              };
+              final entityTable = op.entityType == EntityKind.unknown
+                  ? '(غير معروف)'
+                  : SyncEntityRegistry.tableFor(op.entityType);
               final entityId = op.entityId;
               if (entityTable == 'transactions') {
                 syncingTxIds.add(entityId);

@@ -7,7 +7,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../core/accounting.dart';
 import '../../core/auth_config.dart';
-import '../../core/business_activity.dart';
+import '../../core/activity_templates.dart';
 import '../../core/database.dart';
 import '../../core/device_names.dart';
 import '../../core/diagnostic_logger.dart';
@@ -24,6 +24,8 @@ import 'error_localization_mapper.dart';
 import 'inventory_reconcile_guard.dart';
 import 'operation.dart';
 import 'stock_ledger_engine.dart';
+import 'stock_write_gateway.dart';
+import 'sync_entity_registry.dart';
 import 'subscription_guard.dart';
 import 'sync_activity.dart';
 import 'sync_diagnostics.dart';
@@ -1036,12 +1038,21 @@ extension ApplyRemoteOp on Repo {
     final isWhPrivOp =
         SovereignAuthorityGuard.isWarehousePrivilegeMutation(op);
     if (isInvBypassOp || isWhPrivOp) {
-      final whAllowed =
+      var whAllowed =
           await SovereignAuthorityGuard.isSenderAuthorizedForWarehouse(
         txn,
         op,
         ownDeviceId: ownDevId,
       );
+      if (!whAllowed &&
+          !isInvBypassOp &&
+          op.entityType == EntityKind.warehouseStock) {
+        whAllowed =
+            await SovereignAuthorityGuard.verifyWarehouseStockDerivationInDb(
+          txn,
+          op,
+        );
+      }
       if (!whAllowed) {
         final qDetails = isInvBypassOp
             ? 'Blocked non-owner device ${op.deviceId} from using inventory bypass flags on ${op.entityType.name}:${op.entityId}'
@@ -1789,11 +1800,11 @@ extension ApplyRemoteOp on Repo {
                           );
                         }
                         if (!updatedWh) {
-                          await txn.update(
-                            'items',
-                            {'quantity': adjQty, 'updated_at': now},
-                            where: 'id = ?',
-                            whereArgs: [newItemId],
+                          await StockWriteGateway.writeItemQuantityInTxn(
+                            txn,
+                            itemId: newItemId,
+                            quantity: adjQty,
+                            updatedAt: now,
                           );
                         }
                         await _updateRemoteStockMoveWacInTxn(
@@ -1875,11 +1886,11 @@ extension ApplyRemoteOp on Repo {
                                       0.0;
                               final updatedQty =
                                   StockLedgerMath.roundQty(curQty + diff);
-                              await txn.update(
-                                'items',
-                                {'quantity': updatedQty, 'updated_at': now},
-                                where: 'id = ?',
-                                whereArgs: [newItemId],
+                              await StockWriteGateway.writeItemQuantityInTxn(
+                                txn,
+                                itemId: newItemId,
+                                quantity: updatedQty,
+                                updatedAt: now,
                               );
                               await _notifyOfflineNegativeStockIfNeeded(
                                 txn,
@@ -1964,15 +1975,13 @@ extension ApplyRemoteOp on Repo {
                                   (oldItRows.first['quantity'] as num?)
                                           ?.toDouble() ??
                                       0.0;
-                              await txn.update(
-                                'items',
-                                {
-                                  'quantity': StockLedgerMath.roundQty(
-                                      curOld + revDelta),
-                                  'updated_at': now,
-                                },
-                                where: 'id = ?',
-                                whereArgs: [oldItemId],
+                              await StockWriteGateway.writeItemQuantityInTxn(
+                                txn,
+                                itemId: oldItemId,
+                                quantity: StockLedgerMath.roundQty(
+                                  curOld + revDelta,
+                                ),
+                                updatedAt: now,
                               );
                             }
                           }
@@ -2028,11 +2037,11 @@ extension ApplyRemoteOp on Repo {
                                       0.0;
                               final updatedQty = StockLedgerMath.roundQty(
                                   curNew + roundedNewEff);
-                              await txn.update(
-                                'items',
-                                {'quantity': updatedQty, 'updated_at': now},
-                                where: 'id = ?',
-                                whereArgs: [newItemId],
+                              await StockWriteGateway.writeItemQuantityInTxn(
+                                txn,
+                                itemId: newItemId,
+                                quantity: updatedQty,
+                                updatedAt: now,
                               );
                               await _notifyOfflineNegativeStockIfNeeded(
                                 txn,
@@ -2353,11 +2362,11 @@ extension ApplyRemoteOp on Repo {
                       } else {
                         newQty = StockLedgerMath.roundQty(curQty + delta);
                       }
-                      await txn.update(
-                        'items',
-                        {'quantity': newQty, 'updated_at': now},
-                        where: 'id = ?',
-                        whereArgs: [itemId],
+                      await StockWriteGateway.writeItemQuantityInTxn(
+                        txn,
+                        itemId: itemId,
+                        quantity: newQty,
+                        updatedAt: now,
                       );
                       if (kindStr != 'adjust') {
                         await _notifyOfflineNegativeStockIfNeeded(
@@ -2732,14 +2741,11 @@ extension ApplyRemoteOp on Repo {
                     if (itRows.isNotEmpty) {
                       final curQty =
                           (itRows.first['quantity'] as num?)?.toDouble() ?? 0.0;
-                      await txn.update(
-                        'items',
-                        {
-                          'quantity': StockLedgerMath.roundQty(curQty + delta),
-                          'updated_at': now,
-                        },
-                        where: 'id = ?',
-                        whereArgs: [itemId],
+                      await StockWriteGateway.writeItemQuantityInTxn(
+                        txn,
+                        itemId: itemId,
+                        quantity: StockLedgerMath.roundQty(curQty + delta),
+                        updatedAt: now,
                       );
                     }
                   }
@@ -3086,15 +3092,13 @@ extension ApplyRemoteOp on Repo {
                   if (itRows.isNotEmpty) {
                     final curQty =
                         (itRows.first['quantity'] as num?)?.toDouble() ?? 0.0;
-                    await txn.update(
-                      'items',
-                      {
-                        'quantity': StockLedgerMath.roundQty(
-                            curQty + counterDelta),
-                        'updated_at': now,
-                      },
-                      where: 'id = ?',
-                      whereArgs: [itemId],
+                    await StockWriteGateway.writeItemQuantityInTxn(
+                      txn,
+                      itemId: itemId,
+                      quantity: StockLedgerMath.roundQty(
+                        curQty + counterDelta,
+                      ),
+                      updatedAt: now,
                     );
                   }
                 }
@@ -3167,14 +3171,11 @@ extension ApplyRemoteOp on Repo {
                   if (itRows.isNotEmpty) {
                     final curQty =
                         (itRows.first['quantity'] as num?)?.toDouble() ?? 0.0;
-                    await txn.update(
-                      'items',
-                      {
-                        'quantity': StockLedgerMath.roundQty(curQty + delta),
-                        'updated_at': now,
-                      },
-                      where: 'id = ?',
-                      whereArgs: [itemId],
+                    await StockWriteGateway.writeItemQuantityInTxn(
+                      txn,
+                      itemId: itemId,
+                      quantity: StockLedgerMath.roundQty(curQty + delta),
+                      updatedAt: now,
                     );
                   }
                 }
@@ -3267,14 +3268,11 @@ extension ApplyRemoteOp on Repo {
                   if (itRows.isNotEmpty) {
                     final curQty =
                         (itRows.first['quantity'] as num?)?.toDouble() ?? 0.0;
-                    await txn.update(
-                      'items',
-                      {
-                        'quantity': StockLedgerMath.roundQty(curQty + delta),
-                        'updated_at': now,
-                      },
-                      where: 'id = ?',
-                      whereArgs: [itemId],
+                    await StockWriteGateway.writeItemQuantityInTxn(
+                      txn,
+                      itemId: itemId,
+                      quantity: StockLedgerMath.roundQty(curQty + delta),
+                      updatedAt: now,
                     );
                   }
                 }
@@ -4920,11 +4918,11 @@ extension ApplyRemoteOp on Repo {
         } else {
           final curQty =
               (curRows.first['quantity'] as num?)?.toDouble() ?? 0.0;
-          await txn.update(
-            'warehouse_stocks',
-            {'quantity': curQty + delta, 'updated_at': now},
-            where: 'id = ?',
-            whereArgs: [curRows.first['id']],
+          await StockWriteGateway.writeWarehouseStockQuantityInTxn(
+            txn,
+            rowId: curRows.first['id']!,
+            quantity: curQty + delta,
+            updatedAt: now,
           );
         }
       }
@@ -5109,11 +5107,11 @@ extension ApplyRemoteOp on Repo {
     final nextWhQty =
         StockLedgerMath.roundQty(setExact ? delta : (curWhQty + delta));
     if (wsRows.isNotEmpty) {
-      await txn.update(
-        'warehouse_stocks',
-        {'quantity': nextWhQty, 'updated_at': now},
-        where: 'id = ?',
-        whereArgs: [wsRows.first['id']],
+      await StockWriteGateway.writeWarehouseStockQuantityInTxn(
+        txn,
+        rowId: wsRows.first['id']!,
+        quantity: nextWhQty,
+        updatedAt: now,
       );
     } else {
       await txn.insert(
@@ -5181,14 +5179,14 @@ extension ApplyRemoteOp on Repo {
       final stRows = await txn.query(
         'settings',
         columns: const <String>['key', 'value'],
-        where: "key IN ('allowNegativeStock', 'businessActivity')",
+        where:
+            "key IN ('allowNegativeStock', 'suppressNegativeAlert', 'templateId')",
       );
       final map = {
         for (final r in stRows)
           '${r['key'] ?? ''}': '${r['value'] ?? ''}'.trim(),
       };
-      if (map['allowNegativeStock'] == '1' ||
-          isRestaurantBusinessActivity(map['businessActivity'])) {
+      if (ActivityTemplateRegistry.suppressNegativeAlertFromSettingsMap(map)) {
         return;
       }
       final label = itemName.trim().isNotEmpty ? itemName.trim() : '#$itemId';
@@ -5340,11 +5338,11 @@ extension ApplyRemoteOp on Repo {
         );
       }
       final totalQty = StockLedgerMath.roundQty(sum);
-      await txn.update(
-        'items',
-        {'quantity': totalQty, 'updated_at': now},
-        where: 'id = ?',
-        whereArgs: [itemId],
+      await StockWriteGateway.writeItemQuantityInTxn(
+        txn,
+        itemId: itemId,
+        quantity: totalQty,
+        updatedAt: now,
       );
     } catch (e, st) {
       DiagnosticLogger.instance.recordError('sync.apply.L4902', e, stackTrace: st);
@@ -5539,39 +5537,7 @@ extension ApplyRemoteOp on Repo {
     }
   }
 
-  String _tableFor(EntityKind kind) => switch (kind) {
-        EntityKind.account => 'accounts',
-        EntityKind.tx => 'transactions',
-        EntityKind.item => 'items',
-        EntityKind.itemCategory => 'item_categories',
-        EntityKind.stockMove => 'stock_moves',
-        EntityKind.voucher => 'vouchers',
-        EntityKind.user => 'users',
-        EntityKind.currency => 'currencies',
-        EntityKind.setting => 'settings',
-        EntityKind.category => 'categories',
-        EntityKind.conversation => 'conversations',
-        EntityKind.message => 'messages',
-        EntityKind.userPermission => 'user_permissions',
-        EntityKind.section => 'sections',
-        EntityKind.reminder => 'reminders',
-        EntityKind.workShift => 'work_shifts',
-        EntityKind.cashbox => 'cashboxes',
-        EntityKind.cashboxMove => 'cashbox_moves',
-        EntityKind.expenseCategory => 'expense_categories',
-        EntityKind.warehouse => 'warehouses',
-        EntityKind.warehouseStock => 'warehouse_stocks',
-        EntityKind.warehouseTransfer => 'warehouse_transfers',
-        EntityKind.employee => 'employees',
-        EntityKind.employeeLedger => 'employee_ledger',
-        EntityKind.pharmacyDrug => 'pharmacy_drugs',
-        EntityKind.pharmacyBatch => 'pharmacy_batches',
-        EntityKind.pharmacyInvoice => 'pharmacy_invoices',
-        EntityKind.pharmacyPurchase => 'pharmacy_purchases',
-        EntityKind.pharmacyShift => 'pharmacy_shifts',
-        EntityKind.pharmacyMovement => 'pharmacy_movements',
-        EntityKind.unknown => '__unknown__',
-      };
+  String _tableFor(EntityKind kind) => SyncEntityRegistry.tableFor(kind);
 
   /// (PR-2) مصالحة ومطابقة كميات المخزون بعد الجلب الكامل أو الاستعادة بعد
   /// إعادة التثبيت: يعيد احتساب رصيد كل صنف من سجله التاريخي الكامل —
@@ -5926,12 +5892,12 @@ extension ApplyRemoteOp on Repo {
                     (curWhQty - fold.balanceQty).abs() > 0.0001) {
                   nextWhQty = StockLedgerMath.roundQty(fold.balanceQty);
                   whAdjusted = true;
-                  if (applyWrites) {
-                    await db.update(
-                      'warehouse_stocks',
-                      {'quantity': nextWhQty, 'updated_at': now},
-                      where: 'id = ?',
-                      whereArgs: [whRowId],
+                  if (applyWrites && whRowId != null) {
+                    await StockWriteGateway.writeWarehouseStockQuantityInTxn(
+                      db,
+                      rowId: whRowId,
+                      quantity: nextWhQty,
+                      updatedAt: now,
                     );
                   }
                 }
@@ -5940,11 +5906,11 @@ extension ApplyRemoteOp on Repo {
             }
             if ((currentQty - whSum).abs() > 0.0001) {
               if (applyWrites) {
-                await db.update(
-                  'items',
-                  {'quantity': whSum, 'updated_at': now},
-                  where: 'id = ?',
-                  whereArgs: [itemId],
+                await StockWriteGateway.writeItemQuantityInTxn(
+                  db,
+                  itemId: itemId,
+                  quantity: whSum,
+                  updatedAt: now,
                 );
                 final curWac = await StockLedgerStore.loadItemValuation(
                   db,
@@ -6130,11 +6096,11 @@ extension ApplyRemoteOp on Repo {
             );
             if ((curSingleWhQty - targetWhQty).abs() > 0.0001 &&
                 singleWsRow['id'] != null) {
-              await db.update(
-                'warehouse_stocks',
-                {'quantity': targetWhQty, 'updated_at': now},
-                where: 'id = ?',
-                whereArgs: [singleWsRow['id']],
+              await StockWriteGateway.writeWarehouseStockQuantityInTxn(
+                db,
+                rowId: singleWsRow['id']!,
+                quantity: targetWhQty,
+                updatedAt: now,
               );
             }
           } else if (whStockRows.isEmpty && reconciledQty != null) {
@@ -6160,11 +6126,11 @@ extension ApplyRemoteOp on Repo {
         if (reconciledQty != null &&
             (currentQty - reconciledQty).abs() > 0.0001) {
           if (applyWrites) {
-            await db.update(
-              'items',
-              {'quantity': reconciledQty, 'updated_at': now},
-              where: 'id = ?',
-              whereArgs: [itemId],
+            await StockWriteGateway.writeItemQuantityInTxn(
+              db,
+              itemId: itemId,
+              quantity: reconciledQty,
+              updatedAt: now,
             );
             final curWac = await StockLedgerStore.loadItemValuation(
               db,

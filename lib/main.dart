@@ -18,6 +18,7 @@ import 'core/sfx.dart';
 import 'core/theme.dart';
 import 'data/providers.dart';
 import 'data/repository.dart';
+import 'data/services/phase2_baseline_migration_service.dart';
 import 'data/sync/firebase_auth_service.dart';
 import 'data/sync/sync_engine.dart';
 import 'services/floating_pos_overlay.dart';
@@ -64,6 +65,16 @@ Future<void> main() async {
     await repo.initSyncInfra().timeout(const Duration(seconds: 8));
   } catch (e) {
     debugPrint('initSyncInfra timeout/error: $e');
+  }
+  // ترحيل خط الأساس للمرحلة 2 لمرة واحدة قبل بدء أول مزامنة:
+  // يأخذ لقطة أمان VACUUM INTO ويرحّل businessActivity إلى templateId + suppressNegativeAlert
+  // ويفرض فهرس التفرد uq_stock_moves_ws_move_uid.
+  try {
+    final p2Db = await AppDatabase.instance.database;
+    await Phase2BaselineMigrationService.runOnce(p2Db)
+        .timeout(const Duration(seconds: 10));
+  } catch (e) {
+    debugPrint('phase2 migration timeout/error: $e');
   }
   // (المرحلة 2) هوية الجهاز المجهولة — **قبل** أي اتصال بـ RTDB.
   // بلا نافذة ولا إذن: يُنشئ حساباً مجهولاً (أو يستعيده من التخزين) فيصبح

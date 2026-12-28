@@ -16,6 +16,7 @@ class EffectivePermissions {
   final bool canViewReports;
   final bool canViewSalesSummary;
   final bool canManageItems;
+  final bool canManageWarehouses;
   final bool isActive;
   final bool isAdmin;
 
@@ -27,11 +28,12 @@ class EffectivePermissions {
     required this.canViewReports,
     this.canViewSalesSummary = false,
     required this.canManageItems,
+    this.canManageWarehouses = false,
     required this.isActive,
     required this.isAdmin,
   });
 
-  /// مدير/وكيل: كل شيء مفتوح.
+  /// مدير: كل شيء مفتوح.
   factory EffectivePermissions.full(String email) => EffectivePermissions(
         email: email,
         role: 'admin',
@@ -40,6 +42,7 @@ class EffectivePermissions {
         canViewReports: true,
         canViewSalesSummary: true,
         canManageItems: true,
+        canManageWarehouses: true,
         isActive: true,
         isAdmin: true,
       );
@@ -53,6 +56,7 @@ class EffectivePermissions {
         canViewReports: false,
         canViewSalesSummary: false,
         canManageItems: false,
+        canManageWarehouses: false,
         isActive: true,
         isAdmin: false,
       );
@@ -74,6 +78,9 @@ class EffectivePermissions {
       canViewSalesSummary:
           admin || role == 'accountant' || flag('can_view_reports') == 1,
       canManageItems: admin || flag('can_manage_items') == 1,
+      // `manage_warehouses` تبقى false افتراضياً لغير المالك/المدير بما في ذلك `agent`.
+      canManageWarehouses:
+          role == 'owner' || role == 'admin' || flag('can_manage_warehouses') == 1,
       isActive: flag('is_active') == 1,
       isAdmin: admin,
     );
@@ -92,6 +99,7 @@ class EffectivePermissions {
       canViewReports: canViewReports && other.canViewReports,
       canViewSalesSummary: canViewSalesSummary && other.canViewSalesSummary,
       canManageItems: canManageItems && other.canManageItems,
+      canManageWarehouses: canManageWarehouses && other.canManageWarehouses,
       isActive: isActive && other.isActive,
       isAdmin: isAdmin && other.isAdmin,
     );
@@ -116,6 +124,10 @@ EffectivePermissions deriveFromRolePerms(
         perms.contains('can_view_sales_summary') ||
         perms.contains('view_reports'),
     canManageItems: admin || advanced || perms.contains('manage_items'),
+    canManageWarehouses:
+        cleanRole == 'owner' ||
+        cleanRole == 'admin' ||
+        perms.contains('manage_warehouses'),
     isActive: true,
     isAdmin: admin,
   );
