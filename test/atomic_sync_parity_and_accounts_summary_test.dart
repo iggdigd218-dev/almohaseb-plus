@@ -287,6 +287,11 @@ void main() {
       final owner = await openEnv('own_', wsId: wsId, deviceId: 'DEV-OWNER');
       final peer = await openEnv('peer_', wsId: wsId, deviceId: 'DEV-PEER');
       try {
+        await peer.db.insert(
+          'sync_meta',
+          {'key': 'ownerDeviceId', 'value': 'DEV-OWNER'},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
         const oldIso = '2026-01-01T10:00:00.000Z';
         const laterIso = '2026-01-02T10:00:00.000Z';
 
