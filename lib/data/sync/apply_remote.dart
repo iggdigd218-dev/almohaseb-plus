@@ -5905,7 +5905,7 @@ extension ApplyRemoteOp on Repo {
                     (curWhQty - fold.balanceQty).abs() > 0.0001) {
                   nextWhQty = StockLedgerMath.roundQty(fold.balanceQty);
                   whAdjusted = true;
-                  if (applyWrites) {
+                  if (applyWrites && whRowId != null) {
                     await StockWriteGateway.writeWarehouseStockQuantityInTxn(
                       db,
                       rowId: whRowId,

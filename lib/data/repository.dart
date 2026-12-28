@@ -15812,7 +15812,7 @@ class Repo {
       rec: rec,
     );
     final singleOpMode = await isSingleStockMoveProtocolActive(txn);
-    final preMoveUid = (m.moveUid ?? '').trim();
+    final preMoveUid = m.moveUid.trim();
     if (preMoveUid.isNotEmpty) {
       final dupRows = await txn.query(
         'stock_moves',
@@ -16003,8 +16003,9 @@ class Repo {
         nowIso: now,
       );
       moveMap['move_uid'] = gwRes.moveUid;
+      final resolvedMoveId = gwRes.moveId ?? moveId;
       if (gwRes.deduplicated) {
-        return (id: gwRes.moveId, lowStock: null);
+        return (id: resolvedMoveId, lowStock: null);
       }
       await StockLedgerStore.saveItemValuation(
         txn,
@@ -16012,7 +16013,7 @@ class Repo {
         itemId: m.itemId,
         currency: itemCur,
         state: nextWac,
-        lastMoveId: gwRes.moveId,
+        lastMoveId: resolvedMoveId,
         nowIso: now,
       );
 
