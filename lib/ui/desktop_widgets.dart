@@ -198,39 +198,39 @@ class DesktopHeroStatCard extends StatelessWidget {
 
     return Material(
       color: bg,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(10),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: borderColor,
-              width: selected ? 1.6 : 1,
+              width: selected ? 1.4 : 1,
             ),
           ),
           child: Row(
             children: [
               Container(
-                width: 48,
-                height: 48,
+                width: 34,
+                height: 34,
                 decoration: BoxDecoration(
                   color: color,
                   shape: BoxShape.circle,
                   boxShadow: [
                     BoxShadow(
-                      color: color.withValues(alpha: 0.24),
-                      blurRadius: 10,
-                      offset: const Offset(0, 3),
+                      color: color.withValues(alpha: 0.14),
+                      blurRadius: 5,
+                      offset: const Offset(0, 2),
                     ),
                   ],
                 ),
                 alignment: Alignment.center,
-                child: Icon(icon, size: 23, color: Colors.white),
+                child: Icon(icon, size: 18, color: Colors.white),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -241,29 +241,29 @@ class DesktopHeroStatCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
                         color: AppColors.text2Of(context),
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 1),
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: AlignmentDirectional.centerStart,
                       child: Text(
                         value,
                         style: TextStyle(
-                          fontSize: 23,
-                          fontWeight: FontWeight.w900,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
                           color: color,
                           fontFeatures: const [FontFeature.tabularFigures()],
-                          height: 1.2,
+                          height: 1.15,
                         ),
                       ),
                     ),
                     if ((currencyLabel ?? '').isNotEmpty ||
                         (caption ?? '').isNotEmpty) ...[
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 1),
                       Text(
                         [
                           if ((currencyLabel ?? '').isNotEmpty) currencyLabel!,
@@ -272,8 +272,8 @@ class DesktopHeroStatCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
                           color: AppColors.text3Of(context),
                         ),
                       ),

@@ -24,7 +24,6 @@ import '../data/sync/firebase_auth_service.dart';
 import '../data/sync/google_auth_service.dart';
 import '../data/sync/workspace_service.dart';
 import 'onboarding_screen.dart';
-import '../services/floating_pos_service.dart';
 import 'splash.dart' show SplashScreen;
 import 'trial_ui.dart' show SubscriptionDetailsSection;
 import 'dialogs/inventory_reconcile_dialog.dart';
@@ -1225,10 +1224,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 const Divider(height: 1),
                               ],
                               const _DailyAndShiftNotificationsSection(),
-                              if (PlatformInfo.isAndroid) ...[
-                                const Divider(height: 1),
-                                const _FloatingPosSection(),
-                              ],
                               if (wsMode != 'standalone' &&
                                   wsMode != 'member' &&
                                   wsOwner &&
@@ -1310,37 +1305,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 ),
                               ),
                               const SizedBox(height: 6),
-                              Card(
-                                color: const Color(0xFFE7F7EE),
-                                child: ListTile(
-                                  dense: true,
-                                  leading: Container(
-                                    width: 34,
-                                    height: 34,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF25D366),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: const Icon(
-                                      Icons.support_agent_rounded,
-                                      color: Colors.white,
-                                      size: 19,
-                                    ),
-                                  ),
-                                  title: const Text(
-                                    'دعم واتساب',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 13.5,
-                                      color: Color(0xFF128C4B),
-                                    ),
-                                  ),
-                                  trailing: const Icon(
-                                    Icons.open_in_new_rounded,
-                                    color: Color(0xFF128C4B),
-                                    size: 18,
-                                  ),
-                                  onTap: () async {
+                              Builder(
+                                builder: (ctx) {
+                                  final isDark =
+                                      Theme.of(ctx).brightness == Brightness.dark;
+                                  final accent = isDark
+                                      ? const Color(0xFF34D399)
+                                      : const Color(0xFF128C4B);
+                                  Future<void> openSupportWhatsApp() async {
                                     final storeName =
                                         (st['businessName'] ?? '').trim();
                                     final supportMsg = storeName.isEmpty
@@ -1356,8 +1328,84 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                         mode: LaunchMode.externalApplication,
                                       );
                                     }
-                                  },
-                                ),
+                                  }
+
+                                  Future<void> callDeveloper() async {
+                                    final uri = Uri.parse('tel:967774190040');
+                                    final ok = await canLaunchUrl(uri);
+                                    if (ok) {
+                                      await launchUrl(uri);
+                                    }
+                                  }
+
+                                  return Card(
+                                    color: isDark
+                                        ? const Color(0xFF064E3B)
+                                            .withValues(alpha: 0.35)
+                                        : const Color(0xFFE7F7EE),
+                                    child: ListTile(
+                                      dense: true,
+                                      leading: Container(
+                                        width: 34,
+                                        height: 34,
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF25D366),
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: const Icon(
+                                          Icons.support_agent_rounded,
+                                          color: Colors.white,
+                                          size: 19,
+                                        ),
+                                      ),
+                                      title: Text(
+                                        'الدعم الفني الرسمي',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13.5,
+                                          color: accent,
+                                        ),
+                                      ),
+                                      subtitle: Text(
+                                        'تطوير: منير الوصابي 774190040',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.text2Of(ctx),
+                                        ),
+                                      ),
+                                      trailing: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            tooltip: 'اتصال مباشر',
+                                            icon: Icon(
+                                              Icons.call_rounded,
+                                              color: accent,
+                                              size: 20,
+                                            ),
+                                            onPressed: callDeveloper,
+                                          ),
+                                          IconButton(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            tooltip: 'واتساب',
+                                            icon: Icon(
+                                              Icons.chat_rounded,
+                                              color: accent,
+                                              size: 20,
+                                            ),
+                                            onPressed: openSupportWhatsApp,
+                                          ),
+                                        ],
+                                      ),
+                                      onTap: openSupportWhatsApp,
+                                    ),
+                                  );
+                                },
                               ),
                             ],
                           ),
@@ -1479,105 +1527,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             ],
                           ],
                         ]),
-                        // [صفحة جهاز العمل ومعلومات التحديث]
-                        _tabPage([
-                          Consumer(
-                            builder: (ctx, rref, _) {
-                              final stMap = rref.watch(settingsProvider).valueOrNull ?? const {};
-                              final wsModeCur = rref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
-                              final isLinked = wsModeCur != 'standalone';
-                              final devName = rref.watch(ownDeviceNameProvider).valueOrNull ?? (isLinked ? 'جهاز عضو بالمنشأة' : 'جهاز محلي');
-                              final curU = rref.watch(currentUserProvider).valueOrNull;
-                              final ownDevId = (stMap['sync.deviceId'] ?? '').trim();
-                              return Card(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Container(
-                                            width: 44,
-                                            height: 44,
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFF0284C7).withValues(alpha: 0.12),
-                                              borderRadius: BorderRadius.circular(12),
-                                            ),
-                                            child: const Icon(Icons.devices_rounded, color: Color(0xFF0284C7), size: 24),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment: CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  devName,
-                                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
-                                                ),
-                                                const SizedBox(height: 2),
-                                                Text(
-                                                  'المستخدم: ${curU?.name ?? "عضو"} (${curU?.role.label ?? "مستخدم"})',
-                                                  style: TextStyle(fontSize: 12, color: AppColors.text2Of(ctx)),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                            decoration: BoxDecoration(
-                                              color: (isLinked ? const Color(0xFF10B981) : const Color(0xFF64748B)).withValues(alpha: 0.12),
-                                              borderRadius: BorderRadius.circular(8),
-                                            ),
-                                            child: Text(
-                                              isLinked ? 'متصل بالمنشأة' : 'محلي',
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w800,
-                                                color: isLinked ? const Color(0xFF10B981) : const Color(0xFF64748B),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      if (ownDevId.isNotEmpty) ...[
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          'معرف الجهاز: $ownDevId',
-                                          style: TextStyle(fontSize: 11, color: AppColors.text3Of(ctx)),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          const UpdateSection(),
-                          const SizedBox(height: 14),
-                          Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                children: [
-                                  Text(
-                                    'المحاسب',
-                                    style: Theme.of(context).textTheme.titleMedium,
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '$appVersionLabel — تطبيق أصلي بالكامل',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.text3Of(context),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ]),
+                        // [صفحة جهاز العمل ومعلومات التحديث — تُفتح الآن من القائمة الجانبية «التحديثات»]
+                        const _DeviceAndUpdatesBody(),
                         // [صفحة إعدادات المحاسبة — PR-D البند أ/2]
                         AccountingSettingsPage(
                           settings: st,
@@ -2066,13 +2017,6 @@ class _SettingsHome extends ConsumerWidget {
       Color(0xFF0F766E),
       5,
     ),
-    (
-      'جهاز العمل والتحديثات',
-      'معلومات الجهاز وتحديثات التطبيق',
-      Icons.devices_other_rounded,
-      Color(0xFF0284C7),
-      4,
-    ),
   ];
 
   @override
@@ -2105,7 +2049,7 @@ class _SettingsHome extends ConsumerWidget {
       if (it.$5 == 0 || it.$5 == 2 || it.$5 == 3) return isAdmin;
       if (it.$5 == 1) return canInvoices;
       if (it.$5 == 5) return canAccounting;
-      return true; // المظهر واللغة وجهاز العمل والتحديثات متاحة للجميع
+      return true; // المظهر واللغة متاحة للجميع
     }).toList();
     final isDesktop = isDesktopLayout(context);
 
@@ -2163,7 +2107,7 @@ class _SettingsHome extends ConsumerWidget {
                 title: 'الإعدادات والنظام',
                 subtitle: isAdmin
                     ? 'تهيئة بيانات المنشأة، الفواتير، المظهر، الأمان، والمزامنة السحابية'
-                    : 'تخصيص اللغة، المظهر، الوضع الليلي، الأصوات، ومعلومات الجهاز',
+                    : 'تخصيص اللغة، المظهر، الوضع الليلي، والأصوات',
                 actions: [
                   if (onSave != null && (isAdmin || canInvoices))
                     FilledButton.icon(
@@ -3171,170 +3115,188 @@ class _AutoBackupControlsState extends ConsumerState<_AutoBackupControls> {
   }
 }
 
-/// (أندرويد فقط) مفتاح تشغيل الزر العائم للاستعلام والبيع السريع.
-///
-/// الحالة تُحفظ في SharedPreferences **محلياً على هذا الجهاز فقط** — لا تُزامن
-/// مع بقية الأجهزة لأنها صلاحية نظام تخصّ الجهاز نفسه.
-class _FloatingPosSection extends StatefulWidget {
-  const _FloatingPosSection();
-
-  @override
-  State<_FloatingPosSection> createState() => _FloatingPosSectionState();
-}
-
-class _FloatingPosSectionState extends State<_FloatingPosSection> {
-  bool? _enabled;
-  bool _permission = false;
-  bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final enabled = await FloatingPosService.isEnabled();
-    final perm = await FloatingPosService.instance.hasPermission();
-    if (!mounted) return;
-    setState(() {
-      _enabled = enabled;
-      _permission = perm;
-    });
-  }
-
-  Future<void> _setOn(bool value) async {
-    setState(() => _busy = true);
-    if (value) {
-      var perm = await FloatingPosService.instance.hasPermission();
-      if (!perm) perm = await FloatingPosService.instance.requestPermission();
-      if (!perm) {
-        if (mounted) {
-          setState(() {
-            _busy = false;
-            _permission = false;
-            _enabled = false;
-          });
-          showSnack(
-            context,
-            'يجب منح صلاحية «الظهور فوق التطبيقات الأخرى» من شاشة أندرويد.',
-            error: true,
-          );
-        }
-        await FloatingPosService.setEnabled(false);
-        return;
-      }
-      final ok = await FloatingPosService.instance.show();
-      if (!ok) {
-        if (mounted) {
-          setState(() {
-            _busy = false;
-            _enabled = false;
-          });
-          showSnack(context, 'تعذّر تشغيل الزر العائم.', error: true);
-        }
-        await FloatingPosService.setEnabled(false);
-        return;
-      }
-      await FloatingPosService.setEnabled(true);
-      if (mounted) {
-        showSnack(context, 'تم تشغيل الزر العائم ⚡');
-      }
-    } else {
-      await FloatingPosService.instance.hide();
-      await FloatingPosService.setEnabled(false);
-    }
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _enabled = value;
-      if (value) _permission = true;
-    });
-  }
+/// شاشة مستقلة لمعلومات جهاز العمل وتحديثات التطبيق (متاحة لجميع الأدوار من القائمة الجانبية).
+class DeviceAndUpdatesScreen extends StatelessWidget {
+  const DeviceAndUpdatesScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    if (_enabled == null) {
-      return const SizedBox(
-        height: 48,
-        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-      );
-    }
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              secondary: Icon(Icons.picture_in_picture_alt_rounded,
-                  color: AppColors.primaryOf(context)),
-              title: const Text(
-                'تفعيل الزر العائم للبيع السريع فوق التطبيقات',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-              ),
-              subtitle: Text(
-                _permission
-                    ? 'الفقاعة تبقى ظاهرة فوق أي تطبيق للاستعلام الفوري والبيع.'
-                    : 'صلاحية «الظهور فوق التطبيقات» غير ممنوحة حالياً.',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: _permission
-                      ? AppColors.text2Of(context)
-                      : AppColors.dangerOf(context),
-                ),
-              ),
-              value: _enabled!,
-              onChanged: _busy ? null : _setOn,
-            ),
-            if (!_permission) ...[
-              const SizedBox(height: 4),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primaryOf(context),
-                ),
-                onPressed: _busy
-                    ? null
-                    : () async {
-                        final granted = await FloatingPosService
-                            .instance
-                            .requestPermission();
-                        if (!mounted) return;
-                        setState(() => _permission = granted);
-                        if (granted) {
-                          await FloatingPosService.instance.show();
-                          await FloatingPosService.setEnabled(true);
-                          if (mounted) {
-                            setState(() => _enabled = true);
-                          }
-                        }
-                      },
-                icon: const Icon(Icons.security_rounded, size: 16),
-                label: const Text('منح صلاحية الظهور'),
-              ),
-            ],
-            const SizedBox(height: 6),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.info_outline_rounded,
-                    size: 15, color: AppColors.primaryOf(context)),
-                const SizedBox(width: 6),
-                const Expanded(
-                  child: Text(
-                    'يمكنك أيضاً تفعيل واستخدام الميزة مباشرة من لوحة '
-                    'الإعدادات السريعة (الستارة) أعلى هاتفك عبر بلاطة '
-                    '«استعلام المحاسب».',
-                    style: TextStyle(fontSize: 10.5, height: 1.6),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-          ],
-        ),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Scaffold(
+      backgroundColor: isDark ? AppColors.dBg : Colors.white,
+      appBar: AppBar(
+        backgroundColor: isDark ? AppColors.dSurface : Colors.white,
+        surfaceTintColor: Colors.transparent,
+        title: Text(context.tr('التحديثات')),
       ),
+      body: const _DeviceAndUpdatesBody(),
+    );
+  }
+}
+
+class _DeviceAndUpdatesBody extends StatelessWidget {
+  const _DeviceAndUpdatesBody();
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isDesktop = isDesktopLayout(context);
+        final list = ListView(
+          padding: EdgeInsets.fromLTRB(
+            isDesktop ? 24 : 14,
+            isDesktop ? 18 : 14,
+            isDesktop ? 24 : 14,
+            120,
+          ),
+          children: [
+            Consumer(
+              builder: (ctx, rref, _) {
+                final stMap =
+                    rref.watch(settingsProvider).valueOrNull ?? const {};
+                final wsModeCur =
+                    rref.watch(workspaceModeProvider).valueOrNull ??
+                        'standalone';
+                final isLinked = wsModeCur != 'standalone';
+                final devName = rref.watch(ownDeviceNameProvider).valueOrNull ??
+                    (isLinked ? 'جهاز عضو بالمنشأة' : 'جهاز محلي');
+                final curU = rref.watch(currentUserProvider).valueOrNull;
+                final ownDevId = (stMap['sync.deviceId'] ?? '').trim();
+                return Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0284C7)
+                                    .withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Icon(
+                                Icons.devices_rounded,
+                                color: Color(0xFF0284C7),
+                                size: 24,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    devName,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 15,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'المستخدم: ${curU?.name ?? "عضو"} (${curU?.role.label ?? "مستخدم"})',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.text2Of(ctx),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: (isLinked
+                                        ? const Color(0xFF10B981)
+                                        : const Color(0xFF64748B))
+                                    .withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                isLinked ? 'متصل بالمنشأة' : 'محلي',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: isLinked
+                                      ? const Color(0xFF10B981)
+                                      : const Color(0xFF64748B),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (ownDevId.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            'معرف الجهاز: $ownDevId',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.text3Of(ctx),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            const UpdateSection(),
+            const SizedBox(height: 14),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    Text(
+                      'المحاسب',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      appVersionLabel,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppColors.text3Of(context),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'تطوير: منير الوصابي 774190040',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.text3Of(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+        final content = isDesktop
+            ? Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 920),
+                  child: list,
+                ),
+              )
+            : list;
+        return ColoredBox(
+          color: isDark ? AppColors.dBg : Colors.white,
+          child: content,
+        );
+      },
     );
   }
 }

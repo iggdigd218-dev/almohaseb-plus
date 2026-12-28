@@ -59,7 +59,7 @@ void main() {
       final settingsSrc = File('lib/ui/settings_screen.dart').readAsStringSync();
       final appearanceSrc = File('lib/ui/appearance_screen.dart').readAsStringSync();
 
-      // التحديثات في «جهاز العمل والتحديثات» فقط
+      // شاشة التحديثات موحّدة (DeviceAndUpdatesScreen) وتُفتح من القائمة الجانبية «التحديثات»
       expect(homeSrc, isNot(contains('UpdateSection()')));
       expect(RegExp(r'const UpdateSection\(\)').allMatches(settingsSrc).length, 1);
 

@@ -75,7 +75,7 @@ void main() {
       );
       expect(
         File('lib/ui/settings_screen.dart').readAsStringSync(),
-        contains('«استعلام المحاسب»'),
+        contains('تطوير: منير الوصابي 774190040'),
       );
       final rc = File('windows/runner/Runner.rc').readAsStringSync();
       expect(rc, contains('"CompanyName", "Almohaseb"'));

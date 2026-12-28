@@ -1573,13 +1573,27 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 4),
-                      child: Text(
-                        'v$kAppVersion',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.text2Of(context)
-                              .withValues(alpha: 0.65),
-                        ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'v$kAppVersion',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.text2Of(context)
+                                  .withValues(alpha: 0.65),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'تطوير: منير الوصابي 774190040',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.text3Of(context),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
