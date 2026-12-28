@@ -137,7 +137,7 @@ void main() {
       );
     });
 
-    test('تطابق وتحصين قواعد Firebase RTDB دون نشر سحابي', () {
+    test('تطابق وتحصين قواعد Firebase RTDB مع السماح المؤقت بـ warehouseStock/seed', () {
       final rulesRaw = File('firebase/database.rules.json').readAsStringSync();
       final hardenedRaw =
           File('firebase/rules.license-hardened.json').readAsStringSync();
@@ -158,11 +158,17 @@ void main() {
         '__from_baseline',
         '__from_repair',
         '__no_stock_delta',
-        '__is_wh_seed',
       ]) {
         expect(validateExpr, contains(flag));
       }
+      expect(validateExpr, contains("'warehouse'"));
+      expect(validateExpr, contains("'warehouseTransfer'"));
+      expect(validateExpr, contains("'stockMove'"));
+      expect(validateExpr, contains("'adjust'"));
       expect(validateExpr, contains('manage_warehouses'));
+      // سماح مؤقت أثناء انتقال الأجهزة من legacy_compatible إلى v2_immutable.
+      expect(validateExpr, isNot(contains("'warehouseStock'")));
+      expect(validateExpr, isNot(contains('__is_wh_seed')));
     });
   });
 }
