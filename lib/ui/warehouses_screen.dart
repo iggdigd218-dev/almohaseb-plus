@@ -23,24 +23,11 @@ class _WarehousesScreenState extends ConsumerState<WarehousesScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabs;
   int _desktopTab = 0;
-  bool? _hasAccess;
 
   @override
   void initState() {
     super.initState();
     _tabs = TabController(length: 2, vsync: this);
-    _checkWarehouseAccess();
-  }
-
-  Future<void> _checkWarehouseAccess() async {
-    try {
-      final repo = ref.read(repoProvider);
-      final allowed = await repo.isWorkspaceOwner() ||
-          await repo.can('manage_warehouses');
-      if (mounted) setState(() => _hasAccess = allowed);
-    } catch (_) {
-      if (mounted) setState(() => _hasAccess = false);
-    }
   }
 
   @override
@@ -51,10 +38,18 @@ class _WarehousesScreenState extends ConsumerState<WarehousesScreen>
 
   @override
   Widget build(BuildContext context) {
-    if (_hasAccess == null) {
+    final isOwnerAsync = ref.watch(isOwnerProvider);
+    final meAsync = ref.watch(currentUserProvider);
+    final isLoadingAccess = isOwnerAsync.isLoading ||
+        (isOwnerAsync.valueOrNull == false && meAsync.isLoading);
+    if (isLoadingAccess) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_hasAccess == false) {
+    final isOwner = isOwnerAsync.valueOrNull ?? false;
+    final me = meAsync.valueOrNull;
+    final hasAccess =
+        isOwner || (me != null && me.active && me.can('manage_warehouses'));
+    if (!hasAccess) {
       return const EmptyState(
         icon: Icons.lock_outline_rounded,
         title: 'غير مصرح بالوصول إلى المخازن',

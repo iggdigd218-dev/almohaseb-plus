@@ -146,6 +146,7 @@ void main() {
       await seedWorkspace(asOwner: false);
       final now = DateTime.now();
       final nowIso = now.toIso8601String();
+      await db.delete('users');
       await db.insert('users', {
         'id': 20,
         'workspace_id': wsId,
@@ -347,18 +348,23 @@ void main() {
         'updated_at': nowIso,
       });
 
-      // (أ) حركة يتيمة لصنف مفقود #1880
-      await db.insert('stock_moves', {
-        'id': 5001,
-        'workspace_id': wsId,
-        'item_id': 1880,
-        'warehouse_id': 1,
-        'kind': 'sale',
-        'quantity': 2,
-        'unit_price': 10,
-        'date': nowIso,
-        'created_at': nowIso,
-      });
+      // (أ) حركة يتيمة لصنف مفقود #1880 (محاكاة صف يتيم موروث مع إيقاف فحص المفتاح الأجنبي مؤقتاً)
+      await db.execute('PRAGMA foreign_keys = OFF');
+      try {
+        await db.insert('stock_moves', {
+          'id': 5001,
+          'workspace_id': wsId,
+          'item_id': 1880,
+          'warehouse_id': 1,
+          'kind': 'sale',
+          'quantity': 2,
+          'unit_price': 10,
+          'date': nowIso,
+          'created_at': nowIso,
+        });
+      } finally {
+        await db.execute('PRAGMA foreign_keys = ON');
+      }
 
       // (ب) صنف نشط رصيده متوازن (10 == 10) لكن بلا دفتر حركات
       await db.insert('items', {

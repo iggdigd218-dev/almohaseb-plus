@@ -1065,7 +1065,13 @@ extension ApplyRemoteOp on Repo {
             'entity_id': op.id,
             'created_at': DateTime.now().toIso8601String(),
           });
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError(
+            'apply_remote.security_warehouse_alert',
+            e,
+            stackTrace: st,
+          );
+        }
         onQuarantined?.call(
           SyncQuarantineStore.kReasonSovereignViolation,
           qDetails,

@@ -1029,8 +1029,8 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                       Expanded(
                         child: Text(
                           report.inventory.defaultWarehousesCount == 0
-                              ? 'تحذير: لا يوجد مخزن رئيسي افتراضي محدد حالياً.'
-                              : 'تحذير: تم رصد ${report.inventory.defaultWarehousesCount} مخازن رئيسية نشطة — يجب وجود مخزن رئيسي واحد فقط.',
+                              ? 'تنبيه فوري: لا يوجد مخزن رئيسي افتراضي محدد حالياً.'
+                              : 'تنبيه فوري: تم رصد ${report.inventory.defaultWarehousesCount} مخازن رئيسية نشطة — يجب وجود مخزن رئيسي واحد فقط.',
                           style: TextStyle(
                             color: danger,
                             fontSize: 12.5,

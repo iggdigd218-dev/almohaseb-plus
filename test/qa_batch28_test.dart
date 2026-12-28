@@ -50,9 +50,9 @@ void main() {
   test('QA-B28-01 agent role keeps operational permissions and disables manage_users', () {
     final perms = defaultPerms(UserRole.agent);
     for (final p in kPerms) {
-      if (p.key == 'manage_users') {
+      if (p.key == 'manage_users' || p.key == 'manage_warehouses') {
         expect(perms[p.key], isFalse,
-            reason: 'agent يجب ألا يملك صلاحية manage_users لإدارة الأجهزة والدعوات');
+            reason: 'agent يجب ألا يملك صلاحية ${p.key} افتراضياً');
       } else {
         expect(perms[p.key], isTrue, reason: 'agent يجب أن يملك ${p.key}');
       }
