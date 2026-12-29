@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -171,11 +170,7 @@ void main() {
 
       final now = DateTime.now();
       final nowIso = now.toIso8601String();
-      final permsJson = jsonEncode(const {
-        'add_tx': true,
-        'edit_tx': false,
-        'delete_tx': false,
-      });
+      const permsCsv = 'add_tx';
       // إزالة المستخدم الافتراضي المزروع حتى نختبر مستخدمَين كاشير فقط ضمن سقف المقعد.
       await db.delete('users');
       cashierId = await db.insert('users', {
@@ -183,7 +178,7 @@ void main() {
         'name': 'كاشير أ',
         'email': 'cashier.a@example.com',
         'role': 'cashier',
-        'permissions': permsJson,
+        'permissions': permsCsv,
         'is_me': 1,
         'active': 1,
         'deleted_at': '',
@@ -195,7 +190,7 @@ void main() {
         'name': 'كاشير ب',
         'email': 'cashier.b@example.com',
         'role': 'cashier',
-        'permissions': permsJson,
+        'permissions': permsCsv,
         'is_me': 0,
         'active': 1,
         'deleted_at': '',
