@@ -10,7 +10,7 @@ library;
 enum AccountKind {
   customer('عميل', '👤', 'customer'),
   supplier('مورد', '🏭', 'supplier'),
-  general('حساب عام', '🏦', 'general');
+  general('عام', '🏦', 'general');
 
   const AccountKind(this.label, this.icon, this.code);
   final String label;

@@ -1,5 +1,5 @@
 {
-  "version": "3.99.45+462",
+  "version": "3.99.46+463",
   "minSupported": "3.99.36",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.45-462/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.46-463/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.45-462/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.45-462/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.46-463/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.46-463/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.45-462/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.46-463/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-29T22:39:13Z",
-  "notes": "• إضافة اختيار نوع النشاط التجاري في شاشة الاستقلال المحلي ليتم تفعيل القالب والهوية والإعدادات فوراً.\n• تبسيط تجربة الورديات للأعضاء (إخفاء سجل الورديات وحصرها بالمدير مع إضافة زر الإغلاق الجماعي للمعلقات).\n• تحسين إشعارات الحصاد الذكية بزر التفاصيل، إضافة خيار 'يوم أمس' وتصفية العمليات، وتنظيف خيارات العملاء."
+  "publishedAt": "2026-12-29T23:50:00Z",
+  "notes": "• تفصيل حقيقي لمبيعات كل موظف في نافذة «التفاصيل» بالحصاد اليومي من بيانات الفواتير والمرتجعات مع احترام عزل المنشأة وصلاحية العضو.\n• إضافة خيار إظهار وإخفاء بطاقة ملخص الحسابات (محفوظ في الإعدادات) واختصار تسمية نوع الحساب «حساب عام» إلى «عام».\n• إخفاء تبويب سجل الورديات تماماً لأجهزة الأعضاء والموظفين وحصره على المالك والمدير مع الإبقاء على زر الإغلاق الجماعي."
 }

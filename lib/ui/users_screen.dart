@@ -42,7 +42,11 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 2, vsync: this, initialIndex: widget.initialTab);
+    _tabs = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: widget.initialTab.clamp(0, 1),
+    );
   }
 
   @override
@@ -67,10 +71,31 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
             me?.role == UserRole.admin ||
             (me?.can('manage_users') ?? false));
     final canAddMoreOnDevice = canManageUsers && deviceUsersCount < 2;
+    final showShiftsTab =
+        wsMode != 'member' && (isOwner || me?.role == UserRole.admin);
+
+    final usersTab = _UsersTab(
+      isVisitMode: isVisit,
+      onAddSecondUser:
+          canAddMoreOnDevice ? () => _openUserEditor(context, ref) : null,
+      onEditSelf: (u) => _openUserEditor(context, ref, existing: u),
+    );
+
+    final Widget content = showShiftsTab
+        ? TabBarView(
+            controller: _tabs,
+            children: [
+              usersTab,
+              const _ShiftsHistoryTab(),
+            ],
+          )
+        : usersTab;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(context.tr('المستخدمون والورديات')),
+        title: Text(
+          context.tr(showShiftsTab ? 'المستخدمون والورديات' : 'حسابي'),
+        ),
         actions: [
           if (canManageUsers &&
               (isOwner || wsMode == 'standalone' || me?.role == UserRole.admin))
@@ -88,47 +113,24 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
               onPressed: () => _openUserEditor(context, ref),
             ),
         ],
-        bottom: TabBar(
-          controller: _tabs,
-          tabs: const [
-            Tab(icon: Icon(Icons.person_outline_rounded, size: 18), text: 'حسابي'),
-            Tab(icon: Icon(Icons.schedule_rounded, size: 18), text: 'سجل الورديات'),
-          ],
-        ),
+        bottom: showShiftsTab
+            ? TabBar(
+                controller: _tabs,
+                tabs: const [
+                  Tab(icon: Icon(Icons.person_outline_rounded, size: 18), text: 'حسابي'),
+                  Tab(icon: Icon(Icons.schedule_rounded, size: 18), text: 'سجل الورديات'),
+                ],
+              )
+            : null,
       ),
       body: isDesktopLayout(context)
           ? Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 1040),
-                child: TabBarView(
-                  controller: _tabs,
-                  children: [
-                    _UsersTab(
-                      isVisitMode: isVisit,
-                      onAddSecondUser: canAddMoreOnDevice
-                          ? () => _openUserEditor(context, ref)
-                          : null,
-                      onEditSelf: (u) =>
-                          _openUserEditor(context, ref, existing: u),
-                    ),
-                    const _ShiftsHistoryTab(),
-                  ],
-                ),
+                child: content,
               ),
             )
-          : TabBarView(
-              controller: _tabs,
-              children: [
-                _UsersTab(
-                  isVisitMode: isVisit,
-                  onAddSecondUser: canAddMoreOnDevice
-                      ? () => _openUserEditor(context, ref)
-                      : null,
-                  onEditSelf: (u) => _openUserEditor(context, ref, existing: u),
-                ),
-                const _ShiftsHistoryTab(),
-              ],
-            ),
+          : content,
     );
   }
 }
