@@ -19,6 +19,7 @@ import 'apply_remote.dart';
 import 'cloud_firebase_transport.dart';
 import 'cloud_join.dart';
 import 'cloud_write_guard.dart';
+import 'hydration_progress.dart';
 import 'conflict_resolver.dart';
 import 'firebase_auth_service.dart';
 import 'snapshot_apply.dart';
@@ -474,9 +475,21 @@ class CatalogSyncGuard {
                 if (allowSnapshotPublish && remoteCountsMap != null) {
                   final remoteCounts =
                       CloudDatasetCounts.fromCountsMap(remoteCountsMap);
+                  final isHydrated =
+                      await HydrationStateStore.isWriteSafeHydrated(
+                    repo,
+                    workspaceId: ws,
+                    localCoreRecords: localCounts.coreRecords,
+                    localCurrencies: localCounts.currencies,
+                  );
+                  final isOwnerAuth = FirebaseAuthRest.hasAccountSession ||
+                      FirebaseAuthRest.hasValidToken;
                   final decision = CloudWriteGuard.evaluateOverwriteGuard(
                     local: localCounts,
                     remote: remoteCounts,
+                    isGuestOrStandalone: mode == 'standalone',
+                    isOwnerAuthenticated: isOwnerAuth,
+                    isHydratedVerified: isHydrated,
                   );
                   if (!decision.allowed) {
                     allowSnapshotPublish = false;

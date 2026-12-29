@@ -1,5 +1,5 @@
 {
-  "version": "3.99.39+456",
+  "version": "3.99.40+457",
   "minSupported": "3.99.36",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.39-456/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.40-457/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.39-456/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.39-456/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.40-457/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.40-457/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.39-456/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.40-457/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-29T13:07:19Z",
-  "notes": "• تحصين الكتابة السحابية (CloudWriteGuard) وتقييد بصمة اللقطات بنطاق INT64 مع قواعد Firebase معزولة (plus_ledgers و backups_vault) دون المساس بنسخة v2.\n• تثبيت بصمة أجهزة أندرويد عبر ANDROID_ID الحقيقي لمنع تكرار الأجهزة الشبحية بعد مسح بيانات التطبيق.\n• كشف فجوة حركات الصندوق مقارنة بالعمليات النقدية، فصل المصروفات التشغيلية مع تفاصيل كل عملية عند الضغط، وإصلاح عداد المتصلين بالدردشة العربية."
+  "publishedAt": "2026-12-29T14:17:16Z",
+  "notes": "• إضافة نافذة تقدم أنيقة بنسبة مئوية حقيقية ومراحل واضحة بعد نجاح تسجيل دخول المالك أو انضمام العضو الجديد لعرض حالة تحميل بيانات المنشأة بشفافية.\n• تفعيل آلة حالة جاهزية المنشأة (HydrationStateStore) لحظر الكتابة العكسية إلى السحابة من الاستخدام بدون حساب أو من الأجهزة غير المكتملة التحميل أو غير الموثقة.\n• إضافة حارس ما قبل الاستعادة مقارنة بالسحابة (evaluatePreRestoreGuard) لمنع استبدال بيانات سحابية قائمة بنسخة فارغة أو ناقصة أو بدون عملات."
 }

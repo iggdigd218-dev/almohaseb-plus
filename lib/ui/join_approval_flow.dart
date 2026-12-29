@@ -18,6 +18,8 @@ import '../data/providers.dart';
 import '../data/sync/cloud_join.dart'
     show CloudJoin, CloudJoinException, JoinRequestWatcher, kCloudOpTimeout;
 import '../data/sync/device_id.dart';
+import '../data/sync/hydration_progress.dart';
+import 'workspace_hydration_dialog.dart';
 import 'home_shell.dart';
 import 'qr_pair_scanner.dart' show scanQrPair;
 
@@ -492,8 +494,41 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
       _error = '';
     });
     final container = ProviderScope.containerOf(context, listen: false);
+    final progressCtrl = HydrationProgressController(isMemberFlow: true);
+    var dialogOpen = false;
+    Future<void>? dialogFuture;
+    var controllerDisposed = false;
+    void disposeProgressSafely() {
+      if (controllerDisposed) return;
+      controllerDisposed = true;
+      final f = dialogFuture;
+      if (f != null) {
+        unawaited(f.whenComplete(progressCtrl.dispose));
+      } else {
+        progressCtrl.dispose();
+      }
+    }
+    void closeProgressDialog() {
+      if (dialogOpen && mounted) {
+        dialogOpen = false;
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+    }
     try {
       final repo = container.read(repoProvider);
+      progressCtrl.setAuthenticated(
+        detail: 'تم قبول انضمامك بنجاح — جاري تجهيز مساحة عمل معزولة...',
+      );
+      if (mounted) {
+        dialogOpen = true;
+        dialogFuture = WorkspaceHydrationDialog.show<void>(
+          context,
+          controller: progressCtrl,
+          workspaceLabel: _joinWs,
+          onClose: closeProgressDialog,
+        );
+        unawaited(dialogFuture);
+      }
       // 1) بعد تأكيد موافقة المدير: عزل وتطهير البيانات السابقة قبل تطبيق اللقطة المعتمدة
       await CloudJoin.purgeAndIsolateJoiningMember(
         repo,
@@ -501,21 +536,35 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
         targetWorkspaceId: _joinWs,
         preserveAnonymousSession: true,
       );
+      progressCtrl.setCheckingCloud(
+        detail: 'جاري تحميل بيانات المنشأة والتحقق من سلامتها...',
+      );
       // 2) حفظ وتثبيت معرّف المساحة وبيانات العضو محلياً في SQLite وSharedPreferences
       await CloudJoin.completeApprovedJoin(
         repo,
         backendUrl: _joinUrl,
         token: _joinToken,
         workspaceId: _joinWs,
+        onProgress: progressCtrl.emit,
       );
       await repo.setSetting('has_completed_onboarding', '1');
       await repo.setSetting('onboardingCompleted', '1');
 
-      // 2) بدء محرك المزامنة في الخلفية دون حجز خيط الواجهة
+      // 3) بدء محرك المزامنة في الخلفية دون حجز خيط الواجهة
+      progressCtrl.setSyncingDelta(
+        percent: 96,
+        detail: 'جاري تفعيل المزامنة الفورية...',
+      );
       final engine = container.read(syncEngineProvider);
       engine.stop();
       unawaited(engine.start());
       container.read(refreshProvider.notifier).state++;
+
+      progressCtrl.setVerified(
+        detail: 'تم تحميل بيانات المنشأة بنجاح، سيتم الدخول الآن.',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      closeProgressDialog();
 
       if (!mounted) return;
       setState(() {
@@ -537,6 +586,7 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
         (route) => false,
       );
     } catch (e) {
+      closeProgressDialog();
       if (!mounted) return;
       _stopDrain();
       Sfx.error();
@@ -570,6 +620,8 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
         _step = _JoinStep.waiting;
         _error = explicitError;
       });
+    } finally {
+      disposeProgressSafely();
     }
   }
 

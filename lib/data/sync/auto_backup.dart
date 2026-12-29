@@ -22,6 +22,7 @@ import '../backup_engine.dart';
 import '../google_drive_service.dart';
 import '../repository.dart';
 import 'cloud_write_guard.dart';
+import 'hydration_progress.dart';
 import 'firebase_auth_service.dart';
 import 'subscription_guard.dart';
 
@@ -125,6 +126,16 @@ class AutoBackupService {
         final remoteBuild = _parseBuildNumber(
           '${remoteRec?['appVersion'] ?? ''}',
         );
+        final isStandalone = mode == 'standalone' ||
+            (st['account.type'] ?? '').trim().toLowerCase() == 'local';
+        final isOwnerAuth = FirebaseAuthRest.hasAccountSession ||
+            (st['account.email'] ?? '').trim().isNotEmpty;
+        final isHydrated = await HydrationStateStore.isWriteSafeHydrated(
+          repo,
+          workspaceId: ws,
+          localCoreRecords: localCounts.coreRecords,
+          localCurrencies: localCounts.currencies,
+        );
         final decision = CloudWriteGuard.evaluateOverwriteGuard(
           local: localCounts,
           remote: remoteCounts,
@@ -132,6 +143,9 @@ class AutoBackupService {
           remoteBuild: remoteBuild,
           force: force,
           remoteAuthDenied: remoteAuthDenied,
+          isGuestOrStandalone: isStandalone,
+          isOwnerAuthenticated: isOwnerAuth,
+          isHydratedVerified: isHydrated,
         );
         if (!decision.allowed) {
           return false;

@@ -28,6 +28,7 @@ import '../../core/factory_reset.dart';
 import '../../core/ids.dart';
 import '../../core/media_paths.dart';
 import 'account_workspace.dart';
+import 'hydration_progress.dart';
 import '../../core/models.dart';
 import '../repository.dart';
 import 'operation.dart';
@@ -2461,7 +2462,25 @@ class CloudJoin {
     String workspaceId = 'default',
     String cloudCode = '',
     bool preApproved = false,
+    HydrationProgressCallback? onProgress,
   }) async {
+    void emitProgress(
+      HydrationPhase phase,
+      int percent,
+      String detail, {
+      String countsSummary = '',
+    }) {
+      onProgress?.call(HydrationProgressState(
+        phase: phase,
+        percent: percent,
+        isMemberFlow: true,
+        headline: phase == HydrationPhase.verified
+            ? 'اكتمل انضمامك وجلب البيانات'
+            : 'تم التحقق والانضمام بنجاح',
+        detail: detail,
+        countsSummary: countsSummary,
+      ));
+    }
     final url = backendUrl.trim();
     _validateHttps(url);
     final tok = normalizeInviteCode(token);
@@ -2543,8 +2562,19 @@ class CloudJoin {
       if (!orderedNodes.contains(node)) orderedNodes.add(node);
     }
 
+    emitProgress(
+      HydrationPhase.checkingCloud,
+      18,
+      'جاري البحث عن أحدث لقطة سحابية للمنشأة...',
+    );
     Map<String, Object?>? snapRec;
-    for (final node in orderedNodes) {
+    for (var i = 0; i < orderedNodes.length; i++) {
+      final node = orderedNodes[i];
+      emitProgress(
+        HydrationPhase.downloadingSnapshot,
+        (26 + (i * 6)).clamp(26, 52),
+        'جاري تنزيل بيانات المنشأة من السحابة...',
+      );
       try {
         final candidate = await _getJson('$root/$node.json');
         final extracted = await SnapshotApply.extractSnapshotDataAsync(candidate);
@@ -2618,6 +2648,11 @@ class CloudJoin {
           'تعذر جلب اللقطة الذرية النهائية (joinSnapshot) من المدير. أعد المحاولة بعد قليل.',
         );
       }
+      emitProgress(
+        HydrationPhase.verifyingIntegrity,
+        62,
+        'جاري التحقق من سلامة البصمة المحاسبية وعدد السجلات...',
+      );
       try {
         SnapshotApply.verifySnapshotIntegrity(
           snap,
@@ -2877,6 +2912,14 @@ class CloudJoin {
     } catch (e, st) {
       DiagnosticLogger.instance.recordError('cloud_join.L2686', e, stackTrace: st);
     }
+    await HydrationStateStore.markHydrating(repo, workspaceId: workspaceId);
+    final summaryText = HydrationProgressController.formatCountsSummary(snap);
+    emitProgress(
+      HydrationPhase.applyingLocalDb,
+      76,
+      'جاري حفظ بيانات المنشأة في قاعدة البيانات المحلية المعزولة...',
+      countsSummary: summaryText,
+    );
     // استبدال قاعدة بيانات العضو باللقطة الذرية النهائية وتثبيت مؤشر الاستئناف مباشرة
     await SnapshotApply.applySnapshot(
       () => repo.database,
@@ -2884,6 +2927,12 @@ class CloudJoin {
       snap,
       mode: SnapshotApplyMode.memberJoin,
       serverWatermarkMs: snapshotWatermarkMs,
+    );
+    emitProgress(
+      HydrationPhase.syncingDelta,
+      90,
+      'جاري تثبيت هوية الجهاز وربط المزامنة...',
+      countsSummary: summaryText,
     );
     db = await repo.database;
 
@@ -3053,6 +3102,13 @@ class CloudJoin {
           'value': 'member',
         },
         conflictAlgorithm: ConflictAlgorithm.replace);
+    await HydrationStateStore.markVerified(repo, workspaceId: workspaceId);
+    emitProgress(
+      HydrationPhase.verified,
+      100,
+      'تم تحميل والتحقق من جميع بيانات المنشأة بنجاح.',
+      countsSummary: HydrationProgressController.formatCountsSummary(snap),
+    );
     // (الاسترداد السيادي) كاش سجل المنشئ الدائم محلياً: تتحقق منه
     // apply_remote عند وصول عملية creator_recovery، كما يمنع ترقية العضو بالخطأ إلى مدير.
     try {
@@ -5531,15 +5587,19 @@ class CloudJoin {
     required String token,
     String workspaceId = 'default',
     String cloudCode = '',
+    HydrationProgressCallback? onProgress,
   }) async {
     try {
       final savedReqKey = ((await repo.settings())['pendingJoin.reqKey'] ?? '').trim();
-      await join(repo,
-          backendUrl: backendUrl,
-          token: token,
-          workspaceId: workspaceId,
-          cloudCode: cloudCode,
-          preApproved: true);
+      await join(
+        repo,
+        backendUrl: backendUrl,
+        token: token,
+        workspaceId: workspaceId,
+        cloudCode: cloudCode,
+        preApproved: true,
+        onProgress: onProgress,
+      );
       final ourId = await ensureDeviceId(repo);
       await FirebaseAuthRest.persistActiveSession(
         repo,

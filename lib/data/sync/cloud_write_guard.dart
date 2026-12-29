@@ -100,11 +100,35 @@ class CloudWriteGuard {
     int remoteBuild = 0,
     bool force = false,
     bool remoteAuthDenied = false,
+    bool isGuestOrStandalone = false,
+    bool isOwnerAuthenticated = true,
+    bool isHydratedVerified = true,
   }) {
+    if (isGuestOrStandalone) {
+      return const CloudWriteDecision.block(
+        'guest_mode_write_blocked',
+        'الاستخدام بدون حساب محلي بالكامل — ممنوع الرفع فوق بيانات منشأة سحابية قائمة.',
+      );
+    }
+
     if (remoteAuthDenied) {
       return const CloudWriteDecision.block(
         'remote_auth_denied',
         'تم حظر الرفع السحابي لأن السحابة رفضت التحقق من الصلاحية (401/403).',
+      );
+    }
+
+    if (!isOwnerAuthenticated && remote.coreRecords > 0) {
+      return const CloudWriteDecision.block(
+        'owner_auth_required',
+        'يلزم توثيق حساب المالك قبل الكتابة فوق بيانات المنشأة في السحابة.',
+      );
+    }
+
+    if (!isHydratedVerified && remote.coreRecords > 0 && !force) {
+      return const CloudWriteDecision.block(
+        'workspace_not_hydrated',
+        'لم يكتمل تحميل والتحقق من بيانات المنشأة بعد — تم حظر الرفع لحماية السحابة.',
       );
     }
 
@@ -154,6 +178,54 @@ class CloudWriteGuard {
       }
     }
 
+    return const CloudWriteDecision.allow();
+  }
+
+  /// حارس إلزامي قبل استعادة أي نسخة احتياطية فوق منشأة مرتبطة بالسحابة.
+  /// يمنع استعادة نسخة فارغة أو ناقصة أو بدون عملات أو أقدم من السحابة بصمت.
+  static CloudWriteDecision evaluatePreRestoreGuard({
+    required CloudDatasetCounts backup,
+    required CloudDatasetCounts cloud,
+    DateTime? backupLastTx,
+    DateTime? cloudLastTx,
+    bool confirmedOutdated = false,
+    bool isOwnerAuthenticated = false,
+  }) {
+    if (cloud.coreRecords == 0) {
+      return const CloudWriteDecision.allow();
+    }
+    if (backup.coreRecords == 0) {
+      return const CloudWriteDecision.block(
+        'restore_empty_over_cloud',
+        'النسخة المحددة فارغة بينما توجد بيانات قائمة في السحابة — تم منع الاستعادة.',
+      );
+    }
+    if (cloud.currencies > 0 && backup.currencies == 0) {
+      return const CloudWriteDecision.block(
+        'restore_missing_currencies',
+        'النسخة المحددة تفتقد جدول العملات بينما السحابة تحتوي عملات معتمدة — تم منع الاستعادة.',
+      );
+    }
+    final sharpAccountsDrop = cloud.accounts >= 5 &&
+        backup.accounts < (cloud.accounts * 0.5).floor();
+    final sharpTxDrop = cloud.transactions >= 10 &&
+        backup.transactions < (cloud.transactions * 0.5).floor();
+    if ((sharpAccountsDrop || sharpTxDrop) &&
+        !(isOwnerAuthenticated && confirmedOutdated)) {
+      return const CloudWriteDecision.block(
+        'restore_incomplete_over_cloud',
+        'النسخة المحددة ناقصة مقارنة ببيانات السحابة — افتحها للمعاينة المعزولة أو أكّد الاستبدال بحساب المالك الموثّق.',
+      );
+    }
+    if (cloudLastTx != null &&
+        backupLastTx != null &&
+        backupLastTx.isBefore(cloudLastTx) &&
+        !confirmedOutdated) {
+      return const CloudWriteDecision.block(
+        'restore_older_than_cloud',
+        'تاريخ آخر عملية في النسخة أقدم من السحابة — يلزم تأكيد صريح قبل الاستبدال.',
+      );
+    }
     return const CloudWriteDecision.allow();
   }
 

@@ -33,6 +33,8 @@ import '../data/sync/cloud_control_service.dart';
 import '../data/sync/cloud_join.dart';
 import '../data/sync/device_id.dart';
 import '../data/sync/firebase_auth_service.dart';
+import '../data/sync/hydration_progress.dart';
+import 'workspace_hydration_dialog.dart';
 import '../data/sync/google_auth_service.dart';
 import '../data/sync/subscription_guard.dart';
 import 'account_section.dart' show provisionCloudAfterSignIn;
@@ -609,80 +611,142 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
     if (hasExistingWorkspace && existingWsId.isNotEmpty) {
       bool restored = false;
+      final hydrationCtrl = HydrationProgressController(isMemberFlow: false);
+      var hydrationDialogOpen = false;
+      Future<void>? hydrationDialogFuture;
+      var hydrationDisposed = false;
+      void disposeHydrationSafely() {
+        if (hydrationDisposed) return;
+        hydrationDisposed = true;
+        final f = hydrationDialogFuture;
+        if (f != null) {
+          unawaited(f.whenComplete(hydrationCtrl.dispose));
+        } else {
+          disposeHydrationSafely();
+        }
+      }
+      void closeHydrationDialog() {
+        if (hydrationDialogOpen && mounted) {
+          hydrationDialogOpen = false;
+          Navigator.of(context, rootNavigator: true).pop();
+        }
+      }
+      if (mounted) {
+        hydrationCtrl.setAuthenticated(
+          detail: 'تم تسجيل الدخول بنجاح — جاري تجهيز بيانات المنشأة...',
+        );
+        hydrationDialogOpen = true;
+        hydrationDialogFuture = WorkspaceHydrationDialog.show<void>(
+          context,
+          controller: hydrationCtrl,
+          workspaceLabel: existingStoreName.isNotEmpty
+              ? existingStoreName
+              : existingWsId,
+          onClose: closeHydrationDialog,
+        );
+        unawaited(hydrationDialogFuture);
+      }
 
-      // إيقاف محرك المزامنة دائماً قبل تبديل ملف SQLite (سواء كان محلياً أو على جهاز جديد).
       try {
-        ref.read(syncEngineProvider).stop();
-      } catch (_) {}
-
-      if (trustedLocal != null) {
+        // إيقاف محرك المزامنة دائماً قبل تبديل ملف SQLite (سواء كان محلياً أو على جهاز جديد).
         try {
-          restored = await AccountWorkspace.switchToExistingWorkspace(
-            repo,
-            backendUrl: url,
-            targetWorkspaceId: trustedLocal.workspaceId,
-            overrideAccount: account,
-            resolutionMeta: cloudRes.meta,
-            knownExistingInCloud: cloudRes.found,
-          );
-        } on CloudJoinException catch (e) {
-          if (!mounted) return;
-          setState(() {
-            _authError = e.message;
-            _busy = false;
-          });
-          Sfx.error();
-          return;
-        } catch (e) {
-          debugPrint('switchToExistingWorkspace trustedLocal warning: $e');
-          restored = false;
-        }
-      }
+          ref.read(syncEngineProvider).stop();
+        } catch (_) {}
 
-      if (!restored && url.isNotEmpty) {
-        try {
-          final outcome = await AccountWorkspace.linkAccountOnly(
-            repo,
-            backendUrl: url,
-            account: account,
-            forceIsolateNewUser: false,
-          );
-          restored = outcome == AccountLinkOutcome.switched ||
-              outcome == AccountLinkOutcome.migrated ||
-              outcome == AccountLinkOutcome.recovered;
-        } on CloudJoinException catch (e) {
-          if (!mounted) return;
-          setState(() {
-            _authError = e.message;
-            _busy = false;
-          });
-          Sfx.error();
-          return;
-        } catch (e) {
-          debugPrint('linkAccountOnly warning: $e');
-        }
-      }
+        hydrationCtrl.setCheckingCloud(
+          detail: 'جاري التحقق من ملكية المنشأة وجاهزية قاعدة البيانات...',
+        );
+        await HydrationStateStore.markHydrating(
+          repo,
+          workspaceId: existingWsId,
+        );
 
-      if (!restored) {
-        try {
-          restored = await AccountWorkspace.switchToExistingWorkspace(
-            repo,
-            backendUrl: url,
-            targetWorkspaceId: existingWsId,
-            overrideAccount: account,
-            resolutionMeta: cloudRes.meta,
-            knownExistingInCloud: cloudRes.found,
+        if (trustedLocal != null) {
+          hydrationCtrl.setApplying(
+            percent: 42,
+            detail: 'جاري فتح نسخة المنشأة المعزولة على هذا الجهاز...',
           );
-        } on CloudJoinException catch (e) {
-          if (!mounted) return;
-          setState(() {
-            _authError = e.message;
-            _busy = false;
-          });
-          Sfx.error();
-          return;
+          try {
+            restored = await AccountWorkspace.switchToExistingWorkspace(
+              repo,
+              backendUrl: url,
+              targetWorkspaceId: trustedLocal.workspaceId,
+              overrideAccount: account,
+              resolutionMeta: cloudRes.meta,
+              knownExistingInCloud: cloudRes.found,
+            );
+          } on CloudJoinException catch (e) {
+            closeHydrationDialog();
+            disposeHydrationSafely();
+            if (!mounted) return;
+            setState(() {
+              _authError = e.message;
+              _busy = false;
+            });
+            Sfx.error();
+            return;
+          } catch (e) {
+            debugPrint('switchToExistingWorkspace trustedLocal warning: $e');
+            restored = false;
+          }
         }
-      }
+
+        if (!restored && url.isNotEmpty) {
+          hydrationCtrl.setDownloading(
+            percent: 48,
+            detail: 'جاري تنزيل بيانات المنشأة وربط حساب المالك من السحابة...',
+          );
+          try {
+            final outcome = await AccountWorkspace.linkAccountOnly(
+              repo,
+              backendUrl: url,
+              account: account,
+              forceIsolateNewUser: false,
+            );
+            restored = outcome == AccountLinkOutcome.switched ||
+                outcome == AccountLinkOutcome.migrated ||
+                outcome == AccountLinkOutcome.recovered;
+          } on CloudJoinException catch (e) {
+            closeHydrationDialog();
+            disposeHydrationSafely();
+            if (!mounted) return;
+            setState(() {
+              _authError = e.message;
+              _busy = false;
+            });
+            Sfx.error();
+            return;
+          } catch (e) {
+            debugPrint('linkAccountOnly warning: $e');
+          }
+        }
+
+        if (!restored) {
+          hydrationCtrl.setDownloading(
+            percent: 62,
+            detail: 'جاري استيراد لقطة بيانات المنشأة من السحابة...',
+          );
+          try {
+            restored = await AccountWorkspace.switchToExistingWorkspace(
+              repo,
+              backendUrl: url,
+              targetWorkspaceId: existingWsId,
+              overrideAccount: account,
+              resolutionMeta: cloudRes.meta,
+              knownExistingInCloud: cloudRes.found,
+            );
+          } on CloudJoinException catch (e) {
+            closeHydrationDialog();
+            disposeHydrationSafely();
+            if (!mounted) return;
+            setState(() {
+              _authError = e.message;
+              _busy = false;
+            });
+            Sfx.error();
+            return;
+          }
+        }
 
       if (restored) {
         await repo.setSetting('account.type', 'enterprise');
@@ -739,8 +803,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           }
         }
 
+        hydrationCtrl.setVerifying(
+          detail: 'جاري التحقق من سلامة البيانات ومطابقة أحدث العمليات...',
+        );
         // إعادة تشغيل محرك المزامنة على قاعدة البيانات الرسمية للمنشأة وجلب آخر التعديلات قبل فتح الشاشة الرئيسية
         try {
+          hydrationCtrl.setSyncingDelta(
+            percent: 88,
+            detail: 'جاري استيراد ومطابقة أحدث العمليات من السحابة...',
+          );
           final engine = ref.read(syncEngineProvider);
           engine.stop();
           await engine.start();
@@ -748,6 +819,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               .forceSyncNow()
               .timeout(const Duration(seconds: 12), onTimeout: () {});
         } catch (_) {}
+
+        final finalWs = repo.requireWorkspaceId.trim().isNotEmpty
+            ? repo.requireWorkspaceId.trim()
+            : existingWsId;
+        await HydrationStateStore.markVerified(repo, workspaceId: finalWs);
 
         if (url.isNotEmpty) {
           await repo.setSetting('cloudWorkspaceProvisioned', '1');
@@ -763,6 +839,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           }
         }
 
+        hydrationCtrl.setVerified(
+          detail: 'تم تحميل بيانات المنشأة بنجاح، جاري الدخول...',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        closeHydrationDialog();
+        disposeHydrationSafely();
+
         _invalidateAllSessionProviders();
         Sfx.success();
         if (!mounted) return;
@@ -774,6 +857,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         return;
       }
 
+      closeHydrationDialog();
+      disposeHydrationSafely();
       if (!mounted) return;
       setState(() {
         if (cloudRes.isNetworkOrTimeoutError) {
@@ -791,6 +876,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       });
       Sfx.error();
       return;
+      } catch (e) {
+        closeHydrationDialog();
+        disposeHydrationSafely();
+        if (!mounted) return;
+        setState(() {
+          _authError = AppErrorMapper.toUserFriendlyMessage(e);
+          _busy = false;
+        });
+        Sfx.error();
+        return;
+      }
     }
 
     // إذا كان تدفق تسجيل دخول عادي بالبريد/كلمة المرور ولم يُعثر على أي منشأة سابقة:
