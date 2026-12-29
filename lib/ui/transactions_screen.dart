@@ -467,21 +467,78 @@ class _TxFilterBarState extends ConsumerState<_TxFilterBar> {
   }
 
   Future<void> _pickRange(TxFilter f) async {
-    final r = await showDateRangePicker(
+    final choice = await showModalBottomSheet<String>(
       context: context,
-      firstDate: DateTime(2015),
-      lastDate: DateTime(2100),
-      initialDateRange: f.from != null && f.to != null
-          ? DateTimeRange(start: f.from!, end: f.to!)
-          : null,
-    );
-    if (r == null) return;
-    _set(
-      f.copyWith(
-        from: DateTime(r.start.year, r.start.month, r.start.day),
-        to: DateTime(r.end.year, r.end.month, r.end.day, 23, 59, 59),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('اختر النطاق الزمني', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.today_rounded),
+              title: const Text('اليوم فقط'),
+              onTap: () => Navigator.pop(ctx, 'today'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.history_rounded),
+              title: const Text('يوم أمس'),
+              onTap: () => Navigator.pop(ctx, 'yesterday'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.date_range_rounded),
+              title: const Text('فترة مخصصة…'),
+              onTap: () => Navigator.pop(ctx, 'custom'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.clear_all_rounded),
+              title: const Text('كل الفترات'),
+              onTap: () => Navigator.pop(ctx, 'all'),
+            ),
+          ],
+        ),
       ),
     );
+    if (choice == 'all') {
+      _set(f.copyWith(from: null, to: null));
+      return;
+    }
+    if (choice == 'today') {
+      final now = DateTime.now();
+      _set(f.copyWith(
+        from: DateTime(now.year, now.month, now.day),
+        to: DateTime(now.year, now.month, now.day, 23, 59, 59),
+      ));
+      return;
+    }
+    if (choice == 'yesterday') {
+      final yest = DateTime.now().subtract(const Duration(days: 1));
+      _set(f.copyWith(
+        from: DateTime(yest.year, yest.month, yest.day),
+        to: DateTime(yest.year, yest.month, yest.day, 23, 59, 59),
+      ));
+      return;
+    }
+    if (choice == 'custom') {
+      if (!mounted) return;
+      final r = await showDateRangePicker(
+        context: context,
+        firstDate: DateTime(2015),
+        lastDate: DateTime(2100),
+        initialDateRange: f.from != null && f.to != null
+            ? DateTimeRange(start: f.from!, end: f.to!)
+            : null,
+      );
+      if (r == null) return;
+      _set(
+        f.copyWith(
+          from: DateTime(r.start.year, r.start.month, r.start.day),
+          to: DateTime(r.end.year, r.end.month, r.end.day, 23, 59, 59),
+        ),
+      );
+    }
   }
 
   /// عدد الفلاتر المفعّلة حالياً (يظهر على زر التصفية).

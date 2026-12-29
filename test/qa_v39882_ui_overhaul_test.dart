@@ -724,7 +724,7 @@ void main() {
       }
     });
 
-    testWidgets('AccountsScreen uses ⋮ menu with التصفية/العرض/ترتيب حسب/بحث/إضافة تصنيف جديد',
+    testWidgets('AccountsScreen uses ⋮ menu with التصفية/العرض/ترتيب حسب/بحث/إدارة التصنيفات (no إضافة تصنيف جديد)',
         (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       addTearDown(tester.view.reset);
@@ -756,7 +756,8 @@ void main() {
         expect(find.text('العرض'), findsOneWidget);
         expect(find.text('ترتيب حسب'), findsOneWidget);
         expect(find.text('بحث'), findsOneWidget);
-        expect(find.text('إضافة تصنيف جديد'), findsOneWidget);
+        expect(find.text('إضافة تصنيف جديد'), findsNothing);
+        expect(find.text('إدارة التصنيفات'), findsOneWidget);
         expect(
           find.descendant(
             of: find.byType(PopupMenuItem<String>),
