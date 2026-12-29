@@ -18,6 +18,7 @@ import '../repository.dart';
 import 'apply_remote.dart';
 import 'cloud_firebase_transport.dart';
 import 'cloud_join.dart';
+import 'cloud_write_guard.dart';
 import 'conflict_resolver.dart';
 import 'firebase_auth_service.dart';
 import 'snapshot_apply.dart';
@@ -437,6 +438,65 @@ class CatalogSyncGuard {
             final snapHash =
                 sha256.convert(utf8.encode(jsonEncode(snap))).toString();
             if (snapHash != _lastSnapshotHash) {
+              // حارس ذري ضد الكتابة العكسية: قراءة أعداد اللقطة السحابية الحالية قبل أي استبدال.
+              final localCounts = CloudDatasetCounts.fromDataMap(snap);
+              var allowSnapshotPublish = true;
+              try {
+                Map<Object?, Object?>? remoteCountsMap;
+                for (final countsPath in const [
+                  'snapshot_gz/counts.json',
+                  'snapshot/counts.json',
+                ]) {
+                  final remoteCountsRes = await http
+                      .get(
+                        Uri.parse('$root/$countsPath').replace(
+                          queryParameters:
+                              token != null ? {'auth': token} : null,
+                        ),
+                      )
+                      .timeout(const Duration(seconds: 8));
+                  if (remoteCountsRes.statusCode == 401 ||
+                      remoteCountsRes.statusCode == 403) {
+                    allowSnapshotPublish = false;
+                    break;
+                  }
+                  if (remoteCountsRes.statusCode == 200) {
+                    final rawBody = remoteCountsRes.body.trim();
+                    if (rawBody.isNotEmpty && rawBody != 'null') {
+                      final decoded = jsonDecode(rawBody);
+                      if (decoded is Map) {
+                        remoteCountsMap = Map<Object?, Object?>.from(decoded);
+                        break;
+                      }
+                    }
+                  }
+                }
+                if (allowSnapshotPublish && remoteCountsMap != null) {
+                  final remoteCounts =
+                      CloudDatasetCounts.fromCountsMap(remoteCountsMap);
+                  final decision = CloudWriteGuard.evaluateOverwriteGuard(
+                    local: localCounts,
+                    remote: remoteCounts,
+                  );
+                  if (!decision.allowed) {
+                    allowSnapshotPublish = false;
+                    DiagnosticLogger.instance.recordError(
+                      'catalog_sync_guard.blocked.${decision.reasonCode}',
+                      StateError(decision.message),
+                    );
+                  }
+                }
+              } catch (e, st) {
+                DiagnosticLogger.instance.recordError(
+                  'catalog_sync_guard.guard_check',
+                  e,
+                  stackTrace: st,
+                );
+              }
+              if (!allowSnapshotPublish) {
+                _lastSnapshotPublishMs = nowMs;
+                return;
+              }
               final createdIso = DateTime.now().toIso8601String();
               var verifiedWatermarkMs = nowMs;
               var publishedOk = false;

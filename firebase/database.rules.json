@@ -358,6 +358,57 @@
     "admin_audit_log": {
       ".read": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')",
       ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')"
+    },
+    "backups_vault": {
+      ".read": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')",
+      ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')"
+    },
+    "plus_ledgers": {
+      "$ws": {
+        "meta": {
+          ".read": "auth != null && (auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || root.child('plus_ledgers/' + $ws + '/meta/owner_uid').val() === auth.uid || root.child('plus_ledgers/' + $ws + '/members/' + auth.uid).exists())",
+          ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')"
+        },
+        "members": {
+          ".read": "auth != null && (auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || root.child('plus_ledgers/' + $ws + '/meta/owner_uid').val() === auth.uid || root.child('plus_ledgers/' + $ws + '/members/' + auth.uid).exists())",
+          ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')"
+        },
+        "operations": {
+          ".read": "auth != null && (auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || root.child('plus_ledgers/' + $ws + '/meta/owner_uid').val() === auth.uid || root.child('plus_ledgers/' + $ws + '/members/' + auth.uid).exists())",
+          "$opId": {
+            ".write": "auth != null && (auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || (!data.exists() && newData.exists() && (auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || root.child('plus_ledgers/' + $ws + '/meta/owner_uid').val() === auth.uid || root.child('plus_ledgers/' + $ws + '/members/' + auth.uid).exists())))"
+          },
+          ".indexOn": [
+            "server_ts",
+            "server_time",
+            "timestamp"
+          ]
+        },
+        "snapshot": {
+          ".read": "auth != null && (auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || root.child('plus_ledgers/' + $ws + '/meta/owner_uid').val() === auth.uid || root.child('plus_ledgers/' + $ws + '/members/' + auth.uid).exists())",
+          ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')"
+        },
+        "snapshot_gz": {
+          ".read": "auth != null && (auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || root.child('plus_ledgers/' + $ws + '/meta/owner_uid').val() === auth.uid || root.child('plus_ledgers/' + $ws + '/members/' + auth.uid).exists())",
+          ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')"
+        },
+        "catalog_snapshot": {
+          ".read": "auth != null && (auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || root.child('plus_ledgers/' + $ws + '/meta/owner_uid').val() === auth.uid || root.child('plus_ledgers/' + $ws + '/members/' + auth.uid).exists())",
+          ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')"
+        },
+        "backup": {
+          ".read": "auth != null && (auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2') || root.child('plus_ledgers/' + $ws + '/meta/owner_uid').val() === auth.uid || root.child('plus_ledgers/' + $ws + '/members/' + auth.uid).exists())",
+          ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')"
+        },
+        "backups_history": {
+          ".read": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')",
+          ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')"
+        },
+        "$other": {
+          ".read": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')",
+          ".write": "auth != null && (auth.token.admin === true || auth.uid === 'mTMmR6MDBMZH8nKEbvCntRemkq73' || auth.uid === 'WXUwZHEtp6VsNPaFRuUAD0RPp0U2' || auth.uid === 'pMg61gJrMWYf97kr3Q7qVGXLnK72' || auth.uid === 'aLO3G0EZ7tP8ymfn0jEkd0dUIv43' || auth.uid === 'xmgIo7KmvwcZHD3MAbswG8QRq5V2')"
+        }
+      }
     }
   }
 }

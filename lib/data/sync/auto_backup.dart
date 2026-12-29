@@ -21,6 +21,7 @@ import '../../core/cloud_config.dart';
 import '../backup_engine.dart';
 import '../google_drive_service.dart';
 import '../repository.dart';
+import 'cloud_write_guard.dart';
 import 'firebase_auth_service.dart';
 import 'subscription_guard.dart';
 
@@ -96,64 +97,57 @@ class AutoBackupService {
       }
       final payload = await repo.exportAll(withImages: false, localOnly: true);
       final dataMap = payload['data'] is Map ? payload['data'] as Map : payload;
-      var localRecords = 0;
-      for (final k in const [
-        'accounts',
-        'transactions',
-        'vouchers',
-        'items',
-        'operations',
-      ]) {
-        final v = dataMap[k];
-        if (v is List) localRecords += v.length;
-      }
+      final localCounts = CloudDatasetCounts.fromDataMap(
+        Map<Object?, Object?>.from(dataMap),
+      );
       final root = url.replaceAll(RegExp(r'/+$'), '');
       final backupUrl = '$root/workspaces/${Uri.encodeComponent(ws)}/backup.json';
-      if (!force || localRecords == 0) {
+      if (!force || localCounts.coreRecords == 0) {
+        Map<String, dynamic>? remoteRec;
+        var remoteAuthDenied = false;
+        lastPullStatusCode = 0;
         try {
-          final remoteRec = await _requestJson(backupUrl);
-          final remotePayload = remoteRec?['payload'];
-          if (remotePayload is Map) {
-            final rData = remotePayload['data'] is Map
-                ? remotePayload['data'] as Map
-                : remotePayload;
-            var remoteRecords = 0;
-            for (final k in const [
-              'accounts',
-              'transactions',
-              'vouchers',
-              'items',
-              'operations',
-            ]) {
-              final v = rData[k];
-              if (v is List) remoteRecords += v.length;
-            }
-            if (localRecords == 0 && remoteRecords > 0) {
-              return false; // منع جهاز جديد غير مكتمل المزامنة من طمس نسخة السحابة الغنية
-            }
-            if (!force && remoteRecords > 0) {
-              final remoteBuild = _parseBuildNumber(
-                  '${remoteRec?['appVersion'] ?? ''}');
-              if (remoteBuild > kAppBuild) {
-                return false; // منع إصدار أقدم من طمس نسخة سحابية أحدث صامتاً
-              }
-              if (remoteRecords >= 20 &&
-                  localRecords < (remoteRecords * 0.5).floor()) {
-                return false; // منع جهاز منقوص المزامنة من استبدال نسخة غنية
-              }
-              final localNeg = _countNegativeActiveItems(dataMap['items']);
-              final remoteItemsList = rData['items'] is List
-                  ? rData['items'] as List
-                  : const [];
-              final remoteNeg = _countNegativeActiveItems(remoteItemsList);
-              if (localNeg >= 10 &&
-                  remoteItemsList.length >= 10 &&
-                  localNeg > math.max(9, remoteNeg * 3)) {
-                return false; // حجر النسخ الصامت عند تضخم السوالب في المخزون
-              }
-            }
+          remoteRec = await _requestJson(backupUrl);
+        } catch (_) {
+          if (lastPullStatusCode == 401 || lastPullStatusCode == 403) {
+            remoteAuthDenied = true;
           }
-        } catch (_) {}
+        }
+        final remotePayload = remoteRec?['payload'];
+        final rData = remotePayload is Map
+            ? (remotePayload['data'] is Map
+                ? remotePayload['data'] as Map
+                : remotePayload)
+            : null;
+        final remoteCounts = CloudDatasetCounts.fromDataMap(
+          rData != null ? Map<Object?, Object?>.from(rData) : null,
+        );
+        final remoteBuild = _parseBuildNumber(
+          '${remoteRec?['appVersion'] ?? ''}',
+        );
+        final decision = CloudWriteGuard.evaluateOverwriteGuard(
+          local: localCounts,
+          remote: remoteCounts,
+          localBuild: kAppBuild,
+          remoteBuild: remoteBuild,
+          force: force,
+          remoteAuthDenied: remoteAuthDenied,
+        );
+        if (!decision.allowed) {
+          return false;
+        }
+        if (!force && rData != null && remoteCounts.coreRecords > 0) {
+          final localNeg = _countNegativeActiveItems(dataMap['items']);
+          final remoteItemsList = rData['items'] is List
+              ? rData['items'] as List
+              : const [];
+          final remoteNeg = _countNegativeActiveItems(remoteItemsList);
+          if (localNeg >= 10 &&
+              remoteItemsList.length >= 10 &&
+              localNeg > math.max(9, remoteNeg * 3)) {
+            return false; // حجر النسخ الصامت عند تضخم السوالب في المخزون
+          }
+        }
       }
       final now = DateTime.now();
       final rec = {

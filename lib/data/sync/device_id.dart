@@ -7,6 +7,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:device_info_plus/device_info_plus.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -45,7 +46,35 @@ String _hashToCode(String input, [int len = 12]) {
   return buf.toString();
 }
 
+const MethodChannel _kDeviceIdentityChannel =
+    MethodChannel('nexora/device_identity');
+const String _kEmulatorAndroidId = '9774d56d682e549c';
+
+/// يتحقق أن معرّف ANDROID_ID حقيقي وصالح للتمييز الفريد للجهاز.
+bool isUsableAndroidId(String? raw) {
+  final v = (raw ?? '').trim().toLowerCase();
+  if (v.isEmpty || v == 'unknown' || v == _kEmulatorAndroidId) return false;
+  return v.length >= 8;
+}
+
+Future<String?> _readNativeAndroidId() async {
+  final override = debugAndroidIdOverride;
+  if (override != null) {
+    final v = await override();
+    return isUsableAndroidId(v) ? v!.trim() : null;
+  }
+  try {
+    final v = await _kDeviceIdentityChannel
+        .invokeMethod<String>('getAndroidId')
+        .timeout(const Duration(seconds: 2));
+    return isUsableAndroidId(v) ? v!.trim() : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 String? Function()? debugHardwareFingerprintOverride;
+Future<String?> Function()? debugAndroidIdOverride;
 
 String? _cachedHardwareFingerprintRaw;
 String? _cachedInstallSalt;
@@ -65,25 +94,26 @@ Future<String?> hardwareFingerprintRaw() async {
     final plugin = DeviceInfoPlugin();
     String? resolved;
     if (PlatformInfo.isAndroid) {
-      final a = await plugin.androidInfo
-          .timeout(const Duration(seconds: 3));
-      // (تدعيم البصمة) مكوّنات عتادية ثابتة لنفس الجهاز الفعلي حتى بعد
-      // مسح بيانات التطبيق أو إعادة تثبيته أو تبديل الحسابات:
-      //  • ANDROID_ID (androidId / a.id): ثابت عبر الجلسات والحسابات.
-      //  • مقدمة a.fingerprint الثابتة (brand/product/device قبل «:»).
-      //  • hardware + model + board: صفات لوحة وعتاد مصنعية لا تتبدل.
-      final dataMap = a.data;
-      final rawAndroidId = '${dataMap['androidId'] ?? ''}'.trim();
-      final fpRaw = a.fingerprint;
+      final nativeAndroidId = await _readNativeAndroidId();
+      AndroidDeviceInfo? a;
+      try {
+        a = await plugin.androidInfo.timeout(const Duration(seconds: 3));
+      } catch (_) {}
+      // (تدعيم البصمة الجذري) الاعتماد الأول على ANDROID_ID الحقيقي عبر القناة
+      // الأصلية لمنع توليد أجهزة شبحية بعد مسح بيانات التطبيق أو إعادة التثبيت،
+      // مع استبعاد القيمة الافتراضية للمحاكيات والرجوع الآمن لملح التثبيت عند التعذّر.
+      final dataMap = a?.data ?? const <String, dynamic>{};
+      final pluginAndroidId = '${dataMap['androidId'] ?? ''}'.trim();
+      final fpRaw = a?.fingerprint ?? '';
       final fpStable =
           fpRaw.contains(':') ? fpRaw.substring(0, fpRaw.indexOf(':')) : fpRaw;
       String androidUnique;
-      if (rawAndroidId.isNotEmpty) {
-        androidUnique = rawAndroidId;
+      if (nativeAndroidId != null && isUsableAndroidId(nativeAndroidId)) {
+        androidUnique = 'aid:$nativeAndroidId';
+      } else if (isUsableAndroidId(pluginAndroidId)) {
+        androidUnique = 'aid:$pluginAndroidId';
       } else {
-        // device_info_plus v11+ لم يعد يمرّر ANDROID_ID؛ استخدام Build.ID المشترك
-        // يطابق جميع هواتف نفس الطراز فيُنتج تصادم بصمة وطرداً متبادلاً.
-        // نولّد ملح تثبيت فريد ومستديم لكل تثبيت فعلي على أندرويد.
+        // رجوع آمن في البيئات التي لا تعيد ANDROID_ID صالحاً (محاكيات/اختبارات VM).
         var installSalt = '';
         try {
           final prefs = await SharedPreferences.getInstance();
@@ -98,14 +128,18 @@ Future<String?> hardwareFingerprintRaw() async {
         }
         androidUnique = 'inst:$installSalt';
       }
-      final parts = [
-        androidUnique,
-        fpStable,
-        a.hardware,
-        a.model,
-        a.board,
-      ];
-      resolved = 'android:${parts.join('|')}';
+      if (a != null) {
+        final parts = [
+          androidUnique,
+          fpStable,
+          a.hardware,
+          a.model,
+          a.board,
+        ];
+        resolved = 'android:${parts.join('|')}';
+      } else {
+        resolved = 'android:$androidUnique';
+      }
     } else if (PlatformInfo.isWindows) {
       final w = await plugin.windowsInfo
           .timeout(const Duration(seconds: 3));

@@ -55,7 +55,7 @@ class ChatScreen extends ConsumerWidget {
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
         subtitle: Text(
-          'بين أجهزة المجموعة فقط · $online/${peers.length} متصل',
+          'بين أجهزة المجموعة فقط · $online من ${peers.length} متصل',
           style: const TextStyle(fontSize: 12),
         ),
         trailing: const Icon(Icons.chevron_left),
@@ -143,7 +143,7 @@ class ChatScreen extends ConsumerWidget {
               icon: Icons.forum_outlined,
               title: 'محادثات فريق العمل',
               subtitle: 'تواصل فوري ومباشر مع أعضاء المجموعة والأجهزة المقترنة',
-              countLabel: '$online/${peers.length} متصل',
+              countLabel: '$online من ${peers.length} متصل',
             ),
             Expanded(child: list),
           ],

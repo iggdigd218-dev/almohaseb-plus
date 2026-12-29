@@ -1,5 +1,5 @@
 {
-  "version": "3.99.38+455",
+  "version": "3.99.39+456",
   "minSupported": "3.99.36",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.38-455/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.39-456/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.38-455/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.38-455/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.39-456/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.39-456/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.38-455/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.39-456/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-28T21:28:51Z",
-  "notes": "• منع إنشاء قشرة منشأة فارغة عند رفض السحابة الوصول للدفاتر (HTTP 401/403) مع توجيه واضح لتوثيق الجهاز أو الدخول بحساب Google المالك.\n• الحفاظ على الهوية المجهولة الموثّقة والتوكن الحقيقي (idToken/refreshToken) بعد كود الاسترجاع بدلاً من مسحها عند ربط المساحة.\n• التحقق الإلزامي من نجاح تسجيل صلاحية الجهاز داخل members قبل استهلاك كود الاسترجاع أو تعديل بيانات المنشأة، والتراجع الآمن عند تعذّر التبديل."
+  "publishedAt": "2026-12-29T13:07:19Z",
+  "notes": "• تحصين الكتابة السحابية ضد الكتابة العكسية (CloudWriteGuard) بفحص الأعداد والعملات وإصدار البناء ورفض الصلاحيات (401/403)، مع تقييد البصمة العشرية ضمن نطاق INT64 لمنع تلف بصمات اللقطات.\n• تثبيت بصمة أجهزة أندرويد باستخدام ANDROID_ID الحقيقي عبر قناة أصلية (nexora/device_identity) لمنع تكرار الأجهزة الشبحية بعد مسح بيانات التطبيق.\n• إضافة قواعد Firebase معزولة وغير كاسرة لإصدار v2 (plus_ledgers بنمط Append-Only وخزينة backups_vault المحمية)، دون المساس بـ /workspaces/.\n• تفعيل الفحص المتقاطع بين الصناديق وجدول العمليات النقدية في فحص صحة البيانات لمنع التقرير الكاذب «سليمة (1 من 1)» عند فراغ حركات الصندوق.\n• فصل المصروفات التشغيلية الحقيقية (expense) عن السحوبات العامة (outflow) مع إمكانية الضغط على أي بند لعرض تفاصيل كل عملية، وإصلاح ترتيب عداد المتصلين في الدردشة العربية."
 }
