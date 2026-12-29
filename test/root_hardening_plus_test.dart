@@ -250,6 +250,12 @@ void main() {
       final now = DateTime.now();
       final boxes = await repo.cashboxes(respectScope: false);
       final mainBox = boxes.firstWhere((c) => c.isMain);
+      await repo.addManualCashboxMove(
+        cashboxId: mainBox.id!,
+        direction: 'in',
+        amount: 50000,
+        description: 'تغذية اختبارية للصندوق',
+      );
 
       await repo.saveTx(
         Tx(
