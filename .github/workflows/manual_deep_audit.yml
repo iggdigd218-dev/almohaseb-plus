@@ -1,0 +1,64 @@
+name: Manual Deep System Audit
+
+# تشغيل يدوي عند الطلب فقط (On-Demand) — لا يعمل تلقائياً مع أي push أو PR.
+on:
+  workflow_dispatch:
+    inputs:
+      strict:
+        description: 'إفشال المهمة عند وجود ملاحظات حرجة فقط (true/false)'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+
+permissions:
+  contents: read
+
+jobs:
+  deep_audit:
+    name: Run Comprehensive System Deep Audit (Read-Only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Execute system deep audit
+        shell: bash
+        run: |
+          EXTRA_ARGS=()
+          if [ "${{ inputs.strict }}" = "true" ]; then
+            EXTRA_ARGS+=(--strict)
+          fi
+          chmod +x run_audit.sh scripts/system_deep_audit.py
+          ./run_audit.sh --output audit_report.txt --json audit_report.json "${EXTRA_ARGS[@]}"
+
+      - name: Publish summary to GitHub Step Summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f audit_report.txt ]; then
+            {
+              echo '```text'
+              cat audit_report.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload audit report artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: system-deep-audit-report
+          path: |
+            audit_report.txt
+            audit_report.json
+          if-no-files-found: warn
+          retention-days: 30

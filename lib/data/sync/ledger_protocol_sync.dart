@@ -287,7 +287,9 @@ Future<String?> _resolveLedgerProtocolCloudToken(
     try {
       final tok = await idTokenProvider();
       if (tok != null && tok.trim().isNotEmpty) return tok.trim();
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('ledger_protocol_sync.L290', e, stackTrace: st);
+    }
   }
   try {
     return await FirebaseAuthRest.cloudIdToken();

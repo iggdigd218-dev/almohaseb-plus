@@ -15,6 +15,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
+import '../../core/diagnostic_logger.dart';
 /// حزمة استعادة كلمة المرور الموقّعة — V2.
 class RecoveryPacket {
   RecoveryPacket._({
@@ -163,7 +164,9 @@ class RecoveryPacket {
       try {
         final decoded = jsonDecode(s);
         if (decoded is Map) return Map<String, dynamic>.from(decoded);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('recovery_packet.L166', e, stackTrace: st);
+      }
       return null;
     }
 

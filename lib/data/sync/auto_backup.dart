@@ -26,6 +26,7 @@ import 'hydration_progress.dart';
 import 'firebase_auth_service.dart';
 import 'subscription_guard.dart';
 
+import '../../core/diagnostic_logger.dart';
 class AutoBackupService {
   AutoBackupService._();
 
@@ -317,7 +318,9 @@ class AutoBackupService {
       if (!vacuumed) {
         try {
           await db.rawQuery('PRAGMA wal_checkpoint(FULL)');
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('auto_backup.L320', e, stackTrace: st);
+        }
         await src.copy(dest);
       }
       // تدوير فوري بعد كل لقطة: نُبقي أحدث 5 نسخ تلقائية لكل منشأة.
@@ -349,16 +352,22 @@ class AutoBackupService {
         for (final f in files) {
           try {
             withTimes.add(MapEntry(f, await f.lastModified()));
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('auto_backup.L352', e, stackTrace: st);
+          }
         }
         withTimes.sort((a, b) => b.value.compareTo(a.value));
         for (final entry in withTimes.skip(keepPerPattern)) {
           try {
             await entry.key.delete();
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('auto_backup.L358', e, stackTrace: st);
+          }
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('auto_backup.L361', e, stackTrace: st);
+    }
   }
 
   /// (دفعة التدقيق) تنظيف حزم Auto المؤقتة القديمة بعد رفعها إلى Drive —
@@ -385,15 +394,21 @@ class AutoBackupService {
       for (final f in files) {
         try {
           withTimes.add(MapEntry(f, await f.lastModified()));
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('auto_backup.L388', e, stackTrace: st);
+        }
       }
       withTimes.sort((a, b) => b.value.compareTo(a.value));
       for (final entry in withTimes.skip(keep)) {
         try {
           await entry.key.delete();
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('auto_backup.L394', e, stackTrace: st);
+        }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('auto_backup.L396', e, stackTrace: st);
+    }
   }
 
   /// دورة نسخ مجدولة كاملة: لقطة/حزمة محلية معزولة (بحد أقصى 5) + حزمة (.nexora) إلى Drive.
@@ -407,7 +422,9 @@ class AutoBackupService {
     File? autoPkg;
     try {
       autoPkg = await BackupEngine.saveScopedLocalBackup(repo, isAuto: true);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('auto_backup.L410', e, stackTrace: st);
+    }
     final file = autoPkg ?? await takeLocalSnapshot(repo);
     if ((file != null || autoPkg != null) && (st[kDriveKey] ?? '1') == '1') {
       try {
@@ -425,7 +442,9 @@ class AutoBackupService {
             storeName: storeName,
           );
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('auto_backup.L428', e, stackTrace: st);
+      }
       await _pruneTempAutoPackages();
     }
     final nowIso = DateTime.now().toIso8601String();
@@ -463,9 +482,13 @@ class AutoBackupService {
               storeName: storeName,
             );
           }
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('auto_backup.L466', e, stackTrace: st);
+        }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('auto_backup.L468', e, stackTrace: st);
+    }
   }
 
   /// المدخل الموحّد للمحرك: يشغّل الجدول المحلي/Drive إن حان،
@@ -477,6 +500,8 @@ class AutoBackupService {
         return;
       }
       await scheduleLocalAutoBackupIfDue(repo);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('auto_backup.L480', e, stackTrace: st);
+    }
   }
 }

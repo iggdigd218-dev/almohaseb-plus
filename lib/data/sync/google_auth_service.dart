@@ -15,6 +15,7 @@ import '../../core/token_cipher.dart';
 import '../../core/platform_info.dart';
 import 'firebase_auth_service.dart';
 
+import '../../core/diagnostic_logger.dart';
 class GoogleUser {
   final String id; // Google sub (subject) ثابت لكل حساب
   final String email;
@@ -161,7 +162,9 @@ class GoogleAuthService {
             );
             await _persist(u);
           }
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('google_auth_service.L164', e, stackTrace: st);
+        }
       }());
       return GoogleAuthResult.ok(cached);
     }
@@ -201,7 +204,9 @@ class GoogleAuthService {
           return u;
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('google_auth_service.L204', e, stackTrace: st);
+    }
     return await currentUserFromDb();
   }
 
@@ -217,7 +222,9 @@ class GoogleAuthService {
           await Future<void>.delayed(Duration(milliseconds: 250 * attempt));
           try {
             await a.clearAuthCache().timeout(const Duration(seconds: 2));
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('google_auth_service.L220', e, stackTrace: st);
+          }
         }
         final auth =
             await a.authentication.timeout(const Duration(seconds: 6));
@@ -234,7 +241,9 @@ class GoogleAuthService {
         if (accTok.isNotEmpty && kGoogleServerClientId.isEmpty) {
           return (idToken: null, accessToken: accTok);
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('google_auth_service.L237', e, stackTrace: st);
+      }
     }
     return (idToken: null, accessToken: bestAccess);
   }
@@ -264,7 +273,9 @@ class GoogleAuthService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('google_auth_service.L267', e, stackTrace: st);
+    }
     final cached = await currentUserFromDb();
     final saved = cached?.idToken?.trim() ?? '';
     return saved.isNotEmpty ? saved : null;
@@ -285,7 +296,9 @@ class GoogleAuthService {
       if (forceAccountPicker || gs.currentUser != null) {
         try {
           await gs.signOut().timeout(const Duration(seconds: 2));
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('google_auth_service.L288', e, stackTrace: st);
+        }
       }
 
       GoogleSignInAccount? a;
@@ -344,15 +357,21 @@ class GoogleAuthService {
     final gs = _ensureSignIn();
     try {
       await gs?.disconnect().timeout(const Duration(seconds: 3));
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('google_auth_service.L347', e, stackTrace: st);
+    }
     try {
       await gs?.signOut().timeout(const Duration(seconds: 3));
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('google_auth_service.L350', e, stackTrace: st);
+    }
     try {
       if (db.isOpen) {
         await _clear();
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('google_auth_service.L355', e, stackTrace: st);
+    }
     if (!keepDatabaseOpen) {
       // [SES-H1] مسح كافة مفاتيح الجلسة من SharedPreferences قبل إغلاق قاعدة البيانات
       await FirebaseAuthRest.purgeAllSessionPrefs();
@@ -441,7 +460,9 @@ class GoogleAuthService {
           persistedDisplayName = custom;
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('google_auth_service.L444', e, stackTrace: st);
+    }
     await db.insert(
         'google_auth',
         {
@@ -467,7 +488,9 @@ class GoogleAuthService {
           {'key': 'email', 'value': cleanEmail},
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('google_auth_service.L470', e, stackTrace: st);
+      }
     }
   }
 

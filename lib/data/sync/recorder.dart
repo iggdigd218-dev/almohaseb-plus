@@ -10,6 +10,7 @@ import 'workspace_service.dart';
 import '../../core/cloud_config.dart';
 import '../../core/database.dart';
 
+import '../../core/diagnostic_logger.dart';
 typedef SyncNotifyFn = void Function();
 
 /// الحد الأقصى لحمولة عملية واحدة بعد الترميز JSON.
@@ -290,7 +291,9 @@ class SyncRecorder {
     // إشعار بمحاولة push فورية بعد الانتهاء من المعاملة (جدولة خارج الـ txn).
     try {
       onOperationRecorded?.call();
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('recorder.L293', e, stackTrace: st);
+    }
     return id;
   }
 }

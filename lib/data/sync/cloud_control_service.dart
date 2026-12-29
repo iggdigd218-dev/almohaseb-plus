@@ -121,7 +121,9 @@ class CloudControlService {
           recentRenameMs =
               int.tryParse('${metaRows.first['value'] ?? ''}'.trim()) ?? 0;
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('cloud_control_service.L124', e, stackTrace: st);
+      }
 
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       final recentlySelfRenamed =
@@ -201,7 +203,9 @@ class CloudControlService {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_control_service.L204', e, stackTrace: st);
+    }
   }
 
   /// فحص شامل لمركز التحكم السحابي وتحديث حالة الأجهزة والتنبيهات.
@@ -337,7 +341,9 @@ class CloudControlService {
         _lastIdentityScanAt = nowScan;
         _lastIdentityScanKey = '$wsId|$devId';
         _lastIdentityRegistered = alreadyRegisteredInWorkspace;
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('cloud_control_service.L340', e, stackTrace: st);
+      }
       }
 
       // 1) فحص حالة التجميد والتعليق (Kill Switch) ومفتاح مزامنة الوسائط السحابية
@@ -467,7 +473,9 @@ class CloudControlService {
         try {
           await _syncSelfNameFromCloud(
               repo, base, encWs, encDev, devId, devName);
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('cloud_control_service.L470', e, stackTrace: st);
+        }
       }
 
       if (!isRevokedOrEvicted) {
@@ -522,7 +530,9 @@ class CloudControlService {
             where: 'id = ?',
             whereArgs: [devId],
           );
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('cloud_control_service.L525', e, stackTrace: st);
+        }
         try {
           final rosterUrl =
               '$base/workspaces/$encWs/roster/$encDev.json';
@@ -533,7 +543,9 @@ class CloudControlService {
             'lastSeenAt': {'.sv': 'timestamp'},
             'last_seen_at': {'.sv': 'timestamp'},
           });
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('cloud_control_service.L536', e, stackTrace: st);
+        }
       }
 
       // حفظ رمز الإشعارات وبيانات المنشأة مع عقدة الاشتراك (للمدير فقط)
@@ -585,7 +597,9 @@ class CloudControlService {
               });
           await _patchJson(ctlUrl, {'request_backup': false, 'force_backup': false});
           await _patchJson(remUrl, {'request_backup': false, 'force_backup': false});
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('cloud_control_service.L588', e, stackTrace: st);
+        }
       }
 
       // 6) جلب التنبيهات السحابية الحية (In-App Cloud Alerts)
@@ -643,7 +657,9 @@ class CloudControlService {
         entityType: 'support_chat',
         entityId: wsId,
       ));
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_control_service.L646', e, stackTrace: st);
+    }
   }
 
   Future<void> _checkBackupFreshness(Repo repo) async {
@@ -679,7 +695,9 @@ class CloudControlService {
         body: body,
         entityType: 'backup',
       ));
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_control_service.L682', e, stackTrace: st);
+    }
   }
 
   Future<int> _ensureFirstUseMs() async {
@@ -847,7 +865,9 @@ class CloudControlService {
                 entityId: a.id,
               );
             }
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('cloud_control_service.L850', e, stackTrace: st);
+          }
         }
       }
     }
@@ -863,7 +883,9 @@ class CloudControlService {
     try {
       final sp = await SharedPreferences.getInstance();
       await sp.setStringList(_kReadAlertIdsPref, readIds.toList());
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_control_service.L866', e, stackTrace: st);
+    }
 
     final updated = currentAlerts.map((a) {
       if (!a.isRead) {
@@ -902,7 +924,9 @@ class CloudControlService {
       readIds.add(notifId);
       final sp = await SharedPreferences.getInstance();
       await sp.setStringList(_kReadAlertIdsPref, readIds.toList());
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_control_service.L905', e, stackTrace: st);
+    }
 
     final updated = cloudAlertsNotifier.value.map((a) {
       if (a.id == notifId) {
@@ -926,7 +950,9 @@ class CloudControlService {
       final notifUrl =
           '$base/workspaces/${Uri.encodeComponent(wsId)}/notifications/${Uri.encodeComponent(notifId)}.json';
       await _patchJson(notifUrl, {'isRead': true, 'is_read': true});
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_control_service.L929', e, stackTrace: st);
+    }
   }
 
   /// يحدد بدقة إن كان سجل الاشتراك يمثّل تفعيل مدى الحياة (Lifetime)؛
@@ -1156,7 +1182,9 @@ class CloudControlService {
     if (t != null && t.isNotEmpty) return t;
     try {
       t = await FirebaseAuthRest.cloudIdToken();
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_control_service.L1159', e, stackTrace: st);
+    }
     return t;
   }
 
@@ -1228,7 +1256,9 @@ class CloudControlService {
               .timeout(const Duration(seconds: 15));
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_control_service.L1231', e, stackTrace: st);
+    }
   }
 
   static Future<void> _deleteUrl(String url) async {
@@ -1254,7 +1284,9 @@ class CloudControlService {
               .timeout(const Duration(seconds: 15));
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_control_service.L1257', e, stackTrace: st);
+    }
   }
 
   static Future<void> _putJson(String url, Object body) async {
@@ -1286,7 +1318,9 @@ class CloudControlService {
               .timeout(const Duration(seconds: 15));
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_control_service.L1289', e, stackTrace: st);
+    }
   }
 
   static int _asInt(Object? v, [int dflt = 0]) {

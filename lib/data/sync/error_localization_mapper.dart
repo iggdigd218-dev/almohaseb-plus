@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/diagnostic_logger.dart';
 /// كائن الخطأ المترجم والمفصل للمزامنة وقاعدة البيانات.
 class LocalizedSyncError {
   final String arabicTitle;
@@ -55,7 +56,9 @@ class LocalizedSyncError {
       final file = File('${dir.path}/sync_errors.log');
       final entry = '$fullTechnicalReport\n═══════════════════════════════════════════════\n\n';
       await file.writeAsString(entry, mode: FileMode.append, flush: true);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('error_localization_mapper.L58', e, stackTrace: st);
+    }
   }
 }
 

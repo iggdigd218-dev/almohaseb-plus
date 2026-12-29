@@ -8,6 +8,7 @@ import 'package:sqflite/sqflite.dart';
 
 import 'operation.dart';
 
+import '../../core/diagnostic_logger.dart';
 class QueueItem {
   final int id;
   final String operationId;
@@ -131,7 +132,9 @@ class SyncQueueOps {
                 'UPDATE operations SET synced = 1 WHERE id IN ($opPh)',
                 opIds,
               );
-            } catch (_) {}
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('sync_queue.L134', e, stackTrace: st);
+            }
           }
         }
       }
@@ -142,7 +145,9 @@ class SyncQueueOps {
             "UPDATE transactions SET sync_state = 'synced' WHERE id IN ($txPh)",
             syncedTxEntityIds,
           );
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('sync_queue.L145', e, stackTrace: st);
+        }
       }
     });
   }
@@ -196,7 +201,9 @@ class SyncQueueOps {
             "UPDATE transactions SET sync_state = 'failed' WHERE id IN ($txPh)",
             failedTxEntityIds,
           );
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('sync_queue.L199', e, stackTrace: st);
+        }
       }
     });
   }
@@ -250,7 +257,9 @@ class SyncQueueOps {
               where: 'id = ?',
               whereArgs: [opId],
             );
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('sync_queue.L253', e, stackTrace: st);
+          }
         }
       }
     }

@@ -10,6 +10,7 @@ import 'operation.dart';
 import 'subscription_guard.dart';
 import 'sync_engine.dart';
 
+import '../../core/diagnostic_logger.dart';
 /// معاينة الأضرار والعمليات القابلة للاسترجاع في كتالوج الأصناف قبل التنفيذ.
 class RecoveryPreview {
   final int autoMergeMovesCount;
@@ -167,23 +168,31 @@ class CatalogRecoveryService {
             sectionsList.addAll(
               (await srcDb.query('sections')).map(Map<String, Object?>.from),
             );
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('catalog_recovery_service.L170', e, stackTrace: st);
+          }
           try {
             categoriesList.addAll(
               (await srcDb.query('item_categories'))
                   .map(Map<String, Object?>.from),
             );
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('catalog_recovery_service.L176', e, stackTrace: st);
+          }
           try {
             itemsList.addAll(
               (await srcDb.query('items')).map(Map<String, Object?>.from),
             );
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('catalog_recovery_service.L181', e, stackTrace: st);
+          }
         } finally {
           if (srcDb != null && srcDb.isOpen) {
             try {
               await srcDb.close();
-            } catch (_) {}
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError('catalog_recovery_service.L186', e, stackTrace: st);
+            }
           }
         }
       } else if (inspection?.legacyJsonPayload != null) {
@@ -582,6 +591,8 @@ class CatalogRecoveryService {
           );
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('catalog_recovery_service.L585', e, stackTrace: st);
+    }
   }
 }
