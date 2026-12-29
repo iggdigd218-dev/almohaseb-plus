@@ -1,0 +1,37 @@
+{
+  "version": "3.99.42+459",
+  "minSupported": "3.13.0",
+  "sha256": "108211be7da748408bf77c8fafc80d8e79b8068f834d55e2ebbcf9ce4c55ccb7",
+  "sha256Variants": {
+    "arm64": "108211be7da748408bf77c8fafc80d8e79b8068f834d55e2ebbcf9ce4c55ccb7",
+    "armv7": "ed32d4215c89373884e86e7e3bc3d85aecc4778e0b24f9d45dc522ea38975695"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.42-459/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.42-459/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.42-459/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.42-459/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-29T17:06:40Z",
+  "notes": "• الحفاظ على الرصيد الافتتاحي عند توحيد الصندوق الرئيسي ومعالجة حركات الصندوق ذات المساحة الفارغة أو التراثية دون فقدان أي رصيد.\n• تطبيع معرف المساحة وإصلاح ربط حركات الصندوق تلقائياً أثناء استعادة اللقطات السحابية والنسخ الاحتياطية مع تشديد فحص الصحة.\n• إضافة أداة «معاينة وإعادة بناء دفتر الصندوق بأمان» للمالك (معاينة صافي التدفق بالعملات + لقطة أمان مسبقة) في الصناديق وفحص صحة البيانات."
+}
