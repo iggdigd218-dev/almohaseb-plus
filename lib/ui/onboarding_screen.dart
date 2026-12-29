@@ -453,6 +453,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         phone: _phone,
         activity: _activity,
       );
+      // تفعيل قالب النشاط التجاري والهوية مباشرة في إعدادات المنشأة محلياً
+      final resolvedTId = ActivityTemplateRegistry.resolveTemplateId(legacyBusinessActivity: _activity);
+      final manifest = ActivityTemplateRegistry.manifestFor(resolvedTId);
+      for (final entry in manifest.toCapabilitySettings().entries) {
+        await repo.setSetting(entry.key, entry.value);
+      }
       await repo.setSetting('account.type', 'individual');
       await repo.setSetting('account.email', '');
       await repo.setSetting('email', '');
@@ -2050,13 +2056,13 @@ class _LocalStandaloneDialog extends StatefulWidget {
 }
 
 class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
-  static const List<String> _activityOptions = <String>[
-    'تجارة عامة',
-    'بقالة / سوبرماركت',
-    'مأكولات',
-    'صيدلية',
-    'ملابس وأحذية',
-    'خدمات وصيانة',
+  static const List<(String, String)> _activityOptions = <(String, String)>[
+    ('مأكولات', 'restaurant'),
+    ('بقالة / سوبرماركت', 'supermarket'),
+    ('صيدلية', 'pharmacy'),
+    ('ملابس وأحذية', 'clothing'),
+    ('إلكترونيات', 'electronics'),
+    ('تجارة عامة', 'general'),
   ];
 
   late final TextEditingController _nameCtrl =
@@ -2141,11 +2147,11 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  for (final act in _activityOptions)
+                  for (final (label, tId) in _activityOptions)
                     ChoiceChip(
-                      label: Text(act),
-                      selected: _activity == act,
-                      onSelected: _busy ? null : (_) => setState(() => _activity = act),
+                      label: Text(label),
+                      selected: _activity == label,
+                      onSelected: _busy ? null : (_) => setState(() => _activity = label),
                     ),
                 ],
               ),

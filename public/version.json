@@ -1,5 +1,5 @@
 {
-  "version": "3.99.44+461",
+  "version": "3.99.45+462",
   "minSupported": "3.99.36",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.44-461/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.45-462/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.44-461/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.44-461/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.45-462/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.45-462/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.44-461/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.45-462/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-29T20:59:15Z",
-  "notes": "• إغلاق الملاحظات الحرجة الـ 3 بتطويق بث تعديل المستخدمين (EntityKind.user) بحارس ملكية صريح (isWorkspaceOwner) مع حماية نقل الملكية دون تعارض معاملات.\n• تعزيز عزل المنشآت (workspace_id) عبر استعلامات SQLite الحساسة في المستودع والخدمات وتثبيت دعم جدولي categories و reminders صراحةً في المزامنة.\n• تفعيل عرض وقت إرسال طلب الانضمام (pendingJoin.sentAt) وإضافة حراس صلاحيات بصرية صارمة لشاشات الصندوق الرئيسي ورواتب الموظفين (رفع السلامة إلى 91.67%)."
+  "publishedAt": "2026-12-29T22:39:13Z",
+  "notes": "• إضافة اختيار نوع النشاط التجاري في شاشة الاستقلال المحلي ليتم تفعيل القالب والهوية والإعدادات فوراً.\n• تبسيط تجربة الورديات للأعضاء (إخفاء سجل الورديات وحصرها بالمدير مع إضافة زر الإغلاق الجماعي للمعلقات).\n• تحسين إشعارات الحصاد الذكية بزر التفاصيل، إضافة خيار 'يوم أمس' وتصفية العمليات، وتنظيف خيارات العملاء."
 }

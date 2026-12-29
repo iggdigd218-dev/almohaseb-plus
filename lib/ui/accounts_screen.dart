@@ -1725,8 +1725,7 @@ class _AccountsHeaderControlsState
                       await _openSortSheet();
                     case 'search':
                       widget.onOpenSearch();
-                    case 'new_category':
-                      await _promptAddCategory();
+
                     case 'manage_categories':
                       await _openManageAccountCategoriesDialog(context, ref);
                     case 'new_account':
@@ -1795,15 +1794,6 @@ class _AccountsHeaderControlsState
                     ),
                   ),
                   const PopupMenuDivider(),
-                  const PopupMenuItem<String>(
-                    value: 'new_category',
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.create_new_folder_outlined),
-                      title: Text('إضافة تصنيف جديد'),
-                    ),
-                  ),
                   const PopupMenuItem<String>(
                     value: 'manage_categories',
                     child: ListTile(

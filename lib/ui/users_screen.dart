@@ -1217,11 +1217,27 @@ class _ShiftsHistoryTab extends ConsumerWidget {
             message: 'تُفتح وردية تلقائياً عند تسجيل المبيعات أو التبديل بين المستخدمين.',
           );
         }
-        return ListView.separated(
+        final hasOpenOrParked = list.any((s) => s.status == 'open' || s.status == 'parked' || s.closedAt.isEmpty);
+        return ListView.builder(
           padding: const EdgeInsets.fromLTRB(14, 14, 14, 80),
-          itemCount: list.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 8),
-          itemBuilder: (ctx, i) {
+          itemCount: list.length + (hasOpenOrParked ? 1 : 0),
+          itemBuilder: (ctx, idx) {
+            if (hasOpenOrParked && idx == 0) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: OutlinedButton.icon(
+                  onPressed: () => _closeAllPendingShifts(context, ref),
+                  icon: const Icon(Icons.done_all_rounded, size: 18),
+                  label: const Text('إغلاق جماعي للورديات المعلّقة'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.dangerOf(context),
+                    side: BorderSide(color: AppColors.dangerOf(context).withValues(alpha: 0.5)),
+                  ),
+                ),
+              );
+            }
+            final i = hasOpenOrParked ? idx - 1 : idx;
+            final s = list[i];
             final s = list[i];
             final (badgeColor, badgeBg) = switch (s.status) {
               'open' => (
