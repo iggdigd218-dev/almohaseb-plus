@@ -482,12 +482,17 @@ class CatalogSyncGuard {
                     localCoreRecords: localCounts.coreRecords,
                     localCurrencies: localCounts.currencies,
                   );
+                  final stSnap = await repo.settings();
                   final isOwnerAuth = FirebaseAuthRest.hasAccountSession ||
-                      FirebaseAuthRest.hasValidToken;
+                      FirebaseAuthRest.hasValidToken ||
+                      (stSnap['account.email'] ?? '').trim().isNotEmpty;
+                  final isGuestOrLocalOnly =
+                      (stSnap['account.type'] ?? '').trim().toLowerCase() ==
+                          'local';
                   final decision = CloudWriteGuard.evaluateOverwriteGuard(
                     local: localCounts,
                     remote: remoteCounts,
-                    isGuestOrStandalone: mode == 'standalone',
+                    isGuestOrStandalone: isGuestOrLocalOnly,
                     isOwnerAuthenticated: isOwnerAuth,
                     isHydratedVerified: isHydrated,
                   );

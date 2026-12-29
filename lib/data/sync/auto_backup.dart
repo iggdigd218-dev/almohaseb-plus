@@ -126,10 +126,12 @@ class AutoBackupService {
         final remoteBuild = _parseBuildNumber(
           '${remoteRec?['appVersion'] ?? ''}',
         );
-        final isStandalone = mode == 'standalone' ||
-            (st['account.type'] ?? '').trim().toLowerCase() == 'local';
-        final isOwnerAuth = FirebaseAuthRest.hasAccountSession ||
-            (st['account.email'] ?? '').trim().isNotEmpty;
+        final hasLinkedEmail = (st['account.email'] ?? '').trim().isNotEmpty;
+        final isOwnerAuth =
+            FirebaseAuthRest.hasAccountSession || hasLinkedEmail;
+        final isGuestOrLocalOnly =
+            (st['account.type'] ?? '').trim().toLowerCase() == 'local' ||
+                !isOwnerAuth;
         final isHydrated = await HydrationStateStore.isWriteSafeHydrated(
           repo,
           workspaceId: ws,
@@ -143,7 +145,7 @@ class AutoBackupService {
           remoteBuild: remoteBuild,
           force: force,
           remoteAuthDenied: remoteAuthDenied,
-          isGuestOrStandalone: isStandalone,
+          isGuestOrStandalone: isGuestOrLocalOnly,
           isOwnerAuthenticated: isOwnerAuth,
           isHydratedVerified: isHydrated,
         );
