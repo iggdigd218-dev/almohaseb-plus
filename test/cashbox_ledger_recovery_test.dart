@@ -24,6 +24,7 @@ Future<({Directory tmp, Database db, Repo repo})> _openNode(
     ),
   );
   await AppDatabase.createSchema(db);
+  await AppDatabase.migrateToV35(db, workspaceId: workspaceId);
   final repo = Repo(databaseProvider: () async => db);
   await repo.setSetting('sync.deviceId', deviceId);
   await repo.setSetting('sync.workspaceId', workspaceId);
