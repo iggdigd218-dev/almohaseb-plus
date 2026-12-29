@@ -1,0 +1,37 @@
+{
+  "version": "3.99.44+461",
+  "minSupported": "3.13.0",
+  "sha256": "d2ae7912f0c691419448818f7d3b56fd11ec4c86f17ad18717aad6eff162c282",
+  "sha256Variants": {
+    "arm64": "d2ae7912f0c691419448818f7d3b56fd11ec4c86f17ad18717aad6eff162c282",
+    "armv7": "f848602137e1a9fcaea294577ebd4647ba3d4aae9b1359a416f7054934c8ab0d"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.44-461/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.44-461/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.44-461/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.44-461/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-29T21:20:56Z",
+  "notes": "• إغلاق الملاحظات الحرجة الـ 3 بتطويق بث تعديل المستخدمين (EntityKind.user) بحارس ملكية صريح (isWorkspaceOwner) مع حماية نقل الملكية دون تعارض معاملات.\n• تعزيز عزل المنشآت (workspace_id) عبر استعلامات SQLite الحساسة في المستودع والخدمات وتثبيت دعم جدولي categories و reminders صراحةً في المزامنة.\n• تفعيل عرض وقت إرسال طلب الانضمام (pendingJoin.sentAt) وإضافة حراس صلاحيات بصرية صارمة لشاشات الصندوق الرئيسي ورواتب الموظفين (رفع السلامة إلى 91.67%)."
+}
