@@ -11,6 +11,7 @@ import '../core/theme.dart';
 import '../data/providers.dart';
 import '../data/repository.dart' show ExpenseBreakdownDetail, RepoErpExtension;
 import 'desktop_widgets.dart';
+import 'dialogs/cashbox_recovery_dialog.dart';
 import 'widgets.dart';
 
 CurrencyDef _resolveDefaultCurrencyDef(
@@ -180,6 +181,20 @@ class _CashboxesTab extends ConsumerWidget {
             children: [
               DesktopToolbar(
                 actions: [
+                  if (canManageMain && list.isNotEmpty)
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        try {
+                          await showCashboxRecoveryDialog(context, ref);
+                        } catch (e) {
+                          if (context.mounted) {
+                            showSnack(context, 'تعذّر مطابقة الدفتر: $e', error: true);
+                          }
+                        }
+                      },
+                      icon: const Icon(Icons.fact_check_outlined, size: 18),
+                      label: const Text('مطابقة وإصلاح الدفتر'),
+                    ),
                   if (list.length >= 2)
                     OutlinedButton.icon(
                       onPressed: () => _openTransferDialog(
@@ -491,6 +506,20 @@ class _CashboxesTab extends ConsumerWidget {
                     ),
                     icon: const Icon(Icons.swap_horiz_rounded, size: 18),
                     label: const Text('تحويل بين الصناديق'),
+                  ),
+                if (canManageMain && list.isNotEmpty)
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      try {
+                        await showCashboxRecoveryDialog(context, ref);
+                      } catch (e) {
+                        if (context.mounted) {
+                          showSnack(context, 'تعذّر مطابقة الدفتر: $e', error: true);
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.fact_check_outlined, size: 18),
+                    label: const Text('مطابقة وإصلاح الدفتر'),
                   ),
               ],
             ),

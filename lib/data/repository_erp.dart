@@ -109,8 +109,8 @@ extension RepoErpExtension on Repo {
     final rows = await txn.query(
       'cashboxes',
       where:
-          "workspace_id = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
-      whereArgs: [requireWorkspaceId],
+          "COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? AND COALESCE(deleted_at,'') = '' AND COALESCE(active, 1) = 1",
+      whereArgs: [requireWorkspaceId, requireWorkspaceId],
       orderBy: 'is_main DESC, id ASC',
     );
     if (rows.isEmpty) return null;
@@ -261,8 +261,8 @@ extension RepoErpExtension on Repo {
     final cbRows = await txn.query(
       'cashboxes',
       columns: const <String>['opening_balance'],
-      where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
-      whereArgs: [cashboxId, requireWorkspaceId],
+      where: "id = ? AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [cashboxId, requireWorkspaceId, requireWorkspaceId],
       limit: 1,
     );
     if (cbRows.isEmpty) return 0.0;
@@ -271,11 +271,11 @@ extension RepoErpExtension on Repo {
       '''
       SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END), 0) AS net_delta
       FROM cashbox_moves
-      WHERE workspace_id = ?
+      WHERE COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?
         AND cashbox_id = ?
         AND COALESCE(deleted_at,'') = ''
       ''',
-      [requireWorkspaceId, cashboxId],
+      [requireWorkspaceId, requireWorkspaceId, cashboxId],
     );
     final netDelta =
         ((agg.firstOrNull?['net_delta'] as num?) ?? 0.0).toDouble();
@@ -564,14 +564,14 @@ extension RepoErpExtension on Repo {
     final db = await _db;
     final canSeeMain = !respectScope || await _canViewMainTreasury();
     final whereParts = <String>[
-      "workspace_id = ?",
+      "COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
       "COALESCE(deleted_at,'') = ''",
       if (!includeInactive) "COALESCE(active, 1) = 1",
     ];
     final rows = await db.query(
       'cashboxes',
       where: whereParts.join(' AND '),
-      whereArgs: [requireWorkspaceId],
+      whereArgs: [requireWorkspaceId, requireWorkspaceId],
       orderBy: 'is_main DESC, id ASC',
     );
     if (rows.isEmpty) return const <Cashbox>[];
@@ -583,9 +583,9 @@ extension RepoErpExtension on Repo {
         SELECT cashbox_id,
                SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END) AS net_delta
         FROM cashbox_moves
-        WHERE workspace_id = ? AND COALESCE(deleted_at,'') = ''
+        WHERE COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? AND COALESCE(deleted_at,'') = ''
         GROUP BY cashbox_id
-      ''', [requireWorkspaceId]);
+      ''', [requireWorkspaceId, requireWorkspaceId]);
       for (final m in moveAgg) {
         final cid = (m['cashbox_id'] as num?)?.toInt();
         if (cid != null) {
@@ -731,8 +731,8 @@ extension RepoErpExtension on Repo {
     final db = await _db;
     final cbRows = await db.query(
       'cashboxes',
-      where: 'id = ? AND workspace_id = ?',
-      whereArgs: [cashboxId, requireWorkspaceId],
+      where: "id = ? AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
+      whereArgs: [cashboxId, requireWorkspaceId, requireWorkspaceId],
       limit: 1,
     );
     if (cbRows.isNotEmpty) {
@@ -742,11 +742,11 @@ extension RepoErpExtension on Repo {
       }
     }
     final whereParts = <String>[
-      'workspace_id = ?',
+      "COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
       'cashbox_id = ?',
       "COALESCE(deleted_at,'') = ''",
     ];
-    final args = <Object?>[requireWorkspaceId, cashboxId];
+    final args = <Object?>[requireWorkspaceId, requireWorkspaceId, cashboxId];
     if (from != null) {
       whereParts.add('date >= ?');
       args.add(from.toIso8601String());
@@ -786,8 +786,8 @@ extension RepoErpExtension on Repo {
     final db = await _db;
     final cbRows = await db.query(
       'cashboxes',
-      where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at,'') = ''",
-      whereArgs: [cashboxId, requireWorkspaceId],
+      where: "id = ? AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? AND COALESCE(deleted_at,'') = ''",
+      whereArgs: [cashboxId, requireWorkspaceId, requireWorkspaceId],
       limit: 1,
     );
     if (cbRows.isEmpty) {

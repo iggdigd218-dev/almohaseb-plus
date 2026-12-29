@@ -570,6 +570,15 @@ class AppDatabase {
     final nowIso = DateTime.now().toIso8601String();
     final isMember = await isMemberWorkspace(db);
 
+    try {
+      await db.update(
+        'cashboxes',
+        {'workspace_id': ws},
+        where: "COALESCE(TRIM(workspace_id), '') = ''",
+      );
+    } catch (e) {
+      debugPrint('consolidateLegacyMainCashbox normalize blank ws warning: $e');
+    }
     final allCbRows = await db.query(
       'cashboxes',
       where: 'workspace_id = ?',
@@ -597,6 +606,8 @@ class AppDatabase {
     }
 
     final legacyCbIds = <int>{};
+    final activeLegacyCbIds = <int>{};
+    var legacyOpeningToTransfer = 0.0;
     for (final r in allCbRows) {
       final id = (r['id'] as num?)?.toInt() ?? 0;
       if (id <= 0 || id == canonicalId) continue;
@@ -611,6 +622,13 @@ class AppDatabase {
         legacyCbIds.add(id);
         final c = '${r['currency'] ?? ''}'.trim();
         if (c.isNotEmpty) defCur = c;
+        if ('${r['deleted_at'] ?? ''}'.trim().isEmpty) {
+          activeLegacyCbIds.add(id);
+          final ob = ((r['opening_balance'] as num?) ?? 0.0).toDouble();
+          if (ob.isFinite && ob != 0.0) {
+            legacyOpeningToTransfer += ob;
+          }
+        }
       }
     }
 
@@ -618,7 +636,15 @@ class AppDatabase {
     final targetIds = <int>{...legacyCbIds, ...previouslyMigrated}
       ..remove(canonicalId);
 
-    if (!hasCanonical &&
+    final existingCanonRows = await db.query(
+      'cashboxes',
+      columns: const ['id', 'opening_balance', 'deleted_at'],
+      where: 'id = ? AND workspace_id = ?',
+      whereArgs: [canonicalId, ws],
+      limit: 1,
+    );
+
+    if (existingCanonRows.isEmpty &&
         (legacyCbIds.isNotEmpty || (allowCreateCanonical && !isMember))) {
       await db.insert(
         'cashboxes',
@@ -628,7 +654,7 @@ class AppDatabase {
           'name': 'الصندوق الرئيسي',
           'kind': 'main',
           'currency': defCur,
-          'opening_balance': 0.0,
+          'opening_balance': legacyOpeningToTransfer,
           'is_main': 1,
           'active': 1,
           'deleted_at': '',
@@ -637,23 +663,29 @@ class AppDatabase {
         },
         conflictAlgorithm: ConflictAlgorithm.ignore,
       );
-      await db.update(
-        'cashboxes',
-        {
-          'kind': 'main',
-          'is_main': 1,
-          'active': 1,
-          'deleted_at': '',
+    } else if (existingCanonRows.isNotEmpty &&
+        (hasCanonical ||
+            legacyCbIds.isNotEmpty ||
+            (allowCreateCanonical && !isMember))) {
+      final curCanonOpen =
+          ((existingCanonRows.first['opening_balance'] as num?) ?? 0.0)
+              .toDouble();
+      final nextCanonOpen = (curCanonOpen.isFinite ? curCanonOpen : 0.0) +
+          legacyOpeningToTransfer;
+      final canonUpdate = <String, Object?>{
+        'kind': 'main',
+        'is_main': 1,
+        'active': 1,
+        'deleted_at': '',
+        if (legacyOpeningToTransfer != 0.0) ...{
+          'opening_balance': nextCanonOpen,
           'updated_at': nowIso,
         },
-        where: 'id = ? AND workspace_id = ?',
-        whereArgs: [canonicalId, ws],
-      );
-    } else if (hasCanonical) {
+      };
       await db.update(
         'cashboxes',
-        {'kind': 'main', 'is_main': 1, 'active': 1},
-        where: "id = ? AND workspace_id = ? AND (is_main != 1 OR active != 1 OR LOWER(TRIM(COALESCE(kind, ''))) != 'main')",
+        canonUpdate,
+        where: 'id = ? AND workspace_id = ?',
         whereArgs: [canonicalId, ws],
       );
     }
@@ -685,8 +717,8 @@ class AppDatabase {
     ]) {
       try {
         final orphans = await db.rawQuery(
-          'SELECT DISTINCT cashbox_id FROM $tbl WHERE workspace_id = ? AND cashbox_id IS NOT NULL AND cashbox_id > 0 AND cashbox_id <= 1000',
-          [ws],
+          "SELECT DISTINCT cashbox_id FROM $tbl WHERE COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? AND cashbox_id IS NOT NULL AND cashbox_id > 0 AND cashbox_id <= 1000",
+          [ws, ws],
         );
         for (final r in orphans) {
           final cid = (r['cashbox_id'] as num?)?.toInt() ?? 0;
@@ -710,9 +742,9 @@ class AppDatabase {
         try {
           await db.update(
             tbl,
-            {'cashbox_id': canonicalId},
-            where: 'cashbox_id = ? AND workspace_id = ?',
-            whereArgs: [oldCbId, ws],
+            {'cashbox_id': canonicalId, 'workspace_id': ws},
+            where: "cashbox_id = ? AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
+            whereArgs: [oldCbId, ws, ws],
           );
         } catch (e) {
           debugPrint('consolidateLegacyMainCashbox update($tbl) warning: $e');
@@ -733,7 +765,7 @@ class AppDatabase {
           debugPrint('consolidateLegacyMainCashbox settings($sk) warning: $e');
         }
       }
-      if (legacyCbIds.contains(oldCbId)) {
+      if (activeLegacyCbIds.contains(oldCbId)) {
         await db.update(
           'cashboxes',
           {
@@ -742,10 +774,20 @@ class AppDatabase {
             'deleted_at': nowIso,
             'updated_at': nowIso,
           },
-          where: 'id = ? AND workspace_id = ?',
+          where: "id = ? AND workspace_id = ? AND COALESCE(deleted_at, '') = ''",
           whereArgs: [oldCbId, ws],
         );
       }
+    }
+    try {
+      await db.update(
+        'cashbox_moves',
+        {'workspace_id': ws},
+        where: "cashbox_id = ? AND COALESCE(TRIM(workspace_id), '') = ''",
+        whereArgs: [canonicalId],
+      );
+    } catch (e) {
+      debugPrint('consolidateLegacyMainCashbox normalize blank move ws warning: $e');
     }
 
     if (targetIds.isNotEmpty) {
