@@ -875,7 +875,7 @@ class DailyHarvestService {
 }
 
 
-  static Future<void> _showEmployeeBreakdownDialog(
+  Future<void> _showEmployeeBreakdownDialog(
     BuildContext context,
     DailyHarvestSummary summary,
   ) async {

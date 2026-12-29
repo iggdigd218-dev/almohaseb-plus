@@ -1,3 +1,4 @@
+import '../core/activity_templates.dart';
 // شاشة الترحيب وتسجيل الدخول وإنشاء الحساب (Onboarding & Auth Gate):
 //
 // تصميم منظّم ومرتّب يفصل بوضوح بين:
@@ -2069,7 +2070,7 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
       TextEditingController(text: widget.initialName);
   late String _activity = widget.initialActivity.trim().isNotEmpty
       ? widget.initialActivity.trim()
-      : _activityOptions.first;
+      : _activityOptions.first.$1;
   late String _currency = widget.initialCurrency;
   bool _busy = false;
 
@@ -2147,7 +2148,7 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  for (final (label, tId) in _activityOptions)
+                  for (final (label, _) in _activityOptions)
                     ChoiceChip(
                       label: Text(label),
                       selected: _activity == label,

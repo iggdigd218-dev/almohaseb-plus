@@ -1641,55 +1641,7 @@ class _AccountsHeaderControlsState
     );
   }
 
-  Future<void> _promptAddCategory() async {
-    final ctrl = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('إضافة تصنيف جديد للحسابات'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          maxLength: 32,
-          decoration: const InputDecoration(
-            labelText: 'اسم التصنيف',
-            hintText: 'مثال: كبار العملاء، موزعو الجملة…',
-          ),
-          onSubmitted: (v) => Navigator.pop(ctx, v),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text),
-            child: const Text('حفظ التصنيف'),
-          ),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    final trimmed = (name ?? '').trim();
-    if (trimmed.isEmpty) return;
-
-    final repo = ref.read(repoProvider);
-    try {
-      final added = await repo.addAccountCategory(trimmed);
-      bump(ref);
-      if (mounted) {
-        showSnack(
-          context,
-          added
-              ? 'تمت إضافة التصنيف «$trimmed»'
-              : 'التصنيف «$trimmed» موجود مسبقاً.',
-          error: !added,
-        );
-      }
-    } catch (e) {
-      if (mounted) showSnack(context, '$e', error: true);
-    }
-  }
+  
 
   @override
   Widget build(BuildContext context) {

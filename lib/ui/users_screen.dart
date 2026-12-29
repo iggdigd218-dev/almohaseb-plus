@@ -1058,6 +1058,37 @@ class _UserCardTile extends StatelessWidget {
 class _ShiftsHistoryTab extends ConsumerWidget {
   const _ShiftsHistoryTab();
 
+  Future<void> _closeAllPendingShifts(BuildContext context, WidgetRef ref) async {
+    final ok = await confirmDialog(
+      context,
+      title: 'إغلاق جماعي للورديات المعلّقة',
+      message: 'هل تريد إغلاق كافة الورديات المفتوحة أو المعلّقة وإصدار تسوياتها؟',
+      confirmText: 'إغلاق جماعي',
+      danger: true,
+    );
+    if (!ok) return;
+    try {
+      final repo = ref.read(repoProvider);
+      final shifts = await ShiftService.listShifts(repo, limit: 200);
+      int closedCount = 0;
+      for (final s in shifts) {
+        if (s.status == 'open' || s.status == 'parked' || (s.closedAt?.isEmpty ?? true)) {
+          await ShiftService.closeShiftById(repo, s.id!);
+          closedCount++;
+        }
+      }
+      ref.invalidate(shiftsHistoryProvider);
+      ref.invalidate(activeShiftProvider);
+      if (context.mounted) {
+        showSnack(context, 'تم إغلاق $closedCount وردية معلّقة بنجاح ✅');
+      }
+    } catch (e) {
+      if (context.mounted) {
+        showSnack(context, 'تعذّر الإغلاق الجماعي: $e', error: true);
+      }
+    }
+  }
+
   Future<void> _closeParkedShift(
     BuildContext context,
     WidgetRef ref,
@@ -1226,6 +1257,21 @@ class _ShiftsHistoryTab extends ConsumerWidget {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: OutlinedButton.icon(
+                  onPressed: () => _closeAllPendingShifts(ctx, ref),
+                  icon: const Icon(Icons.done_all_rounded, size: 18),
+                  label: const Text('إغلاق جماعي للورديات المعلّقة'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.dangerOf(ctx),
+                    side: BorderSide(color: AppColors.dangerOf(ctx).withValues(alpha: 0.5)),
+                  ),
+                ),
+              );
+            }
+            final itemIndex = hasOpenOrParked ? idx - 1 : idx;
+            final s = list[itemIndex];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: OutlinedButton.icon(
                   onPressed: () => _closeAllPendingShifts(context, ref),
                   icon: const Icon(Icons.done_all_rounded, size: 18),
                   label: const Text('إغلاق جماعي للورديات المعلّقة'),
@@ -1236,8 +1282,7 @@ class _ShiftsHistoryTab extends ConsumerWidget {
                 ),
               );
             }
-            final i = hasOpenOrParked ? idx - 1 : idx;
-            final s = list[i];
+
             final s = list[i];
             final (badgeColor, badgeBg) = switch (s.status) {
               'open' => (

@@ -522,6 +522,7 @@ class _TxFilterBarState extends ConsumerState<_TxFilterBar> {
       return;
     }
     if (choice == 'custom') {
+      if (!mounted) return;
       final r = await showDateRangePicker(
         context: context,
         firstDate: DateTime(2015),
