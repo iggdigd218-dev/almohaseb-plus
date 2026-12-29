@@ -1,10 +1,10 @@
 {
-  "version": "3.99.38+455",
+  "version": "3.99.41+458",
   "minSupported": "3.13.0",
-  "sha256": "40aa70738e84eaa994bd8301e4ad73b52d21390f2e47370925b33be048225ca5",
+  "sha256": "894adf76afe33b8efbdc8b0c35ff51c89c8aaa7e5925ba7874ae3f6b7100633e",
   "sha256Variants": {
-    "arm64": "40aa70738e84eaa994bd8301e4ad73b52d21390f2e47370925b33be048225ca5",
-    "armv7": "77305a514da532294c9d4bffd11fb15e9ad7e42d4877b2fef6b757be1b7b8385"
+    "arm64": "894adf76afe33b8efbdc8b0c35ff51c89c8aaa7e5925ba7874ae3f6b7100633e",
+    "armv7": "838df6b62555e8d9c12f6cee006d71303127f5041b5c29241cb3a4004cfdf25a"
   },
   "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
   "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.38-455/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.41-458/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.38-455/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.38-455/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.41-458/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.41-458/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.38-455/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.41-458/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-28T21:47:16Z",
-  "notes": "• منع إنشاء قشرة منشأة فارغة عند رفض السحابة الوصول للدفاتر (HTTP 401/403) مع توجيه واضح لتوثيق الجهاز أو الدخول بحساب Google المالك.\n• الحفاظ على الهوية المجهولة الموثّقة والتوكن الحقيقي (idToken/refreshToken) بعد كود الاسترجاع بدلاً من مسحها عند ربط المساحة.\n• التحقق الإلزامي من نجاح تسجيل صلاحية الجهاز داخل members قبل استهلاك كود الاسترجاع أو تعديل بيانات المنشأة، والتراجع الآمن عند تعذّر التبديل."
+  "publishedAt": "2026-12-29T15:41:08Z",
+  "notes": "• إضافة سياسة مهلة التعديل الذاتي للعضو (افتراضياً: ساعتان = 120 دقيقة وقابلة للضبط من المدير: معطّل / 15 / 30 / 60 / 120 دقيقة) قبل إقفال الوردية فقط مع سجل تدقيق كامل.\n• تضمين نافذة التقدم الحقيقية بنسبة مئوية لتسجيل دخول المالك وانضمام العضو الجديد، وبوابات الحماية ضد الاستخدام بدون حساب والكتابة قبل اكتمال التحميل.\n• إرجاع شارة المزامنة المصغّرة فوق بطاقة العملية لدى العضو والمستخدم الوحيد مع تحصينات بصمة الأجهزة وحساب الصناديق والمصروفات."
 }
