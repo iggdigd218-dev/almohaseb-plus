@@ -1,0 +1,37 @@
+{
+  "version": "3.99.43+460",
+  "minSupported": "3.13.0",
+  "sha256": "61e9e9cce91c57f6d133b7fb4952fc51579c93cd6376e12595c1af1a9dfdde90",
+  "sha256Variants": {
+    "arm64": "61e9e9cce91c57f6d133b7fb4952fc51579c93cd6376e12595c1af1a9dfdde90",
+    "armv7": "4fe0e97305038615401cdf1b96e09c40c819e4768527b9e1cb59eb6d371abc74"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.43-460/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.43-460/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.43-460/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.43-460/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-29T19:51:55Z",
+  "notes": "• إضافة محرك التدقيق الشامل والفاحص الذري للمنظومة (scripts/system_deep_audit.py و run_audit.sh) للقراءة فقط وتوليد تقرير عربي عبر 8 محاور محاسبية وأمنية.\n• إضافة تشغيل يدوي عند الطلب في GitHub Actions (manual_deep_audit.yml) دون التأثير على خطوط الفحص والبناء التلقائية الحالية (verify.yml).\n• إزالة كافة كتل الأخطاء الصامتة (89 حالة catch (_) {}) من ملفات المزامنة واستبدالها بتسجيل تشخيصي آمن عبر DiagnosticLogger لرفع موثوقية التتبع."
+}
