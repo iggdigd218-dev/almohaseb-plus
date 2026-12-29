@@ -372,11 +372,12 @@ class CashboxLedgerService {
           AND NOT EXISTS (
             SELECT 1 FROM cashbox_moves m
             WHERE m.tx_id = t.id
+              AND COALESCE(NULLIF(TRIM(m.workspace_id), ''), ?) = ?
               AND COALESCE(TRIM(m.deleted_at), '') = ''
           )
         ORDER BY t.date ASC, t.id ASC
         ''',
-        [ws, ws],
+        [ws, ws, ws, ws],
       );
       for (final r in unlinkedRows) {
         final tid = (r['id'] as num?)?.toInt();
@@ -640,11 +641,12 @@ class CashboxLedgerService {
           AND NOT EXISTS (
             SELECT 1 FROM cashbox_moves m
             WHERE m.tx_id = t.id
+              AND COALESCE(NULLIF(TRIM(m.workspace_id), ''), ?) = ?
               AND COALESCE(TRIM(m.deleted_at), '') = ''
           )
         ORDER BY t.date ASC, t.id ASC
         ''',
-        [ws, ws],
+        [ws, ws, ws, ws],
       );
 
       for (final tx in unlinkedTxRows) {
@@ -839,11 +841,12 @@ class CashboxLedgerService {
           AND NOT EXISTS (
             SELECT 1 FROM cashbox_moves m
             WHERE m.tx_id = t.id
+              AND COALESCE(NULLIF(TRIM(m.workspace_id), ''), ?) = ?
               AND COALESCE(TRIM(m.deleted_at), '') = ''
           )
         GROUP BY UPPER(COALESCE(NULLIF(TRIM(t.currency), ''), 'YER'))
         ''',
-        [ws, ws],
+        [ws, ws, ws, ws],
       );
       for (final r in txRows) {
         final cur = '${r['cur'] ?? 'YER'}'.trim().toUpperCase();

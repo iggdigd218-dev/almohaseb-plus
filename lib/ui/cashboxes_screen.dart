@@ -56,9 +56,10 @@ class _CashboxesScreenState extends ConsumerState<CashboxesScreen>
 
   @override
   Widget build(BuildContext context) {
-    final canManage =
-        ref.watch(totalsScopeContextProvider).valueOrNull?.isManagerScope ??
-            false;
+    final isOwner = ref.watch(isOwnerProvider).valueOrNull == true;
+    final canManage = isOwner ||
+        (ref.watch(totalsScopeContextProvider).valueOrNull?.isManagerScope ??
+            false);
     final isDesktop = isDesktopLayout(context);
 
     if (isDesktop) {
@@ -101,6 +102,39 @@ class _CashboxesScreenState extends ConsumerState<CashboxesScreen>
               ),
             ],
           ),
+          if (!canManage)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.accentOf(context).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppColors.accentOf(context).withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.lock_outline_rounded,
+                        size: 16, color: AppColors.accentOf(context)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'تعديل الصندوق الرئيسي وأدوات استعادة دفتر الصندوق محصورة بالمالك أو المدير فقط.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textOf(context),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           Expanded(
             child: _desktopTab == 0
                 ? _CashboxesTab(canManageMain: canManage)
@@ -130,6 +164,36 @@ class _CashboxesScreenState extends ConsumerState<CashboxesScreen>
             ],
           ),
         ),
+        if (!canManage)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppColors.accentOf(context).withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: AppColors.accentOf(context).withValues(alpha: 0.35),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.lock_outline_rounded,
+                    size: 16, color: AppColors.accentOf(context)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'تعديل الصندوق الرئيسي وأدوات استعادة دفتر الصندوق محصورة بالمالك أو المدير فقط.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textOf(context),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         Expanded(
           child: TabBarView(
             controller: _tabs,
