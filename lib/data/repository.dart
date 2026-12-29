@@ -2544,9 +2544,9 @@ class Repo {
         "(account_id = ? OR from_id = ? OR to_id = ?)",
         "COALESCE(deleted_at, '') = ''",
         "TRIM(COALESCE(description, '')) <> ''",
-        "COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
+        "(COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? OR ? = 'default' OR COALESCE(NULLIF(TRIM(workspace_id), ''), 'default') = 'default')",
       ];
-      final args = <dynamic>[accountId, accountId, accountId, activeWs, activeWs];
+      final args = <dynamic>[accountId, accountId, accountId, activeWs, activeWs, activeWs];
       if (q.isNotEmpty) {
         whereParts.add("description LIKE ?");
         args.add('%$q%');
@@ -2570,9 +2570,9 @@ class Repo {
     final wherePartsGen = <String>[
       "COALESCE(deleted_at, '') = ''",
       "TRIM(COALESCE(description, '')) <> ''",
-      "COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
+      "(COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? OR ? = 'default' OR COALESCE(NULLIF(TRIM(workspace_id), ''), 'default') = 'default')",
     ];
-    final argsGen = <dynamic>[activeWsGen, activeWsGen];
+    final argsGen = <dynamic>[activeWsGen, activeWsGen, activeWsGen];
     if (q.isNotEmpty) {
       wherePartsGen.add("description LIKE ?");
       argsGen.add('%$q%');
@@ -12903,8 +12903,8 @@ class Repo {
               SELECT date, created_at, updated_at
               FROM transactions
               WHERE COALESCE(deleted_at, '') = ''
-                AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?
-            ''', [ws, ws])
+                AND (COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? OR ? = 'default' OR COALESCE(NULLIF(TRIM(workspace_id), ''), 'default') = 'default')
+            ''', [ws, ws, ws])
           : await db.rawQuery('''
               SELECT date, created_at, updated_at
               FROM transactions
@@ -14610,8 +14610,8 @@ class Repo {
       args.addAll(primaryArgs);
     }
     final itemsWs = requireWorkspaceId;
-    where.insert(0, "COALESCE(NULLIF(TRIM(i.workspace_id), ''), ?) = ?");
-    args.insertAll(0, [itemsWs, itemsWs]);
+    where.insert(0, "(COALESCE(NULLIF(TRIM(i.workspace_id), ''), ?) = ? OR ? = 'default' OR COALESCE(NULLIF(TRIM(i.workspace_id), ''), 'default') = 'default')");
+    args.insertAll(0, [itemsWs, itemsWs, itemsWs]);
     final whereClause = where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}';
     final sql = '''
       SELECT i.*, COALESCE(c.name, i.category, '') AS category_name
