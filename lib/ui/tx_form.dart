@@ -31,7 +31,7 @@ Future<Object?> openTxForm(
   int? presetAccountId,
   bool isCopy = false,
   OpType? presetType,
-}) {
+}) async {
   if (existing != null && !isCopy) {
     final isOwner = ref.read(isOwnerProvider).valueOrNull ?? true;
     final wsMode = ref.read(workspaceModeProvider).valueOrNull ?? 'standalone';
@@ -43,12 +43,27 @@ Future<Object?> openTxForm(
       user: me,
       deviceRole: devRole,
     )) {
-      showSnack(
-        context,
-        'تعديل العمليات القائمة متاح للمدير فقط',
-        error: true,
-      );
-      return Future<Object?>.value(null);
+      final exId = existing.id;
+      if (exId == null) {
+        showSnack(
+          context,
+          'تعديل العمليات القائمة متاح للمدير فقط',
+          error: true,
+        );
+        return null;
+      }
+      final eval = await ref.read(repoProvider).evaluateSelfEditForTx(exId);
+      if (!context.mounted) return null;
+      if (!eval.allowed) {
+        showSnack(
+          context,
+          eval.message.isNotEmpty
+              ? eval.message
+              : 'تعديل العمليات القائمة متاح للمدير فقط',
+          error: true,
+        );
+        return null;
+      }
     }
   }
   return showDialog<Object>(

@@ -15,6 +15,7 @@ import '../core/device_names.dart';
 import '../core/diagnostic_logger.dart';
 import '../core/l10n.dart';
 import '../core/models.dart';
+import '../core/self_edit_policy.dart';
 import '../core/theme.dart';
 import '../core/sfx.dart';
 import '../data/providers.dart';
@@ -398,6 +399,10 @@ class _DevicesTabState extends ConsumerState<_DevicesTab> {
                   vertical: 10,
                 ),
                 children: [
+                  if (amITheOwner) ...[
+                    _SelfEditGracePolicyCard(),
+                    const SizedBox(height: 10),
+                  ],
                   // بطاقة جهاز المدير أو الوكيل الحالي
                   Card(
                     elevation: 1,
@@ -1388,5 +1393,83 @@ Future<void> showLeaveApprovalDialog(
   if (context.mounted) {
     bump(ref);
     showSnack(context, '✅ تمت الموافقة على المغادرة وإرسال إشارة الخروج لجهاز العضو.');
+  }
+}
+
+
+class _SelfEditGracePolicyCard extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final graceMinutes = ref.watch(memberSelfEditGraceMinutesProvider).valueOrNull ??
+        kDefaultMemberSelfEditGraceMinutes;
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: AppColors.borderOf(context)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            Icon(
+              Icons.edit_calendar_outlined,
+              size: 20,
+              color: AppColors.primaryOf(context),
+            ),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'مهلة تعديل العضو لعملياته',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  ),
+                  SizedBox(height: 2),
+                  Text(
+                    'يُسمح قبل إقفال الوردية فقط، ويُحظر الحذف والعمليات الحساسة.',
+                    style: TextStyle(fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            DropdownButton<int>(
+              value: kMemberSelfEditGraceOptions.contains(graceMinutes)
+                  ? graceMinutes
+                  : kDefaultMemberSelfEditGraceMinutes,
+              underline: const SizedBox.shrink(),
+              items: [
+                for (final m in kMemberSelfEditGraceOptions)
+                  DropdownMenuItem<int>(
+                    value: m,
+                    child: Text(
+                      formatSelfEditGraceLabel(m),
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+              ],
+              onChanged: (val) async {
+                if (val == null) return;
+                await ref
+                    .read(repoProvider)
+                    .setSetting(kMemberSelfEditGraceMinutesKey, '$val');
+                bump(ref);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'تم تحديث مهلة التعديل الذاتي إلى: ${formatSelfEditGraceLabel(val)}',
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

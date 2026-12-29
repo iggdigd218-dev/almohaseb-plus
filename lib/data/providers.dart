@@ -13,6 +13,7 @@ import '../core/item_conflict.dart';
 import '../core/media_paths.dart';
 import '../core/models.dart';
 import '../core/rbac.dart';
+import '../core/self_edit_policy.dart';
 import 'repository.dart';
 import 'daily_harvest_service.dart';
 import 'shift_service.dart';
@@ -2391,4 +2392,16 @@ final employeeLedgerProvider =
       .employeeLedger(employeeId)
       .timeout(const Duration(seconds: 8),
           onTimeout: () => const <EmployeeLedgerEntry>[]);
+});
+
+
+final memberSelfEditGraceMinutesProvider = FutureProvider<int>((ref) async {
+  ref.watch(refreshProvider);
+  return ref
+      .read(repoProvider)
+      .memberSelfEditGraceMinutes()
+      .timeout(
+        const Duration(seconds: 4),
+        onTimeout: () => kDefaultMemberSelfEditGraceMinutes,
+      );
 });
