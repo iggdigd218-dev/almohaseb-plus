@@ -1487,36 +1487,53 @@ class _TxCard extends ConsumerWidget {
                 ? Icons.cloud_done_outlined
                 : Icons.hourglass_top_rounded));
 
-    final pill = Container(
-      key: ValueKey('tx_compact_sync_badge_${tx.id ?? index}'),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: badgeColor.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: badgeColor.withValues(alpha: 0.32)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (iconData != null) ...[
-            Icon(
+    final showIconOnly = !state.hasTracker && iconData != null;
+    final pill = showIconOnly
+        ? Container(
+            key: ValueKey('tx_compact_sync_badge_${tx.id ?? index}'),
+            width: 20,
+            height: 20,
+            decoration: BoxDecoration(
+              color: badgeColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: badgeColor.withValues(alpha: 0.28)),
+            ),
+            child: Icon(
               iconData,
-              size: 11,
+              size: 12,
               color: badgeColor,
             ),
-            const SizedBox(width: 3),
-          ],
-          Text(
-            state.text,
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w800,
-              color: badgeColor,
+          )
+        : Container(
+            key: ValueKey('tx_compact_sync_badge_${tx.id ?? index}'),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: badgeColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: badgeColor.withValues(alpha: 0.32)),
             ),
-          ),
-        ],
-      ),
-    );
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (iconData != null) ...[
+                  Icon(
+                    iconData,
+                    size: 11,
+                    color: badgeColor,
+                  ),
+                  const SizedBox(width: 3),
+                ],
+                Text(
+                  state.text,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: badgeColor,
+                  ),
+                ),
+              ],
+            ),
+          );
 
     if (state.hasTracker && b != null) {
       return InkWell(
