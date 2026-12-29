@@ -1059,6 +1059,10 @@ class _ShiftsHistoryTab extends ConsumerWidget {
   const _ShiftsHistoryTab();
 
   Future<void> _closeAllPendingShifts(BuildContext context, WidgetRef ref) async {
+    if (ref.read(isVisitModeProvider)) {
+      showSnack(context, 'وضع الزيارة للمعاينة فقط — أنهِ الزيارة لإغلاق الورديات', error: true);
+      return;
+    }
     final ok = await confirmDialog(
       context,
       title: 'إغلاق جماعي للورديات المعلّقة',
@@ -1072,7 +1076,8 @@ class _ShiftsHistoryTab extends ConsumerWidget {
       final shifts = await ShiftService.listShifts(repo, limit: 200);
       int closedCount = 0;
       for (final s in shifts) {
-        if (s.status == 'open' || s.status == 'parked' || (s.closedAt?.isEmpty ?? true)) {
+        if (s.id != null &&
+            (s.status == 'open' || s.status == 'parked' || s.closedAt == null)) {
           await ShiftService.closeShiftById(repo, s.id!);
           closedCount++;
         }
@@ -1248,12 +1253,15 @@ class _ShiftsHistoryTab extends ConsumerWidget {
             message: 'تُفتح وردية تلقائياً عند تسجيل المبيعات أو التبديل بين المستخدمين.',
           );
         }
-        final hasOpenOrParked = list.any((s) => s.status == 'open' || s.status == 'parked' || s.closedAt.isEmpty);
+        final showBulkClose = !isVisit &&
+            list.any(
+              (s) => s.id != null && (s.status == 'open' || s.status == 'parked' || s.closedAt == null),
+            );
         return ListView.builder(
           padding: const EdgeInsets.fromLTRB(14, 14, 14, 80),
-          itemCount: list.length + (hasOpenOrParked ? 1 : 0),
+          itemCount: list.length + (showBulkClose ? 1 : 0),
           itemBuilder: (ctx, idx) {
-            if (hasOpenOrParked && idx == 0) {
+            if (showBulkClose && idx == 0) {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: OutlinedButton.icon(
@@ -1267,23 +1275,8 @@ class _ShiftsHistoryTab extends ConsumerWidget {
                 ),
               );
             }
-            final itemIndex = hasOpenOrParked ? idx - 1 : idx;
+            final itemIndex = showBulkClose ? idx - 1 : idx;
             final s = list[itemIndex];
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: OutlinedButton.icon(
-                  onPressed: () => _closeAllPendingShifts(context, ref),
-                  icon: const Icon(Icons.done_all_rounded, size: 18),
-                  label: const Text('إغلاق جماعي للورديات المعلّقة'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.dangerOf(context),
-                    side: BorderSide(color: AppColors.dangerOf(context).withValues(alpha: 0.5)),
-                  ),
-                ),
-              );
-            }
-
-            final s = list[i];
             final (badgeColor, badgeBg) = switch (s.status) {
               'open' => (
                   const Color(0xFF059669),
@@ -1320,7 +1313,9 @@ class _ShiftsHistoryTab extends ConsumerWidget {
                   ),
                 );
 
-            return Card(
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Card(
               child: Padding(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -1411,6 +1406,7 @@ class _ShiftsHistoryTab extends ConsumerWidget {
                     ],
                   ],
                 ),
+              ),
               ),
             );
           },
