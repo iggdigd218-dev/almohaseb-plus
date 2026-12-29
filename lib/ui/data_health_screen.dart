@@ -23,6 +23,7 @@ import '../data/services/inventory_health_repair_service.dart';
 import '../data/services/sync_orchestration_service.dart';
 import '../data/sync/quarantine_presenter.dart';
 import '../data/sync/sync_quarantine.dart';
+import 'dialogs/cashbox_recovery_dialog.dart';
 import 'dialogs/inventory_reconcile_dialog.dart';
 import 'dialogs/sync_resolution_dialog.dart';
 import 'widgets.dart' show showSnack;
@@ -48,6 +49,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
   bool _backfilling = false;
   bool _repairing = false;
   bool _archivingOrphans = false;
+  bool _recoveringCashbox = false;
   bool _baseliningTruth = false;
   bool _cashboxExpanded = false;
   String? _error;
@@ -1684,6 +1686,38 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                     ),
                   ),
                 ),
+            if (cb.unlinkedCashflowTxCount > 0 || cb.orphanMovesCount > 0) ...[
+              const SizedBox(height: 10),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FilledButton.icon(
+                  onPressed: _recoveringCashbox
+                      ? null
+                      : () async {
+                          setState(() => _recoveringCashbox = true);
+                          try {
+                            final changed = await showCashboxRecoveryDialog(
+                              context,
+                              ref,
+                            );
+                            if (changed && mounted) {
+                              await _load();
+                            }
+                          } catch (e) {
+                            if (context.mounted) {
+                              showSnack(context, 'تعذّر إعادة بناء الدفتر: $e', error: true);
+                            }
+                          } finally {
+                            if (mounted) {
+                              setState(() => _recoveringCashbox = false);
+                            }
+                          }
+                        },
+                  icon: const Icon(Icons.fact_check_outlined, size: 18),
+                  label: const Text('معاينة وإعادة بناء دفتر الصندوق بأمان'),
+                ),
+              ),
+            ],
           ],
         ),
       ),

@@ -491,6 +491,19 @@ class SnapshotApply {
       final knownAccountIds = <Object?>{
         for (final r in await txn.query('accounts', columns: ['id'])) r['id'],
       };
+      final knownCashboxIds = <Object?>{
+        for (final r in await txn.query('cashboxes', columns: ['id'])) r['id'],
+      };
+      int? snapMainCashboxId;
+      final canonCbForWs = AppDatabase.canonicalMainCashboxIdForWorkspace(wsId);
+      final snapWsIds = <String>{
+        if (snap['workspaces'] is List)
+          for (final r in (snap['workspaces'] as List))
+            if (r is Map && '${r['id'] ?? ''}'.trim().isNotEmpty)
+              '${r['id']}'.trim(),
+      };
+      final canRemapDefaultWs =
+          wsId != 'default' && !snapWsIds.contains('default');
       final embeddedTxItems = <Map>[];
 
       // 2) نسخ الجداول من اللقطة (مع استخدام txn.batch للسرعة العالية).
@@ -712,8 +725,37 @@ class SnapshotApply {
               // devices.user_id التي يعيّنها المدير لاحقاً.
               map['is_me'] = 0;
             }
-            if (cols.contains('workspace_id') && '${map['workspace_id'] ?? ''}'.trim().isEmpty) {
-              map['workspace_id'] = wsId;
+            if (cols.contains('workspace_id')) {
+              final rawWs = '${map['workspace_id'] ?? ''}'.trim();
+              if (rawWs.isEmpty ||
+                  (canRemapDefaultWs &&
+                      rawWs == 'default' &&
+                      table != 'workspaces' &&
+                      table != 'devices')) {
+                map['workspace_id'] = wsId;
+              }
+            }
+            if (table == 'cashboxes') {
+              if ('${map['created_at'] ?? ''}'.trim().isEmpty) map['created_at'] = nowIso;
+              if ('${map['updated_at'] ?? ''}'.trim().isEmpty) map['updated_at'] = nowIso;
+              map['deleted_at'] ??= '';
+            }
+            if (table == 'cashbox_moves') {
+              if ('${map['created_at'] ?? ''}'.trim().isEmpty) map['created_at'] = nowIso;
+              if ('${map['updated_at'] ?? ''}'.trim().isEmpty) map['updated_at'] = nowIso;
+              if ('${map['date'] ?? ''}'.trim().isEmpty) map['date'] = nowIso;
+              map['deleted_at'] ??= '';
+              final rawCbId = map['cashbox_id'];
+              final cbIdInt = rawCbId is int ? rawCbId : int.tryParse('$rawCbId');
+              if (cbIdInt == null || !knownCashboxIds.contains(cbIdInt)) {
+                final fallbackCb = snapMainCashboxId ??
+                    (knownCashboxIds.isNotEmpty
+                        ? (knownCashboxIds.first as num?)?.toInt()
+                        : null);
+                if (fallbackCb != null && fallbackCb > 0) {
+                  map['cashbox_id'] = fallbackCb;
+                }
+              }
             }
             if (cols.contains('sync_state')) {
               map['sync_state'] = 'synced';
@@ -737,6 +779,22 @@ class SnapshotApply {
             }
             if (table == 'accounts' && map['id'] != null) {
               knownAccountIds.add(map['id']);
+            }
+            if (table == 'cashboxes' && map['id'] != null) {
+              final cbIdNum = (map['id'] as num?)?.toInt() ??
+                  int.tryParse('${map['id']}');
+              if (cbIdNum != null) {
+                knownCashboxIds.add(cbIdNum);
+                if ('${map['deleted_at'] ?? ''}'.trim().isEmpty) {
+                  final isMain = ((map['is_main'] as num?)?.toInt() ?? 0) == 1 ||
+                      '${map['kind'] ?? ''}'.trim().toLowerCase() == 'main';
+                  if (cbIdNum == canonCbForWs ||
+                      (snapMainCashboxId == null && isMain) ||
+                      snapMainCashboxId == null) {
+                    snapMainCashboxId = cbIdNum;
+                  }
+                }
+              }
             }
           } catch (e) {
             debugPrint('SnapshotApply insertAll($table) error: $e');
@@ -855,6 +913,19 @@ class SnapshotApply {
       await insertAll('stock_moves');
       await insertAll('item_valuations');
       await insertAll('reminders');
+      if (knownCashboxIds.isEmpty &&
+          snap['cashbox_moves'] is List &&
+          (snap['cashbox_moves'] as List).isNotEmpty) {
+        final ensuredCb = await AppDatabase.consolidateLegacyMainCashbox(
+          txn,
+          workspaceId: wsId,
+          allowCreateCanonical: true,
+        );
+        if (ensuredCb != null && ensuredCb > 0) {
+          knownCashboxIds.add(ensuredCb);
+          snapMainCashboxId ??= ensuredCb;
+        }
+      }
       await insertAll('cashbox_moves');
       await insertAll('warehouse_stocks');
       await insertAll('warehouse_transfers');
