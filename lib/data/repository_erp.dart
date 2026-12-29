@@ -1857,8 +1857,9 @@ extension RepoErpExtension on Repo {
              COUNT(CASE WHEN ABS(quantity) > 0.0001 THEN 1 END) AS non_zero_cnt
       FROM warehouse_stocks
       WHERE warehouse_id = ?
+        AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?
       ''',
-      [id],
+      [id, requireWorkspaceId, requireWorkspaceId],
     );
     final absQty =
         ((stockRows.firstOrNull?['abs_qty'] as num?) ?? 0).toDouble();

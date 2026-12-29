@@ -562,7 +562,8 @@ class CatalogRecoveryService {
   static Future<void> _advanceLastPlu(DatabaseExecutor txn, String wsId) async {
     try {
       final maxRows = await txn.rawQuery(
-        'SELECT COALESCE(MAX(plu), 0) AS mx FROM items WHERE plu IS NOT NULL AND plu <= 1000000000',
+        "SELECT COALESCE(MAX(plu), 0) AS mx FROM items WHERE plu IS NOT NULL AND plu <= 1000000000 AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
+        [wsId, wsId],
       );
       final maxPlu = (maxRows.firstOrNull?['mx'] as num?)?.toInt() ?? 0;
       if (maxPlu <= 0) return;

@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/cloud_config.dart';
 import '../core/device_names.dart';
+import '../core/diagnostic_logger.dart';
 import '../core/platform_info.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
@@ -89,6 +90,7 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
   String _joinUrl = '';
   String _joinWs = 'default';
   String _joinToken = '';
+  DateTime? _sentAt;
 
   @override
   void initState() {
@@ -100,7 +102,10 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
       _sentOnce = true;
       _step = _JoinStep.waiting;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _startPolling();
+        if (mounted) {
+          _loadPendingSentAt();
+          _startPolling();
+        }
       });
     }
   }
@@ -279,8 +284,10 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
         workspaceId: ws,
       ).timeout(kCloudOpTimeout);
       // حالة الطلب تُحفظ محلياً ليعرف الجهاز أنه أرسل بالفعل.
+      final sentNow = DateTime.now();
+      _sentAt = sentNow;
       await repo.setSetting(
-          'pendingJoin.sentAt', DateTime.now().toIso8601String());
+          'pendingJoin.sentAt', sentNow.toIso8601String());
       final savedWs = (await repo.settings())['pendingJoin.ws'] ?? ws;
       _joinUrl = url;
       _joinWs = savedWs.isNotEmpty ? savedWs : ws;
@@ -372,6 +379,20 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
       // انقطاع القناة ليس قاتلاً — الاستطلاع يبقى شبكة الأمان.
     } finally {
       _sseStarting = false;
+    }
+  }
+
+  Future<void> _loadPendingSentAt() async {
+    try {
+      final repo = ref.read(repoProvider);
+      final raw = ((await repo.settings())['pendingJoin.sentAt'] ?? '').trim();
+      final parsed = raw.isEmpty ? null : DateTime.tryParse(raw);
+      if (parsed != null && mounted) {
+        setState(() => _sentAt = parsed);
+      }
+    } catch (e, st) {
+      DiagnosticLogger.instance
+          .recordError('join_approval_flow.loadSentAt', e, stackTrace: st);
     }
   }
 
@@ -849,6 +870,10 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
         : DateTime.now().difference(_pollStartedAt!).inSeconds;
     final minutes = elapsed ~/ 60;
     final seconds = elapsed % 60;
+    final sentAt = _sentAt;
+    final sentLabel = sentAt == null
+        ? ''
+        : '${sentAt.hour.toString().padLeft(2, '0')}:${sentAt.minute.toString().padLeft(2, '0')}';
     return Column(
       children: [
         const SizedBox(height: 20),
@@ -870,7 +895,9 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
         Text(
           minutes > 0
               ? 'مضى $minutes دقيقة و $seconds ثانية'
-              : 'مضى $seconds ثانية',
+                  '${sentLabel.isEmpty ? '' : ' • أُرسل الساعة $sentLabel'}'
+              : 'مضى $seconds ثانية'
+                  '${sentLabel.isEmpty ? '' : ' • أُرسل الساعة $sentLabel'}',
           style: TextStyle(
               fontSize: 11, color: AppColors.text3Of(context)),
         ),

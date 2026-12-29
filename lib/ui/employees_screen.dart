@@ -26,6 +26,23 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isOwnerAsync = ref.watch(isOwnerProvider);
+    final scopeAsync = ref.watch(totalsScopeContextProvider);
+    final isOwner = isOwnerAsync.valueOrNull == true;
+    final isManager = scopeAsync.valueOrNull?.isManagerScope ?? false;
+    final canManagePayroll = isOwner || isManager;
+    if (!canManagePayroll &&
+        (isOwnerAsync.isLoading || scopeAsync.isLoading)) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (!canManagePayroll) {
+      return const EmptyState(
+        icon: Icons.lock_outline_rounded,
+        title: 'صلاحية مقيدة بالمالك أو المدير',
+        message:
+            'عرض رواتب الموظفين والسلف وإدارة شؤون الكادر محصور بمالك المنشأة أو المدير المخوّل فقط.',
+      );
+    }
     final asyncEmps = ref.watch(employeesProvider);
     final currencies =
         ref.watch(currenciesProvider).valueOrNull ?? kDefaultCurrencies;

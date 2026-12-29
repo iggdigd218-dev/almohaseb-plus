@@ -2116,8 +2116,8 @@ class Repo {
           final openingChanged = (oldOpening - a.openingBalance).abs() > 1e-6;
           if (curChanged) {
             final activeCount = Sqflite.firstIntValue(await txn.rawQuery(
-                  "SELECT COUNT(*) FROM transactions WHERE (account_id = ? OR from_id = ? OR to_id = ?) AND COALESCE(deleted_at, '') = ''",
-                  [newId, newId, newId],
+                  "SELECT COUNT(*) FROM transactions WHERE (account_id = ? OR from_id = ? OR to_id = ?) AND COALESCE(deleted_at, '') = '' AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
+                  [newId, newId, newId, requireWorkspaceId, requireWorkspaceId],
                 )) ??
                 0;
             if (activeCount > 0) {
@@ -2431,8 +2431,8 @@ class Repo {
   Future<int> countActiveAccountTransactions(int id) async {
     final db = await _db;
     final rows = await db.rawQuery(
-      "SELECT COUNT(*) AS c FROM transactions WHERE account_id = ? AND COALESCE(deleted_at, '') = ''",
-      [id],
+      "SELECT COUNT(*) AS c FROM transactions WHERE account_id = ? AND COALESCE(deleted_at, '') = '' AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
+      [id, requireWorkspaceId, requireWorkspaceId],
     );
     return (rows.first['c'] as num?)?.toInt() ?? 0;
   }
@@ -2505,10 +2505,11 @@ class Repo {
       WHERE type = 'debit'
         AND account_id IS NOT NULL
         AND COALESCE(deleted_at, '') = ''
+        AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?
       GROUP BY account_id
       ORDER BY MAX(date) DESC, MAX(id) DESC
       LIMIT ?
-    ''', [limit]);
+    ''', [requireWorkspaceId, requireWorkspaceId, limit]);
     return rows
         .map((r) => r['account_id'] as int?)
         .whereType<int>()
@@ -2538,12 +2539,14 @@ class Repo {
 
     // 1) الاقتراحات السابقة لنفس الحساب أولاً
     if (accountId != null && accountId > 0) {
+      final activeWs = requireWorkspaceId;
       final whereParts = <String>[
         "(account_id = ? OR from_id = ? OR to_id = ?)",
         "COALESCE(deleted_at, '') = ''",
         "TRIM(COALESCE(description, '')) <> ''",
+        "(COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? OR ? = 'default' OR COALESCE(NULLIF(TRIM(workspace_id), ''), 'default') = 'default')",
       ];
-      final args = <dynamic>[accountId, accountId, accountId];
+      final args = <dynamic>[accountId, accountId, accountId, activeWs, activeWs, activeWs];
       if (q.isNotEmpty) {
         whereParts.add("description LIKE ?");
         args.add('%$q%');
@@ -2563,11 +2566,13 @@ class Repo {
     }
 
     // 2) الاقتراحات العامة لبقية العمليات (الأكثر تكراراً)
+    final activeWsGen = requireWorkspaceId;
     final wherePartsGen = <String>[
       "COALESCE(deleted_at, '') = ''",
       "TRIM(COALESCE(description, '')) <> ''",
+      "(COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? OR ? = 'default' OR COALESCE(NULLIF(TRIM(workspace_id), ''), 'default') = 'default')",
     ];
-    final argsGen = <dynamic>[];
+    final argsGen = <dynamic>[activeWsGen, activeWsGen, activeWsGen];
     if (q.isNotEmpty) {
       wherePartsGen.add("description LIKE ?");
       argsGen.add('%$q%');
@@ -3754,8 +3759,11 @@ class Repo {
       whereParts.add('substr(t.date, 1, 10) <= ?');
       args.add(dTo);
     }
+    final posSummaryWs = requireWorkspaceId;
+    whereParts.add("COALESCE(NULLIF(TRIM(t.workspace_id), ''), ?) = ?");
+    args.addAll([posSummaryWs, posSummaryWs]);
     final rows = await db.rawQuery(
-      'SELECT t.* FROM transactions t WHERE ${whereParts.join(' AND ')} ORDER BY t.date DESC, t.id DESC',
+      "SELECT t.* FROM transactions t WHERE ${whereParts.join(' AND ')} ORDER BY t.date DESC, t.id DESC",
       args,
     );
 
@@ -4468,13 +4476,16 @@ class Repo {
         'CAST(t.id AS TEXT) LIKE ? OR '
         't.description LIKE ? OR '
         't.notes LIKE ? OR '
-        'EXISTS (SELECT 1 FROM accounts a WHERE a.id = t.account_id AND (a.name LIKE ? OR a.phone LIKE ?))'
+        "EXISTS (SELECT 1 FROM accounts a WHERE a.id = t.account_id AND COALESCE(NULLIF(TRIM(a.workspace_id), ''), ?) = ? AND (a.name LIKE ? OR a.phone LIKE ?))"
         ')',
       );
       final likeClean = '%$cleanNum%';
       final likeRaw = '%$q%';
-      args.addAll([likeClean, likeClean, likeRaw, likeRaw, likeRaw, likeRaw]);
+      args.addAll([likeClean, likeClean, likeRaw, likeRaw, requireWorkspaceId, requireWorkspaceId, likeRaw, likeRaw]);
     }
+    final searchSalesWs = requireWorkspaceId;
+    whereParts.add("COALESCE(NULLIF(TRIM(t.workspace_id), ''), ?) = ?");
+    args.addAll([searchSalesWs, searchSalesWs]);
     final rows = await db.rawQuery(
       'SELECT t.* FROM transactions t '
       'WHERE ${whereParts.join(' AND ')} '
@@ -6293,9 +6304,11 @@ class Repo {
     final rows = await db.rawQuery('''
       SELECT TRIM(COALESCE(category, '')) AS cat, COUNT(*) AS cnt
       FROM accounts
-      WHERE COALESCE(deleted_at, '') = '' AND TRIM(COALESCE(category, '')) != ''
+      WHERE COALESCE(deleted_at, '') = ''
+        AND TRIM(COALESCE(category, '')) != ''
+        AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?
       GROUP BY TRIM(COALESCE(category, ''))
-    ''');
+    ''', [requireWorkspaceId, requireWorkspaceId]);
     final map = <String, int>{};
     for (final r in rows) {
       final c = '${r['cat'] ?? ''}'.trim();
@@ -6803,6 +6816,9 @@ class Repo {
       // (Note #4) أجهزة الأعضاء غير المالكين تحدّث البريد محلياً فقط دون بث تعديل
       // سيادي على جدول `users` في السحابة حتى لا تُحجز العملية في الحجر الصحي.
       if (!isOwner) return;
+      if (!await isWorkspaceOwner()) {
+        throw StateError('تعديل المستخدمين محصور بالمالك فقط.');
+      }
       final urow =
           await db.query('users', where: 'id = ?', whereArgs: [uid], limit: 1);
       if (urow.isEmpty) return;
@@ -7298,7 +7314,9 @@ class Repo {
       if (!invYearlyReset) {
         final r = await db.rawQuery(
             "SELECT MAX(CAST(reference AS INTEGER)) AS m FROM transactions "
-            "WHERE reference GLOB '[0-9]*'");
+            "WHERE reference GLOB '[0-9]*' "
+            "AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
+            [requireWorkspaceId, requireWorkspaceId]);
         final maxRef = (r.first['m'] as int?) ?? 0;
         if (maxRef > counter) counter = maxRef;
       }
@@ -9999,6 +10017,9 @@ class Repo {
         DiagnosticLogger.instance.recordError('repo.L9590', e, stackTrace: st);
       }
       try {
+        if (!await isWorkspaceOwner()) {
+          throw StateError('تعديل المستخدمين محصور بالمالك فقط.');
+        }
         await queueOperation(
           entityType: EntityKind.user,
           entityId: '$userId',
@@ -10135,6 +10156,10 @@ class Repo {
     final now = DateTime.now().toIso8601String();
     // (إصلاح التسليم) معرّف مستخدم المالك الجديد — يُرفع خارج المعاملة
     // لتضمينه في العملية السيادية المبثوثة لكل الأجهزة.
+    final wasOwnerBeforeHandover = await isWorkspaceOwner();
+    if (!wasOwnerBeforeHandover) {
+      throw StateError('تعديل المستخدمين محصور بالمالك فقط.');
+    }
     int? handoverUserId;
     await db.transaction((txn) async {
       // 1) إلغاء is_owner عن كل الأجهزة.
@@ -10272,6 +10297,10 @@ class Repo {
       // (W-1 ذرّية) مزامنة تغييرات الأدوار (users) وعلمَي الملكية داخل
       // نفس معاملة النقل — تُنقل الملكية المحلية كاملة أو تتراجع كاملة،
       // فلا يصبح مالك جديد محلياً بينما الأعضاء على أدوار قديمة.
+      // تم التحقق المسبق عبر isWorkspaceOwner() قبل فتح المعاملة وتصفير is_owner لتجنب القفل أو التراجع الخاطئ.
+      if (!wasOwnerBeforeHandover) {
+        throw StateError('تعديل المستخدمين محصور بالمالك فقط.');
+      }
       final usersRows = await txn.query('users');
       for (final u in usersRows) {
         await queueOperation(
@@ -10909,11 +10938,14 @@ class Repo {
         FROM transactions t
         LEFT JOIN accounts a ON a.id = t.account_id
         WHERE COALESCE(t.deleted_at,'') = ''
+          AND COALESCE(NULLIF(TRIM(t.workspace_id), ''), ?) = ?
           ${q.isEmpty ? '' : "AND (t.description LIKE ? OR a.name LIKE ? OR CAST(t.id AS TEXT) LIKE ? OR CAST(t.amount AS TEXT) LIKE ?)"}
         ORDER BY t.date DESC, t.id DESC
         LIMIT 8
         ''',
-        q.isEmpty ? const [] : [like, like, like, like],
+        q.isEmpty
+            ? [requireWorkspaceId, requireWorkspaceId]
+            : [requireWorkspaceId, requireWorkspaceId, like, like, like, like],
       );
       for (final r in txRows) {
         final opType = OpType.fromCode('${r['type'] ?? ''}');
@@ -12576,19 +12608,20 @@ class Repo {
     for (final c in candidates) {
       final accId = (c['id'] as num?)?.toInt();
       if (accId == null || accId <= 0) continue;
+      final purgeWs = requireWorkspaceId;
       final activeTx = Sqflite.firstIntValue(await ex.rawQuery(
-            "SELECT COUNT(*) FROM transactions WHERE (account_id = ? OR from_id = ? OR to_id = ?) AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')",
-            [accId, accId, accId],
+            "SELECT COUNT(*) FROM transactions WHERE (account_id = ? OR from_id = ? OR to_id = ?) AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null') AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
+            [accId, accId, accId, purgeWs, purgeWs],
           )) ??
           0;
       final activeVouchers = Sqflite.firstIntValue(await ex.rawQuery(
-            "SELECT COUNT(*) FROM vouchers WHERE account_id = ? AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null')",
-            [accId],
+            "SELECT COUNT(*) FROM vouchers WHERE account_id = ? AND (deleted_at IS NULL OR TRIM(deleted_at) = '' OR LOWER(TRIM(deleted_at)) = 'null') AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
+            [accId, purgeWs, purgeWs],
           )) ??
           0;
       final anyStockMoves = Sqflite.firstIntValue(await ex.rawQuery(
-            'SELECT COUNT(*) FROM stock_moves WHERE account_id = ?',
-            [accId],
+            "SELECT COUNT(*) FROM stock_moves WHERE account_id = ? AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
+            [accId, purgeWs, purgeWs],
           )) ??
           0;
       if (activeTx > 0 || activeVouchers > 0 || anyStockMoves > 0) continue;
@@ -12855,19 +12888,28 @@ class Repo {
   /// تاريخ أحدث حركة مسجلة حالياً في قاعدة البيانات المحلية (لفحص تعارض الاستعادة).
   Future<DateTime?> latestTransactionTime() async {
     final db = await _db;
-    return latestTransactionTimeFromDb(db);
+    return latestTransactionTimeFromDb(db, workspaceId: requireWorkspaceId);
   }
 
   /// استخراج تاريخ أحدث حركة من أي اتصال قاعدة بيانات مفتوح.
   static Future<DateTime?> latestTransactionTimeFromDb(
-    DatabaseExecutor db,
-  ) async {
+    DatabaseExecutor db, {
+    String? workspaceId,
+  }) async {
     try {
-      final rows = await db.rawQuery('''
-        SELECT date, created_at, updated_at
-        FROM transactions
-        WHERE COALESCE(deleted_at, '') = ''
-      ''');
+      final ws = (workspaceId ?? '').trim();
+      final rows = ws.isNotEmpty
+          ? await db.rawQuery('''
+              SELECT date, created_at, updated_at
+              FROM transactions
+              WHERE COALESCE(deleted_at, '') = ''
+                AND (COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? OR ? = 'default' OR COALESCE(NULLIF(TRIM(workspace_id), ''), 'default') = 'default')
+            ''', [ws, ws, ws])
+          : await db.rawQuery('''
+              SELECT date, created_at, updated_at
+              FROM transactions
+              WHERE COALESCE(deleted_at, '') = ''
+            ''');
       DateTime? latest;
       for (final r in rows) {
         for (final col in ['updated_at', 'created_at', 'date']) {
@@ -14567,6 +14609,9 @@ class Repo {
       // وسائط الترتيب تُضاف بعد وسائط WHERE (نفس الترتيب في الاستعلام).
       args.addAll(primaryArgs);
     }
+    final itemsWs = requireWorkspaceId;
+    where.insert(0, "(COALESCE(NULLIF(TRIM(i.workspace_id), ''), ?) = ? OR ? = 'default' OR COALESCE(NULLIF(TRIM(i.workspace_id), ''), 'default') = 'default')");
+    args.insertAll(0, [itemsWs, itemsWs, itemsWs]);
     final whereClause = where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}';
     final sql = '''
       SELECT i.*, COALESCE(c.name, i.category, '') AS category_name
@@ -15757,8 +15802,8 @@ class Repo {
       final placeholders = accountIds.map((_) => '?').join(',');
       try {
         final accRows = await db.rawQuery(
-          'SELECT id, name FROM accounts WHERE id IN ($placeholders)',
-          accountIds.toList(),
+          "SELECT id, name FROM accounts WHERE id IN ($placeholders) AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
+          [...accountIds, requireWorkspaceId, requireWorkspaceId],
         );
         for (final r in accRows) {
           final id = (r['id'] as num?)?.toInt();
@@ -15781,8 +15826,8 @@ class Repo {
       final placeholders = warehouseIds.map((_) => '?').join(',');
       try {
         final whRows = await db.rawQuery(
-          'SELECT id, name FROM warehouses WHERE id IN ($placeholders)',
-          warehouseIds.toList(),
+          "SELECT id, name FROM warehouses WHERE id IN ($placeholders) AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
+          [...warehouseIds, requireWorkspaceId, requireWorkspaceId],
         );
         for (final r in whRows) {
           final id = (r['id'] as num?)?.toInt();
@@ -17122,11 +17167,13 @@ class Repo {
       "SELECT s.quantity AS q, s.unit_price AS p, i.buy_price AS b, i.currency AS c "
       "FROM stock_moves s JOIN items i ON i.id = s.item_id "
       "WHERE s.kind = 'sale' "
+      "AND COALESCE(NULLIF(TRIM(s.workspace_id), ''), ?) = ? "
       "AND (s.deleted_at IS NULL OR s.deleted_at = '') "
       "AND COALESCE(s.notes, '') NOT LIKE '%[#sale:%' "
-      "AND NOT EXISTS (SELECT 1 FROM stock_moves r WHERE r.reverses_move_id = s.id AND COALESCE(TRIM(r.deleted_at), '') = '') "
+      "AND NOT EXISTS (SELECT 1 FROM stock_moves r WHERE r.reverses_move_id = s.id AND COALESCE(NULLIF(TRIM(r.workspace_id), ''), ?) = ? AND COALESCE(TRIM(r.deleted_at), '') = '') "
       "AND (i.is_deleted = 0 OR i.is_deleted IS NULL) "
       "AND (i.deleted_at IS NULL OR TRIM(i.deleted_at) = '' OR TRIM(i.deleted_at) = 'null')",
+      [requireWorkspaceId, requireWorkspaceId, requireWorkspaceId, requireWorkspaceId],
     );
     for (final r in manualSaleRows) {
       final q = ((r['q'] as num?) ?? 0.0).toDouble();
@@ -17145,10 +17192,10 @@ class Repo {
       "AND s.workspace_id = ? "
       "AND (s.deleted_at IS NULL OR s.deleted_at = '') "
       "AND COALESCE(s.notes, '') NOT LIKE '%[#ret:%' "
-      "AND NOT EXISTS (SELECT 1 FROM stock_moves r WHERE r.reverses_move_id = s.id AND COALESCE(TRIM(r.deleted_at), '') = '') "
+      "AND NOT EXISTS (SELECT 1 FROM stock_moves r WHERE r.reverses_move_id = s.id AND COALESCE(NULLIF(TRIM(r.workspace_id), ''), ?) = ? AND COALESCE(TRIM(r.deleted_at), '') = '') "
       "AND (i.is_deleted = 0 OR i.is_deleted IS NULL) "
       "AND (i.deleted_at IS NULL OR TRIM(i.deleted_at) = '' OR TRIM(i.deleted_at) = 'null')",
-      [requireWorkspaceId],
+      [requireWorkspaceId, requireWorkspaceId, requireWorkspaceId],
     );
     for (final r in manualRetRows) {
       final q = ((r['q'] as num?) ?? 0.0).toDouble();
@@ -18014,7 +18061,8 @@ class Repo {
     try {
       final db = await _db;
       final missingDevRows = await db.rawQuery(
-        "SELECT id FROM transactions WHERE COALESCE(TRIM(device_id), '') = '' AND COALESCE(deleted_at, '') = ''",
+        "SELECT id FROM transactions WHERE COALESCE(TRIM(device_id), '') = '' AND COALESCE(deleted_at, '') = '' AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
+        [requireWorkspaceId, requireWorkspaceId],
       );
       if (missingDevRows.isNotEmpty) {
         final ids = [
@@ -18570,8 +18618,8 @@ class Repo {
         var itemHasHistory = false;
         if (!sameCurrency && convertedNewBuy == null) {
           final priorMoveCnt = await txn.rawQuery(
-            "SELECT COUNT(*) AS c FROM stock_moves WHERE item_id = ? AND COALESCE(deleted_at,'') = '' AND notes NOT LIKE ? AND NOT EXISTS (SELECT 1 FROM stock_moves r WHERE r.reverses_move_id = stock_moves.id AND COALESCE(TRIM(r.deleted_at), '') = '')",
-            [l.itemId, '%[#pur:$txId]%'],
+            "SELECT COUNT(*) AS c FROM stock_moves WHERE item_id = ? AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? AND COALESCE(deleted_at,'') = '' AND notes NOT LIKE ? AND NOT EXISTS (SELECT 1 FROM stock_moves r WHERE r.reverses_move_id = stock_moves.id AND COALESCE(NULLIF(TRIM(r.workspace_id), ''), ?) = ? AND COALESCE(TRIM(r.deleted_at), '') = '')",
+            [l.itemId, requireWorkspaceId, requireWorkspaceId, '%[#pur:$txId]%', requireWorkspaceId, requireWorkspaceId],
           );
           final priorLineCnt = await txn.rawQuery(
             'SELECT COUNT(*) AS c FROM transaction_items WHERE item_id = ? AND tx_id != ?',
@@ -18749,6 +18797,9 @@ class Repo {
       where.add('substr(t.date, 1, 10) <= ?');
       args.add(dTo);
     }
+    final purWs = requireWorkspaceId;
+    where.add("COALESCE(NULLIF(TRIM(t.workspace_id), ''), ?) = ?");
+    args.addAll([purWs, purWs]);
     final rows = await db.rawQuery(
       '''
       SELECT t.*,

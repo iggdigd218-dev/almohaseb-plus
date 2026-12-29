@@ -134,6 +134,12 @@ int dependencyRankOfMap(Object? v) {
   return '${v['op_type'] ?? ''}' == 'delete_' ? base + 100 : base;
 }
 
+/// جداول مساعدة مضمونة صراحةً ضمن معالجة العمليات البعيدة (بالتكامل مع `kSyncEntitySpecs`).
+const Set<String> kExplicitRemoteSyncedTables = <String>{
+  'categories',
+  'reminders',
+};
+
 /// فرز ثابت (stable) حسب التبعية، مع الحفاظ على ترتيب الأصل داخل الرتبة.
 List<SyncOperation> sortOperationsByDependency(Iterable<SyncOperation> ops) {
   final indexed = ops.toList().asMap().entries.toList();
@@ -5257,9 +5263,11 @@ extension ApplyRemoteOp on Repo {
         '''
         SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END), 0) AS net_delta
         FROM cashbox_moves
-        WHERE cashbox_id = ? AND COALESCE(deleted_at, '') = ''
+        WHERE cashbox_id = ?
+          AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?
+          AND COALESCE(deleted_at, '') = ''
         ''',
-        [cbId],
+        [cbId, ws, ws],
       );
       final netDelta =
           ((agg.firstOrNull?['net_delta'] as num?) ?? 0.0).toDouble();
