@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -169,38 +170,38 @@ void main() {
       await repo.initSyncInfra();
 
       final now = DateTime.now();
-      cashierId = await repo.saveUser(
-        AppUser(
-          name: 'كاشير أ',
-          email: 'cashier.a@example.com',
-          role: UserRole.cashier,
-          permissions: const {
-            'add_tx': true,
-            'edit_tx': false,
-            'delete_tx': false,
-          },
-          isMe: true,
-          active: true,
-          createdAt: now,
-          updatedAt: now,
-        ),
-      );
-      otherUserId = await repo.saveUser(
-        AppUser(
-          name: 'كاشير ب',
-          email: 'cashier.b@example.com',
-          role: UserRole.cashier,
-          permissions: const {
-            'add_tx': true,
-            'edit_tx': false,
-            'delete_tx': false,
-          },
-          isMe: false,
-          active: true,
-          createdAt: now,
-          updatedAt: now,
-        ),
-      );
+      final nowIso = now.toIso8601String();
+      final permsJson = jsonEncode(const {
+        'add_tx': true,
+        'edit_tx': false,
+        'delete_tx': false,
+      });
+      // إزالة المستخدم الافتراضي المزروع حتى نختبر مستخدمَين كاشير فقط ضمن سقف المقعد.
+      await db.delete('users');
+      cashierId = await db.insert('users', {
+        'workspace_id': repo.requireWorkspaceId,
+        'name': 'كاشير أ',
+        'email': 'cashier.a@example.com',
+        'role': 'cashier',
+        'permissions': permsJson,
+        'is_me': 1,
+        'active': 1,
+        'deleted_at': '',
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      });
+      otherUserId = await db.insert('users', {
+        'workspace_id': repo.requireWorkspaceId,
+        'name': 'كاشير ب',
+        'email': 'cashier.b@example.com',
+        'role': 'cashier',
+        'permissions': permsJson,
+        'is_me': 0,
+        'active': 1,
+        'deleted_at': '',
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      });
       await repo.setCurrentUser(cashierId);
 
       accountId = await repo.saveAccount(

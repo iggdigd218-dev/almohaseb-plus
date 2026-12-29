@@ -8781,7 +8781,10 @@ class Repo {
           isShiftClosed =
               '${sRows.first['status'] ?? ''}'.trim().toLowerCase() == 'closed';
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance
+            .recordError('repo.evaluateSelfEditForTx', e, stackTrace: st);
+      }
     }
     final activeOp = await activeShiftOperatorUser();
     final currentUid = activeOp?.id ?? await _effectiveActorUserId(executor: db);
