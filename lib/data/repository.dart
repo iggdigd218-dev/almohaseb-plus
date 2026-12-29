@@ -12888,20 +12888,28 @@ class Repo {
   /// تاريخ أحدث حركة مسجلة حالياً في قاعدة البيانات المحلية (لفحص تعارض الاستعادة).
   Future<DateTime?> latestTransactionTime() async {
     final db = await _db;
-    return latestTransactionTimeFromDb(db);
+    return latestTransactionTimeFromDb(db, workspaceId: requireWorkspaceId);
   }
 
   /// استخراج تاريخ أحدث حركة من أي اتصال قاعدة بيانات مفتوح.
   static Future<DateTime?> latestTransactionTimeFromDb(
-    DatabaseExecutor db,
-  ) async {
+    DatabaseExecutor db, {
+    String? workspaceId,
+  }) async {
     try {
-      final rows = await db.rawQuery('''
-        SELECT date, created_at, updated_at
-        FROM transactions
-        WHERE COALESCE(deleted_at, '') = ''
-          AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?
-      ''', [requireWorkspaceId, requireWorkspaceId]);
+      final ws = (workspaceId ?? '').trim();
+      final rows = ws.isNotEmpty
+          ? await db.rawQuery('''
+              SELECT date, created_at, updated_at
+              FROM transactions
+              WHERE COALESCE(deleted_at, '') = ''
+                AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?
+            ''', [ws, ws])
+          : await db.rawQuery('''
+              SELECT date, created_at, updated_at
+              FROM transactions
+              WHERE COALESCE(deleted_at, '') = ''
+            ''');
       DateTime? latest;
       for (final r in rows) {
         for (final col in ['updated_at', 'created_at', 'date']) {
