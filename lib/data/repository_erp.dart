@@ -1168,7 +1168,9 @@ extension RepoErpExtension on Repo {
     final whereParts = <String>[
       'workspace_id = ?',
       "COALESCE(deleted_at,'') = ''",
-      includeOutflow ? "type IN ('expense', 'outflow')" : "type = 'expense'",
+      includeOutflow
+          ? "type IN ('expense', 'outflow', 'out')"
+          : "type = 'expense'",
       "COALESCE(doc_kind,'') NOT IN ('purchase', 'purchase_payment')",
     ];
     final args = <Object?>[requireWorkspaceId];
