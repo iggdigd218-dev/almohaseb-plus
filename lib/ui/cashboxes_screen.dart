@@ -9,7 +9,7 @@ import '../core/models.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
-import '../data/repository.dart' show RepoErpExtension;
+import '../data/repository.dart' show ExpenseBreakdownDetail, RepoErpExtension;
 import 'desktop_widgets.dart';
 import 'widgets.dart';
 
@@ -816,35 +816,77 @@ class _OperatingExpensesTab extends ConsumerWidget {
                                     icon: Icons.payments_outlined,
                                     color: AppColors.dangerOf(context),
                                   ),
-                                  const SizedBox(height: 14),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'مصروفات تشغيلية معتمدة فقط (اضغط على أي بند لعرض التفاصيل)',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppColors.text3Of(context),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
                                   for (final item in rows) ...[
                                     Padding(
-                                      padding: const EdgeInsets.only(bottom: 12),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.spaceBetween,
-                                            children: [
-                                              Expanded(
-                                                child: Text(
-                                                  '${item.label} (${item.count})',
-                                                  style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w700),
-                                                ),
-                                              ),
-                                              Text(
-                                                '${Fmt.money(item.total, defCur.decimal)} ${defCur.symbol}',
-                                                style: desktopTabularStyle(
-                                                  context,
-                                                  fontWeight: FontWeight.w800,
-                                                ),
-                                              ),
-                                            ],
+                                      padding: const EdgeInsets.only(bottom: 10),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(10),
+                                        onTap: () => _showExpenseDetailsSheet(
+                                          context,
+                                          ref,
+                                          label: item.label,
+                                          categoryId: item.category?.id,
+                                          onlyGeneral: item.category == null &&
+                                              item.label == 'مصروفات عامة',
+                                          defCur: defCur,
+                                        ),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 6,
                                           ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment
+                                                        .spaceBetween,
+                                                children: [
+                                                  Expanded(
+                                                    child: Row(
+                                                      children: [
+                                                        Flexible(
+                                                          child: Text(
+                                                            '${item.label} (${item.count})',
+                                                            style: const TextStyle(
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w700,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        const SizedBox(width: 4),
+                                                        Icon(
+                                                          Icons
+                                                              .chevron_left_rounded,
+                                                          size: 18,
+                                                          color: AppColors
+                                                              .text3Of(context),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    '${Fmt.money(item.total, defCur.decimal)} ${defCur.symbol}',
+                                                    style: desktopTabularStyle(
+                                                      context,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
                                           if ((item.category?.monthlyBudget ??
                                                   0) >
                                               0) ...[
@@ -873,7 +915,9 @@ class _OperatingExpensesTab extends ConsumerWidget {
                                               ),
                                             ),
                                           ],
-                                        ],
+                                            ],
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -1093,30 +1137,69 @@ class _OperatingExpensesTab extends ConsumerWidget {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'مصروفات تشغيلية معتمدة فقط · اضغط على أي بند لعرض تفاصيل العمليات',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.text3Of(context),
+                      ),
+                    ),
                     const Divider(height: 18),
                     for (final item in rows) ...[
                       Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${item.label} (${item.count})',
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w700),
-                                  ),
-                                ),
-                                Text(
-                                  '${Fmt.money(item.total, defCur.decimal)} ${defCur.symbol}',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w800),
-                                ),
-                              ],
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => _showExpenseDetailsSheet(
+                            context,
+                            ref,
+                            label: item.label,
+                            categoryId: item.category?.id,
+                            onlyGeneral: item.category == null &&
+                                item.label == 'مصروفات عامة',
+                            defCur: defCur,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 6,
                             ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(
+                                      child: Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              '${item.label} (${item.count})',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Icon(
+                                            Icons.chevron_left_rounded,
+                                            size: 18,
+                                            color: AppColors.text3Of(context),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Text(
+                                      '${Fmt.money(item.total, defCur.decimal)} ${defCur.symbol}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                             if ((item.category?.monthlyBudget ?? 0) > 0) ...[
                               const SizedBox(height: 4),
                               LinearProgressIndicator(
@@ -1139,7 +1222,9 @@ class _OperatingExpensesTab extends ConsumerWidget {
                                 ),
                               ),
                             ],
-                          ],
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -1999,4 +2084,161 @@ Future<void> _openQuickExpenseDialog(
   );
   amtCtrl.dispose();
   descCtrl.dispose();
+}
+
+
+Future<void> _showExpenseDetailsSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  required String label,
+  int? categoryId,
+  required bool onlyGeneral,
+  required CurrencyDef defCur,
+}) async {
+  final now = DateTime.now();
+  final monthStart = DateTime(now.year, now.month, 1);
+  final future = ref.read(repoProvider).expenseBreakdownDetails(
+        from: monthStart,
+        categoryId: categoryId,
+        label: label,
+        onlyGeneral: onlyGeneral,
+      );
+
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (ctx) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.65,
+      minChildSize: 0.4,
+      maxChildSize: 0.92,
+      builder: (_, scrollCtrl) => FutureBuilder<List<ExpenseBreakdownDetail>>(
+        future: future,
+        builder: (ctx, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snap.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text('تعذّر تحميل التفاصيل: ${snap.error}'),
+              ),
+            );
+          }
+          final items = snap.data ?? const <ExpenseBreakdownDetail>[];
+          final total =
+              items.fold<double>(0.0, (s, d) => s + d.convertedAmount);
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'تفاصيل: $label (${items.length})',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '${Fmt.money(total, defCur.decimal)} ${defCur.symbol}',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.dangerOf(ctx),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                const Divider(height: 1),
+                const SizedBox(height: 8),
+                if (items.isEmpty)
+                  const Expanded(
+                    child: Center(
+                      child: Text('لا توجد عمليات مصروف مفصّلة لهذا البند.'),
+                    ),
+                  )
+                else
+                  Expanded(
+                    child: ListView.separated(
+                      controller: scrollCtrl,
+                      itemCount: items.length,
+                      separatorBuilder: (_, __) => const Divider(height: 12),
+                      itemBuilder: (_, i) {
+                        final d = items[i];
+                        final desc =
+                            d.description.isNotEmpty ? d.description : 'بدون بيان';
+                        final metaParts = <String>[
+                          Fmt.dateTime(d.date),
+                          '#${d.id}',
+                          if (d.reference.isNotEmpty) 'مرجع: ${d.reference}',
+                          if (d.cashierName.isNotEmpty) d.cashierName,
+                        ];
+                        final showOrigCur =
+                            d.currency.toUpperCase() != defCur.code.toUpperCase();
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    desc,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    metaParts.join(' · '),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppColors.text3Of(ctx),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  '${Fmt.money(d.convertedAmount, defCur.decimal)} ${defCur.symbol}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.dangerOf(ctx),
+                                  ),
+                                ),
+                                if (showOrigCur)
+                                  Text(
+                                    '${Fmt.money(d.amount, 2)} ${d.currency}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: AppColors.text3Of(ctx),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    ),
+  );
 }

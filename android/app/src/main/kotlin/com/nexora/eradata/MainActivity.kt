@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -21,6 +22,9 @@ class MainActivity : FlutterFragmentActivity() {
 
     /** أوامر الزر العائم القادمة من بلاطة الإعدادات السريعة (الستارة). */
     private val overlayChannel = "nexora/overlay"
+
+    /** قناة بصمة الجهاز العتادية الثابتة (ANDROID_ID) لمنع تكرار الأجهزة. */
+    private val deviceIdentityChannel = "nexora/device_identity"
     private val waPackages = listOf("com.whatsapp", "com.whatsapp.w4b")
     private var mediaPlayer: android.media.MediaPlayer? = null
 
@@ -225,6 +229,25 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // قناة بصمة الجهاز العتادية (ANDROID_ID) لتثبيت هوية الهاتف بعد مسح البيانات.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, deviceIdentityChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getAndroidId" -> {
+                        try {
+                            val androidId = Settings.Secure.getString(
+                                contentResolver,
+                                Settings.Secure.ANDROID_ID,
+                            )?.trim() ?: ""
+                            result.success(androidId)
+                        } catch (_: Exception) {
+                            result.success("")
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
 
         // قناة الزر العائم: أوامر بلاطة الستارة + تسليم الأمر المعلّق عند الإقلاع.
         val overlay = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, overlayChannel)

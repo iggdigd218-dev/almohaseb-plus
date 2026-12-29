@@ -41,6 +41,7 @@ class CashboxDetailedHealthReport {
   final int matchedCount;
   final int anomalyCount;
   final int orphanMovesCount;
+  final int unlinkedCashflowTxCount;
   final List<CashboxHealthItem> items;
   final List<String> anomalies;
 
@@ -50,6 +51,7 @@ class CashboxDetailedHealthReport {
     required this.matchedCount,
     required this.anomalyCount,
     required this.orphanMovesCount,
+    this.unlinkedCashflowTxCount = 0,
     required this.items,
     required this.anomalies,
   });
@@ -219,13 +221,16 @@ class CashboxLedgerService {
     );
 
     final netByBox = <int, double>{};
+    final movesCountByBox = <int, int>{};
     var orphanCount = 0;
     if (hasMoves) {
       final grouped = await db.rawQuery(
         '''
-        SELECT cashbox_id, COALESCE(SUM(
-          CASE WHEN direction = 'in' THEN amount ELSE -amount END
-        ), 0) AS net
+        SELECT cashbox_id,
+               COUNT(*) AS cnt,
+               COALESCE(SUM(
+                 CASE WHEN direction = 'in' THEN amount ELSE -amount END
+               ), 0) AS net
         FROM cashbox_moves
         WHERE workspace_id = ?
           AND COALESCE(TRIM(deleted_at), '') = ''
@@ -236,6 +241,7 @@ class CashboxLedgerService {
       for (final g in grouped) {
         final cid = (g['cashbox_id'] as num?)?.toInt();
         if (cid == null) continue;
+        movesCountByBox[cid] = (g['cnt'] as num?)?.toInt() ?? 0;
         netByBox[cid] = ((g['net'] as num?) ?? 0).toDouble();
       }
 
@@ -253,25 +259,85 @@ class CashboxLedgerService {
       orphanCount = (orphanMoves.firstOrNull?['c'] as num?)?.toInt() ?? 0;
     }
 
+    // التحقق المتقاطع مع جدول transactions: منع الإبلاغ الكاذب «سليمة (1 من 1)»
+    // إذا كان الصندوق برصيد 0 وبدون أي حركات بينما توجد عمليات نقدية فعلية بنفس العملة.
+    final cashflowTxByCur = <String, int>{};
+    final hasTxTable = (await db.rawQuery(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'transactions' LIMIT 1",
+    ))
+        .isNotEmpty;
+    if (hasTxTable) {
+      final txRows = await db.rawQuery(
+        '''
+        SELECT UPPER(COALESCE(NULLIF(TRIM(currency), ''), 'YER')) AS cur,
+               COUNT(*) AS c
+        FROM transactions
+        WHERE workspace_id = ?
+          AND COALESCE(TRIM(deleted_at), '') = ''
+          AND LOWER(TRIM(type)) IN ('in', 'out', 'inflow', 'outflow', 'revenue', 'expense')
+        GROUP BY UPPER(COALESCE(NULLIF(TRIM(currency), ''), 'YER'))
+        ''',
+        [ws],
+      );
+      for (final r in txRows) {
+        final cur = '${r['cur'] ?? 'YER'}'.trim().toUpperCase();
+        cashflowTxByCur[cur] = (r['c'] as num?)?.toInt() ?? 0;
+      }
+    }
+
+    final totalMovesByCur = <String, int>{};
+    final totalOpeningAbsByCur = <String, double>{};
+    for (final b in boxes) {
+      final id = (b['id'] as num).toInt();
+      final cur = '${b['currency'] ?? 'YER'}'.trim().toUpperCase();
+      final opening = ((b['opening_balance'] as num?) ?? 0).toDouble();
+      totalMovesByCur[cur] =
+          (totalMovesByCur[cur] ?? 0) + (movesCountByBox[id] ?? 0);
+      totalOpeningAbsByCur[cur] =
+          (totalOpeningAbsByCur[cur] ?? 0.0) + (opening.isFinite ? opening.abs() : 0.0);
+    }
+
     final items = <CashboxHealthItem>[];
     final anomalies = <String>[];
     var matchedCount = 0;
     var anomalyCount = 0;
+    var unlinkedCashflowTxCount = 0;
+    final countedUnlinkedCurs = <String>{};
 
     for (final b in boxes) {
       final id = (b['id'] as num).toInt();
       final name = '${b['name'] ?? 'صندوق #$id'}';
-      final currency = '${b['currency'] ?? 'YER'}';
+      final currency = '${b['currency'] ?? 'YER'}'.trim().toUpperCase();
       final opening = ((b['opening_balance'] as num?) ?? 0).toDouble();
       final movesNet = netByBox[id] ?? 0.0;
       final ledgerBal = opening + movesNet;
-      final valid = opening.isFinite && movesNet.isFinite && ledgerBal.isFinite;
-      final note = valid ? '' : 'رصيد غير صالح رياضياً';
+      final finiteOk =
+          opening.isFinite && movesNet.isFinite && ledgerBal.isFinite;
+      final curTxCount = cashflowTxByCur[currency] ?? 0;
+      final curMovesCount = totalMovesByCur[currency] ?? 0;
+      final curOpeningAbs = totalOpeningAbsByCur[currency] ?? 0.0;
+      final missingMovesForTx =
+          finiteOk && curTxCount > 0 && curMovesCount == 0 && curOpeningAbs == 0.0;
+      final valid = finiteOk && !missingMovesForTx;
+      final note = !finiteOk
+          ? 'رصيد غير صالح رياضياً'
+          : missingMovesForTx
+              ? 'لا توجد حركات صندوق مقابل $curTxCount عملية نقدية ($currency) — تحقق من مزامنة دفتر الصندوق'
+              : '';
       if (valid) {
         matchedCount++;
       } else {
         anomalyCount++;
-        anomalies.add('cashbox=$id non_finite_balance=$ledgerBal');
+        if (!finiteOk) {
+          anomalies.add('cashbox=$id non_finite_balance=$ledgerBal');
+        } else {
+          if (countedUnlinkedCurs.add(currency)) {
+            unlinkedCashflowTxCount += curTxCount;
+          }
+          anomalies.add(
+            'cashbox=$id missing_cashbox_moves_vs_transactions=$curTxCount($currency)',
+          );
+        }
       }
       items.add(
         CashboxHealthItem(
@@ -298,6 +364,7 @@ class CashboxLedgerService {
       matchedCount: matchedCount,
       anomalyCount: anomalyCount,
       orphanMovesCount: orphanCount,
+      unlinkedCashflowTxCount: unlinkedCashflowTxCount,
       items: items,
       anomalies: anomalies,
     );

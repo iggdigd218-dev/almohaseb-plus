@@ -1641,7 +1641,8 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
             const SizedBox(height: 4),
             Text(
               'المفحوصة: ${cb.cashboxesChecked} · المطابق: ${cb.matchedCount} · '
-              'الملاحظات: ${cb.anomalyCount} · يتيمة: ${cb.orphanMovesCount}',
+              'الملاحظات: ${cb.anomalyCount} · يتيمة: ${cb.orphanMovesCount}'
+              '${cb.unlinkedCashflowTxCount > 0 ? ' · عمليات نقدية بلا حركة صندوق: ${cb.unlinkedCashflowTxCount}' : ''}',
               style: TextStyle(fontSize: 11.5, color: text2),
             ),
             const SizedBox(height: 8),

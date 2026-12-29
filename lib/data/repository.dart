@@ -29,6 +29,7 @@ import '../core/models.dart';
 import '../core/rbac.dart';
 import '../core/restaurant_ops.dart';
 import '../core/sales_return_math.dart';
+import '../core/self_edit_policy.dart';
 import '../core/workspace_mode.dart';
 import 'sync/account_workspace.dart';
 import 'sync/cloud_join.dart';
@@ -2983,8 +2984,23 @@ class Repo {
         }
       }
     }
-    await _ensureCan(t.id == null ? 'add_tx' : 'edit_tx')
-        .timeout(const Duration(seconds: 4));
+    var isSelfEditByMember = false;
+    if (t.id == null) {
+      await _ensureCan('add_tx').timeout(const Duration(seconds: 4));
+    } else {
+      _ensureNotVisitMode();
+      final hasEditPerm = await can('edit_tx').timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => false,
+      );
+      if (!hasEditPerm) {
+        final selfEval = await evaluateSelfEditForTx(t.id!);
+        if (!selfEval.allowed) {
+          throw StateError(selfEval.message);
+        }
+        isSelfEditByMember = true;
+      }
+    }
     // [LED-C3] القفل التاريخي: حظر الإنشاء بتاريخ قديم داخل الفترة المقفلة أو تعديل سجل مقفل لغير المدير.
     await _ensureNotAuditLockedDate(t.date);
     if (t.id != null) await _ensureNotAuditLocked(t.id!);
@@ -3240,7 +3256,7 @@ class Repo {
         final effectiveAttachment =
             relAttachment.isNotEmpty ? relAttachment : prevAttachment;
         final effectiveAttHash = attHash.isNotEmpty ? attHash : prevAttHash;
-        final effectiveCreatorId = t.createdByUserId ?? prevCreatorId;
+        final effectiveCreatorId = isSelfEditByMember ? (prevCreatorId ?? t.createdByUserId) : (t.createdByUserId ?? prevCreatorId);
         final effectiveCashier =
             t.cashierName.trim().isNotEmpty ? t.cashierName.trim() : prevCashier;
         final prevDeviceId = '${prev?['device_id'] ?? ''}'.trim();
@@ -3390,8 +3406,19 @@ class Repo {
         final map = toSave.toMap();
         map['workspace_id'] = requireWorkspaceId;
         map.remove('id');
+        // منع إعادة تصفير وقت الإنشاء الأصلي عند أي تعديل لحماية مهلة التعديل الذاتي.
+        map.remove('created_at');
         map['updated_at'] = now;
         await txn.update('transactions', map, where: 'id = ?', whereArgs: [id]);
+        if (isSelfEditByMember) {
+          final oldAmt = ((prev?['amount'] as num?) ?? 0).toDouble();
+          await logActivityTx(
+            txn,
+            'تعديل ذاتي لعملية #$id ضمن المهلة ($oldAmt ← ${toSave.amount} ${toSave.currency})',
+            'tx',
+            '$id',
+          );
+        }
         final resolvedCbId = await _syncCashboxMoveForTxInTxn(
           txn,
           rec,
@@ -8696,6 +8723,83 @@ class Repo {
     } catch (e, st) {
       DiagnosticLogger.instance.recordError('repo.L8492', e, stackTrace: st);
     }
+  }
+
+  /// قراءة مهلة التعديل الذاتي للعضو بالدقائق (الافتراضي: ساعتان = 120 دقيقة).
+  Future<int> memberSelfEditGraceMinutes() async {
+    try {
+      final st = await settings();
+      return parseMemberSelfEditGraceMinutes(st[kMemberSelfEditGraceMinutesKey]);
+    } catch (_) {
+      return kDefaultMemberSelfEditGraceMinutes;
+    }
+  }
+
+  /// فحص أهلية العضو الحالي لتعديل عملية محددة ضمن المهلة الزمنية وقبل إقفال الوردية.
+  Future<SelfEditEvaluation> evaluateSelfEditForTx(
+    int txId, {
+    DateTime? now,
+  }) async {
+    final db = await _db;
+    final rows = await db.query(
+      'transactions',
+      columns: const <String>[
+        'id',
+        'created_by_user_id',
+        'created_at',
+        'shift_id',
+        'doc_kind',
+        'original_tx_id',
+        'deleted_at',
+      ],
+      where: 'id = ?',
+      whereArgs: [txId],
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      return const SelfEditEvaluation.deny(
+        'tx_not_found',
+        'العملية غير موجودة.',
+      );
+    }
+    final r = rows.first;
+    final createdBy = (r['created_by_user_id'] as num?)?.toInt();
+    final createdAt =
+        DateTime.tryParse('${r['created_at'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(0);
+    final shiftId = (r['shift_id'] as num?)?.toInt();
+    var isShiftClosed = false;
+    if (shiftId != null) {
+      try {
+        final sRows = await db.query(
+          'work_shifts',
+          columns: const <String>['status'],
+          where: 'id = ?',
+          whereArgs: [shiftId],
+          limit: 1,
+        );
+        if (sRows.isNotEmpty) {
+          isShiftClosed =
+              '${sRows.first['status'] ?? ''}'.trim().toLowerCase() == 'closed';
+        }
+      } catch (e, st) {
+        DiagnosticLogger.instance
+            .recordError('repo.evaluateSelfEditForTx', e, stackTrace: st);
+      }
+    }
+    final activeOp = await activeShiftOperatorUser();
+    final currentUid = activeOp?.id ?? await _effectiveActorUserId(executor: db);
+    final graceMin = await memberSelfEditGraceMinutes();
+    return evaluateMemberSelfEdit(
+      graceMinutes: graceMin,
+      createdByUserId: createdBy,
+      currentUserId: currentUid,
+      createdAt: createdAt,
+      isShiftClosed: isShiftClosed,
+      docKind: '${r['doc_kind'] ?? ''}',
+      originalTxId: '${r['original_tx_id'] ?? ''}',
+      deletedAt: '${r['deleted_at'] ?? ''}',
+      now: now,
+    );
   }
 
   /// يمنع المستخدم غير المصرّح من إجراء حُرج. المدير يمر دائمًا.

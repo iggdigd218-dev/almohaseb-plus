@@ -16,6 +16,7 @@ import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/models.dart';
 import '../core/rbac.dart';
+import '../core/self_edit_policy.dart';
 import '../core/pdf_fonts.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
@@ -103,6 +104,10 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
       deviceRole: devRole,
     );
     final canEdit = !restrictedMember && (isOwner || me == null || me.can('edit_tx'));
+    final selfEditGraceMin =
+        ref.watch(memberSelfEditGraceMinutesProvider).valueOrNull ??
+            kDefaultMemberSelfEditGraceMinutes;
+    final currentUserId = me?.id;
     final canDelete = !restrictedMember && (isOwner || (me?.can('delete_tx') ?? true));
     final cachedAccount = _latestAccount ??
         ref
@@ -484,6 +489,8 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                     isOwner: isOwner,
                     canEdit: canEdit,
                     canDelete: canDelete,
+                    currentUserId: currentUserId,
+                    selfEditGraceMin: selfEditGraceMin,
                   )
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(10, 8, 10, 84),
@@ -732,7 +739,19 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                                         ? (_txItemsById[txs[i].id!] ?? '')
                                         : '',
                                     hidden: hidden,
-                                    canEdit: canEdit,
+                                    canEdit: canEdit ||
+                                        (currentUserId != null &&
+                                            txs[i].createdByUserId ==
+                                                currentUserId &&
+                                            selfEditGraceMin > 0 &&
+                                            !kSelfEditBlockedDocKinds.contains(
+                                                txs[i]
+                                                    .docKind
+                                                    .trim()
+                                                    .toLowerCase()) &&
+                                            (txs[i].originalTxId ?? '')
+                                                .trim()
+                                                .isEmpty),
                                     canDelete: canDelete,
                                     onChanged: _refreshAccountData,
                                   ),
@@ -769,6 +788,8 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
     required bool isOwner,
     required bool canEdit,
     required bool canDelete,
+    required int? currentUserId,
+    required int selfEditGraceMin,
   }) {
     const debtRed = Color(0xFFEF4444);
     const creditGreen = Color(0xFF10B981);
@@ -1073,7 +1094,13 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                         runningBalance: runBal,
                         itemsSummary: itemsSummary,
                         hidden: hidden,
-                        canEdit: canEdit,
+                        canEdit: canEdit ||
+                            (currentUserId != null &&
+                                t.createdByUserId == currentUserId &&
+                                selfEditGraceMin > 0 &&
+                                !kSelfEditBlockedDocKinds.contains(
+                                    t.docKind.trim().toLowerCase()) &&
+                                (t.originalTxId ?? '').trim().isEmpty),
                         canDelete: canDelete,
                         onChanged: _refreshAccountData,
                       )._openActionsMenu(context, ref);
@@ -1156,7 +1183,13 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                               icon: Icon(Icons.visibility_outlined,
                                   size: 16, color: AppColors.infoOf(context)),
                             ),
-                            if (canEdit)
+                            if (canEdit ||
+                                (currentUserId != null &&
+                                    t.createdByUserId == currentUserId &&
+                                    selfEditGraceMin > 0 &&
+                                    !kSelfEditBlockedDocKinds.contains(
+                                        t.docKind.trim().toLowerCase()) &&
+                                    (t.originalTxId ?? '').trim().isEmpty))
                               IconButton(
                                 visualDensity: VisualDensity.compact,
                                 padding: EdgeInsets.zero,

@@ -13,6 +13,7 @@ import '../../core/database.dart';
 import '../../core/media_paths.dart';
 import '../../core/secret_store.dart';
 import 'apply_remote.dart';
+import 'cloud_write_guard.dart';
 import 'subscription_guard.dart';
 import 'sync_quarantine.dart';
 
@@ -180,7 +181,7 @@ class SnapshotApply {
       return [for (final item in v) _canonicalize(item)];
     }
     if (v is double && v.isFinite && v == v.roundToDouble()) {
-      return v.toInt();
+      return CloudWriteGuard.clampCanonicalInt(v);
     }
     return v;
   }

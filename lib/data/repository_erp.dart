@@ -6,6 +6,24 @@ part of 'repository.dart';
 ///   2) تعدد المخازن والتحويلات المخزنية (Multi-Warehouse & Stock Transfers)
 ///   3) الموظفون والرواتب والسلف (Employees & Payroll Ledger)
 /// ══════════════════════════════════════════════════════════════════════════════
+/// صف تفصيلي لعملية مصروف داخل شاشة «المصروفات التشغيلية».
+typedef ExpenseBreakdownDetail = ({
+  int id,
+  DateTime date,
+  String type,
+  double amount,
+  String currency,
+  double rate,
+  double convertedAmount,
+  String description,
+  String reference,
+  String cashierName,
+  int? accountId,
+  int? cashboxId,
+  int? expenseCategoryId,
+  String categoryLabel,
+});
+
 extension RepoErpExtension on Repo {
   Future<bool> _canViewMainTreasury() async {
     try {
@@ -1080,12 +1098,19 @@ extension RepoErpExtension on Repo {
   }
 
   /// ملخص المصروفات التشغيلية مجمّعة حسب بند المصروف للفترة المحددة.
+  /// افتراضياً يفصل المصروفات التشغيلية الحقيقية (`type = 'expense'`) عن
+  /// السحوبات/المدفوعات النقدية العامة (`type = 'outflow'`) لمنع تضخيم الأرقام.
   Future<List<({ExpenseCategory? category, String label, double total, int count})>>
       expenseBreakdown({
     DateTime? from,
     DateTime? to,
+    bool includeOutflow = false,
   }) async {
-    final db = await _db;
+    final details = await expenseBreakdownDetails(
+      from: from,
+      to: to,
+      includeOutflow: includeOutflow,
+    );
     final cats = await expenseCategories(includeInactive: true);
     final catMap = <int, ExpenseCategory>{
       for (final c in cats)
@@ -1095,60 +1120,16 @@ extension RepoErpExtension on Repo {
       for (final c in cats) c.name.trim(): c,
     };
 
-    final whereParts = <String>[
-      'workspace_id = ?',
-      "COALESCE(deleted_at,'') = ''",
-      "type IN ('expense', 'outflow')",
-      "COALESCE(doc_kind,'') NOT IN ('purchase', 'purchase_payment')",
-    ];
-    final args = <Object?>[requireWorkspaceId];
-    if (from != null) {
-      whereParts.add('date >= ?');
-      args.add(from.toIso8601String());
-    }
-    if (to != null) {
-      whereParts.add('date <= ?');
-      args.add(to.toIso8601String());
-    }
-    final txs = await db.query(
-      'transactions',
-      columns: const <String>[
-        'amount',
-        'currency',
-        'rate',
-        'category',
-        'expense_category_id',
-      ],
-      where: whereParts.join(' AND '),
-      whereArgs: args,
-    );
-
-    final rates = await _loadCurrencyRatesInEx(db);
-    final st = await settings();
-    final rawDefCur = (st['defaultCurrency'] ?? '').trim();
-    final defCur = rawDefCur.isEmpty ? 'YER' : rawDefCur.toUpperCase();
-
     final totals = <String, ({ExpenseCategory? cat, double total, int count})>{};
-    for (final row in txs) {
-      final rawAmt = ((row['amount'] as num?) ?? 0.0).toDouble();
-      final cur = '${row['currency'] ?? defCur}'.trim();
-      final rate = ((row['rate'] as num?) ?? 1.0).toDouble();
-      final amt = ShiftService.convertToDefaultCurrency(
-        amount: rawAmt,
-        txCurrency: cur,
-        txRate: rate,
-        defaultCurrencyCode: defCur,
-        currencyRates: rates,
-      );
-      final expCatId = (row['expense_category_id'] as num?)?.toInt();
-      final catName = '${row['category'] ?? ''}'.trim();
-      final matched = (expCatId != null ? catMap[expCatId] : null) ??
-          (catName.isNotEmpty ? catByName[catName] : null);
-      final label = matched?.name ?? (catName.isNotEmpty ? catName : 'مصروفات عامة');
-      final prev = totals[label];
-      totals[label] = (
+    for (final d in details) {
+      final matched = (d.expenseCategoryId != null
+              ? catMap[d.expenseCategoryId!]
+              : null) ??
+          catByName[d.categoryLabel];
+      final prev = totals[d.categoryLabel];
+      totals[d.categoryLabel] = (
         cat: matched ?? prev?.cat,
-        total: (prev?.total ?? 0.0) + amt,
+        total: (prev?.total ?? 0.0) + d.convertedAmount,
         count: (prev?.count ?? 0) + 1,
       );
     }
@@ -1163,6 +1144,119 @@ extension RepoErpExtension on Repo {
         ),
     ]..sort((a, b) => b.total.compareTo(a.total));
     return list;
+  }
+
+  /// التفاصيل الكاملة لكل عملية مصروف داخل ملخص المصروفات التشغيلية.
+  Future<List<ExpenseBreakdownDetail>> expenseBreakdownDetails({
+    DateTime? from,
+    DateTime? to,
+    int? categoryId,
+    String? label,
+    bool onlyGeneral = false,
+    bool includeOutflow = false,
+  }) async {
+    final db = await _db;
+    final cats = await expenseCategories(includeInactive: true);
+    final catMap = <int, ExpenseCategory>{
+      for (final c in cats)
+        if (c.id != null) c.id!: c,
+    };
+    final catByName = <String, ExpenseCategory>{
+      for (final c in cats) c.name.trim(): c,
+    };
+
+    final whereParts = <String>[
+      'workspace_id = ?',
+      "COALESCE(deleted_at,'') = ''",
+      includeOutflow
+          ? "type IN ('expense', 'outflow', 'out')"
+          : "type = 'expense'",
+      "COALESCE(doc_kind,'') NOT IN ('purchase', 'purchase_payment')",
+    ];
+    final args = <Object?>[requireWorkspaceId];
+    if (from != null) {
+      whereParts.add('date >= ?');
+      args.add(from.toIso8601String());
+    }
+    if (to != null) {
+      whereParts.add('date <= ?');
+      args.add(to.toIso8601String());
+    }
+    final txs = await db.query(
+      'transactions',
+      columns: const <String>[
+        'id',
+        'date',
+        'type',
+        'amount',
+        'currency',
+        'rate',
+        'description',
+        'reference',
+        'cashier_name',
+        'account_id',
+        'cashbox_id',
+        'category',
+        'expense_category_id',
+      ],
+      where: whereParts.join(' AND '),
+      whereArgs: args,
+      orderBy: 'date DESC, id DESC',
+    );
+
+    final rates = await _loadCurrencyRatesInEx(db);
+    final st = await settings();
+    final rawDefCur = (st['defaultCurrency'] ?? '').trim();
+    final defCur = rawDefCur.isEmpty ? 'YER' : rawDefCur.toUpperCase();
+    final normalizedLabel = (label ?? '').trim();
+
+    final out = <ExpenseBreakdownDetail>[];
+    for (final row in txs) {
+      final rawAmt = ((row['amount'] as num?) ?? 0.0).toDouble();
+      final cur = '${row['currency'] ?? defCur}'.trim();
+      final rate = ((row['rate'] as num?) ?? 1.0).toDouble();
+      final converted = ShiftService.convertToDefaultCurrency(
+        amount: rawAmt,
+        txCurrency: cur,
+        txRate: rate,
+        defaultCurrencyCode: defCur,
+        currencyRates: rates,
+      );
+      final expCatId = (row['expense_category_id'] as num?)?.toInt();
+      final catName = '${row['category'] ?? ''}'.trim();
+      final matched = (expCatId != null ? catMap[expCatId] : null) ??
+          (catName.isNotEmpty ? catByName[catName] : null);
+      final resolvedLabel =
+          matched?.name ?? (catName.isNotEmpty ? catName : 'مصروفات عامة');
+
+      if (onlyGeneral) {
+        if (matched != null || catName.isNotEmpty) continue;
+      } else if (categoryId != null) {
+        if (matched?.id != categoryId) continue;
+      } else if (normalizedLabel.isNotEmpty) {
+        if (resolvedLabel != normalizedLabel) continue;
+      }
+
+      final parsedDate =
+          DateTime.tryParse('${row['date'] ?? ''}') ?? DateTime.now();
+      out.add((
+        id: (row['id'] as num?)?.toInt() ?? 0,
+        date: parsedDate,
+        type: '${row['type'] ?? 'expense'}'.trim(),
+        amount: rawAmt,
+        currency: cur.isEmpty ? defCur : cur.toUpperCase(),
+        rate: rate,
+        convertedAmount: converted,
+        description: '${row['description'] ?? ''}'.trim(),
+        reference: '${row['reference'] ?? ''}'.trim(),
+        cashierName: '${row['cashier_name'] ?? ''}'.trim(),
+        accountId: (row['account_id'] as num?)?.toInt(),
+        cashboxId: (row['cashbox_id'] as num?)?.toInt(),
+        expenseCategoryId: expCatId,
+        categoryLabel: resolvedLabel,
+      ));
+    }
+    return out;
   }
 
   // ==================== 2) تعدد المخازن والتحويلات المخزنية ====================

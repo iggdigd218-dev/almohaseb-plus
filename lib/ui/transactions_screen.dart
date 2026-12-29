@@ -8,6 +8,7 @@ import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/models.dart';
 import '../core/rbac.dart';
+import '../core/self_edit_policy.dart';
 import '../core/thermal_invoice_doc.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
@@ -929,6 +930,10 @@ class _DesktopTransactionsTable extends ConsumerWidget {
     );
     final perms = ref.read(effectivePermissionsProvider).valueOrNull;
     final canEditTx = !restrictedMember;
+    final selfEditGraceMin =
+        ref.watch(memberSelfEditGraceMinutesProvider).valueOrNull ??
+            kDefaultMemberSelfEditGraceMinutes;
+    final currentUserId = me?.id;
     final canDeleteTx = !restrictedMember &&
         (perms?.canDeleteTx ?? (me?.can('delete_tx') ?? false));
     final cashCustomer = context.tr('عميل نقدي');
@@ -1161,7 +1166,13 @@ class _DesktopTransactionsTable extends ConsumerWidget {
                         color: AppColors.infoOf(context),
                       ),
                     ),
-                    if (canEditTx)
+                    if (canEditTx ||
+                        (currentUserId != null &&
+                            t.createdByUserId == currentUserId &&
+                            selfEditGraceMin > 0 &&
+                            !kSelfEditBlockedDocKinds.contains(
+                                t.docKind.trim().toLowerCase()) &&
+                            (t.originalTxId ?? '').trim().isEmpty))
                       IconButton(
                         style: IconButton.styleFrom(
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1487,36 +1498,53 @@ class _TxCard extends ConsumerWidget {
                 ? Icons.cloud_done_outlined
                 : Icons.hourglass_top_rounded));
 
-    final pill = Container(
-      key: ValueKey('tx_compact_sync_badge_${tx.id ?? index}'),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: badgeColor.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: badgeColor.withValues(alpha: 0.32)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (iconData != null) ...[
-            Icon(
+    final showIconOnly = !state.hasTracker && iconData != null;
+    final pill = showIconOnly
+        ? Container(
+            key: ValueKey('tx_compact_sync_badge_${tx.id ?? index}'),
+            width: 20,
+            height: 20,
+            decoration: BoxDecoration(
+              color: badgeColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: badgeColor.withValues(alpha: 0.28)),
+            ),
+            child: Icon(
               iconData,
-              size: 11,
+              size: 12,
               color: badgeColor,
             ),
-            const SizedBox(width: 3),
-          ],
-          Text(
-            state.text,
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w800,
-              color: badgeColor,
+          )
+        : Container(
+            key: ValueKey('tx_compact_sync_badge_${tx.id ?? index}'),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: badgeColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: badgeColor.withValues(alpha: 0.32)),
             ),
-          ),
-        ],
-      ),
-    );
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (iconData != null) ...[
+                  Icon(
+                    iconData,
+                    size: 11,
+                    color: badgeColor,
+                  ),
+                  const SizedBox(width: 3),
+                ],
+                Text(
+                  state.text,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: badgeColor,
+                  ),
+                ),
+              ],
+            ),
+          );
 
     if (state.hasTracker && b != null) {
       return InkWell(
@@ -1723,7 +1751,15 @@ class _TxCard extends ConsumerWidget {
       deviceRole: devRole,
     );
     final perms = ref.read(effectivePermissionsProvider).valueOrNull;
-    final canEditTx = !restrictedMember;
+    final selfEditGraceMin =
+        ref.read(memberSelfEditGraceMinutesProvider).valueOrNull ??
+            kDefaultMemberSelfEditGraceMinutes;
+    final canSelfEdit = me?.id != null &&
+        tx.createdByUserId == me!.id &&
+        selfEditGraceMin > 0 &&
+        !kSelfEditBlockedDocKinds.contains(tx.docKind.trim().toLowerCase()) &&
+        (tx.originalTxId ?? '').trim().isEmpty;
+    final canEditTx = !restrictedMember || canSelfEdit;
     final canDeleteTx = !restrictedMember &&
         (perms?.canDeleteTx ?? (me?.can('delete_tx') ?? false));
     final cashLabel = context.tr('عميل نقدي');
@@ -2482,13 +2518,25 @@ Future<void> showTxDetails(
                     child: const Text('إغلاق'),
                   ),
                   if (!isRestrictedWorkspaceMember(
-                    workspaceMode:
-                        ref.read(workspaceModeProvider).valueOrNull ??
-                            'standalone',
-                    isOwner: ref.read(isOwnerProvider).valueOrNull ?? true,
-                    user: ref.read(currentUserProvider).valueOrNull,
-                    deviceRole: ref.read(deviceRoleProvider).valueOrNull?.role,
-                  )) ...[
+                        workspaceMode:
+                            ref.read(workspaceModeProvider).valueOrNull ??
+                                'standalone',
+                        isOwner: ref.read(isOwnerProvider).valueOrNull ?? true,
+                        user: ref.read(currentUserProvider).valueOrNull,
+                        deviceRole:
+                            ref.read(deviceRoleProvider).valueOrNull?.role,
+                      ) ||
+                      ((ref.read(currentUserProvider).valueOrNull?.id != null) &&
+                          tx.createdByUserId ==
+                              ref.read(currentUserProvider).valueOrNull!.id &&
+                          (ref
+                                      .read(memberSelfEditGraceMinutesProvider)
+                                      .valueOrNull ??
+                                  kDefaultMemberSelfEditGraceMinutes) >
+                              0 &&
+                          !kSelfEditBlockedDocKinds
+                              .contains(tx.docKind.trim().toLowerCase()) &&
+                          (tx.originalTxId ?? '').trim().isEmpty)) ...[
                     const SizedBox(width: 8),
                     FilledButton.icon(
                       onPressed: () async {
