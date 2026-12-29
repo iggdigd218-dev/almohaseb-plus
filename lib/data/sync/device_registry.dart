@@ -18,6 +18,7 @@ import 'device_id.dart';
 import 'firebase_auth_service.dart';
 import 'subscription_guard.dart';
 
+import '../../core/diagnostic_logger.dart';
 class DeviceRegistryRecord {
   final String workspaceId;
   final String role; // 'owner' | 'member'
@@ -56,7 +57,9 @@ class DeviceRegistry {
     if (t == null || t.isEmpty) {
       try {
         t = await FirebaseAuthRest.cloudIdToken();
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('device_registry.L59', e, stackTrace: st);
+      }
     }
     return (t != null && t.isNotEmpty) ? t : null;
   }
@@ -219,6 +222,8 @@ class DeviceRegistry {
             )
             .timeout(const Duration(seconds: 15)),
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('device_registry.L222', e, stackTrace: st);
+    }
   }
 }

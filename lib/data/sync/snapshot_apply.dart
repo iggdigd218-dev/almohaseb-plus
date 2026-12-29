@@ -17,6 +17,7 @@ import 'cloud_write_guard.dart';
 import 'subscription_guard.dart';
 import 'sync_quarantine.dart';
 
+import '../../core/diagnostic_logger.dart';
 enum SnapshotApplyMode { memberJoin, ownerRestore }
 
 /// ضغط حمولة اللقطة بصيغة `gzip_v1` داخل Isolate لتفادي تجميد واجهة المستخدم.
@@ -335,7 +336,9 @@ class SnapshotApply {
         );
         localAllowMedia =
             amRows.isNotEmpty && '${amRows.first['value'] ?? ''}'.trim() == '1';
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('snapshot_apply.L338', e, stackTrace: st);
+      }
       final snapAllowRaw = snap['allow_cloud_media_sync'];
       final allowMediaSync = localAllowMedia ||
           SubscriptionGuard.lastState.features.allowCloudMediaSync ||
@@ -417,7 +420,9 @@ class SnapshotApply {
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('snapshot_apply.L420', e, stackTrace: st);
+      }
 
       await AppDatabase.runWithStockMoveResetAllowed(txn, () async {
         for (final t in clearTables) {
@@ -457,7 +462,9 @@ class SnapshotApply {
               {'synced': 1},
               where: 'synced = 0',
             );
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('snapshot_apply.L460', e, stackTrace: st);
+          }
         }
       }
       try {
@@ -1072,7 +1079,9 @@ class SnapshotApply {
             );
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('snapshot_apply.L1075', e, stackTrace: st);
+      }
       // 2ج) تحديث تاريخ أول استخدام للمستخدم/الجهاز المنضم لمنع ظهور أي إشعارات قديمة سابقة
       await txn.insert(
         'settings',
@@ -1231,7 +1240,9 @@ class SnapshotApply {
         if (bRows.isNotEmpty) {
           existingBarrierMs = _parseSyncMs(bRows.first['value']);
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('snapshot_apply.L1234', e, stackTrace: st);
+      }
 
       await txn.delete('sync_meta',
           where: "key LIKE 'last_synced_cursor%' OR key LIKE 'lastCloudTs:%' "

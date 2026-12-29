@@ -15,6 +15,7 @@ import '../repository.dart';
 import '../../core/database.dart';
 import '../../core/platform_info.dart';
 
+import '../../core/diagnostic_logger.dart';
 const _chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const _deviceIdKey = 'sync.deviceId';
 const _deviceNameKey = 'sync.deviceName';
@@ -98,7 +99,9 @@ Future<String?> hardwareFingerprintRaw() async {
       AndroidDeviceInfo? a;
       try {
         a = await plugin.androidInfo.timeout(const Duration(seconds: 3));
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('device_id.L101', e, stackTrace: st);
+      }
       // (تدعيم البصمة الجذري) الاعتماد الأول على ANDROID_ID الحقيقي عبر القناة
       // الأصلية لمنع توليد أجهزة شبحية بعد مسح بيانات التطبيق أو إعادة التثبيت،
       // مع استبعاد القيمة الافتراضية للمحاكيات والرجوع الآمن لملح التثبيت عند التعذّر.
@@ -164,7 +167,9 @@ Future<String?> hardwareFingerprintRaw() async {
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(kPersistentHwFingerprintPrefKey, resolved);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('device_id.L167', e, stackTrace: st);
+      }
       return resolved;
     }
   } catch (_) {
@@ -178,7 +183,9 @@ Future<String?> hardwareFingerprintRaw() async {
       _cachedHardwareFingerprintRaw = savedRaw;
       return savedRaw;
     }
-  } catch (_) {}
+  } catch (e, st) {
+    DiagnosticLogger.instance.recordError('device_id.L181', e, stackTrace: st);
+  }
   return null;
 }
 
@@ -228,7 +235,9 @@ Future<String> ensureDeviceId(Repo repo) async {
   if (useGlobalStorage) {
     try {
       prefs = await SharedPreferences.getInstance();
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('device_id.L231', e, stackTrace: st);
+    }
   }
 
   final raw = await hardwareFingerprintRaw();
@@ -251,7 +260,9 @@ Future<String> ensureDeviceId(Repo repo) async {
         if ((prefs.getString(kPersistentDeviceIdPrefKey) ?? '').trim().isEmpty) {
           await prefs.setString(kPersistentDeviceIdPrefKey, existing);
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('device_id.L254', e, stackTrace: st);
+      }
     }
     return existing;
   }
@@ -269,7 +280,9 @@ Future<String> ensureDeviceId(Repo repo) async {
   if (prefs != null) {
     try {
       await prefs.setString(kPersistentDeviceIdPrefKey, fresh);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('device_id.L272', e, stackTrace: st);
+    }
   }
   return fresh;
 }
@@ -295,7 +308,9 @@ Future<String> adoptCanonicalDeviceId(
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(kPersistentDeviceIdPrefKey, cleanId);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('device_id.L298', e, stackTrace: st);
+    }
   }
   if (oldId.isNotEmpty && oldId != cleanId) {
     try {
@@ -318,7 +333,9 @@ Future<String> adoptCanonicalDeviceId(
         );
         await db.delete('devices', where: 'id = ?', whereArgs: [oldId]);
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('device_id.L321', e, stackTrace: st);
+    }
   }
   return cleanId;
 }

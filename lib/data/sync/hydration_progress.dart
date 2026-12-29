@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../repository.dart';
 
+import '../../core/diagnostic_logger.dart';
 /// حالة جاهزية بيانات المنشأة محلياً قبل السماح بأي كتابة عكسية للسحابة.
 enum WorkspaceHydrationStatus {
   notHydrated('not_hydrated'),
@@ -278,14 +279,18 @@ class HydrationStateStore {
       if (fromDb.isNotEmpty) {
         return WorkspaceHydrationStatus.fromCode(fromDb);
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('hydration_progress.L281', e, stackTrace: st);
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       final fromPrefs = (prefs.getString(_prefKey(ws)) ?? '').trim();
       if (fromPrefs.isNotEmpty) {
         return WorkspaceHydrationStatus.fromCode(fromPrefs);
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('hydration_progress.L288', e, stackTrace: st);
+    }
     return null;
   }
 
@@ -313,11 +318,15 @@ class HydrationStateStore {
     final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
     try {
       await repo.setSetting(kSettingKey, status.code);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('hydration_progress.L316', e, stackTrace: st);
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_prefKey(ws), status.code);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('hydration_progress.L320', e, stackTrace: st);
+    }
   }
 
   static Future<void> markHydrating(Repo repo, {required String workspaceId}) =>
@@ -338,10 +347,14 @@ class HydrationStateStore {
     final ws = workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
     try {
       await repo.setSetting(kSettingKey, WorkspaceHydrationStatus.notHydrated.code);
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('hydration_progress.L341', e, stackTrace: st);
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_prefKey(ws));
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('hydration_progress.L345', e, stackTrace: st);
+    }
   }
 }

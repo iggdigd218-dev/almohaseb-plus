@@ -9,6 +9,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../repository.dart';
 
+import '../../core/diagnostic_logger.dart';
 const defaultWorkspaceId = 'default';
 const _workspaceIdSetting = 'sync.workspaceId';
 
@@ -79,7 +80,9 @@ Future<String> ensureWorkspace(Database db, {Repo? repo}) async {
         if (hit.isNotEmpty) preferredId = p;
       }
     }
-  } catch (_) {}
+  } catch (e, st) {
+    DiagnosticLogger.instance.recordError('workspace_service.L82', e, stackTrace: st);
+  }
 
   // 1. إذا كان لدينا معرف معتمد وموجود بالفعل في جدول workspaces (أو تم اختياره صراحة)، نعتمده فوراً ولا نتجاوزه!
   if (preferredId != null && preferredId.isNotEmpty) {

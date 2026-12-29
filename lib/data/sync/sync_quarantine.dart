@@ -64,7 +64,9 @@ class SyncQuarantineStore {
         'CREATE INDEX IF NOT EXISTS idx_quarantine_ws '
         'ON $kTable(workspace_id, status)',
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync_quarantine.L67', e, stackTrace: st);
+    }
     _ensuredExecutors[ex] = true;
   }
 
@@ -263,7 +265,9 @@ class SyncQuarantineStore {
         where: 'workspace_id = ?',
         whereArgs: [workspaceId],
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync_quarantine.L266', e, stackTrace: st);
+    }
   }
 
   /// إعادة تشغيل العمليات المعزولة بسبب نقص السجل الأب (`missing_parent_fk`)
@@ -295,7 +299,9 @@ class SyncQuarantineStore {
         where: 'op_id = ?',
         whereArgs: [opId],
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync_quarantine.L298', e, stackTrace: st);
+    }
   }
 
   /// ملخص العمليات المعزولة النشطة بسبب نقص السجل الأب (`missing_parent_fk`).
@@ -941,7 +947,9 @@ class SovereignAuthorityGuard {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync_quarantine.L944', e, stackTrace: st);
+    }
     try {
       final stRows = await txn.query(
         'settings',
@@ -952,7 +960,9 @@ class SovereignAuthorityGuard {
       if (stRows.isNotEmpty) {
         creatorId = '${stRows.first['value'] ?? ''}'.trim();
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('sync_quarantine.L955', e, stackTrace: st);
+    }
 
     final ownerDevIds = <String>{...coOwnerDevIds};
     bool senderKnownNonOwner = false;

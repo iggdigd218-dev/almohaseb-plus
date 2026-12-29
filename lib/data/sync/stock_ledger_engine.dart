@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../core/format.dart';
 import '../../core/models.dart';
 
+import '../../core/diagnostic_logger.dart';
 /// الثوابت الحسابية لدفتر أستاذ المخزون الموحد وطبقات التكلفة المرجحة (WAC).
 class StockLedgerMath {
   StockLedgerMath._();
@@ -693,7 +694,9 @@ class StockLedgerStore {
           return r;
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('stock_ledger_engine.L696', e, stackTrace: st);
+    }
     return null;
   }
 
@@ -749,7 +752,9 @@ class StockLedgerStore {
           currencyDecimals: currencyDecimals,
         );
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('stock_ledger_engine.L752', e, stackTrace: st);
+    }
     return WacState.initial(
       wacCost: fallbackBuyPrice,
       valuationQty: fallbackQty,
@@ -795,6 +800,8 @@ class StockLedgerStore {
       } else {
         await db.insert('item_valuations', values);
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('stock_ledger_engine.L798', e, stackTrace: st);
+    }
   }
 }

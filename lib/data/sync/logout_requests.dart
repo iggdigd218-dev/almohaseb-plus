@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import '../repository.dart';
 import 'firebase_auth_service.dart';
 
+import '../../core/diagnostic_logger.dart';
 class LogoutRequestInfo {
   final String id;
   final String email;
@@ -58,11 +59,15 @@ class LogoutRequests {
     if (repo != null && workspaceId.trim().isNotEmpty) {
       try {
         await FirebaseAuthRest.ensureScopedAnonymous(repo, workspaceId.trim());
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('logout_requests.L61', e, stackTrace: st);
+      }
     }
     try {
       t = await FirebaseAuthRest.cloudIdToken();
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('logout_requests.L65', e, stackTrace: st);
+    }
     return t;
   }
 
@@ -96,7 +101,9 @@ class LogoutRequests {
           if (scopedToken != null && scopedToken.isNotEmpty) {
             res = await send(scopedToken);
           }
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('logout_requests.L99', e, stackTrace: st);
+        }
       }
     }
     return res;
@@ -163,7 +170,9 @@ class LogoutRequests {
         repo: repo,
         workspaceId: workspaceId,
       );
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('logout_requests.L166', e, stackTrace: st);
+    }
   }
 
   /// (الموظف) إنشاء طلب خروج — يمنع تكرار الطلبات لنفس الجهاز/البريد ويعيد معرف الطلب.
@@ -214,7 +223,9 @@ class LogoutRequests {
           }
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('logout_requests.L217', e, stackTrace: st);
+    }
 
     final authUid = FirebaseAuthRest.currentUid.trim();
     await _putJson(
@@ -335,7 +346,9 @@ class LogoutRequests {
             }
           }
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('logout_requests.L338', e, stackTrace: st);
+      }
     }
   }
 
