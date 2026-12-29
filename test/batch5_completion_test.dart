@@ -197,10 +197,13 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
-    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+    await tester.pumpAndSettle();
 
     expect(find.text('سجل الورديات'), findsNothing);
     expect(find.byType(TabBar), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 2));
   });
 }
