@@ -752,10 +752,9 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
 
-        expect(find.text('التصفية'), findsOneWidget);
-        expect(find.text('العرض'), findsOneWidget);
-        expect(find.text('ترتيب حسب'), findsOneWidget);
         expect(find.text('بحث'), findsOneWidget);
+        expect(find.text('العرض والفرز والتصفية'), findsOneWidget);
+        expect(find.text('إخفاء بطاقة الملخص'), findsOneWidget);
         expect(find.text('إضافة تصنيف جديد'), findsNothing);
         expect(find.text('إدارة التصنيفات'), findsOneWidget);
         expect(
@@ -764,6 +763,10 @@ void main() {
             matching: find.text('إضافة حساب جديد'),
           ),
           findsOneWidget,
+        );
+        expect(
+          tester.getTopLeft(find.text('بحث')).dy,
+          lessThan(tester.getTopLeft(find.text('العرض والفرز والتصفية')).dy),
         );
         expect(tester.takeException(), isNull);
       } finally {

@@ -1252,7 +1252,7 @@ extension ApplyRemoteOp on Repo {
               op.payload['__media_backfill'] == true) {
             final tb = op.payload['thumb_b64'];
             if (tb is String && tb.trim().isNotEmpty) {
-              var localAllowMedia = false;
+              String? localAllowMediaRaw;
               try {
                 final amRows = await txn.query(
                   'settings',
@@ -1260,13 +1260,14 @@ extension ApplyRemoteOp on Repo {
                   where: "key = 'allow_cloud_media_sync'",
                   limit: 1,
                 );
-                localAllowMedia = amRows.isNotEmpty &&
-                    '${amRows.first['value'] ?? ''}'.trim() == '1';
+                if (amRows.isNotEmpty) {
+                  localAllowMediaRaw = '${amRows.first['value'] ?? ''}'.trim();
+                }
               } catch (e, st) {
                 DiagnosticLogger.instance.recordError('sync.apply.L1092', e, stackTrace: st);
               }
-              final allowMediaSync = localAllowMedia ||
-                  SubscriptionGuard.lastState.features.allowCloudMediaSync;
+              final allowMediaSync =
+                  SubscriptionGuard.isLocalMediaSyncAllowed(localAllowMediaRaw);
               if (allowMediaSync) {
                 final localImg = await MediaPaths.materializeThumbBase64(tb);
                 if (localImg.isNotEmpty) {
@@ -1391,7 +1392,7 @@ extension ApplyRemoteOp on Repo {
       }
     } else if (op.entityType == EntityKind.item &&
         columns.contains('image')) {
-      var localAllowMedia = false;
+      String? localAllowMediaRaw;
       try {
         final amRows = await txn.query(
           'settings',
@@ -1399,13 +1400,14 @@ extension ApplyRemoteOp on Repo {
           where: "key = 'allow_cloud_media_sync'",
           limit: 1,
         );
-        localAllowMedia =
-            amRows.isNotEmpty && '${amRows.first['value'] ?? ''}'.trim() == '1';
+        if (amRows.isNotEmpty) {
+          localAllowMediaRaw = '${amRows.first['value'] ?? ''}'.trim();
+        }
       } catch (e, st) {
         DiagnosticLogger.instance.recordError('sync.apply.L1224', e, stackTrace: st);
       }
-      final allowMediaSync = localAllowMedia ||
-          SubscriptionGuard.lastState.features.allowCloudMediaSync;
+      final allowMediaSync =
+          SubscriptionGuard.isLocalMediaSyncAllowed(localAllowMediaRaw);
       final thumbB64 = op.payload['thumb_b64'];
       if (allowMediaSync && thumbB64 is String && thumbB64.trim().isNotEmpty) {
         final localImg = await MediaPaths.materializeThumbBase64(thumbB64);

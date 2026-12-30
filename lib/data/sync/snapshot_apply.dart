@@ -326,7 +326,7 @@ class SnapshotApply {
       final knownSecrets = {
         for (final d in knownDevices) d['id']: d['auth_secret']
       };
-      var localAllowMedia = false;
+      String? localAllowMediaRaw;
       try {
         final amRows = await txn.query(
           'settings',
@@ -334,16 +334,19 @@ class SnapshotApply {
           where: "key = 'allow_cloud_media_sync'",
           limit: 1,
         );
-        localAllowMedia =
-            amRows.isNotEmpty && '${amRows.first['value'] ?? ''}'.trim() == '1';
+        if (amRows.isNotEmpty) {
+          localAllowMediaRaw = '${amRows.first['value'] ?? ''}'.trim();
+        }
       } catch (e, st) {
         DiagnosticLogger.instance.recordError('snapshot_apply.L338', e, stackTrace: st);
       }
       final snapAllowRaw = snap['allow_cloud_media_sync'];
-      final allowMediaSync = localAllowMedia ||
-          SubscriptionGuard.lastState.features.allowCloudMediaSync ||
-          snapAllowRaw == true ||
-          '${snapAllowRaw ?? ''}'.trim() == '1';
+      final allowMediaSync = localAllowMediaRaw == '0'
+          ? false
+          : (localAllowMediaRaw == '1' ||
+              SubscriptionGuard.lastState.features.allowCloudMediaSync ||
+              snapAllowRaw == true ||
+              '${snapAllowRaw ?? ''}'.trim() == '1');
       // 1) مسح جداول الكيانات المحلية (مع حظر مسح جدول operations نهائياً لمنع إعادة تشغيل التاريخ).
       // نُبقي أيضاً devices/workspaces/sync_meta جزئياً.
       // ترتيب المسح يحترم قيود المفاتيح الأجنبية (الأبناء أولاً ثم الآباء).

@@ -2062,9 +2062,9 @@ class CloudJoin {
         DiagnosticLogger.instance.recordError('cloud_join.L1923', e, stackTrace: st);
       }
     }
-    final allowMediaSync =
-        (await repo.getSetting('allow_cloud_media_sync')) == '1' ||
-            SubscriptionGuard.lastState.features.allowCloudMediaSync;
+    final allowMediaSync = SubscriptionGuard.isLocalMediaSyncAllowed(
+      await repo.getSetting('allow_cloud_media_sync'),
+    );
     const catalogTables = [
       'sections',
       'accounts',
@@ -2165,9 +2165,9 @@ class CloudJoin {
       'user_permissions',
       'item_valuations',
     ];
-    final allowMediaSync =
-        (await repo.getSetting('allow_cloud_media_sync')) == '1' ||
-            SubscriptionGuard.lastState.features.allowCloudMediaSync;
+    final allowMediaSync = SubscriptionGuard.isLocalMediaSyncAllowed(
+      await repo.getSetting('allow_cloud_media_sync'),
+    );
     for (final t in tables) {
       // استبعاد المحادثات المؤقتة (24 ساعة) وسجل النشاط وسلة المحذوفات من اللقطة الافتراضية لتقليص الحجم.
       if (!includeChatHistory && (t == 'conversations' || t == 'messages')) {

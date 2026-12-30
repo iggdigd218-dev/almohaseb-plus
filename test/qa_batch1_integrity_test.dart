@@ -110,8 +110,8 @@ void main() {
           tx: debitTx,
           account: debitAcc,
         );
-        expect(debitCap, contains('(عليه)'));
-        expect(debitCap, isNot(contains('(له)')));
+        expect(debitCap, contains('(عليكم)'));
+        expect(debitCap, isNot(contains('(لكم)')));
         expect(debitCap, isNot(contains('[#sale_pay:')));
         expect(debitCap, contains('ملاحظة ظاهرة'));
 
@@ -134,8 +134,8 @@ void main() {
           tx: creditTx,
           account: creditAcc,
         );
-        expect(creditCap, contains('(له)'));
-        expect(creditCap, isNot(contains('(عليه)')));
+        expect(creditCap, contains('(لكم)'));
+        expect(creditCap, isNot(contains('(عليكم)')));
         expect(creditCap, isNot(contains('[#pur_pay:')));
         expect(creditCap, contains('سداد مسبق'));
       } finally {

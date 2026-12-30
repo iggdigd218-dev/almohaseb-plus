@@ -6431,9 +6431,9 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
   Future<void> _pickImage([ImageSource source = ImageSource.gallery]) async {
     try {
       final repo = ref.read(repoProvider);
-      final allowMediaSync =
-          (await repo.getSetting('allow_cloud_media_sync')) == '1' ||
-              SubscriptionGuard.lastState.features.allowCloudMediaSync;
+      final allowMediaSync = SubscriptionGuard.isLocalMediaSyncAllowed(
+        await repo.getSetting('allow_cloud_media_sync'),
+      );
       final picked = allowMediaSync
           ? await ImagePicker().pickImage(
               source: source,

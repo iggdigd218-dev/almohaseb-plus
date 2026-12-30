@@ -354,19 +354,11 @@ class CloudControlService {
             '${subMap['status']}'.trim().toLowerCase() == 'suspended';
         isFrozenNotifier.value = frozen;
 
-        final featFlags = subMap['feature_flags'];
-        final featMap = subMap['features'];
-        final allowMedia = subMap['allow_cloud_media_sync'] == true ||
-            subMap['cloud_media_sync'] == true ||
-            (featFlags is Map &&
-                (featFlags['allow_cloud_media_sync'] == true ||
-                    featFlags['cloud_media_sync'] == true)) ||
-            (featMap is Map &&
-                (featMap['allow_cloud_media_sync'] == true ||
-                    featMap['cloud_media_sync'] == true));
+        final allowMedia = SubscriptionGuard.resolveAllowCloudMediaSync(subMap);
         final prevAllowMedia =
             (await repo.getSetting('allow_cloud_media_sync')) == '1';
         await repo.setSetting('allow_cloud_media_sync', allowMedia ? '1' : '0');
+        SubscriptionGuard.setAllowCloudMediaSync(allowMedia);
         unawaited(
           repo.backfillCloudMediaIfNeeded(
             forceItems: allowMedia && !prevAllowMedia,

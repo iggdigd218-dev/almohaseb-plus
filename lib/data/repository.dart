@@ -13495,9 +13495,9 @@ class Repo {
       }
 
       // 2) صور الأصناف: تتزامن بدون ضغط فقط للمنشآت المسموح لها بمزامنة الصور
-      final allowMediaSync =
-          (await getSetting('allow_cloud_media_sync')) == '1' ||
-              SubscriptionGuard.lastState.features.allowCloudMediaSync;
+      final allowMediaSync = SubscriptionGuard.isLocalMediaSyncAllowed(
+        await getSetting('allow_cloud_media_sync'),
+      );
       if (!allowMediaSync) return count;
 
       final syncedKey = 'media_backfilled_items_v2:$wsId';
@@ -14702,9 +14702,9 @@ class Repo {
         itemToSave = it.copyWith(sectionId: sid);
       }
     }
-    final allowMediaSync =
-        (await getSetting('allow_cloud_media_sync')) == '1' ||
-            SubscriptionGuard.lastState.features.allowCloudMediaSync;
+    final allowMediaSync = SubscriptionGuard.isLocalMediaSyncAllowed(
+      await getSetting('allow_cloud_media_sync'),
+    );
     final thumbB64 =
         (allowMediaSync && itemToSave.image.trim().isNotEmpty)
             ? await MediaPaths.encodeRawItemImageBase64(itemToSave.image)
@@ -18242,9 +18242,9 @@ class Repo {
       if (!perms.isActive || (!perms.isAdmin && !perms.canManageItems)) {
         throw StateError('ليس لديك صلاحية إضافة أصناف جديدة.');
       }
-      final allowMediaSync =
-          (await getSetting('allow_cloud_media_sync')) == '1' ||
-              SubscriptionGuard.lastState.features.allowCloudMediaSync;
+      final allowMediaSync = SubscriptionGuard.isLocalMediaSyncAllowed(
+        await getSetting('allow_cloud_media_sync'),
+      );
       if (allowMediaSync) {
         for (final tempId in usedPendingTempIds) {
           final imgPath = pendingByTempId[tempId]!.image.trim();
