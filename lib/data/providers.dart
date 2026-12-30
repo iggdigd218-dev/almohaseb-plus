@@ -14,6 +14,7 @@ import '../core/media_paths.dart';
 import '../core/models.dart';
 import '../core/rbac.dart';
 import '../core/self_edit_policy.dart';
+import '../core/workspace_mode.dart';
 import 'repository.dart';
 import 'daily_harvest_service.dart';
 import 'shift_service.dart';
@@ -1295,7 +1296,7 @@ final googleLinkedProvider = FutureProvider<bool>((ref) async {
     final repo = ref.read(repoProvider);
     final st = await repo.settings();
     final email = ((st['account.email']) ?? (st['email']) ?? '').trim();
-    final isLocalIndividual = (st['account.type'] ?? '') == 'individual' &&
+    final isLocalIndividual = isLocalStandaloneAccountType(st['account.type']) &&
         (st['cloudWorkspaceProvisioned'] ?? '') != '1' &&
         email.isEmpty;
     if (isLocalIndividual) return false;
@@ -1329,7 +1330,7 @@ final drawerPhotoProvider = FutureProvider<String?>((ref) async {
     }
     final local = (st['account.photoPath'] ?? '').trim();
     if (local.isNotEmpty) return local;
-    final isLocalIndividual = (st['account.type'] ?? '') == 'individual' &&
+    final isLocalIndividual = isLocalStandaloneAccountType(st['account.type']) &&
         (st['cloudWorkspaceProvisioned'] ?? '') != '1' &&
         ((st['account.email'] ?? st['email'] ?? '').trim().isEmpty);
     if (isLocalIndividual) return null;

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/sfx.dart';
+import '../../core/workspace_mode.dart';
 import '../../data/providers.dart';
 import '../../data/sync/sync_activity.dart';
 import '../../data/sync/sync_diagnostics.dart';
@@ -104,7 +105,7 @@ class _SyncArrowsIndicatorState extends ConsumerState<SyncArrowsIndicator>
     final googleLinked = ref.watch(googleLinkedProvider).value ?? false;
     final wsId = (st['sync.workspaceId'] ?? '').trim();
     final cloudProv = (st['cloudWorkspaceProvisioned'] ?? '0').trim();
-    final isLocalIndividual = (st['account.type'] ?? '') == 'individual' ||
+    final isLocalIndividual = isLocalStandaloneAccountType(st['account.type']) ||
         cloudProv != '1' ||
         wsId == 'default' ||
         ((st['account.email'] ?? st['email'] ?? '').trim().isEmpty &&

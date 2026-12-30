@@ -24,6 +24,7 @@ import '../core/diagnostic_logger.dart';
 import '../core/factory_reset.dart';
 import '../core/models.dart';
 import '../core/security.dart';
+import '../core/workspace_mode.dart';
 import '../data/google_drive_service.dart';
 import '../data/pos_cart.dart';
 import '../data/providers.dart';
@@ -124,7 +125,7 @@ Future<void> showSecuredLogout(WidgetRef ref) async {
   }
   final st = await repo.settings();
   final wsMode = await repo.workspaceMode();
-  final individual = (st[Repo.accountModeKey] ?? '') == 'individual' ||
+  final individual = isLocalStandaloneAccountType(st[Repo.accountModeKey]) ||
       (wsMode == 'standalone' &&
           (st['cloudWorkspaceProvisioned'] ?? '') != '1' &&
           (st[Repo.accountEmailKey] ?? '').trim().isEmpty);

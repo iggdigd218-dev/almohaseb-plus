@@ -17,6 +17,7 @@ import 'repository.dart';
 import 'sync/subscription_guard.dart';
 import 'sync/sync_engine.dart';
 import '../core/diagnostic_logger.dart';
+import '../core/token_cipher.dart';
 
 /// استثناء مخصص لعمليات النسخ الاحتياطي والاستعادة.
 class BackupRestoreException extends BackupImportException {
@@ -1770,8 +1771,31 @@ class BackupEngine {
   static const int _encNonceLen = 16;
   static const int _encTagLen = 32;
   static const int _encKdfRounds = 10000;
+  static const String kLocalAutoPassEncKey = 'backup.local_auto_pass_enc';
+  static const String kLastCompactMsKey = 'backup.last_compact_ms';
   static const int _localAutoIntervalMs = 24 * 60 * 60 * 1000;
   static const int _localReminderIntervalMs = 3 * 24 * 60 * 60 * 1000;
+  static const int _localCompactIntervalMs = 7 * 24 * 60 * 60 * 1000;
+
+  /// حفظ أو مسح كلمة مرور تشفير النسخ المحلي التلقائي (تُخزَّن معمّاة عبر TokenCipher).
+  static Future<void> setLocalAutoBackupPassword(
+    Repo repo,
+    String? password,
+  ) async {
+    final trimmed = (password ?? '').trim();
+    if (trimmed.isEmpty) {
+      await repo.setSetting(kLocalAutoPassEncKey, '');
+      return;
+    }
+    final sealed = await TokenCipher.seal(trimmed);
+    await repo.setSetting(kLocalAutoPassEncKey, sealed);
+  }
+
+  /// هل تم تفعيل كلمة مرور لتشفير النسخ المحلي التلقائي؟
+  static Future<bool> hasLocalAutoBackupPassword(Repo repo) async {
+    final raw = ((await repo.getSetting(kLocalAutoPassEncKey)) ?? '').trim();
+    return raw.isNotEmpty;
+  }
 
   /// هل يبدأ الملف بترويسة التشفير المعتمدة `NXENC1`؟
   static bool isEncryptedPackageBytes(List<int> rawBytes) {
@@ -1924,10 +1948,46 @@ class BackupEngine {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       if (lastMs > 0 && nowMs - lastMs < _localAutoIntervalMs) return null;
 
-      return await saveScopedLocalBackup(repo, isAuto: true);
+      String? autoPassword;
+      final encPass =
+          ((await repo.getSetting(kLocalAutoPassEncKey)) ?? '').trim();
+      if (encPass.isNotEmpty) {
+        final plain = (await TokenCipher.reveal(encPass)).trim();
+        if (plain.isNotEmpty) {
+          autoPassword = plain;
+        }
+      }
+      return await saveScopedLocalBackup(
+        repo,
+        isAuto: true,
+        password: autoPassword,
+      );
     } catch (e, st) {
       DiagnosticLogger.instance.recordError(
         'backup.maybeRunLocalAutoBackup',
+        e,
+        stackTrace: st,
+      );
+      return null;
+    }
+  }
+
+  /// ضغط وتنظيف أسبوعي تلقائي لقاعدة البيانات في الوضع المحلي المستقل.
+  static Future<LocalCompactionResult?> maybeRunWeeklyLocalCompaction(
+    Repo repo,
+  ) async {
+    try {
+      if (!await _isPureLocalStandalone(repo)) return null;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final lastRaw = ((await repo.getSetting(kLastCompactMsKey)) ?? '').trim();
+      final lastMs = int.tryParse(lastRaw) ?? 0;
+      if (lastMs > 0 && nowMs - lastMs < _localCompactIntervalMs) return null;
+      final result = await compactLocalDatabase(repo);
+      await repo.setSetting(kLastCompactMsKey, '$nowMs');
+      return result;
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'backup.maybeRunWeeklyLocalCompaction',
         e,
         stackTrace: st,
       );

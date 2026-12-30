@@ -17,6 +17,7 @@ import '../core/cloud_config.dart';
 import '../core/media_paths.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
+import '../core/workspace_mode.dart';
 import '../data/providers.dart';
 import '../data/repository.dart';
 import '../data/sync/account_workspace.dart';
@@ -118,7 +119,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
       final st = await repo.settings();
       final savedAccountEmail =
           ((st['account.email']) ?? (st['email']) ?? '').trim();
-      final isLocalIndividual = (st['account.type'] ?? '') == 'individual' &&
+      final isLocalIndividual = isLocalStandaloneAccountType(st['account.type']) &&
           (st['cloudWorkspaceProvisioned'] ?? '') != '1' &&
           savedAccountEmail.isEmpty;
       if (isLocalIndividual) {
@@ -528,7 +529,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
         (ref.watch(googleLinkedProvider).valueOrNull ?? false) ||
             _linkedEmail.isNotEmpty;
     final st = ref.watch(settingsProvider).valueOrNull ?? const {};
-    final isIndividual = (st[Repo.accountModeKey] ?? '') == 'individual';
+    final isIndividual = isLocalStandaloneAccountType(st[Repo.accountModeKey]);
     final canManageGroup =
         ref.watch(canManageGroupProvider).valueOrNull ?? isOwner;
     final canDirectLogout = isOwner || isIndividual || canManageGroup;

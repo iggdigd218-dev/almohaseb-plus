@@ -11,6 +11,7 @@ import '../core/l10n.dart';
 import '../core/models.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
+import '../core/workspace_mode.dart';
 import '../data/providers.dart';
 import 'desktop_widgets.dart';
 import 'home_shell.dart' show AppScreen, DrawerItems;
@@ -224,9 +225,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         DrawerItems.isHiddenInSimpleRestaurant(s)) {
       return false;
     }
-    final isLocalStandalone =
-        (wsMode == 'standalone' && !googleLinked) ||
-            (st['account.type'] ?? '') == 'individual';
+    final isLocalStandalone = isPureLocalStandaloneState(
+      workspaceMode: wsMode,
+      settings: st,
+      googleLinked: googleLinked,
+    );
 
     final isDeputy = !isOwner &&
         (user?.role == UserRole.agent || devRole == UserRole.agent);
@@ -252,7 +255,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       AppScreen.reports => can('view_reports'),
       AppScreen.currencies => can('manage_currencies'),
       AppScreen.cashboxes => isAdmin || isAccountant,
-      AppScreen.warehouses => isAdmin || isAccountant || can('edit_tx'),
+      AppScreen.warehouses => isOwner || (user?.can('manage_warehouses') ?? false),
       AppScreen.employees => isAdmin || isAccountant,
       AppScreen.backup => () {
           if (wsMode == 'member') return false;
@@ -266,7 +269,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           return true;
         }(),
       AppScreen.chat => !isLocalStandalone,
-      AppScreen.activity => isAdmin,
+      AppScreen.activity => !isLocalStandalone && isAdmin,
       AppScreen.settings => true,
       _ => false,
     };

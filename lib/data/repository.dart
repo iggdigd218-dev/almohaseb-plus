@@ -762,7 +762,7 @@ class Repo {
       }
       final ownId = _deviceId;
       final st = await settings();
-      final isIndiv = (st['account.type'] ?? '') == 'individual';
+      final isIndiv = isLocalStandaloneAccountType(st['account.type']);
       final now = DateTime.now().toIso8601String();
       final db = await _db;
 
@@ -1039,7 +1039,7 @@ class Repo {
         return false;
       }
       final st = await settings();
-      final isIndiv = (st['account.type'] ?? '') == 'individual';
+      final isIndiv = isLocalStandaloneAccountType(st['account.type']);
       if (isIndiv) return true;
 
       final mode = await workspaceMode();
@@ -6573,7 +6573,7 @@ class Repo {
   /// الحساب الفردي يعمل محلياً بالكامل على SQLite: بلا شبكة، بلا طابور
   /// مزامنة — مع نسخ احتياطي تلقائي مجدول ووجهة Drive مجانية دائمة.
   Future<bool> isIndividualAccount() async =>
-      ((await settings())[accountModeKey] ?? '') == 'individual';
+      isLocalStandaloneAccountType((await settings())[accountModeKey]);
 
   Future<void> setAccountMode({required bool individual}) async {
     _ensureNotVisitMode();
@@ -11349,7 +11349,7 @@ class Repo {
         where: 'key IN (?, ?)',
         whereArgs: ['account.type', 'cloudBackendUrl']);
     final map = {for (final r in st) r['key'] as String: r['value'] as String?};
-    final individual = (map['account.type'] ?? '') == 'individual';
+    final individual = isLocalStandaloneAccountType(map['account.type']);
     // احتياط: بلا ناقل سحابي مهيأ ⇒ لا مستهلك للسجل، والتنظيف آمن أيضاً.
     final noTransport = effectiveBackendUrl(map['cloudBackendUrl']).isEmpty;
     if (!individual && !noTransport) return 0;

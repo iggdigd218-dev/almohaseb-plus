@@ -35,6 +35,7 @@ class PharmacyWorkspaceScreen extends StatefulWidget {
   final String? workspaceTitle;
   final String facilityName;
   final String? deviceId;
+  final bool isLocalStandalone;
   final bool? canManageWarehouses;
   final VoidCallback? onOpenSettings;
   final VoidCallback? onOpenSyncOps;
@@ -56,6 +57,7 @@ class PharmacyWorkspaceScreen extends StatefulWidget {
     this.workspaceTitle,
     this.facilityName = 'المركز الرئيسي - الإدارة العامة',
     this.deviceId,
+    this.isLocalStandalone = false,
     this.canManageWarehouses,
     this.onOpenSettings,
     this.onOpenSyncOps,
@@ -449,7 +451,12 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
       (3, 'المشتريات', Icons.layers_outlined, 0),
       (4, 'العملاء والإدارة', Icons.groups_outlined, 0),
       (5, 'البدائل', Icons.medication_outlined, 0),
-      (6, 'الورديات', Icons.receipt_long_outlined, 0),
+      (
+        6,
+        widget.isLocalStandalone ? 'إقفال اليومية' : 'الورديات',
+        Icons.receipt_long_outlined,
+        0,
+      ),
     ];
 
     return Container(
@@ -526,7 +533,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
               ),
             ),
           ),
-          if (MediaQuery.of(context).size.width >= 900)
+          if (!widget.isLocalStandalone && MediaQuery.of(context).size.width >= 900)
             Padding(
               padding: const EdgeInsets.only(bottom: 5, right: 8),
               child: Text(
@@ -584,6 +591,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
           currentPharmacist: widget.currentPharmacist,
           facilityName: widget.facilityName,
           deviceId: _effectiveDeviceId,
+          isLocalStandalone: widget.isLocalStandalone,
           lockPrices: _effectiveLocked,
           canManageWarehouses: widget.canManageWarehouses,
           drugsOverride: _drugs,
@@ -1662,6 +1670,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
     final minBoxCtrl = TextEditingController(text: '10');
     final buyCtrl = TextEditingController(text: '0');
     final sellCtrl = TextEditingController(text: '0');
+    var isMedicalSupply = false;
     var dosageForm = 'أقراص';
     var controlLevel = DrugControlLevel.otc;
     var coldChain = false;
@@ -1703,27 +1712,60 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _dlgRow([
-                    _dlgField('رقم الصنف', codeCtrl, hint: 'تلقائي إذا ترك فارغاً'),
-                    _dlgField('الاسم التجاري *', nameCtrl),
-                  ]),
-                  _dlgRow([
-                    _dlgField('المادة الفعالة (اختياري)', sciCtrl),
-                    _dlgField('التركيز', strengthCtrl, hint: '500 مجم'),
-                  ]),
-                  _dlgRow([
-                    _dlgField('الشركة المصنّعة', mfgCtrl),
-                    _dlgDropdown<String>(
-                      label: 'الشكل الدوائي',
-                      value: dosageForm,
-                      items: const ['أقراص', 'كبسولات', 'شراب', 'أمبولات', 'كريم / مرهم', 'قطرة', 'بخاخ']
-                          .map((f) => DropdownMenuItem(value: f, child: Text(f)))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setDlg(() => dosageForm = v);
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment<bool>(
+                          value: false,
+                          icon: Icon(Icons.medication_outlined, size: 15),
+                          label: Text('دواء', style: TextStyle(fontSize: 11.5)),
+                        ),
+                        ButtonSegment<bool>(
+                          value: true,
+                          icon: Icon(Icons.medical_services_outlined, size: 15),
+                          label: Text('مستلزم / غير دوائي', style: TextStyle(fontSize: 11.5)),
+                        ),
+                      ],
+                      selected: <bool>{isMedicalSupply},
+                      onSelectionChanged: (sel) {
+                        setDlg(() {
+                          isMedicalSupply = sel.first;
+                          if (isMedicalSupply) {
+                            controlLevel = DrugControlLevel.otc;
+                            coldChain = false;
+                          }
+                        });
                       },
                     ),
+                  ),
+                  _dlgRow([
+                    _dlgField('رقم الصنف', codeCtrl, hint: 'تلقائي إذا ترك فارغاً'),
+                    _dlgField(isMedicalSupply ? 'اسم الصنف *' : 'الاسم التجاري *', nameCtrl),
                   ]),
+                  if (!isMedicalSupply) ...[
+                    _dlgRow([
+                      _dlgField('المادة الفعالة (اختياري)', sciCtrl),
+                      _dlgField('التركيز', strengthCtrl, hint: '500 مجم'),
+                    ]),
+                    _dlgRow([
+                      _dlgField('الشركة المصنّعة', mfgCtrl),
+                      _dlgDropdown<String>(
+                        label: 'الشكل الدوائي',
+                        value: dosageForm,
+                        items: const ['أقراص', 'كبسولات', 'شراب', 'أمبولات', 'كريم / مرهم', 'قطرة', 'بخاخ']
+                            .map((f) => DropdownMenuItem(value: f, child: Text(f)))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setDlg(() => dosageForm = v);
+                        },
+                      ),
+                    ]),
+                  ] else
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: _dlgField('الشركة / العلامة التجارية (اختياري)', mfgCtrl),
+                    ),
                   _dlgRow([
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
@@ -1755,12 +1797,21 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                         ),
                       ],
                     ),
-                    _dlgField('باركود الشريط', stripBarcodeCtrl),
+                    if (!isMedicalSupply)
+                      _dlgField('باركود الشريط', stripBarcodeCtrl)
+                    else
+                      _dlgField('التصنيف / القسم', shelfCtrl),
                   ]),
-                  _dlgRow([
-                    _dlgField('الموقع / الرف', shelfCtrl),
-                    _dlgField('حد إعادة الطلب (علب)', minBoxCtrl, isNumber: true),
-                  ]),
+                  if (!isMedicalSupply)
+                    _dlgRow([
+                      _dlgField('الموقع / الرف', shelfCtrl),
+                      _dlgField('حد إعادة الطلب (علب)', minBoxCtrl, isNumber: true),
+                    ])
+                  else
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: _dlgField('حد إعادة الطلب', minBoxCtrl, isNumber: true),
+                    ),
                   _dlgRow([
                     _dlgField('أشرطة لكل علبة', stripsCtrl, isNumber: true),
                     _dlgField('حبات لكل شريط', unitsCtrl, isNumber: true),
@@ -1769,34 +1820,35 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                     _dlgField('سعر شراء العلبة', buyCtrl, isNumber: true),
                     _dlgField('سعر بيع العلبة', sellCtrl, isNumber: true),
                   ]),
-                  _dlgRow([
-                    _dlgDropdown<DrugControlLevel>(
-                      label: 'مستوى الصرف',
-                      value: controlLevel,
-                      items: const [
-                        DropdownMenuItem(value: DrugControlLevel.otc, child: Text('لا وصفي')),
-                        DropdownMenuItem(value: DrugControlLevel.rx, child: Text('بوصفة طبية')),
-                        DropdownMenuItem(value: DrugControlLevel.controlled, child: Text('دواء مراقب')),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setDlg(() => controlLevel = v);
-                      },
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 14),
-                      child: CheckboxListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        activeColor: PharmacyTheme.primary,
-                        value: coldChain,
-                        title: const Text(
-                          'سلسلة التبريد (2-8°م)',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: PharmacyTheme.textDark),
-                        ),
-                        onChanged: (v) => setDlg(() => coldChain = v ?? false),
+                  if (!isMedicalSupply)
+                    _dlgRow([
+                      _dlgDropdown<DrugControlLevel>(
+                        label: 'مستوى الصرف',
+                        value: controlLevel,
+                        items: const [
+                          DropdownMenuItem(value: DrugControlLevel.otc, child: Text('لا وصفي')),
+                          DropdownMenuItem(value: DrugControlLevel.rx, child: Text('بوصفة طبية')),
+                          DropdownMenuItem(value: DrugControlLevel.controlled, child: Text('دواء مراقب')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setDlg(() => controlLevel = v);
+                        },
                       ),
-                    ),
-                  ]),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 14),
+                        child: CheckboxListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          activeColor: PharmacyTheme.primary,
+                          value: coldChain,
+                          title: const Text(
+                            'سلسلة التبريد (2-8°م)',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: PharmacyTheme.textDark),
+                          ),
+                          onChanged: (v) => setDlg(() => coldChain = v ?? false),
+                        ),
+                      ),
+                    ]),
                 ],
               ),
             ),
@@ -1842,18 +1894,20 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                   id: 'DRG-${DateTime.now().microsecondsSinceEpoch}',
                   code: code,
                   tradeName: trade,
-                  scientificName: sci,
-                  strength: strengthCtrl.text.trim().isEmpty ? '—' : strengthCtrl.text.trim(),
-                  dosageForm: dosageForm,
+                  scientificName: isMedicalSupply ? '' : sci,
+                  strength: isMedicalSupply
+                      ? ''
+                      : (strengthCtrl.text.trim().isEmpty ? '—' : strengthCtrl.text.trim()),
+                  dosageForm: isMedicalSupply ? 'مستلزم طبي' : dosageForm,
                   manufacturer: mfgCtrl.text.trim().isEmpty ? 'غير محدد' : mfgCtrl.text.trim(),
-                  category: 'عام',
+                  category: isMedicalSupply ? 'مستلزمات' : 'عام',
                   barcodeBox: barcode,
-                  barcodeStrip: stripBarcodeCtrl.text.trim(),
+                  barcodeStrip: isMedicalSupply ? '' : stripBarcodeCtrl.text.trim(),
                   stripsPerBox: strips,
                   unitsPerStrip: units,
                   shelfLocation: shelfCtrl.text.trim().isEmpty ? 'A-01' : shelfCtrl.text.trim(),
-                  coldChain: coldChain,
-                  controlLevel: controlLevel,
+                  coldChain: isMedicalSupply ? false : coldChain,
+                  controlLevel: isMedicalSupply ? DrugControlLevel.otc : controlLevel,
                   minStockBoxes: (int.tryParse(minBoxCtrl.text) ?? 1).clamp(1, 99999),
                   preferredSupplier: 'المورد الرئيسي',
                   buyPriceBox: (double.tryParse(buyCtrl.text) ?? 0).clamp(0.0, 9999999.0),

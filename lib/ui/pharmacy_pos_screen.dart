@@ -44,6 +44,7 @@ class PharmacyPosScreen extends StatefulWidget {
   final String currentPharmacist;
   final String facilityName;
   final String? deviceId;
+  final bool isLocalStandalone;
   final bool lockPrices;
   final bool? canManageWarehouses;
   final List<PharmacyDrug>? drugsOverride;
@@ -61,6 +62,7 @@ class PharmacyPosScreen extends StatefulWidget {
     required this.currentPharmacist,
     this.facilityName = 'المركز الرئيسي - الإدارة العامة',
     this.deviceId,
+    this.isLocalStandalone = false,
     this.lockPrices = false,
     this.canManageWarehouses,
     this.drugsOverride,
@@ -1643,7 +1645,8 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                         : 1;
                 if (_headerTab == 0) {
                   return _responsiveGrid(cols, [
-                    _labeledField('الفرع', _textBox(_branchCtrl, readOnly: _isViewingSaved, onChanged: (v) => _draft = _draft.copyWith(branchName: v))),
+                    if (!widget.isLocalStandalone)
+                      _labeledField('الفرع', _textBox(_branchCtrl, readOnly: _isViewingSaved, onChanged: (v) => _draft = _draft.copyWith(branchName: v))),
                     _labeledField('رقم الفاتورة', _readOnlyBox(_draft.invoiceNo, accent: true)),
                     _labeledField(
                       'نوع الفاتورة',
