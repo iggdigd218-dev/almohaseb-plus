@@ -10,6 +10,7 @@
 //  3) بوابة مركزية واحدة (isBlocked) يستشيرها SyncEngine وCloudJoin
 //     وCloudSync — انتهاء التجربة يوقف المزامنة والربط والنسخ السحابي،
 //     ويبقى العمل المحلي سليماً.
+import '../../core/workspace_mode.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show HttpDate, Platform;
@@ -104,21 +105,22 @@ class PlanFeatures {
     allowCloudMediaSync: false,
   );
 
-  /// الوضع المحلي المستقل (بدون تسجيل بالبريد): العمل الأساسي والنسخ الاحتياطي والاستعادة مفتوحان،
-  /// بينما المزايا المتقدمة وتعدد الأجهزة والمزامنة مقفلة حتى التسجيل (تجربة 30 يوماً) أو الاشتراك.
+  /// الوضع المحلي المستقل (بدون تسجيل بالبريد): كل المزايا المحلية مفتوحة
+  /// بالكامل (التصنيفات والتنبيهات والبحث والفوترة والنسخ والاستعادة)،
+  /// بينما تعدد الأجهزة والمزامنة السحابية والأدوار مقفلة حتى التسجيل أو الاشتراك.
   static const localStandalone = PlanFeatures(
-    canUseCategories: false,
-    canSendNotifications: false,
+    canUseCategories: true,
+    canSendNotifications: true,
     canCloudBackup: true,
     canRestoreData: true,
-    canAdvancedSearch: false,
+    canAdvancedSearch: true,
     multiDeviceSync: false,
     rolePermissions: false,
     auditLog: false,
     cloudSync: false,
     multiBranch: false,
     multiUser: false,
-    advancedInvoicing: false,
+    advancedInvoicing: true,
     allowCloudMediaSync: false,
   );
 
@@ -384,7 +386,7 @@ class SubscriptionGuard {
           (st['account.email'] ?? st['email'] ?? '').toString().trim();
 
       // المستخدم المحلي المستقل بدون تسجيل بحساب جوجل لا يرتبط بالسحابة أبداً.
-      if (accountType == 'individual' &&
+      if (isLocalStandaloneAccountType(accountType) &&
           accountEmail.isEmpty &&
           mode == 'standalone') {
         return false;

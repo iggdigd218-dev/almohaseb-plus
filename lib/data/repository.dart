@@ -1064,13 +1064,13 @@ class Repo {
           where: 'key = ?', whereArgs: ['ownerDeviceId'], limit: 1);
       if (meta.isNotEmpty) return '${meta.first['value']}' == _deviceId;
       return true;
-    } catch (_) {
-      try {
-        final m = await workspaceMode();
-        return m == 'host' || m == 'standalone';
-      } catch (_) {
-        return true;
-      }
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'repository.isWorkspaceOwner',
+        e,
+        stackTrace: st,
+      );
+      return false;
     }
   }
 

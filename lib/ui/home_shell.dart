@@ -1,3 +1,4 @@
+import '../data/backup_engine.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -458,6 +459,29 @@ class _HomeShellState extends ConsumerState<HomeShell>
       await Future<void>.delayed(const Duration(milliseconds: 900));
       if (!mounted) return;
       final repo = ref.read(repoProvider);
+      unawaited(() async {
+        try {
+          await BackupEngine.maybeRunLocalAutoBackup(repo);
+          final reminder =
+              await BackupEngine.checkLocalBackupFreshnessReminder(repo);
+          if (reminder != null) {
+            final todayKey = DateTime.now().toIso8601String().substring(0, 10);
+            final lastDay =
+                ((await repo.getSetting('backup.last_reminder_day')) ?? '')
+                    .trim();
+            if (lastDay != todayKey) {
+              await repo.setSetting('backup.last_reminder_day', todayKey);
+              await repo.notify(
+                title: 'تذكير النسخ الاحتياطي المحلي',
+                body: reminder,
+                kind: 'warning',
+              );
+            }
+          }
+        } catch (e) {
+          debugPrint('HomeShell local auto-backup warning: $e');
+        }
+      }());
       await DailyHarvestService.reconcileNativeFiredDaily(repo);
       final shiftNotified = await ShiftService.checkScheduledShiftEnd(repo);
       await DailyHarvestService.syncNativeSchedule(repo);
@@ -1816,7 +1840,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
         EffectivePermissions.none(rawMe?.email ?? '');
     final pharmacistName = (me?.name ?? '').trim().isNotEmpty
         ? me!.name.trim()
-        : 'الصيدلي';
+        : 'المستخدم الرئيسي';
     final bizName = (st['businessName'] ?? st['org.name'] ?? '').trim();
     final effectiveFacility = bizName.isNotEmpty ? bizName : 'المركز الرئيسي - الإدارة العامة';
     final devId = repo.deviceId ?? 'local_device';

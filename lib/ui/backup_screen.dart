@@ -45,6 +45,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   String _workspaceId = '';
   String _storeName = '';
   String _backupLocationLabel = '';
+  bool _localAutoEnabled = true;
 
   /// بريد حساب Google المخصص للنسخ الاحتياطي على Drive فقط (معزول عن بريد المنشأة).
   String? _accountEmail;
@@ -116,6 +117,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       }
       final stAll = await repo.settings();
       storeName = (stAll['businessName'] ?? '').trim();
+      final autoPref = (stAll['backup.local_auto_enabled'] ?? '1').trim();
+      if (mounted) _localAutoEnabled = autoPref != '0';
       localBackups = await BackupEngine.listLocalBackups(repo);
       backupLocationLabel =
           await BackupEngine.describeActiveBackupLocation(repo);
@@ -161,9 +164,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 
   /// إنشاء حزمة احتياطية مضغوطة محمية (.nexora) محفوظة في مجلد المنشأة (الاحتفاظ بـ 10 يدوية / 5 تلقائية).
-  Future<File> _createBackupFile({bool auto = false}) async {
+  Future<File> _createBackupFile({bool auto = false, String? password}) async {
     final repo = ref.read(repoProvider);
-    final file = await BackupEngine.saveScopedLocalBackup(repo, isAuto: auto);
+    final file = await BackupEngine.saveScopedLocalBackup(
+      repo,
+      isAuto: auto,
+      password: password,
+    );
     try {
       final list = await BackupEngine.listLocalBackups(repo);
       if (mounted) {
@@ -173,17 +180,186 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     return file;
   }
 
-  Future<void> _backup() async {
+  Future<({bool cancelled, String? password})> _promptOptionalBackupPassword() async {
+    final ctrl = TextEditingController();
+    var obscure = true;
+    final res = await showDialog<({bool cancelled, String? password})>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('تشفير النسخة الاحتياطية (اختياري)'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'يمكنك حماية النسخة بكلمة مرور حتى لا يفتحها أحد سواك. اترك الحقل فارغاً لإنشاء نسخة عادية.',
+                style: TextStyle(fontSize: 12.5, height: 1.5),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                obscureText: obscure,
+                decoration: InputDecoration(
+                  labelText: 'كلمة مرور النسخة (اختياري)',
+                  prefixIcon: const Icon(Icons.lock_outline_rounded),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                    onPressed: () => setS(() => obscure = !obscure),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop((cancelled: true, password: null)),
+              child: const Text('إلغاء'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop((cancelled: false, password: null)),
+              child: const Text('بدون تشفير'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop((
+                cancelled: false,
+                password: ctrl.text.trim().isEmpty ? null : ctrl.text.trim(),
+              )),
+              child: const Text('إنشاء'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    return res ?? (cancelled: true, password: null);
+  }
+
+  Future<String?> _promptDecryptPassword({String? errorMessage}) async {
+    final ctrl = TextEditingController();
+    var obscure = true;
+    final res = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('فك تشفير النسخة الاحتياطية'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                errorMessage ??
+                    'هذه النسخة الاحتياطية محمية بكلمة مرور. أدخل كلمة المرور للمتابعة.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.5,
+                  color: errorMessage != null ? AppColors.dangerOf(ctx) : null,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                obscureText: obscure,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: 'كلمة المرور',
+                  prefixIcon: const Icon(Icons.key_rounded),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                    onPressed: () => setS(() => obscure = !obscure),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(null),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+              child: const Text('فتح النسخة'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    return res;
+  }
+
+  Future<void> _compactDatabase() async {
     setState(() => _busy = true);
     try {
-      final file = await _createBackupFile();
+      final repo = ref.read(repoProvider);
+      final res = await BackupEngine.compactLocalDatabase(repo);
+      if (!mounted) return;
+      final savedKb = ((res.sizeBeforeBytes - res.sizeAfterBytes) / 1024).round();
+      final status = res.integrityOk ? 'سليمة ✅' : 'تحتاج مراجعة ⚠️';
+      showSnack(
+        context,
+        'فحص القاعدة: $status • تم تنظيف ${res.prunedOperations} سجل مكرر'
+        '${savedKb > 0 ? ' • توفير $savedKb ك.ب' : ''}',
+      );
+    } catch (e) {
+      if (mounted) {
+        showSnack(context, 'تعذّر فحص وضغط القاعدة: $e', error: true);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _disconnectDriveBackupAccount() async {
+    setState(() => _busy = true);
+    try {
+      final repo = ref.read(repoProvider);
+      await repo.setSetting('drive.backup_email', '');
+      try {
+        await _drive.signOut();
+      } catch (e) {
+        debugPrint('Drive signOut warning: $e');
+      }
+      if (!mounted) return;
+      setState(() {
+        _googleAccount = null;
+        _accountEmail = null;
+        _cloudBackup = null;
+        _cloudError = null;
+      });
+      showSnack(
+        context,
+        'تم فصل حساب Google Drive للنسخ الاحتياطي دون التأثير على حساب التطبيق.',
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _backup() async {
+    final choice = await _promptOptionalBackupPassword();
+    if (choice.cancelled || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final file = await _createBackupFile(password: choice.password);
       await Share.shareXFiles([
         XFile(file.path),
       ], subject: 'نسخة احتياطية — إدارة البيانات');
       if (mounted) {
         showSnack(
           context,
-          'تم إنشاء النسخة الاحتياطية المحمية (.nexora) ✅',
+          choice.password != null
+              ? 'تم إنشاء النسخة الاحتياطية المشفّرة (.nexora) 🔒'
+              : 'تم إنشاء النسخة الاحتياطية المحمية (.nexora) ✅',
         );
         await ref.read(repoProvider).notify(
               title: 'تم إنشاء نسخة احتياطية',
@@ -277,12 +453,31 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         (stAll['cloudWorkspaceProvisioned'] ?? '') != '1' &&
         (stAll['account.email'] ?? '').trim().isEmpty;
 
-    // 1. فك ضغط الأرشيف مؤقتاً وقراءة manifest.json والتحقق من هوية المنشأة والتواريخ
-    final inspection = await BackupEngine.inspectPackage(
-      archiveFile,
-      repo,
-      allowCrossWorkspace: isStandaloneLocal,
-    );
+    // 1. فك ضغط الأرشيف مؤقتاً (مع طلب كلمة المرور إن كانت النسخة مشفّرة)
+    BackupInspectionResult? inspectionResult;
+    String? decryptPassword;
+    String? decryptErr;
+    while (inspectionResult == null) {
+      try {
+        inspectionResult = await BackupEngine.inspectPackage(
+          archiveFile,
+          repo,
+          allowCrossWorkspace: isStandaloneLocal,
+          password: decryptPassword,
+        );
+      } on BackupPasswordRequiredException {
+        if (!mounted) return;
+        decryptPassword = await _promptDecryptPassword(errorMessage: decryptErr);
+        if (decryptPassword == null || decryptPassword.isEmpty) return;
+        decryptErr = null;
+      } on BackupWrongPasswordException catch (e) {
+        if (!mounted) return;
+        decryptErr = e.message;
+        decryptPassword = await _promptDecryptPassword(errorMessage: decryptErr);
+        if (decryptPassword == null || decryptPassword.isEmpty) return;
+      }
+    }
+    final inspection = inspectionResult;
     try {
       String? explicitConfirmation;
       if (inspection.isOlderThanLocal) {
@@ -564,15 +759,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       return;
     }
 
-    if (!await ensureFeatureUnlocked(
-      context,
-      ref,
-      featureKey: 'restore',
-      featureName: 'الاستعادة من Google Drive',
-      description: 'استرجع نسختك المحفوظة في Google Drive متى احتجتها.',
-    )) {
-      return;
-    }
+    // الاستعادة متاحة مباشرة دون تحويل المستخدم لشاشة تسجيل الدخول.
 
     setState(() => _busy = true);
     try {
@@ -727,18 +914,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       child: OutlinedButton(
                         onPressed: (_busy || restoreDisabledBySync)
                             ? null
-                            : () async {
-                                if (await ensureFeatureUnlocked(
-                                  context,
-                                  ref,
-                                  featureKey: 'restore',
-                                  featureName: 'نقاط الاسترجاع',
-                                  description:
-                                      'استرجع بياناتك من أي نسخة احتياطية أو ادمج قواعد البيانات بأمان.',
-                                )) {
-                                  await _openLocalRestoreSheet();
-                                }
-                              },
+                            : () => _openLocalRestoreSheet(),
                         child: const Row(
                           mainAxisSize: MainAxisSize.min,
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -855,6 +1031,37 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     ],
                   ),
                 ),
+                const SizedBox(height: 10),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: _localAutoEnabled,
+                  title: const Text(
+                    'نسخ محلي تلقائي يومي',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'يحتفظ تلقائياً بآخر 5 نسخ على جهازك في الوضع المحلي',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                  onChanged: _busy
+                      ? null
+                      : (v) async {
+                          setState(() => _localAutoEnabled = v);
+                          await ref.read(repoProvider).setSetting(
+                                'backup.local_auto_enabled',
+                                v ? '1' : '0',
+                              );
+                        },
+                ),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: _busy ? null : _compactDatabase,
+                    icon: const Icon(Icons.cleaning_services_outlined, size: 17),
+                    label: const Text('فحص وضغط قاعدة البيانات'),
+                  ),
+                ),
               ],
             ),
           ),
@@ -907,11 +1114,24 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       'حساب Google Drive للنسخ الاحتياطي',
                       style: TextStyle(fontWeight: FontWeight.w700),
                     ),
-                    subtitle: Text(_accountEmail!),
-                    trailing: TextButton.icon(
-                      onPressed: _busy ? null : _selectDriveGoogleAccount,
-                      icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-                      label: const Text('تغيير الحساب'),
+                    subtitle: Text(
+                      '${_accountEmail!}\nمخصص للنسخ الاحتياطي فقط — لا يسجّل دخولك للتطبيق.',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    trailing: Wrap(
+                      spacing: 2,
+                      children: [
+                        IconButton(
+                          tooltip: 'تغيير الحساب',
+                          onPressed: _busy ? null : _selectDriveGoogleAccount,
+                          icon: const Icon(Icons.swap_horiz_rounded, size: 19),
+                        ),
+                        IconButton(
+                          tooltip: 'فصل حساب Drive',
+                          onPressed: _busy ? null : _disconnectDriveBackupAccount,
+                          icon: const Icon(Icons.link_off_rounded, size: 19),
+                        ),
+                      ],
                     ),
                   ),
                   ListTile(

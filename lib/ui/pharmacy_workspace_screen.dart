@@ -223,7 +223,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                         )
                       : _buildActiveTabContent(),
                 ),
-                _buildShortcutFooterBar(),
+                if (MediaQuery.of(context).size.width >= 900) _buildShortcutFooterBar(),
               ],
             ),
           ),
@@ -444,12 +444,12 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
   Widget _buildFolderTabBar(int alertCount) {
     final tabs = [
       (0, 'نقطة البيع', Icons.shopping_cart_outlined, 0),
-      (1, 'المخزون والتشغيلات', Icons.inventory_2_outlined, 0),
-      (2, 'الصلاحية والنواقص', Icons.warning_amber_rounded, alertCount),
-      (3, 'المشتريات والبونص', Icons.layers_outlined, 0),
-      (4, 'العملاء والخدمات', Icons.groups_outlined, 0),
-      (5, 'البدائل والوصفات', Icons.medication_outlined, 0),
-      (6, 'الورديات والحركات', Icons.receipt_long_outlined, 0),
+      (1, 'المخزون', Icons.inventory_2_outlined, 0),
+      (2, 'التنبيهات', Icons.warning_amber_rounded, alertCount),
+      (3, 'المشتريات', Icons.layers_outlined, 0),
+      (4, 'العملاء والإدارة', Icons.groups_outlined, 0),
+      (5, 'البدائل', Icons.medication_outlined, 0),
+      (6, 'الورديات', Icons.receipt_long_outlined, 0),
     ];
 
     return Container(
@@ -530,7 +530,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
             Padding(
               padding: const EdgeInsets.only(bottom: 5, right: 8),
               child: Text(
-                'الصيدلي: ${widget.currentPharmacist}  •  الجهاز: $_effectiveDeviceId',
+                'المستخدم: ${widget.currentPharmacist}',
                 style: const TextStyle(
                   fontSize: 10,
                   color: Color(0xFF335270),
@@ -925,7 +925,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
         drugBatches,
         (b) => !b.quarantined && b.baseUnitsQty > 0 && classifyExpiry(b.expiryDate) != ExpiryStatus.expired,
       );
-      final isLow = sellable < minBase;
+      final isLow = drugBatches.isNotEmpty && minBase > 0 && sellable < minBase;
       return (
         drug: drug,
         drugBatches: drugBatches,
@@ -1103,19 +1103,25 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                       else
                         ...filtered.map((r) {
                           final expanded = _expandedDrugId == r.drug.id;
+                          final hasNoBatches = r.drugBatches.isEmpty;
                           final expStatus = r.earliestValid != null
                               ? classifyExpiry(r.earliestValid!.expiryDate)
-                              : ExpiryStatus.expired;
+                              : (hasNoBatches
+                                  ? ExpiryStatus.ok
+                                  : ExpiryStatus.expired);
                           final rowBg = r.hasExpired
                               ? const Color(0xCCFEF2F2)
                               : r.isLow
                                   ? const Color(0xCCFFFBEB)
                                   : Colors.white;
-                          final expColor = expStatus == ExpiryStatus.expired
-                              ? PharmacyTheme.statusCritical
-                              : (expStatus == ExpiryStatus.critical30 || expStatus == ExpiryStatus.soon90)
-                                  ? PharmacyTheme.statusWarning
-                                  : PharmacyTheme.statusOk;
+                          final expColor = hasNoBatches
+                              ? PharmacyTheme.textMuted
+                              : (expStatus == ExpiryStatus.expired
+                                  ? PharmacyTheme.statusCritical
+                                  : (expStatus == ExpiryStatus.critical30 ||
+                                          expStatus == ExpiryStatus.soon90)
+                                      ? PharmacyTheme.statusWarning
+                                      : PharmacyTheme.statusOk);
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -1213,7 +1219,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                                         ),
                                       ),
                                       _gridCell(
-                                        r.earliestValid?.expiryDate ?? '—',
+                                        r.earliestValid?.expiryDate ?? (hasNoBatches ? 'بلا تشغيلة' : '—'),
                                         94,
                                         align: TextAlign.center,
                                         color: expColor,
@@ -1702,7 +1708,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                     _dlgField('الاسم التجاري *', nameCtrl),
                   ]),
                   _dlgRow([
-                    _dlgField('المادة الفعالة *', sciCtrl),
+                    _dlgField('المادة الفعالة (اختياري)', sciCtrl),
                     _dlgField('التركيز', strengthCtrl, hint: '500 مجم'),
                   ]),
                   _dlgRow([
@@ -1811,8 +1817,8 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
               onPressed: () async {
                 final trade = nameCtrl.text.trim();
                 final sci = sciCtrl.text.trim();
-                if (trade.isEmpty || sci.isEmpty) {
-                  _showToast('الاسم التجاري والمادة الفعالة مطلوبان.', isError: true);
+                if (trade.isEmpty) {
+                  _showToast('الاسم التجاري مطلوب.', isError: true);
                   return;
                 }
                 final code = codeCtrl.text.trim().isNotEmpty

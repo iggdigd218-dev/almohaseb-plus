@@ -1,5 +1,6 @@
 // مسجّل العمليات: يُستدعى داخل معاملة الحفظ لإدخال Operation
 // وإدراجها في sync_queue atomically مع حفظ الكيان المحلي.
+import '../../core/workspace_mode.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:sqflite/sqflite.dart';
@@ -257,7 +258,7 @@ class SyncRecorder {
     // اجتُثت طبقة LAN نهائياً، لا هدف lan في الطابور بعد اليوم.
     // (3.70) الحساب الفردي: محلي بالكامل — لا تُستدعى sync_queue إطلاقاً
     // (لا أهداف، لا شبكة). العمليات تبقى في سجل operations المحلي فقط.
-    final individual = (map['account.type'] ?? '') == 'individual';
+    final individual = isLocalStandaloneAccountType(map['account.type']);
     final targets = individual
         ? <String>{}
         : <String>{

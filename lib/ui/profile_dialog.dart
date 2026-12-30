@@ -23,7 +23,6 @@ import '../data/sync/account_workspace.dart';
 import '../data/sync/cloud_join.dart';
 import '../data/sync/firebase_auth_service.dart';
 import '../data/sync/google_auth_service.dart';
-import '../data/sync/workspace_service.dart';
 import 'account_section.dart';
 import 'create_workspace_screen.dart';
 import 'join_approval_flow.dart';
@@ -451,43 +450,15 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
             (st['account.email'] ?? st['email'] ?? _linkedEmail).trim();
         final manualEmail = _emailCtrl.text.trim().toLowerCase();
         if (lockedEmail.isEmpty && manualEmail.isNotEmpty) {
-          if (!manualEmail.contains('@') || !manualEmail.contains('.')) {
-            if (mounted) {
-              setState(() => _saving = false);
-              showSnack(
-                context,
-                'يرجى إدخال بريد إلكتروني صحيح لاعتماد الحساب',
-                error: true,
-              );
-            }
-            return;
-          }
-          lockedEmail = manualEmail;
-          final manualUid =
-              'email:${AccountWorkspace.emailToKey(lockedEmail)}';
-          await repo.setSetting('account.email', lockedEmail);
-          await repo.setSetting('email', lockedEmail);
-          await repo.setSetting('account.type', 'enterprise');
-          await FirebaseAuthRest.saveSession(
-            repo,
-            FirebaseAccount(
-              uid: manualUid,
-              email: lockedEmail,
-              displayName: _userNameCtrl.text.trim(),
-            ),
-          );
-          try {
-            final db = await repo.database;
-            final wsId = await ensureWorkspace(db, repo: repo);
-            await linkWorkspaceToGoogle(
-              db,
-              workspaceId: wsId,
-              googleId: manualUid,
-              email: lockedEmail,
-              name: _userNameCtrl.text.trim(),
+          if (mounted) {
+            setState(() => _saving = false);
+            showSnack(
+              context,
+              'لربط بريد إلكتروني وتحويل الحساب إلى وضع سحابي، استخدم تسجيل الدخول الرسمي وتوثيق الحساب بدلاً من الكتابة اليدوية.',
+              error: true,
             );
-          } catch (_) {}
-          if (mounted) setState(() => _linkedEmail = lockedEmail);
+          }
+          return;
         }
 
         await repo.setSyncedSetting('phone', phoneVal);

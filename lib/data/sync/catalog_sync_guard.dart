@@ -2,6 +2,7 @@
 //
 // يضمن التحقق الدوري الصارم من تطابق الحسابات والأصناف والأقسام بين جميع الأجهزة
 // المرتبطة بمساحة العمل، وإظهار تحذير صريح وبارز في مؤشر المزامنة عند أي تفاوت.
+import '../../core/workspace_mode.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 
@@ -487,8 +488,7 @@ class CatalogSyncGuard {
                       FirebaseAuthRest.hasValidToken ||
                       (stSnap['account.email'] ?? '').trim().isNotEmpty;
                   final isGuestOrLocalOnly =
-                      (stSnap['account.type'] ?? '').trim().toLowerCase() ==
-                          'local';
+                      isLocalStandaloneAccountType(stSnap['account.type']);
                   final decision = CloudWriteGuard.evaluateOverwriteGuard(
                     local: localCounts,
                     remote: remoteCounts,

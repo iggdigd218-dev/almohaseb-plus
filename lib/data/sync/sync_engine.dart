@@ -3,6 +3,7 @@
 //   - استدعاء transports المسجلة (Cloud/LAN).
 //   - إعادة المحاولة مع backoff.
 //   - سحب العمليات من الـ Cloud تلقائيًا عند التهيئة.
+import '../../core/workspace_mode.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -186,7 +187,7 @@ class SyncEngine {
         return;
       }
       final st = await repo.settings();
-      if ((st['account.type'] ?? '') == 'individual') {
+      if (isLocalStandaloneAccountType(st['account.type'])) {
         _clearDanger();
         return;
       }
@@ -583,7 +584,7 @@ class SyncEngine {
     // التبديل لاحقاً إلى «مؤسسة» يسمح باستدعاء start() مجدداً (_started لم يُرفع).
     try {
       final st0 = await repo.settings();
-      if ((st0['account.type'] ?? '') == 'individual') return;
+      if (isLocalStandaloneAccountType(st0['account.type'])) return;
     } catch (e, st) {
       DiagnosticLogger.instance.recordError('sync.engine.L487', e, stackTrace: st);
     }

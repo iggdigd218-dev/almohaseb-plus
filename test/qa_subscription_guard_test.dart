@@ -714,9 +714,10 @@ void main() {
       expect(localState.status, 'none');
       expect(localState.featureUnlocked((p) => p.canCloudBackup), isTrue);
       expect(localState.featureUnlocked((p) => p.canRestoreData), isTrue);
-      expect(localState.featureUnlocked((p) => p.canUseCategories), isFalse);
-      expect(localState.featureUnlocked((p) => p.canSendNotifications), isFalse);
-      expect(localState.featureUnlocked((p) => p.canAdvancedSearch), isFalse);
+      expect(localState.featureUnlocked((p) => p.canUseCategories), isTrue);
+      expect(localState.featureUnlocked((p) => p.canSendNotifications), isTrue);
+      expect(localState.featureUnlocked((p) => p.canAdvancedSearch), isTrue);
+      expect(localState.featureUnlocked((p) => p.advancedInvoicing), isTrue);
       expect(localState.featureUnlocked((p) => p.multiDeviceSync), isFalse);
     });
 

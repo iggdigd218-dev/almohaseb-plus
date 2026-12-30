@@ -1044,10 +1044,164 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                             }
                                             return;
                                           }
+                                          final hasPin =
+                                              (st['app.local_pin_hash'] ?? '')
+                                                  .trim()
+                                                  .isNotEmpty;
+                                          final hasPw =
+                                              (st['password_hash'] ?? '')
+                                                      .trim()
+                                                      .isNotEmpty ||
+                                                  (st['account.passwordHash'] ??
+                                                          '')
+                                                      .trim()
+                                                      .isNotEmpty;
+                                          if (!hasPin &&
+                                              !hasPw &&
+                                              context.mounted) {
+                                            showSnack(
+                                              context,
+                                              'يُنصح بضبط رمز PIN احتياطي أسفل هذا الخيار لتجنّب تعذّر فتح التطبيق إذا تعطل الحساس.',
+                                            );
+                                          }
                                         }
                                         await ref.read(repoProvider).setSetting(
                                             'biometric', v ? '1' : '0');
                                         bump(ref);
+                                      },
+                              ),
+                              const Divider(height: 1),
+                              ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                enabled: !isVisit,
+                                leading: const Icon(Icons.pin_outlined),
+                                title: const Text('رمز PIN احتياطي لفتح القفل'),
+                                subtitle: Text(
+                                  (st['app.local_pin_hash'] ?? '')
+                                          .trim()
+                                          .isNotEmpty
+                                      ? 'مفعّل — يُستخدم كبديل آمن إذا تعذّرت البصمة'
+                                      : 'غير مضبوط — يُنصح بتعيين رمز من 4 إلى 6 أرقام',
+                                ),
+                                trailing: (st['app.local_pin_hash'] ?? '')
+                                        .trim()
+                                        .isNotEmpty
+                                    ? TextButton(
+                                        onPressed: isVisit
+                                            ? null
+                                            : () async {
+                                                await ref
+                                                    .read(repoProvider)
+                                                    .setSetting(
+                                                      'app.local_pin_hash',
+                                                      '',
+                                                    );
+                                                bump(ref);
+                                                if (context.mounted) {
+                                                  showSnack(
+                                                    context,
+                                                    'تم إزالة رمز PIN الاحتياطي',
+                                                  );
+                                                }
+                                              },
+                                        child: const Text('إزالة'),
+                                      )
+                                    : null,
+                                onTap: isVisit
+                                    ? null
+                                    : () async {
+                                        final c1 = TextEditingController();
+                                        final c2 = TextEditingController();
+                                        String? err;
+                                        final savedPin =
+                                            await showDialog<String>(
+                                          context: context,
+                                          builder: (ctx) => StatefulBuilder(
+                                            builder: (ctx, setS) => AlertDialog(
+                                              title: const Text(
+                                                'ضبط رمز PIN الاحتياطي',
+                                              ),
+                                              content: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  TextField(
+                                                    controller: c1,
+                                                    keyboardType:
+                                                        TextInputType.number,
+                                                    obscureText: true,
+                                                    maxLength: 6,
+                                                    decoration:
+                                                        const InputDecoration(
+                                                      labelText:
+                                                          'رمز جديد (4 إلى 6 أرقام)',
+                                                    ),
+                                                  ),
+                                                  TextField(
+                                                    controller: c2,
+                                                    keyboardType:
+                                                        TextInputType.number,
+                                                    obscureText: true,
+                                                    maxLength: 6,
+                                                    decoration: InputDecoration(
+                                                      labelText: 'تأكيد الرمز',
+                                                      errorText: err,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                              actions: [
+                                                TextButton(
+                                                  onPressed: () =>
+                                                      Navigator.pop(ctx),
+                                                  child: const Text('إلغاء'),
+                                                ),
+                                                FilledButton(
+                                                  onPressed: () {
+                                                    final p1 = c1.text.trim();
+                                                    final p2 = c2.text.trim();
+                                                    final digitsOnly =
+                                                        RegExp(r'^\d{4,6}$');
+                                                    if (!digitsOnly
+                                                        .hasMatch(p1)) {
+                                                      setS(
+                                                        () => err =
+                                                            'أدخل من 4 إلى 6 أرقام فقط',
+                                                      );
+                                                      return;
+                                                    }
+                                                    if (p1 != p2) {
+                                                      setS(
+                                                        () => err =
+                                                            'الرمزان غير متطابقين',
+                                                      );
+                                                      return;
+                                                    }
+                                                    Navigator.pop(ctx, p1);
+                                                  },
+                                                  child: const Text('حفظ'),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                        c1.dispose();
+                                        c2.dispose();
+                                        if (savedPin != null &&
+                                            savedPin.isNotEmpty) {
+                                          await ref
+                                              .read(repoProvider)
+                                              .setSetting(
+                                                'app.local_pin_hash',
+                                                Security.hash(savedPin),
+                                              );
+                                          bump(ref);
+                                          if (context.mounted) {
+                                            showSnack(
+                                              context,
+                                              'تم حفظ رمز PIN الاحتياطي بنجاح ✅',
+                                            );
+                                          }
+                                        }
                                       },
                               ),
                               const Divider(height: 1),

@@ -370,7 +370,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // الانتقال إلى المخزون والتشغيلات والتحقق من تغيير النص إلى «إضافة صنف جديد»
-      await tester.tap(find.text('المخزون والتشغيلات'));
+      await tester.tap(find.text('المخزون'));
       await settle(tester, cycles: 6);
       expect(find.text('إضافة صنف جديد'), findsOneWidget);
       expect(find.text('تعريف دواء جديد'), findsNothing);

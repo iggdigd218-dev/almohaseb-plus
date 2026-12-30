@@ -34,3 +34,10 @@ enum WorkspaceMode {
   /// داخل مجموعة (مضيف أو عضو).
   bool get inGroup => this != WorkspaceMode.standalone;
 }
+
+/// هل تمثل قيمة `account.type` وضعاً محلياً مستقلاً (يدعم `'individual'`
+/// والقيمة التراثية `'local'`).
+bool isLocalStandaloneAccountType(String? raw) {
+  final normalized = (raw ?? '').trim().toLowerCase();
+  return normalized == 'individual' || normalized == 'local';
+}
