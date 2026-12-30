@@ -1,5 +1,5 @@
 {
-  "version": "3.99.47+464",
+  "version": "3.99.48+465",
   "minSupported": "3.99.36",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.47-464/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.48-465/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.47-464/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.47-464/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.48-465/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.48-465/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.47-464/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.48-465/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-30T03:30:00Z",
-  "notes": "• إغلاق تلقائي للورديات المفتوحة أو المعلّقة عند تغيّر اليوم مع الحفاظ على سجلها وأرقامها وإعدادات أوقات العمل.\n• ترقية الحصاد الذكي: عرض فواتير كل موظف عند الضغط، نسبة التغيّر % وعبارات متجددة للمدير والعضو، حصاد أسبوعي/شهري/سنوي للمدير، ونغمة احتفالية قصيرة.\n• تطوير شاشة العمليات بفواصل يومية واضحة (اليوم/أمس/التاريخ) وخيارات فلترة أسبوعية وشهرية وسنوية محفوظة تلقائياً."
+  "publishedAt": "2026-12-30T06:00:00Z",
+  "notes": "• تقوية الأمان المحلي: تشفير اختياري للنسخ الاحتياطية بكلمة مرور، رمز احتياطي مع حماية من التخمين المتكرر، نسخ محلي تلقائي يومي، وأداة فحص وضغط قاعدة البيانات.\n• فصل تام بين حساب النسخ الاحتياطي على Drive وتسجيل الدخول للتطبيق لمنع التحويل التلقائي لوضع الدخول، وإتاحة الاستعادة المحلية مباشرة.\n• تنظيف قالب الصيدليات وإزالة التناقضات والبيانات التقنية غير الضرورية، وفتح المزايا المحلية الكاملة في الوضع المستقل."
 }

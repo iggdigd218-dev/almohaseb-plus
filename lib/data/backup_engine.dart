@@ -1,3 +1,6 @@
+import '../core/workspace_mode.dart';
+import 'package:crypto/crypto.dart';
+import 'dart:math';
 import 'dart:convert';
 import 'dart:io';
 
@@ -18,6 +21,37 @@ import '../core/diagnostic_logger.dart';
 /// استثناء مخصص لعمليات النسخ الاحتياطي والاستعادة.
 class BackupRestoreException extends BackupImportException {
   const BackupRestoreException(super.message);
+}
+
+/// يُرمى عند فتح حزمة `.nexora` مشفّرة دون إدخال كلمة المرور.
+class BackupPasswordRequiredException extends BackupRestoreException {
+  const BackupPasswordRequiredException([
+    super.message =
+        'هذه النسخة الاحتياطية مشفّرة. أدخل كلمة المرور لفك تشفيرها والمتابعة.',
+  ]);
+}
+
+/// يُرمى عند إدخال كلمة مرور غير صحيحة أو تلف ملف حزمة `.nexora` مشفّرة.
+class BackupWrongPasswordException extends BackupRestoreException {
+  const BackupWrongPasswordException([
+    super.message =
+        'كلمة المرور غير صحيحة أو أن ملف النسخة الاحتياطية المشفّر قد تعرّض للتلف.',
+  ]);
+}
+
+/// نتيجة فحص وضغط قاعدة البيانات المحلية.
+class LocalCompactionResult {
+  final int prunedOperations;
+  final bool integrityOk;
+  final int sizeBeforeBytes;
+  final int sizeAfterBytes;
+
+  const LocalCompactionResult({
+    required this.prunedOperations,
+    required this.integrityOk,
+    required this.sizeBeforeBytes,
+    required this.sizeAfterBytes,
+  });
 }
 
 /// يُرمى عند محاولة استعادة نسخة ذات مخطط قاعدة بيانات أحدث من إصدار التطبيق الحالي.
@@ -363,7 +397,7 @@ class BackupEngine {
     }
     try {
       final st = await repo.settings();
-      if ((st['account.type'] ?? '').trim() == 'individual') {
+      if (isLocalStandaloneAccountType(st['account.type'])) {
         return false;
       }
       final settingMode = (st['workspace.mode'] ?? '').trim();
@@ -578,6 +612,7 @@ class BackupEngine {
   static Future<File> saveScopedLocalBackup(
     Repo repo, {
     bool isAuto = false,
+    String? password,
   }) async {
     final wsId = await repo.activeWorkspaceId();
     final kind = isAuto ? 'auto' : 'manual';
@@ -590,6 +625,7 @@ class BackupEngine {
       repo,
       outputDirectory: dir,
       isAuto: isAuto,
+      password: password,
     );
     await pruneBackupFiles(
       dir,
@@ -705,6 +741,7 @@ class BackupEngine {
     bool isAuto = false,
     bool auto = false,
     bool isSafetySnapshot = false,
+    String? password,
   }) async {
     final effectiveAuto = isAuto || auto;
     if (!isSafetySnapshot && !effectiveAuto) {
@@ -919,8 +956,12 @@ class BackupEngine {
         outFile = File(p.join(outDir.path, fileName));
       }
 
+      final trimmedPassword = (password ?? '').trim();
+      final bytesToWrite = trimmedPassword.isNotEmpty
+          ? encryptPackageBytes(gzBytes, trimmedPassword)
+          : gzBytes;
       await outFile.parent.create(recursive: true);
-      await outFile.writeAsBytes(gzBytes, flush: true);
+      await outFile.writeAsBytes(bytesToWrite, flush: true);
       return outFile;
     } finally {
       try {
@@ -1058,6 +1099,7 @@ class BackupEngine {
     SubscriptionState? sub,
     bool enforceSyncGuard = true,
     bool allowCrossWorkspace = false,
+    String? password,
   }) async {
     if (!await canAccessBackupAndRestore(repo)) {
       throw const BackupRestoreException(
@@ -1077,15 +1119,21 @@ class BackupEngine {
     final isFreshLocal =
         allowCrossWorkspace || await _isLocalWorkspaceFreshOrEmpty(repo, localLastTx);
 
+    // إن كانت الحزمة مشفّرة بصيغة NXENC1، نفك تشفيرها أولاً بكلمة المرور
+    final effectiveBytes = isEncryptedPackageBytes(rawBytes)
+        ? decryptPackageBytes(rawBytes, password)
+        : rawBytes;
+
     // التحقق مما إذا كان الملف بصيغة Gzip (.nexora المحمية) أو JSON قديم
-    final isGzip =
-        rawBytes.length >= 2 && rawBytes[0] == 0x1f && rawBytes[1] == 0x8b;
+    final isGzip = effectiveBytes.length >= 2 &&
+        effectiveBytes[0] == 0x1f &&
+        effectiveBytes[1] == 0x8b;
 
     if (isGzip) {
       final tempExtractDir =
           await Directory.systemTemp.createTemp('nexora_pkg_inspect_');
       try {
-        final decompressed = const GZipDecoder().decodeBytes(rawBytes);
+        final decompressed = const GZipDecoder().decodeBytes(effectiveBytes);
         final archive = TarDecoder().decodeBytes(decompressed);
 
         ArchiveFile? manifestEntry;
@@ -1439,6 +1487,7 @@ class BackupEngine {
     SubscriptionState? sub,
     bool enforceSyncGuard = true,
     bool allowCrossWorkspace = false,
+    String? password,
   }) async {
     if (!await file.exists()) {
       throw const BackupRestoreException('ملف النسخة الاحتياطية غير موجود.');
@@ -1451,6 +1500,7 @@ class BackupEngine {
       sub: sub,
       enforceSyncGuard: enforceSyncGuard,
       allowCrossWorkspace: allowCrossWorkspace,
+      password: password,
     );
   }
 
@@ -1462,6 +1512,7 @@ class BackupEngine {
     SubscriptionState? sub,
     bool enforceSyncGuard = true,
     bool allowCrossWorkspace = false,
+    String? password,
   }) =>
       inspectBackupFile(
         repo,
@@ -1470,6 +1521,7 @@ class BackupEngine {
         sub: sub,
         enforceSyncGuard: enforceSyncGuard,
         allowCrossWorkspace: allowCrossWorkspace,
+        password: password,
       );
 
   static bool _isBackupOlder({
@@ -1708,5 +1760,300 @@ class BackupEngine {
       }
       await inspection.dispose();
     }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // تشفير حزم .nexora (Encrypt-then-MAC: SHA-256 KDF + CTR + HMAC-SHA256)
+  // ══════════════════════════════════════════════════════════════════════════
+  static const List<int> _encMagic = <int>[0x4E, 0x58, 0x45, 0x4E, 0x43, 0x31]; // NXENC1
+  static const int _encSaltLen = 16;
+  static const int _encNonceLen = 16;
+  static const int _encTagLen = 32;
+  static const int _encKdfRounds = 10000;
+  static const int _localAutoIntervalMs = 24 * 60 * 60 * 1000;
+  static const int _localReminderIntervalMs = 3 * 24 * 60 * 60 * 1000;
+
+  /// هل يبدأ الملف بترويسة التشفير المعتمدة `NXENC1`؟
+  static bool isEncryptedPackageBytes(List<int> rawBytes) {
+    if (rawBytes.length < _encMagic.length) return false;
+    for (var i = 0; i < _encMagic.length; i++) {
+      if (rawBytes[i] != _encMagic[i]) return false;
+    }
+    return true;
+  }
+
+  static List<int> _deriveMasterKey(String password, List<int> salt) {
+    final pwdBytes = utf8.encode(password);
+    var acc = sha256.convert(<int>[...salt, ...pwdBytes]).bytes;
+    final roundBuf = Uint8List(4);
+    for (var i = 0; i < _encKdfRounds; i++) {
+      roundBuf[0] = i & 0xFF;
+      roundBuf[1] = (i >> 8) & 0xFF;
+      roundBuf[2] = (i >> 16) & 0xFF;
+      roundBuf[3] = (i >> 24) & 0xFF;
+      acc = sha256.convert(<int>[...acc, ...salt, ...pwdBytes, ...roundBuf]).bytes;
+    }
+    return acc;
+  }
+
+  static List<int> _xorCtrStream(
+    List<int> data,
+    List<int> encKey,
+    List<int> nonce,
+  ) {
+    final out = Uint8List(data.length);
+    final counter = Uint8List(4);
+    var offset = 0;
+    var blockIndex = 0;
+    while (offset < data.length) {
+      counter[0] = blockIndex & 0xFF;
+      counter[1] = (blockIndex >> 8) & 0xFF;
+      counter[2] = (blockIndex >> 16) & 0xFF;
+      counter[3] = (blockIndex >> 24) & 0xFF;
+      final stream = sha256.convert(<int>[...encKey, ...nonce, ...counter]).bytes;
+      for (var i = 0; i < stream.length && offset < data.length; i++) {
+        out[offset] = data[offset] ^ stream[i];
+        offset++;
+      }
+      blockIndex++;
+    }
+    return out;
+  }
+
+  static bool _constantTimeEquals(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a[i] ^ b[i];
+    }
+    return diff == 0;
+  }
+
+  /// تشفير بايتات حزمة `.nexora` المضغوطة بكلمة مرور باستخدام Encrypt-then-MAC.
+  static List<int> encryptPackageBytes(List<int> plainBytes, String password) {
+    final trimmed = password.trim();
+    if (trimmed.isEmpty) {
+      throw const BackupRestoreException('يرجى إدخال كلمة مرور صالحة للتشفير.');
+    }
+    final rng = Random.secure();
+    final salt = List<int>.generate(_encSaltLen, (_) => rng.nextInt(256));
+    final nonce = List<int>.generate(_encNonceLen, (_) => rng.nextInt(256));
+    final masterKey = _deriveMasterKey(trimmed, salt);
+    final encKey = Hmac(sha256, masterKey)
+        .convert(utf8.encode('nexora-backup-enc-v1'))
+        .bytes;
+    final macKey = Hmac(sha256, masterKey)
+        .convert(utf8.encode('nexora-backup-mac-v1'))
+        .bytes;
+    final cipher = _xorCtrStream(plainBytes, encKey, nonce);
+    final headerAndCipher = <int>[..._encMagic, ...salt, ...nonce, ...cipher];
+    final tag = Hmac(sha256, macKey).convert(headerAndCipher).bytes;
+    return <int>[...headerAndCipher, ...tag];
+  }
+
+  /// فك تشفير بايتات حزمة `.nexora` المشفّرة مع التحقق الثابت زمنياً من HMAC.
+  static List<int> decryptPackageBytes(List<int> rawBytes, String? password) {
+    if (!isEncryptedPackageBytes(rawBytes)) return rawBytes;
+    final trimmed = (password ?? '').trim();
+    if (trimmed.isEmpty) {
+      throw const BackupPasswordRequiredException();
+    }
+    final minLen = _encMagic.length + _encSaltLen + _encNonceLen + _encTagLen;
+    if (rawBytes.length < minLen) {
+      throw const BackupWrongPasswordException(
+        'ملف النسخة الاحتياطية المشفّر تالف أو غير مكتمل.',
+      );
+    }
+    final saltStart = _encMagic.length;
+    final nonceStart = saltStart + _encSaltLen;
+    final cipherStart = nonceStart + _encNonceLen;
+    final tagStart = rawBytes.length - _encTagLen;
+
+    final salt = rawBytes.sublist(saltStart, nonceStart);
+    final nonce = rawBytes.sublist(nonceStart, cipherStart);
+    final cipher = rawBytes.sublist(cipherStart, tagStart);
+    final tag = rawBytes.sublist(tagStart);
+    final headerAndCipher = rawBytes.sublist(0, tagStart);
+
+    final masterKey = _deriveMasterKey(trimmed, salt);
+    final encKey = Hmac(sha256, masterKey)
+        .convert(utf8.encode('nexora-backup-enc-v1'))
+        .bytes;
+    final macKey = Hmac(sha256, masterKey)
+        .convert(utf8.encode('nexora-backup-mac-v1'))
+        .bytes;
+    final expectedTag = Hmac(sha256, macKey).convert(headerAndCipher).bytes;
+    if (!_constantTimeEquals(tag, expectedTag)) {
+      throw const BackupWrongPasswordException();
+    }
+    return _xorCtrStream(cipher, encKey, nonce);
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // النسخ المحلي التلقائي اليومي، التذكير المستقل، وضغط قاعدة البيانات
+  // ══════════════════════════════════════════════════════════════════════════
+  static Future<bool> _isPureLocalStandalone(Repo repo) async {
+    try {
+      final st = await repo.settings();
+      final mode = await repo.workspaceMode();
+      final acctType = st['account.type'];
+      final email = (st['account.email'] ?? st['email'] ?? '').trim();
+      return mode == 'standalone' &&
+          (isLocalStandaloneAccountType(acctType) || email.isEmpty);
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'backup.isPureLocalStandalone',
+        e,
+        stackTrace: st,
+      );
+      return false;
+    }
+  }
+
+  /// إنشاء نسخة محلية تلقائية يومية في الوضع المحلي المستقل (الاحتفاظ بآخر 5 نسخ).
+  static Future<File?> maybeRunLocalAutoBackup(Repo repo) async {
+    try {
+      if (!await _isPureLocalStandalone(repo)) return null;
+      final enabled =
+          ((await repo.getSetting('backup.local_auto_enabled')) ?? '1').trim();
+      if (enabled == '0') return null;
+
+      final lastRaw =
+          ((await repo.getSetting('lastLocalBackupAtMs')) ?? '').trim();
+      final lastMs = int.tryParse(lastRaw) ?? 0;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (lastMs > 0 && nowMs - lastMs < _localAutoIntervalMs) return null;
+
+      return await saveScopedLocalBackup(repo, isAuto: true);
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'backup.maybeRunLocalAutoBackup',
+        e,
+        stackTrace: st,
+      );
+      return null;
+    }
+  }
+
+  /// تذكير مستقل بالنسخ الاحتياطي المحلي (يعمل حتى دون أي اتصال سحابي).
+  static Future<String?> checkLocalBackupFreshnessReminder(Repo repo) async {
+    try {
+      if (!await _isPureLocalStandalone(repo)) return null;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final lastRaw =
+          ((await repo.getSetting('lastLocalBackupAtMs')) ?? '').trim();
+      final lastMs = int.tryParse(lastRaw) ?? 0;
+      if (lastMs <= 0) {
+        final local = await listLocalBackups(repo);
+        if (local.isEmpty) {
+          return 'لم تُنشئ نسخة احتياطية محلية بعد — يُنصح بحفظ نسخة لحماية بياناتك.';
+        }
+        return null;
+      }
+      if (nowMs - lastMs >= _localReminderIntervalMs) {
+        final days = ((nowMs - lastMs) / (24 * 60 * 60 * 1000)).floor();
+        return 'مرّ $days يوماً منذ آخر نسخة احتياطية محلية — يُنصح بإنشاء نسخة جديدة الآن.';
+      }
+      return null;
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'backup.checkLocalBackupFreshnessReminder',
+        e,
+        stackTrace: st,
+      );
+      return null;
+    }
+  }
+
+  /// تنظيف وضغط قاعدة البيانات المحلية: حذف الإصدارات القديمة المتراكمة في جدول
+  /// `operations` مع الإبقاء على أحدث صف لكل سجل وأي عملية ما زالت في الطابور،
+  /// ثم فحص السلامة (`PRAGMA integrity_check`) وضغط الملف (`VACUUM`).
+  static Future<LocalCompactionResult> compactLocalDatabase(Repo repo) async {
+    final db = await repo.database;
+    int sizeBefore = 0;
+    int sizeAfter = 0;
+    File? dbFile;
+    try {
+      if (db.path.isNotEmpty && db.path != ':memory:') {
+        dbFile = File(db.path);
+        if (await dbFile.exists()) {
+          sizeBefore = await dbFile.length();
+        }
+      }
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'backup.compact_size_before',
+        e,
+        stackTrace: st,
+      );
+    }
+
+    var pruned = 0;
+    try {
+      final isLocal = await _isPureLocalStandalone(repo);
+      if (isLocal) {
+        pruned = await db.rawDelete('''
+          DELETE FROM operations
+          WHERE rowid NOT IN (
+            SELECT MAX(rowid)
+            FROM operations
+            GROUP BY workspace_id, entity_type, entity_id
+          )
+          AND id NOT IN (
+            SELECT operation_id
+            FROM sync_queue
+            WHERE status != 'done'
+          )
+        ''');
+      }
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'backup.compact_prune_ops',
+        e,
+        stackTrace: st,
+      );
+    }
+
+    var integrityOk = false;
+    try {
+      final rows = await db.rawQuery('PRAGMA integrity_check');
+      integrityOk = rows.isNotEmpty &&
+          '${rows.first.values.first ?? ''}'.trim().toLowerCase() == 'ok';
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'backup.compact_integrity',
+        e,
+        stackTrace: st,
+      );
+    }
+
+    try {
+      await db.execute('VACUUM');
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'backup.compact_vacuum',
+        e,
+        stackTrace: st,
+      );
+    }
+
+    try {
+      if (dbFile != null && await dbFile.exists()) {
+        sizeAfter = await dbFile.length();
+      }
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'backup.compact_size_after',
+        e,
+        stackTrace: st,
+      );
+    }
+
+    return LocalCompactionResult(
+      prunedOperations: pruned,
+      integrityOk: integrityOk,
+      sizeBeforeBytes: sizeBefore,
+      sizeAfterBytes: sizeAfter,
+    );
   }
 }

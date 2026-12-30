@@ -9,6 +9,7 @@
 //    لا تُحجب أبداً بانتهاء التجربة.
 //
 // الحساب الفردي: لقطة محلية + Drive فقط — بلا شبكة سحابية خاصة وبلا طابور.
+import '../../core/workspace_mode.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -131,7 +132,7 @@ class AutoBackupService {
         final isOwnerAuth =
             FirebaseAuthRest.hasAccountSession || hasLinkedEmail;
         final isGuestOrLocalOnly =
-            (st['account.type'] ?? '').trim().toLowerCase() == 'local' ||
+            isLocalStandaloneAccountType(st['account.type']) ||
                 !isOwnerAuth;
         final isHydrated = await HydrationStateStore.isWriteSafeHydrated(
           repo,

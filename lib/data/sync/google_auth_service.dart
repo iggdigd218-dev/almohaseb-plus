@@ -184,21 +184,21 @@ class GoogleAuthService {
           await gs
               .signInSilently(suppressErrors: true)
               .timeout(const Duration(seconds: 6), onTimeout: () => null);
+      final cached = await currentUserFromDb();
+      // عزل تام بين تسجيل الدخول للتطبيق وحساب Google Drive للنسخ الاحتياطي:
+      // إن لم توجد جلسة دخول محفوظة مسبقاً في جدول `google_auth` فلا نحفظ أي
+      // حساب من Google Play Services بصمت (فقد يكون مختاراً للنسخ الاحتياطي فقط).
+      if (cached == null) return null;
       if (a != null) {
-        final cached = await currentUserFromDb();
-        // (دفعة التدقيق) لا استبدال صامت للهوية: حساب المنصة الحالي إن
-        // خالف السجل المحلي نتجاهله ونعيد السجل المحلي كما هو — رفع
-        // النسخ إلى Drive بحساب مختلف يتم بقرار صريح من المستخدم.
-        final sameAccount = cached == null ||
-            a.id == cached.id ||
+        final sameAccount = a.id == cached.id ||
             a.email.trim().toLowerCase() ==
                 cached.email.trim().toLowerCase();
         if (sameAccount) {
           final tokens = await _extractTokensWithRetry(a);
           final u = _mapAccount(
             a,
-            tokens.idToken ?? cached?.idToken,
-            accessToken: tokens.accessToken ?? cached?.accessToken,
+            tokens.idToken ?? cached.idToken,
+            accessToken: tokens.accessToken ?? cached.accessToken,
           );
           await _persist(u);
           return u;

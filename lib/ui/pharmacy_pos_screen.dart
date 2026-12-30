@@ -2913,10 +2913,11 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
           Wrap(
             spacing: 14,
             children: [
-              Text('أُدخل بواسطة: ${_draft.pharmacistName}', style: _auditStyle),
-              Text('الجهاز: ${_draft.enteredDevice}', style: _auditStyle),
-              Text('الوقت: ${_draft.updatedAt}', style: _auditStyle),
-              Text('عدد الطباعات: ${_draft.printCount}', style: _auditStyle),
+              Text('المستخدم: ${_draft.pharmacistName}', style: _auditStyle),
+              if (MediaQuery.of(context).size.width >= 900)
+                Text('الوقت: ${_draft.updatedAt}', style: _auditStyle),
+              if (_draft.printCount > 0 || MediaQuery.of(context).size.width >= 900)
+                Text('الطباعات: ${_draft.printCount}', style: _auditStyle),
             ],
           ),
 

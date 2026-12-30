@@ -30,6 +30,9 @@ class _LockGateState extends ConsumerState<LockGate>
   bool _bioAvailable = true;
   bool _hasPasswordFallback = false;
   String? _statusNote;
+  static const _kFailedAttemptsPref = 'app.lock_failed_attempts';
+  static const _kCooldownUntilPref = 'app.lock_cooldown_until_ms';
+  static const _kMaxFreeAttempts = 5;
 
   @override
   void initState() {
@@ -47,7 +50,8 @@ class _LockGateState extends ConsumerState<LockGate>
   Future<bool> _detectPasswordFallback(Repo repo) async {
     try {
       final st = await repo.settings();
-      if ((st['password_hash'] ?? '').trim().isNotEmpty ||
+      if ((st['app.local_pin_hash'] ?? '').trim().isNotEmpty ||
+          (st['password_hash'] ?? '').trim().isNotEmpty ||
           (st['account.passwordHash'] ?? '').trim().isNotEmpty) {
         return true;
       }
@@ -76,7 +80,11 @@ class _LockGateState extends ConsumerState<LockGate>
         if (localOk == true) return true;
       }
       final st = await repo.settings();
-      for (final key in const ['password_hash', 'account.passwordHash']) {
+      for (final key in const [
+        'app.local_pin_hash',
+        'password_hash',
+        'account.passwordHash',
+      ]) {
         final h = (st[key] ?? '').trim();
         if (h.isNotEmpty && Security.verify(clean, h)) {
           return true;
@@ -166,13 +174,25 @@ class _LockGateState extends ConsumerState<LockGate>
 
   Future<void> _unlockWithPassword() async {
     if (!mounted) return;
+    final prefs = await SharedPreferences.getInstance();
+    var failed = prefs.getInt(_kFailedAttemptsPref) ?? 0;
+    var cooldownUntil = prefs.getInt(_kCooldownUntilPref) ?? 0;
     final ctrl = TextEditingController();
     var errorText = '';
+    final nowInit = DateTime.now().millisecondsSinceEpoch;
+    if (cooldownUntil > nowInit) {
+      final secs = ((cooldownUntil - nowInit) / 1000).ceil();
+      errorText = 'محاولات خاطئة متكررة — انتظر $secs ثانية';
+    }
+    if (!mounted) {
+      ctrl.dispose();
+      return;
+    }
     final unlocked = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(
-          title: const Text('فتح القفل بكلمة المرور'),
+          title: const Text('فتح القفل بالرمز / كلمة المرور'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -181,7 +201,7 @@ class _LockGateState extends ConsumerState<LockGate>
                 obscureText: true,
                 autofocus: true,
                 decoration: InputDecoration(
-                  labelText: 'كلمة مرور الحساب / المنشأة',
+                  labelText: 'رمز PIN المحلي أو كلمة مرور الحساب',
                   errorText: errorText.isEmpty ? null : errorText,
                   border: const OutlineInputBorder(),
                 ),
@@ -195,12 +215,42 @@ class _LockGateState extends ConsumerState<LockGate>
             ),
             FilledButton(
               onPressed: () async {
+                final now = DateTime.now().millisecondsSinceEpoch;
+                if (cooldownUntil > now) {
+                  final secs = ((cooldownUntil - now) / 1000).ceil();
+                  setDlgState(
+                    () => errorText = 'انتظر $secs ثانية قبل المحاولة التالية',
+                  );
+                  return;
+                }
                 final ok = await _verifyFallbackPassword(ctrl.text);
                 if (!ctx.mounted) return;
                 if (ok) {
+                  await prefs.remove(_kFailedAttemptsPref);
+                  await prefs.remove(_kCooldownUntilPref);
+                  if (!ctx.mounted) return;
                   Navigator.pop(ctx, true);
                 } else {
-                  setDlgState(() => errorText = 'كلمة المرور غير صحيحة');
+                  failed++;
+                  await prefs.setInt(_kFailedAttemptsPref, failed);
+                  if (failed >= _kMaxFreeAttempts) {
+                    final waitSec = failed >= 15
+                        ? 300
+                        : (failed >= 10 ? 120 : 30);
+                    cooldownUntil = DateTime.now().millisecondsSinceEpoch +
+                        waitSec * 1000;
+                    await prefs.setInt(_kCooldownUntilPref, cooldownUntil);
+                    setDlgState(
+                      () => errorText =
+                          'تم القفل المؤقت ($waitSec ثانية) بعد $failed محاولات خاطئة',
+                    );
+                  } else {
+                    final left = _kMaxFreeAttempts - failed;
+                    setDlgState(
+                      () => errorText =
+                          'الرمز أو كلمة المرور غير صحيحة (متبقٍ $left محاولات)',
+                    );
+                  }
                 }
               },
               child: const Text('تحقق'),
@@ -211,6 +261,45 @@ class _LockGateState extends ConsumerState<LockGate>
     );
     ctrl.dispose();
     if (unlocked == true && mounted) {
+      setState(() {
+        _locked = false;
+        _statusNote = null;
+      });
+    }
+  }
+
+  Future<void> _recoverFromUnavailableBiometric() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تعطيل قفل البصمة؟'),
+        content: const Text(
+          'لا تتوفر بصمة مفعّلة على الجهاز ولم يتم ضبط رمز احتياطي. '
+          'يمكنك تعطيل قفل البصمة الآن لمتابعة العمل، ويُنصح بعدها بضبط رمز PIN احتياطي من الإعدادات.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('تعطيل والمتابعة'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await ref.read(repoProvider).setSetting('biometric', '0');
+      await ref.read(repoProvider).setSetting('autoLock', '0');
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(Security.kPrefBiometricMirror, false);
+      await prefs.setBool(Security.kPrefAutoLockMirror, false);
+    } catch (e) {
+      debugPrint('LockGate disable biometric warning: $e');
+    }
+    if (mounted) {
       setState(() {
         _locked = false;
         _statusNote = null;
@@ -351,6 +440,13 @@ class _LockGateState extends ConsumerState<LockGate>
                   icon: const Icon(Icons.lock_open_outlined),
                   label: const Text('فتح القفل'),
                 ),
+              if (!_bioAvailable && !_hasPasswordFallback) ...[
+                OutlinedButton.icon(
+                  onPressed: _recoverFromUnavailableBiometric,
+                  icon: const Icon(Icons.lock_open_rounded),
+                  label: const Text('تعطيل قفل البصمة والمتابعة'),
+                ),
+              ],
               if (_hasPasswordFallback) ...[
                 if (_bioAvailable) const SizedBox(height: 10),
                 FilledButton.tonalIcon(

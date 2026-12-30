@@ -1,3 +1,4 @@
+import '../core/diagnostic_logger.dart';
 import '../core/activity_templates.dart';
 // شاشة الترحيب وتسجيل الدخول وإنشاء الحساب (Onboarding & Auth Gate):
 //
@@ -432,21 +433,30 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       final repo = ref.read(repoProvider);
       try {
         ref.read(syncEngineProvider).stop();
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('onboarding.stop_sync', e, stackTrace: st);
+      }
       try {
         CloudControlService.instance.stop();
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('onboarding.stop_cloud', e, stackTrace: st);
+      }
       try {
         final db = await repo.database;
         await GoogleAuthService(db).signOut();
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('onboarding.signout_auth', e, stackTrace: st);
+      }
       try {
         await GoogleDriveService.instance.signOut();
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('onboarding.signout_drive', e, stackTrace: st);
+      }
       try {
         await FirebaseAuthRest.clearSession(repo, keepDatabaseOpen: true);
-      } catch (_) {}
-      await repo.setSetting('account.type', 'individual');
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('onboarding.clear_session', e, stackTrace: st);
+      }
       await completeOnboarding(
         repo,
         storeName: _name,
@@ -490,7 +500,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           {'key': 'workspaceMode', 'value': 'standalone'},
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('onboarding.reset_local_ws', e, stackTrace: st);
+      }
       await repo.restoreManagerOwnership(syncToCloud: false);
       await repo.checkAndAutoPromoteManager();
       await repo.ensureSelfPermissionRow(roleCode: 'admin');
