@@ -1787,7 +1787,7 @@ class BackupEngine {
       await repo.setSetting(kLocalAutoPassEncKey, '');
       return;
     }
-    final sealed = await TokenCipher.seal(trimmed);
+    final sealed = await TokenCipher.protect(trimmed);
     await repo.setSetting(kLocalAutoPassEncKey, sealed);
   }
 
