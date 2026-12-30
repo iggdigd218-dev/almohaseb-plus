@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:nexora_app/core/database.dart';
 import 'package:nexora_app/core/models.dart';
 import 'package:nexora_app/core/rbac.dart';
@@ -43,7 +44,8 @@ void main() {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
 
-  setUpAll(() {
+  setUpAll(() async {
+    await initializeDateFormatting('ar');
     Sfx.setMuted(true);
     SharedPreferences.setMockInitialValues({});
   });
@@ -303,22 +305,28 @@ void main() {
   group('قالب الصيدليات في الوضع المحلي وتبسيط نموذج المستلزمات', () {
     testWidgets('يخفي حقل الفرع والمستخدم ويبدّل تبويب الورديات ويدعم نوع المستلزم غير الدوائي',
         (tester) async {
-      final tmp = await Directory.systemTemp.createTemp('nexora_ph_local_ui_');
-      final db = await databaseFactory.openDatabase(
-        '${tmp.path}/ph.db',
-        options: OpenDatabaseOptions(
-          onConfigure: (d) => d.execute('PRAGMA foreign_keys = ON'),
-        ),
-      );
-      await AppDatabase.createSchema(db);
-      await PharmacyDbSchema.createPharmacyTables(db);
-      final repo = Repo(databaseProvider: () async => db);
-      await repo.initSyncInfra();
-      final phRepo = PharmacyRepository(
-        dbProvider: () async => db,
-        deviceId: repo.requireDeviceId,
-        workspaceId: repo.requireWorkspaceId,
-      );
+      late Directory tmp;
+      late Database db;
+      late Repo repo;
+      late PharmacyRepository phRepo;
+      await tester.runAsync(() async {
+        tmp = await Directory.systemTemp.createTemp('nexora_ph_local_ui_');
+        db = await databaseFactory.openDatabase(
+          '${tmp.path}/ph.db',
+          options: OpenDatabaseOptions(
+            onConfigure: (d) => d.execute('PRAGMA foreign_keys = ON'),
+          ),
+        );
+        await AppDatabase.createSchema(db);
+        await PharmacyDbSchema.createPharmacyTables(db);
+        repo = Repo(databaseProvider: () async => db);
+        await repo.initSyncInfra();
+        phRepo = PharmacyRepository(
+          dbProvider: () async => db,
+          deviceId: repo.requireDeviceId,
+          workspaceId: repo.requireWorkspaceId,
+        );
+      });
 
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1400, 900);
@@ -362,13 +370,23 @@ void main() {
           await tester.pump(const Duration(milliseconds: 50));
         }
         await tester.tap(find.text('إضافة صنف جديد'));
-        await tester.pumpAndSettle();
+        for (var i = 0; i < 6; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 60));
+        }
 
         expect(find.text('المادة الفعالة (اختياري)'), findsOneWidget);
         expect(find.text('باركود الشريط'), findsOneWidget);
 
         await tester.tap(find.text('مستلزم / غير دوائي'));
-        await tester.pumpAndSettle();
+        for (var i = 0; i < 6; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 60));
+        }
 
         expect(find.text('المادة الفعالة (اختياري)'), findsNothing);
         expect(find.text('باركود الشريط'), findsNothing);
