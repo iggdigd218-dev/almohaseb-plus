@@ -182,7 +182,13 @@ void main() {
           isOwnerProvider.overrideWith((ref) async => false),
           isVisitModeProvider.overrideWith((ref) => false),
           currentUserProvider.overrideWith((ref) async => null),
+          activeShiftOperatorProvider.overrideWith((ref) async => null),
+          activeShiftProvider.overrideWith((ref) async => null),
           deviceUsersProvider.overrideWith((ref) async => const <AppUser>[]),
+          settingsProvider.overrideWith((ref) async => const <String, String>{}),
+          ownDeviceNameProvider.overrideWith((ref) async => 'Member Phone'),
+          currenciesProvider.overrideWith((ref) async => kDefaultCurrencies),
+          shiftsHistoryProvider.overrideWith((ref) async => const <WorkShift>[]),
         ],
         child: MaterialApp(
           locale: const Locale('ar'),
