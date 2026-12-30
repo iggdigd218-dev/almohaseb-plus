@@ -23,7 +23,6 @@ import '../data/sync/account_workspace.dart';
 import '../data/sync/cloud_join.dart';
 import '../data/sync/firebase_auth_service.dart';
 import '../data/sync/google_auth_service.dart';
-import '../data/sync/workspace_service.dart';
 import 'account_section.dart';
 import 'create_workspace_screen.dart';
 import 'join_approval_flow.dart';
