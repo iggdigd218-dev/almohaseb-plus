@@ -794,8 +794,9 @@ class MainActivity : FlutterFragmentActivity() {
         return path.startsWith(prefix)
     }
 
-    private fun startUpdateDownload(url: String): Long = try {
+    private fun startUpdateDownload(url: String): Long {
         if (!isTrustedUpdateUrl(url)) return -1L
+        return try {
         val dm = getSystemService(android.content.Context.DOWNLOAD_SERVICE)
             as android.app.DownloadManager
         try {
@@ -837,7 +838,8 @@ class MainActivity : FlutterFragmentActivity() {
             )
         }
         dm.enqueue(req)
-    } catch (e: Exception) { -1L }
+        } catch (e: Exception) { -1L }
+    }
 
     /**
      * يفتح رابط تنزيل ملف التحديث المباشر في متصفح الويب حصراً (Chrome أو المتصفح الافتراضي)
