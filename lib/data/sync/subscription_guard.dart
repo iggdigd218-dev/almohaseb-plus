@@ -182,6 +182,22 @@ class PlanFeatures {
         'advanced_invoicing': advancedInvoicing,
         'allow_cloud_media_sync': allowCloudMediaSync,
       };
+
+  PlanFeatures copyWith({bool? allowCloudMediaSync}) => PlanFeatures(
+        canUseCategories: canUseCategories,
+        canSendNotifications: canSendNotifications,
+        canCloudBackup: canCloudBackup,
+        canRestoreData: canRestoreData,
+        canAdvancedSearch: canAdvancedSearch,
+        multiDeviceSync: multiDeviceSync,
+        rolePermissions: rolePermissions,
+        auditLog: auditLog,
+        cloudSync: cloudSync,
+        multiBranch: multiBranch,
+        multiUser: multiUser,
+        advancedInvoicing: advancedInvoicing,
+        allowCloudMediaSync: allowCloudMediaSync ?? this.allowCloudMediaSync,
+      );
 }
 
 /// حالة الاشتراك كما تُقرأ من السحابة.
@@ -352,6 +368,58 @@ class SubscriptionGuard {
   static Future<int> Function(String backendUrl)? debugServerNowOverride;
 
   static SubscriptionState get lastState => _last;
+
+  /// حسم قيمة `allow_cloud_media_sync` الصارم من عقدة الاشتراك السحابية:
+  /// يحترم القيمة الصريحة `false` بدلاً من تجاوزها ببقايا حقول قديمة `true`.
+  static bool resolveAllowCloudMediaSync(Map<dynamic, dynamic> m) {
+    final feat = m['features'] is Map ? m['features'] as Map : null;
+    final flags = m['feature_flags'] is Map ? m['feature_flags'] as Map : null;
+    if (m['allow_cloud_media_sync'] is bool) {
+      return m['allow_cloud_media_sync'] as bool;
+    }
+    if (feat != null && feat['allow_cloud_media_sync'] is bool) {
+      return feat['allow_cloud_media_sync'] as bool;
+    }
+    if (flags != null && flags['allow_cloud_media_sync'] is bool) {
+      return flags['allow_cloud_media_sync'] as bool;
+    }
+    if (m['cloud_media_sync'] is bool) {
+      return m['cloud_media_sync'] as bool;
+    }
+    if (feat != null && feat['cloud_media_sync'] is bool) {
+      return feat['cloud_media_sync'] as bool;
+    }
+    if (flags != null && flags['cloud_media_sync'] is bool) {
+      return flags['cloud_media_sync'] as bool;
+    }
+    return false;
+  }
+
+  /// مزامنة حالة `allow_cloud_media_sync` داخل الذاكرة فور تحديثها من خدمة التحكم السحابي.
+  static void setAllowCloudMediaSync(bool enabled) {
+    if (_last.features.allowCloudMediaSync == enabled) return;
+    _last = SubscriptionState(
+      status: _last.status,
+      planType: _last.planType,
+      maxDevices: _last.maxDevices,
+      createdAtMs: _last.createdAtMs,
+      expiresAtMs: _last.expiresAtMs,
+      isActive: _last.isActive,
+      isFrozen: _last.isFrozen,
+      deviceFingerprint: _last.deviceFingerprint,
+      features: _last.features.copyWith(allowCloudMediaSync: enabled),
+      serverNowMs: _last.serverNowMs,
+    );
+  }
+
+  /// قراءة محلية صارمة لصلاحية مزامنة صور الأصناف:
+  /// إذا كان الإعداد المحلي `'0'` صراحةً يُمنع التمرير فوراً ولا تتجاوزه الذاكرة المؤقتة.
+  static bool isLocalMediaSyncAllowed(String? settingValue) {
+    final clean = (settingValue ?? '').trim();
+    if (clean == '0') return false;
+    if (clean == '1') return true;
+    return _last.features.allowCloudMediaSync;
+  }
 
   /// جلب البصمة العتادية الأولية غير المشفرة.
   static Future<String?> hardwareFingerprintRaw() =>
@@ -1634,23 +1702,7 @@ class SubscriptionGuard {
     if (m['feature_flags'] is Map) {
       mergedFeat.addAll(Map<String, dynamic>.from(m['feature_flags'] as Map));
     }
-    if (m['allow_cloud_media_sync'] is bool) {
-      mergedFeat['allow_cloud_media_sync'] = m['allow_cloud_media_sync'];
-    } else if (m['cloud_media_sync'] is bool) {
-      mergedFeat['allow_cloud_media_sync'] = m['cloud_media_sync'];
-    }
-    // إذا فُعّل الخيار في أي من العقدتين (features أو feature_flags أو المستوى الأعلى) نعتبِره مفعّلاً
-    final mediaOnInAny = m['allow_cloud_media_sync'] == true ||
-        m['cloud_media_sync'] == true ||
-        (m['features'] is Map &&
-            ((m['features'] as Map)['allow_cloud_media_sync'] == true ||
-                (m['features'] as Map)['cloud_media_sync'] == true)) ||
-        (m['feature_flags'] is Map &&
-            ((m['feature_flags'] as Map)['allow_cloud_media_sync'] == true ||
-                (m['feature_flags'] as Map)['cloud_media_sync'] == true));
-    if (mediaOnInAny) {
-      mergedFeat['allow_cloud_media_sync'] = true;
-    }
+    mergedFeat['allow_cloud_media_sync'] = resolveAllowCloudMediaSync(m);
     final frozen = m['is_frozen'] == true ||
         '${m['status']}'.trim().toLowerCase() == 'suspended';
     return SubscriptionState(

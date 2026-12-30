@@ -368,9 +368,9 @@ class CloudFirebaseTransport implements SyncTransport {
     final uri = Uri.parse(_opPath(op.id));
     // 2. التحقق من صلاحية مزامنة صور الأصناف والوسائط على السحابة (مغلقة افتراضياً false إلا بتفعيل الأدمن).
     // شعار المنشأة (`org.icon.b64`) مستثنى دائماً ويستمر في المزامنة والاستعادة حتى مع تعطيل صور الأصناف.
-    final allowMediaSync =
-        (await repo.getSetting('allow_cloud_media_sync')) == '1' ||
-            SubscriptionGuard.lastState.features.allowCloudMediaSync;
+    final allowMediaSync = SubscriptionGuard.isLocalMediaSyncAllowed(
+      await repo.getSetting('allow_cloud_media_sync'),
+    );
     final rawCloudPayload = Map<String, Object?>.from(op.payload);
     final wsForPush = workspaceId.trim();
     if (wsForPush.isNotEmpty && wsForPush != 'default') {
@@ -605,9 +605,9 @@ class CloudFirebaseTransport implements SyncTransport {
       return results;
     }
     final barrierMs = await getAtomicSyncBarrier();
-    final allowMediaSync =
-        (await repo.getSetting('allow_cloud_media_sync')) == '1' ||
-            SubscriptionGuard.lastState.features.allowCloudMediaSync;
+    final allowMediaSync = SubscriptionGuard.isLocalMediaSyncAllowed(
+      await repo.getSetting('allow_cloud_media_sync'),
+    );
     final token = await _idToken();
     final auth =
         token == null ? null : 'auth=${Uri.encodeQueryComponent(token)}';

@@ -1408,7 +1408,7 @@ class _AccountsHeaderControlsState
     super.dispose();
   }
 
-  Future<void> _openFilterSheet() async {
+  Future<void> _openDisplayFilterSortSheet() async {
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -1419,11 +1419,15 @@ class _AccountsHeaderControlsState
             final f = rref.watch(accountFilterProvider);
             final bf = rref.watch(_balanceFilterProvider);
             final customCat = rref.watch(_selectedCustomCategoryProvider);
+            final compact = rref.watch(_accountCompactViewProvider);
+            final currentSort = rref.watch(_accountSortProvider);
+            final st = rref.watch(settingsProvider).valueOrNull ??
+                const <String, String>{};
+            final summaryVisible = (st['accounts.showSummaryCard'] ?? '1') != '0';
             final n = rref.read(accountFilterProvider.notifier);
             final bNotifier = rref.read(_balanceFilterProvider.notifier);
-
             return SafeArea(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1432,14 +1436,14 @@ class _AccountsHeaderControlsState
                     Row(
                       children: [
                         Icon(
-                          Icons.filter_list_rounded,
+                          Icons.tune_rounded,
                           color: AppColors.primaryOf(ctx),
                           size: 20,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            ctx.tr('تصفية الحسابات'),
+                            ctx.tr('العرض والفرز والتصفية'),
                             style: Theme.of(ctx)
                                 .textTheme
                                 .titleMedium
@@ -1544,6 +1548,82 @@ class _AccountsHeaderControlsState
                         ),
                       ),
                     ],
+                    const Divider(height: 22),
+                    Text(
+                      ctx.tr('نمط العرض'),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.text2Of(ctx),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _chip(
+                          ctx,
+                          ctx.tr('عرض مفصل'),
+                          !compact,
+                          () => rref
+                              .read(_accountCompactViewProvider.notifier)
+                              .state = false,
+                        ),
+                        _chip(
+                          ctx,
+                          ctx.tr('عرض مدمج'),
+                          compact,
+                          () => rref
+                              .read(_accountCompactViewProvider.notifier)
+                              .state = true,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    SwitchListTile(
+                      key: const ValueKey('accounts_summary_toggle_switch'),
+                      contentPadding: EdgeInsets.zero,
+                      secondary: Icon(
+                        summaryVisible
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                      title: const Text('إظهار بطاقة الملخص'),
+                      value: summaryVisible,
+                      onChanged: (val) async {
+                        await rref.read(repoProvider).setSetting(
+                              'accounts.showSummaryCard',
+                              val ? '1' : '0',
+                            );
+                        rref.invalidate(settingsProvider);
+                      },
+                    ),
+                    const Divider(height: 18),
+                    Text(
+                      ctx.tr('ترتيب حسب'),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.text2Of(ctx),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final mode in _AccountSort.values)
+                          _chip(
+                            ctx,
+                            mode.label,
+                            currentSort == mode,
+                            () => rref
+                                .read(_accountSortProvider.notifier)
+                                .state = mode,
+                          ),
+                      ],
+                    ),
                     const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
@@ -1559,115 +1639,6 @@ class _AccountsHeaderControlsState
           },
         );
       },
-    );
-  }
-
-  Future<void> _openViewModeSheet() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => Consumer(
-        builder: (c, rref, _) {
-          final compact = rref.watch(_accountCompactViewProvider);
-          return SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const ListTile(
-                  title: Text(
-                    'نمط العرض',
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                ),
-                RadioListTile<bool>(
-                  value: false,
-                  groupValue: compact,
-                  title: const Text('عرض مفصل'),
-                  onChanged: (v) {
-                    rref.read(_accountCompactViewProvider.notifier).state =
-                        false;
-                    Navigator.pop(c);
-                  },
-                ),
-                RadioListTile<bool>(
-                  value: true,
-                  groupValue: compact,
-                  title: const Text('عرض مدمج'),
-                  onChanged: (v) {
-                    rref.read(_accountCompactViewProvider.notifier).state =
-                        true;
-                    Navigator.pop(c);
-                  },
-                ),
-                const Divider(height: 1),
-                Consumer(
-                  builder: (_, sRef, __) {
-                    final st = sRef.watch(settingsProvider).valueOrNull ??
-                        const <String, String>{};
-                    final visible = (st['accounts.showSummaryCard'] ?? '1') != '0';
-                    return SwitchListTile(
-                      key: const ValueKey('accounts_summary_toggle_switch'),
-                      secondary: Icon(
-                        visible
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                      ),
-                      title: const Text('إظهار بطاقة الملخص'),
-                      value: visible,
-                      onChanged: (val) async {
-                        await sRef
-                            .read(repoProvider)
-                            .setSetting('accounts.showSummaryCard', val ? '1' : '0');
-                        sRef.invalidate(settingsProvider);
-                      },
-                    );
-                  },
-                ),
-                const SizedBox(height: 8),
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _openSortSheet() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => Consumer(
-        builder: (c, rref, _) {
-          final current = rref.watch(_accountSortProvider);
-          return SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const ListTile(
-                  title: Text(
-                    'ترتيب حسب',
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                ),
-                for (final mode in _AccountSort.values)
-                  RadioListTile<_AccountSort>(
-                    value: mode,
-                    groupValue: current,
-                    secondary: Icon(mode.icon),
-                    title: Text(mode.label),
-                    onChanged: (v) {
-                      if (v != null) {
-                        rref.read(_accountSortProvider.notifier).state = v;
-                      }
-                      Navigator.pop(c);
-                    },
-                  ),
-                const SizedBox(height: 8),
-              ],
-            ),
-          );
-        },
-      ),
     );
   }
 
@@ -1699,14 +1670,10 @@ class _AccountsHeaderControlsState
                 onSelected: (val) async {
                   Sfx.tap();
                   switch (val) {
-                    case 'filter':
-                      await _openFilterSheet();
-                    case 'view':
-                      await _openViewModeSheet();
-                    case 'sort':
-                      await _openSortSheet();
                     case 'search':
                       widget.onOpenSearch();
+                    case 'display_filter_sort':
+                      await _openDisplayFilterSortSheet();
                     case 'toggle_summary':
                       {
                         final st = ref.read(settingsProvider).valueOrNull ??
@@ -1732,51 +1699,6 @@ class _AccountsHeaderControlsState
                   }
                 },
                 itemBuilder: (ctx) => [
-                  PopupMenuItem<String>(
-                    value: 'filter',
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        Icons.filter_alt_outlined,
-                        color: hasActiveFilter ? primary : null,
-                      ),
-                      title: const Text('التصفية'),
-                      trailing: hasActiveFilter
-                          ? Icon(Icons.circle, size: 8, color: primary)
-                          : null,
-                    ),
-                  ),
-                  PopupMenuItem<String>(
-                    value: 'view',
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        widget.compactView
-                            ? Icons.view_agenda_outlined
-                            : Icons.view_stream_outlined,
-                      ),
-                      title: const Text('العرض'),
-                      subtitle: Text(
-                        widget.compactView ? 'مدمج' : 'مفصل',
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                    ),
-                  ),
-                  PopupMenuItem<String>(
-                    value: 'sort',
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.sort_rounded),
-                      title: const Text('ترتيب حسب'),
-                      subtitle: Text(
-                        widget.sortMode.label,
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                    ),
-                  ),
                   const PopupMenuItem<String>(
                     value: 'search',
                     child: ListTile(
@@ -1784,6 +1706,25 @@ class _AccountsHeaderControlsState
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.search_rounded),
                       title: Text('بحث'),
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    value: 'display_filter_sort',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        Icons.tune_rounded,
+                        color: hasActiveFilter ? primary : null,
+                      ),
+                      title: const Text('العرض والفرز والتصفية'),
+                      subtitle: Text(
+                        '${widget.compactView ? 'مدمج' : 'مفصل'} • ${widget.sortMode.label}',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                      trailing: hasActiveFilter
+                          ? Icon(Icons.circle, size: 8, color: primary)
+                          : null,
                     ),
                   ),
                   PopupMenuItem<String>(

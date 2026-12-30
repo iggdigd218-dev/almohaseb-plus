@@ -23,6 +23,9 @@ import 'widgets.dart';
 /// تُفتح محادثة العميل مباشرة ومعها الصورة والنص.
 enum TxShareOutcome { skipped, opened, failed }
 
+/// نبرة رسالة التذكير بسداد الرصيد المستحق (عليكم).
+enum DebtReminderTone { friendly, formal, firm }
+
 class TxShare {
   /// يتحقق هل المسار يعود لصورة إيصال مولّدة آلياً أم لصورة إثبات/مرفق التقطها المستخدم.
   static bool isGeneratedReceiptPath(String rawPath) {
@@ -146,31 +149,142 @@ class TxShare {
     final amountFormatted = '${Fmt.money(tx.amount, cur.decimal)} ${cur.symbol}';
 
     String balanceLine = '';
+    double? currentBalance;
     if (account != null) {
       try {
         final bal = await repo.balanceOf(account);
+        currentBalance = bal;
         final balFormatted = Fmt.money(bal.abs(), cur.decimal);
-        final dir = bal > 0 ? 'عليه' : (bal < 0 ? 'له' : 'خالص');
-        balanceLine = 'الرصيد الإجمالي للحساب: $balFormatted ${cur.symbol} ($dir)';
+        final dir = bal > 0 ? 'عليكم' : (bal < 0 ? 'لكم' : 'خالص');
+        balanceLine = '• *الرصيد الحالي لحسابكم:* $balFormatted ${cur.symbol} ($dir)';
       } catch (_) {}
     }
 
-    String title;
+    final isPaymentOrReduction = !isPosInvoice &&
+        (tx.type == OpType.inflow ||
+            tx.type == OpType.credit ||
+            tx.type == OpType.settle);
+    final effOnAccount = (account != null && account.id != null)
+        ? tx.effectOn(account.id!)
+        : null;
+    final prevBalance = (currentBalance != null && effOnAccount != null)
+        ? currentBalance - effOnAccount
+        : null;
+    final clearedDebt = isPaymentOrReduction &&
+        prevBalance != null &&
+        prevBalance > 0.005 &&
+        effOnAccount != null &&
+        effOnAccount < 0 &&
+        currentBalance != null &&
+        currentBalance.abs() < 0.005;
+    final overpaidDebt = isPaymentOrReduction &&
+        prevBalance != null &&
+        prevBalance > 0.005 &&
+        effOnAccount != null &&
+        effOnAccount < 0 &&
+        currentBalance != null &&
+        currentBalance < -0.005;
+
+    String docTitle;
+    String introLine;
+    String amountLabel;
+    String closingNote = '';
     if (isPosInvoice) {
-      final modeLabel = tx.type == OpType.revenue ? 'نقداً' : 'آجل';
-      title =
-          '*فاتورة مبيعات ($modeLabel)*${refCode.isNotEmpty ? '  •  *$refCode*' : ''}';
-    } else if (tx.type == OpType.inflow) {
-      title =
-          '*سند قبض وتوريد*${refCode.isNotEmpty ? '  •  *$refCode*' : ''}';
+      if (tx.type == OpType.revenue) {
+        docTitle = 'فاتورة مبيعات (نقداً)';
+        introLine = 'شكراً لتعاملكم معنا، تم استلام قيمة فاتورتكم نقداً بنجاح:';
+        amountLabel = 'المبلغ المستلم';
+      } else {
+        docTitle = 'فاتورة مبيعات (آجل)';
+        introLine = 'تم قيد فاتورة مبيعات آجلة على حسابكم:';
+        amountLabel = 'قيمة الفاتورة';
+      }
+    } else if (clearedDebt) {
+      docTitle = 'شكر وإبراء ذمة';
+      introLine =
+          'نشكركم جزيل الشكر على حسن تعاملكم وسرعة التزامكم.\nتم استلام دفعتكم وسداد *كامل الرصيد المستحق* على حسابكم بنجاح:';
+      amountLabel = 'المبلغ المستلم';
+      closingNote =
+          'حسابكم الآن مصفّر وخالص بالكامل. سعدنا بالتعامل معكم، ونتطلع دائماً لخدمتكم.';
+    } else if (overpaidDebt) {
+      docTitle = 'سند قبض وتأكيد رصيد';
+      introLine =
+          'نشكركم جزيل الشكر على حسن تعاملكم وثقتكم الغالية.\nتم استلام دفعتكم وسداد كامل المستحق عليكم بنجاح، مع وجود مبلغ إضافي محفوظ رصيداً لصالحكم:';
+      amountLabel = 'المبلغ المستلم';
+      closingNote =
+          'هذا المبلغ محفوظ في حسابكم *لكم* ويمكنكم استخدامه في أي طلبات قادمة أو استرداده متى رغبتم.';
     } else {
-      title =
-          '*${tx.type.label}*${refCode.isNotEmpty ? '  •  *$refCode*' : ''}';
+      switch (tx.type) {
+        case OpType.inflow:
+          docTitle = 'سند قبض';
+          introLine = 'تم استلام وإضافة مبلغ إلى حسابكم بنجاح:';
+          amountLabel = 'المبلغ المستلم';
+        case OpType.outflow:
+          docTitle = 'سند صرف';
+          introLine = 'تم صرف مبلغ من قبلنا وإثباته في حسابكم:';
+          amountLabel = 'المبلغ المصروف';
+        case OpType.debit:
+          docTitle = 'إشعار قيد (عليكم)';
+          introLine = 'تم قيد مبلغ على حسابكم:';
+          amountLabel = 'المبلغ';
+        case OpType.credit:
+          docTitle = 'إشعار قيد (لكم)';
+          introLine = 'تمت إضافة مبلغ لصالحكم في حسابكم:';
+          amountLabel = 'المبلغ المضاف';
+        case OpType.settle:
+          docTitle = 'إشعار تسوية';
+          introLine = 'تم إجراء تسوية على حسابكم:';
+          amountLabel = 'مبلغ التسوية';
+        case OpType.transfer:
+          docTitle = 'إشعار تحويل';
+          introLine = 'تم تنفيذ عملية تحويل بنجاح:';
+          amountLabel = 'المبلغ';
+        case OpType.revenue:
+          docTitle = 'سند إيراد';
+          introLine = 'تم تسجيل إيراد جديد:';
+          amountLabel = 'المبلغ';
+        case OpType.expense:
+          docTitle = 'سند مصروف';
+          introLine = 'تم تسجيل مصروف جديد:';
+          amountLabel = 'المبلغ';
+      }
+    }
+
+    final headerLine =
+        refCode.isNotEmpty ? '$docTitle  |  $refCode' : docTitle;
+
+    String salutation = '';
+    if (account != null &&
+        account.name.trim().isNotEmpty &&
+        tx.type != OpType.transfer &&
+        tx.type != OpType.expense) {
+      final accName = account.name.trim();
+      final prefix = switch (account.kind) {
+        AccountKind.customer => 'عميلنا العزيز',
+        AccountKind.supplier => 'شريكنا العزيز',
+        AccountKind.general => 'الأخ العزيز',
+      };
+      salutation = '$prefix *$accName*،';
+    }
+
+    String fromAccName = '';
+    String toAccName = '';
+    if (tx.type == OpType.transfer) {
+      if (tx.fromId != null) {
+        try {
+          fromAccName = (await repo.account(tx.fromId!))?.name.trim() ?? '';
+        } catch (_) {}
+      }
+      if (tx.toId != null) {
+        try {
+          toAccName = (await repo.account(tx.toId!))?.name.trim() ?? '';
+        } catch (_) {}
+      }
     }
 
     final dateStr = (tx.date.hour == 0 && tx.date.minute == 0)
         ? Fmt.date(tx.date)
-        : Fmt.dateTime(tx.date);
+        : '${Fmt.date(tx.date)}  •  ${Fmt.clock(tx.date)}';
 
     var sellerOrDevice = tx.cashierName.trim();
     if (sellerOrDevice.isEmpty) {
@@ -245,24 +359,151 @@ class TxShare {
         statementText = '$statementText — $notesJoined';
       }
     }
-    if (statementText.isEmpty && items.isNotEmpty) {
-      statementText = items.map((it) => it.name.trim()).where((s) => s.isNotEmpty).join('، ');
+
+    final itemLines = <String>[];
+    for (final it in items) {
+      final itemName = it.name.trim();
+      if (itemName.isEmpty) continue;
+      final q = it.quantity;
+      final qText = q == q.roundToDouble() ? '${q.toInt()}' : '$q';
+      itemLines.add(q > 0 && q != 1 ? '- $itemName ×$qText' : '- $itemName');
     }
 
-    final lines = <String>[
+    final blocks = <String>[];
+
+    // 1) الترويسة: اسم المنشأة + نوع العملية ورقمها
+    final headerBlock = <String>[
       if (org.isNotEmpty) '*$org*',
-      title,
-      if (account != null && account.name.trim().isNotEmpty) 'الحساب: ${account.name.trim()}',
-      isPosInvoice
-          ? 'إجمالي الفاتورة: $amountFormatted'
-          : 'المبلغ: $amountFormatted',
-      if (balanceLine.isNotEmpty) balanceLine,
-      if (statementText.isNotEmpty) 'مقابل: $statementText',
+      headerLine,
+    ];
+    blocks.add(headerBlock.join('\n'));
+
+    // 2) المخاطبة والجملة الافتتاحية المناسبة لنوع العملية
+    final greetingBlock = <String>[
+      if (salutation.isNotEmpty) salutation,
+      introLine,
+    ];
+    blocks.add(greetingBlock.join('\n'));
+
+    // 3) التفاصيل المالية الأساسية
+    final detailLines = <String>[
+      '• *$amountLabel:* $amountFormatted',
+      if (tx.type == OpType.transfer && fromAccName.isNotEmpty)
+        '• *من حساب:* $fromAccName',
+      if (tx.type == OpType.transfer && toAccName.isNotEmpty)
+        '• *إلى حساب:* $toAccName',
+      if (statementText.isNotEmpty && !isPosInvoice)
+        tx.type == OpType.expense
+            ? '• *البيان:* $statementText'
+            : '• *مقابل:* $statementText',
+      if (tx.type == OpType.expense &&
+          account != null &&
+          account.name.trim().isNotEmpty)
+        '• *الحساب:* ${account.name.trim()}',
+      if (balanceLine.isNotEmpty &&
+          tx.type != OpType.transfer &&
+          tx.type != OpType.expense)
+        balanceLine,
+    ];
+    blocks.add(detailLines.join('\n'));
+
+    // 4) قائمة الأصناف المرتبة (لفواتير المبيعات) أو الملاحظات الإضافية
+    if (itemLines.isNotEmpty) {
+      blocks.add(['*الأصناف:*', ...itemLines].join('\n'));
+      if (statementText.isNotEmpty) {
+        blocks.add('• *ملاحظة:* $statementText');
+      }
+    } else if (isPosInvoice && statementText.isNotEmpty) {
+      blocks.add('• *مقابل:* $statementText');
+    }
+
+    // 5) رسالة الشكر وإبراء الذمة أو الفائض (إن تحققت)
+    if (closingNote.isNotEmpty) {
+      blocks.add(closingNote);
+    }
+
+    // 6) التذييل: اسم الموظف والتاريخ والوقت
+    final footerBlock = <String>[
       'الموظف: $sellerOrDevice',
-      'التاريخ: $dateStr',
+      dateStr,
       if (cleanFooter.isNotEmpty) cleanFooter,
     ];
-    return lines.join('\n');
+    blocks.add(footerBlock.join('\n'));
+
+    return blocks.join('\n\n');
+  }
+
+  /// نص تذكير بسداد الرصيد المستحق (عليكم) بثلاث نبرات معتمدة وخالية من الإيموجي.
+  static String debtReminderText({
+    required String orgName,
+    required Account account,
+    required double balance,
+    required CurrencyDef currency,
+    required DebtReminderTone tone,
+    String dueDate = '',
+    DateTime? now,
+  }) {
+    final org = orgName.trim();
+    final accName = account.name.trim();
+    final prefix = switch (account.kind) {
+      AccountKind.customer => 'عميلنا العزيز',
+      AccountKind.supplier => 'شريكنا العزيز',
+      AccountKind.general => 'الأخ العزيز',
+    };
+    final amountStr = '${Fmt.money(balance.abs(), currency.decimal)} ${currency.symbol}';
+    final dateStr = Fmt.date(now ?? DateTime.now());
+    final cleanDue = dueDate.trim();
+    final blocks = <String>[];
+
+    switch (tone) {
+      case DebtReminderTone.friendly:
+        blocks.add([
+          if (org.isNotEmpty) '*$org*',
+          'تذكير ودّي بالرصيد',
+        ].join('\n'));
+        blocks.add(
+          '$prefix *$accName*،\nنشكركم على ثقتكم وتعاملكم الدائم معنا.\nنود تذكيركم بلطف بالرصيد المستحق لحسابكم لدينا:',
+        );
+        blocks.add('• *المبلغ المستحق:* $amountStr (عليكم)');
+        blocks.add(
+          'نقدّر تعاونكم، وفي حال تم السداد مسبقاً نرجو إشعارنا لتحديث حسابكم، مع خالص الشكر والتقدير.',
+        );
+        blocks.add(dateStr);
+      case DebtReminderTone.formal:
+        blocks.add([
+          if (org.isNotEmpty) '*$org*',
+          'إشعار تذكير بسداد رصيد',
+        ].join('\n'));
+        blocks.add(
+          '$prefix *$accName*،\nتحية طيبة وبعد،\nنحيطكم علماً بأن الرصيد المستحق على حسابكم بلغ:',
+        );
+        blocks.add([
+          '• *المبلغ المستحق:* $amountStr (عليكم)',
+          if (cleanDue.isNotEmpty) '• *تاريخ الاستحقاق:* $cleanDue',
+        ].join('\n'));
+        blocks.add(
+          'نرجو التكرم بالترتيب للسداد أو التواصل معنا في حال وجود أي استفسار أو مراجعة للكشف.',
+        );
+        blocks.add([
+          'مع خالص الاحترام،',
+          if (org.isNotEmpty) org else dateStr,
+        ].join('\n'));
+      case DebtReminderTone.firm:
+        blocks.add([
+          if (org.isNotEmpty) '*$org*',
+          'تنبيه مهم بشأن السداد',
+        ].join('\n'));
+        blocks.add(
+          '$prefix *$accName*،\nنرجو التكرم بمراجعة حسابكم لدينا، حيث لا يزال هناك رصيد متأخر مستحق السداد:',
+        );
+        blocks.add('• *المبلغ المتأخر:* $amountStr (عليكم)');
+        blocks.add(
+          'نرجو سرعة السداد أو التواصل معنا لتحديد موعد واضح، حرصاً على استمرار التعامل بكل سلاسة وتقدير.',
+        );
+        blocks.add(dateStr);
+    }
+
+    return blocks.join('\n\n');
   }
 
   static Repo _repoOf(BuildContext context, WidgetRef ref) {

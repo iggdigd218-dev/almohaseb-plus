@@ -909,9 +909,9 @@ void main() {
         expect(caption.contains('📅'), isFalse);
         // خلو النص من عبارة السند الآلي (تترك فقط في الصورة وPDF)
         expect(caption.contains('سند آلي لا يحتاج إلى ختم أو توقيع'), isFalse);
-        // احتواء النص على إجمالي الفاتورة والرصيد الإجمالي
-        expect(caption.contains('إجمالي الفاتورة:'), isTrue);
-        expect(caption.contains('الرصيد الإجمالي للحساب:'), isTrue);
+        // احتواء النص على قيمة الفاتورة والرصيد الحالي بصيغة المخاطب
+        expect(caption.contains('قيمة الفاتورة:'), isTrue);
+        expect(caption.contains('الرصيد الحالي لحسابكم:'), isTrue);
 
         // فحص نص السند voucherText
         final vText = voucherText(

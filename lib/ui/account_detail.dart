@@ -328,6 +328,17 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                       ],
                     ),
                   ),
+                  if (balance > 0.005)
+                    const PopupMenuItem(
+                      value: 'debt_reminder',
+                      child: Row(
+                        children: [
+                          Icon(Icons.mark_chat_unread_outlined, size: 19),
+                          SizedBox(width: 10),
+                          Text('تذكير بالسداد'),
+                        ],
+                      ),
+                    ),
                   const PopupMenuItem(
                     value: 'share',
                     child: Row(
@@ -1472,6 +1483,15 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
       case 'reminders':
         await openAccountRemindersSheet(context, ref, account: account);
         break;
+      case 'debt_reminder':
+        await _openDebtReminderSheet(
+          context,
+          ref,
+          account: account,
+          balance: balance,
+          currency: currency,
+        );
+        break;
       case 'share':
         await _showShareStatementSheet(
           context,
@@ -2271,6 +2291,155 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
       if (context.mounted) {
         showSnack(context, context.tr('تعذّر فتح واتساب'), error: true);
       }
+    }
+  }
+
+  Future<void> _openDebtReminderSheet(
+    BuildContext context,
+    WidgetRef ref, {
+    required Account account,
+    required double balance,
+    required CurrencyDef currency,
+  }) async {
+    final st = await ref.read(repoProvider).settings();
+    final orgName = (st['businessName'] ?? '').trim();
+    final stamp = await featureNeedsStamp(ref, Feature.whatsappClaims);
+    if (!context.mounted) return;
+
+    DebtReminderTone selectedTone = DebtReminderTone.friendly;
+    DateTime? dueDate;
+
+    final confirmed = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (c, setModalState) {
+          final dueText = dueDate != null ? Fmt.date(dueDate!) : '';
+          final preview = TxShare.debtReminderText(
+            orgName: orgName,
+            account: account,
+            balance: balance,
+            currency: currency,
+            tone: selectedTone,
+            dueDate: dueText,
+          );
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'تذكير بسداد الرصيد',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('لطيف وودّي'),
+                        selected: selectedTone == DebtReminderTone.friendly,
+                        onSelected: (_) => setModalState(
+                          () => selectedTone = DebtReminderTone.friendly,
+                        ),
+                      ),
+                      ChoiceChip(
+                        label: const Text('رسمي واضح'),
+                        selected: selectedTone == DebtReminderTone.formal,
+                        onSelected: (_) => setModalState(
+                          () => selectedTone = DebtReminderTone.formal,
+                        ),
+                      ),
+                      ChoiceChip(
+                        label: const Text('مؤدب وحازم'),
+                        selected: selectedTone == DebtReminderTone.firm,
+                        onSelected: (_) => setModalState(
+                          () => selectedTone = DebtReminderTone.firm,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (selectedTone == DebtReminderTone.formal) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: c,
+                          initialDate: dueDate ??
+                              DateTime.now().add(const Duration(days: 7)),
+                          firstDate: DateTime.now(),
+                          lastDate: DateTime.now().add(
+                            const Duration(days: 365),
+                          ),
+                        );
+                        if (picked != null) {
+                          setModalState(() => dueDate = picked);
+                        }
+                      },
+                      icon: const Icon(Icons.event_outlined, size: 18),
+                      label: Text(
+                        dueText.isEmpty
+                            ? 'تحديد تاريخ الاستحقاق (اختياري)'
+                            : 'تاريخ الاستحقاق: $dueText',
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface2Of(c),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Theme.of(c).dividerColor),
+                    ),
+                    child: SelectableText(
+                      preview,
+                      style: const TextStyle(fontSize: 12.5, height: 1.55),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    onPressed: () => Navigator.pop(c, true),
+                    icon: const Icon(Icons.send_rounded, size: 18),
+                    label: Text(
+                      account.contactNumber.trim().isNotEmpty
+                          ? 'إرسال عبر واتساب'
+                          : 'مشاركة التذكير',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    if (confirmed != true || !context.mounted) return;
+    final body = TxShare.debtReminderText(
+      orgName: orgName,
+      account: account,
+      balance: balance,
+      currency: currency,
+      tone: selectedTone,
+      dueDate: dueDate != null ? Fmt.date(dueDate!) : '',
+    );
+    final finalText = stamp ? '$body\n―\n$kWatermarkText' : body;
+    if (account.contactNumber.trim().isNotEmpty) {
+      final uri = Uri.parse(
+        'https://wa.me/${Fmt.waNumber(account.contactNumber)}?text=${Uri.encodeComponent(finalText)}',
+      );
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        if (context.mounted) {
+          showSnack(context, context.tr('تعذّر فتح واتساب'), error: true);
+        }
+      }
+    } else {
+      await Share.share(finalText);
     }
   }
 

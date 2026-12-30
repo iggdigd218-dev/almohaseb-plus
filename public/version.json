@@ -1,5 +1,5 @@
 {
-  "version": "3.99.49+466",
+  "version": "3.99.50+467",
   "minSupported": "3.99.36",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.49-466/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.50-467/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.49-466/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.49-466/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.50-467/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.50-467/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.49-466/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.50-467/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-30T08:00:00Z",
-  "notes": "• عزل كامل للوضع المحلي المستقل عبر جميع القوالب والإعدادات وإخفاء خيارات السحابة والورديات وسجل النشاط.\n• تشفير اختياري للنسخ الاحتياطي التلقائي اليومي، وضغط أسبوعي تلقائي لقاعدة البيانات، وإلزام رمز احتياطي مع البصمة.\n• دعم تصنيف المستلزمات غير الدوائية في قالب الصيدليات لإخفاء الحقول الدوائية غير اللازمة وتقليل الازدحام."
+  "publishedAt": "2026-12-30T12:58:53Z",
+  "notes": "• إضافة البحث السريع في قائمة الثلاث نقاط الرئيسية وتنظيم شاشة العملاء بدمج العرض والفرز والتصفية وتقديم البحث.\n• تحديث صياغة إشعارات العمليات بصيغة المخاطب (لكم/عليكم) وإشعارات إبراء الذمة وتذكير سداد الدين بثلاث نبرات.\n• إصلاح جذري لإيقاف مزامنة صور الأصناف فور تعطيلها من الإدارة ومنع تجاوز الإعداد المحلي عبر الذاكرة المؤقتة."
 }

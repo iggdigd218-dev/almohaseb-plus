@@ -2237,6 +2237,27 @@ class _HomeShellState extends ConsumerState<HomeShell>
     _go(AppScreen.accounts);
   }
 
+  /// نافذة البحث السريع الموحّدة من قائمة الثلاث نقاط الرئيسية أعلى يسار الشاشة.
+  Future<void> _openGlobalSearchDialog() async {
+    final String initial;
+    if (_screen == AppScreen.inventory) {
+      initial = ref.read(itemQueryProvider);
+    } else if (_screen == AppScreen.transactions) {
+      initial = ref.read(txFilterProvider).query;
+    } else if (_screen == AppScreen.vouchers) {
+      initial = ref.read(voucherFilterProvider).query;
+    } else {
+      initial = ref.read(accountFilterProvider).query;
+    }
+    final result = await showDialog<String>(
+      context: context,
+      builder: (_) => _GlobalSearchDialog(initialQuery: initial),
+    );
+    if (result == null || !mounted) return;
+    _desktopSearchCtrl.text = result;
+    _runDesktopGlobalSearch(result);
+  }
+
   /// الشريط الجانبي الثابت لسطح المكتب (يمين الشاشة في RTL، مستلهم من الأنظمة المحاسبية العالمية بدون NavigationRail).
   Widget _desktopSidebar(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -3175,6 +3196,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
                         }
                       }
                       _checkForAppUpdate();
+                    } else if (val == 'search') {
+                      await _openGlobalSearchDialog();
                     } else if (val == 'profile') {
                       showAccountProfileDialog(context, ref);
                     } else if (val == 'users_switch') {
@@ -3193,6 +3216,29 @@ class _HomeShellState extends ConsumerState<HomeShell>
                     }
                   },
                   itemBuilder: (c) => [
+                    PopupMenuItem<String>(
+                      key: const ValueKey('desktop_more_menu_search_item'),
+                      value: 'search',
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.search_rounded,
+                            size: 19,
+                            color: activeFg,
+                          ),
+                          const SizedBox(width: 10),
+                          const Flexible(
+                            child: Text(
+                              'بحث',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuDivider(),
                     if (isRestaurant && canToggleAccounting)
                       PopupMenuItem<String>(
                         value: 'toggle_accounting',
@@ -3845,6 +3891,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
                           }
                         }
                         _checkForAppUpdate();
+                      } else if (val == 'search') {
+                        await _openGlobalSearchDialog();
                       } else if (val == 'users_switch') {
                         await openUsersSwitcherSheet(context, ref);
                       } else if (val == 'toggle_accounting') {
@@ -3860,6 +3908,29 @@ class _HomeShellState extends ConsumerState<HomeShell>
                       }
                     },
                     itemBuilder: (c) => [
+                      PopupMenuItem<String>(
+                        key: const ValueKey('home_more_menu_search_item'),
+                        value: 'search',
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.search_rounded,
+                              size: 19,
+                              color: AppColors.primaryOf(c),
+                            ),
+                            const SizedBox(width: 10),
+                            const Flexible(
+                              child: Text(
+                                'بحث',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuDivider(),
                       if (isRestaurant && canToggleAccounting)
                         PopupMenuItem<String>(
                           value: 'toggle_accounting',
@@ -5936,3 +6007,77 @@ class DrawerItems {
 }
 
 typedef _DrawerItems = DrawerItems;
+
+/// حوار البحث السريع من قائمة الثلاث نقاط الرئيسية مع إغلاق وتنظيف سليم للمتحكّم.
+class _GlobalSearchDialog extends StatefulWidget {
+  final String initialQuery;
+  const _GlobalSearchDialog({required this.initialQuery});
+
+  @override
+  State<_GlobalSearchDialog> createState() => _GlobalSearchDialogState();
+}
+
+class _GlobalSearchDialogState extends State<_GlobalSearchDialog> {
+  late final TextEditingController _ctrl =
+      TextEditingController(text: widget.initialQuery);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const ValueKey('home_global_search_dialog'),
+      title: const Row(
+        children: [
+          Icon(Icons.search_rounded, size: 22),
+          SizedBox(width: 8),
+          Text('بحث سريع'),
+        ],
+      ),
+      content: TextField(
+        key: const ValueKey('home_global_search_field'),
+        controller: _ctrl,
+        autofocus: true,
+        textInputAction: TextInputAction.search,
+        onSubmitted: (v) => Navigator.of(context).pop(v),
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          hintText: 'البحث في الحسابات والعمليات والمنتجات...',
+          prefixIcon: const Icon(Icons.search_rounded, size: 20),
+          suffixIcon: _ctrl.text.isNotEmpty
+              ? IconButton(
+                  tooltip: 'مسح',
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: () {
+                    _ctrl.clear();
+                    setState(() {});
+                  },
+                )
+              : null,
+          border: const OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        if (widget.initialQuery.trim().isNotEmpty)
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(''),
+            child: const Text('مسح البحث'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton.icon(
+          key: const ValueKey('home_global_search_submit_btn'),
+          onPressed: () => Navigator.of(context).pop(_ctrl.text),
+          icon: const Icon(Icons.search_rounded, size: 18),
+          label: const Text('بحث'),
+        ),
+      ],
+    );
+  }
+}
