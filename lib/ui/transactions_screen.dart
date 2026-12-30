@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:printing/printing.dart';
 
 import '../core/accounting.dart';
@@ -19,6 +20,121 @@ import 'trial_ui.dart' show ensureFeatureUnlocked, featureNeedsStamp;
 import 'tx_share.dart';
 import 'widgets.dart';
 import 'widgets/first_visit_tip.dart';
+
+/// مفاتيح حفظ تفضيل النطاق الزمني في شاشة العمليات.
+const String kTxPeriodPresetPrefsKey = 'tx_filter.period_preset';
+const String kTxCustomFromPrefsKey = 'tx_filter.custom_from';
+const String kTxCustomToPrefsKey = 'tx_filter.custom_to';
+
+/// الخيارات الزمنية المعتمدة لفلترة شاشة العمليات.
+enum TxPeriodPreset {
+  all,
+  today,
+  yesterday,
+  weekly,
+  monthly,
+  yearly,
+  custom,
+}
+
+/// التحقق مما إذا كان تاريخان يقعان في نفس اليوم التقويمي المحلي.
+bool isSameTxCalendarDay(DateTime a, DateTime b) {
+  final al = a.isUtc ? a.toLocal() : a;
+  final bl = b.isUtc ? b.toLocal() : b;
+  return al.year == bl.year && al.month == bl.month && al.day == bl.day;
+}
+
+/// تسمية فاصل اليوم في قائمة العمليات: «اليوم»، «أمس»، أو التاريخ للأيام الأقدم.
+String txDaySeparatorLabel(DateTime date, DateTime nowInput) {
+  final local = date.isUtc ? date.toLocal() : date;
+  final now = nowInput.isUtc ? nowInput.toLocal() : nowInput;
+  final today = DateTime(now.year, now.month, now.day);
+  final yesterday = today.subtract(const Duration(days: 1));
+  if (isSameTxCalendarDay(local, today)) return 'اليوم';
+  if (isSameTxCalendarDay(local, yesterday)) return 'أمس';
+  return Fmt.date(local);
+}
+
+/// حساب النطاق الزمني الدقيق لكل خيار فلترة جاهز في شاشة العمليات.
+({DateTime? from, DateTime? to}) rangeForTxPeriodPreset(
+  TxPeriodPreset preset,
+  DateTime nowInput,
+) {
+  final now = nowInput.isUtc ? nowInput.toLocal() : nowInput;
+  switch (preset) {
+    case TxPeriodPreset.all:
+    case TxPeriodPreset.custom:
+      return (from: null, to: null);
+    case TxPeriodPreset.today:
+      return (
+        from: DateTime(now.year, now.month, now.day),
+        to: DateTime(now.year, now.month, now.day, 23, 59, 59),
+      );
+    case TxPeriodPreset.yesterday:
+      final yest = now.subtract(const Duration(days: 1));
+      return (
+        from: DateTime(yest.year, yest.month, yest.day),
+        to: DateTime(yest.year, yest.month, yest.day, 23, 59, 59),
+      );
+    case TxPeriodPreset.weekly:
+      final start = DateTime(now.year, now.month, now.day)
+          .subtract(const Duration(days: 6));
+      return (
+        from: start,
+        to: DateTime(now.year, now.month, now.day, 23, 59, 59),
+      );
+    case TxPeriodPreset.monthly:
+      final lastDay = DateTime(now.year, now.month + 1, 0);
+      return (
+        from: DateTime(now.year, now.month, 1),
+        to: DateTime(lastDay.year, lastDay.month, lastDay.day, 23, 59, 59),
+      );
+    case TxPeriodPreset.yearly:
+      return (
+        from: DateTime(now.year, 1, 1),
+        to: DateTime(now.year, 12, 31, 23, 59, 59),
+      );
+  }
+}
+
+class _TxDayHeader extends StatelessWidget {
+  final String label;
+  const _TxDayHeader({super.key, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppColors.text2Of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 10, 4, 4),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: AppColors.primaryOf(context).withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: AppColors.primaryOf(context),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Divider(
+              height: 1,
+              color: c.withValues(alpha: 0.22),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class TransactionsScreen extends ConsumerWidget {
   const TransactionsScreen({super.key});
@@ -128,7 +244,10 @@ class TransactionsScreen extends ConsumerWidget {
                     final idx = i - 1;
                     final t = p.items[idx];
                     final txId = t.id;
-                    return _TxCard(
+                    final showDayHeader = idx == 0 ||
+                        !isSameTxCalendarDay(t.date, p.items[idx - 1].date);
+                    final localDate = t.date.isUtc ? t.date.toLocal() : t.date;
+                    final card = _TxCard(
                       index: idx,
                       tx: t,
                       account: t.type == OpType.transfer
@@ -142,6 +261,20 @@ class TransactionsScreen extends ConsumerWidget {
                       executorName:
                           (txId != null ? p.executorByTxId[txId] : null) ??
                               t.cashierName,
+                    );
+                    if (!showDayHeader) return card;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _TxDayHeader(
+                          key: ValueKey(
+                            'tx_day_sep_${localDate.year}_${localDate.month}_${localDate.day}',
+                          ),
+                          label: txDaySeparatorLabel(t.date, DateTime.now()),
+                        ),
+                        card,
+                      ],
                     );
                   },
                 ),
@@ -166,10 +299,82 @@ class _TxFilterBar extends ConsumerStatefulWidget {
 class _TxFilterBarState extends ConsumerState<_TxFilterBar> {
   late final TextEditingController _q;
 
+  TxPeriodPreset _activePreset = TxPeriodPreset.all;
+
   @override
   void initState() {
     super.initState();
     _q = TextEditingController(text: ref.read(txFilterProvider).query);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _restorePersistedPeriod();
+    });
+  }
+
+  Future<void> _restorePersistedPeriod() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(kTxPeriodPresetPrefsKey);
+      if (raw == null || raw.isEmpty || raw == 'all') return;
+      final current = ref.read(txFilterProvider);
+      if (current.from != null || current.to != null) return;
+      final preset = TxPeriodPreset.values.firstWhere(
+        (p) => p.name == raw,
+        orElse: () => TxPeriodPreset.all,
+      );
+      if (preset == TxPeriodPreset.all) return;
+      if (!mounted) return;
+      if (preset == TxPeriodPreset.custom) {
+        final fromMs = prefs.getInt(kTxCustomFromPrefsKey);
+        final toMs = prefs.getInt(kTxCustomToPrefsKey);
+        if (fromMs == null || toMs == null) return;
+        _activePreset = TxPeriodPreset.custom;
+        _set(current.copyWith(
+          from: DateTime.fromMillisecondsSinceEpoch(fromMs),
+          to: DateTime.fromMillisecondsSinceEpoch(toMs),
+        ));
+      } else {
+        final range = rangeForTxPeriodPreset(preset, DateTime.now());
+        _activePreset = preset;
+        _set(current.copyWith(from: range.from, to: range.to));
+      }
+    } catch (e) {
+      debugPrint('TxFilterBar._restorePersistedPeriod error: $e');
+    }
+  }
+
+  Future<void> _persistPeriod(
+    TxPeriodPreset preset, {
+    DateTime? customFrom,
+    DateTime? customTo,
+  }) async {
+    _activePreset = preset;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(kTxPeriodPresetPrefsKey, preset.name);
+      if (preset == TxPeriodPreset.custom &&
+          customFrom != null &&
+          customTo != null) {
+        await prefs.setInt(
+          kTxCustomFromPrefsKey,
+          customFrom.millisecondsSinceEpoch,
+        );
+        await prefs.setInt(
+          kTxCustomToPrefsKey,
+          customTo.millisecondsSinceEpoch,
+        );
+      } else {
+        await prefs.remove(kTxCustomFromPrefsKey);
+        await prefs.remove(kTxCustomToPrefsKey);
+      }
+    } catch (e) {
+      debugPrint('TxFilterBar._persistPeriod error: $e');
+    }
+  }
+
+  void _clearAllFilters() {
+    _q.clear();
+    _set(const TxFilter());
+    _persistPeriod(TxPeriodPreset.all);
   }
 
   @override
@@ -215,10 +420,7 @@ class _TxFilterBarState extends ConsumerState<_TxFilterBar> {
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.filter_alt_off_outlined, size: 19),
                 color: AppColors.dangerOf(context),
-                onPressed: () {
-                  _q.clear();
-                  _set(const TxFilter());
-                },
+                onPressed: _clearAllFilters,
               ),
             if (!isDesktop)
               Padding(
@@ -340,10 +542,7 @@ class _TxFilterBarState extends ConsumerState<_TxFilterBar> {
           ),
           if (f.isActive)
             TextButton.icon(
-              onPressed: () {
-                _q.clear();
-                _set(const TxFilter());
-              },
+              onPressed: _clearAllFilters,
               icon: Icon(
                 Icons.filter_alt_off_outlined,
                 size: 16,
@@ -467,61 +666,74 @@ class _TxFilterBarState extends ConsumerState<_TxFilterBar> {
   }
 
   Future<void> _pickRange(TxFilter f) async {
-    final choice = await showModalBottomSheet<String>(
+    final choice = await showModalBottomSheet<TxPeriodPreset>(
       context: context,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('اختر النطاق الزمني', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-            ),
-            ListTile(
-              leading: const Icon(Icons.today_rounded),
-              title: const Text('اليوم فقط'),
-              onTap: () => Navigator.pop(ctx, 'today'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.history_rounded),
-              title: const Text('يوم أمس'),
-              onTap: () => Navigator.pop(ctx, 'yesterday'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.date_range_rounded),
-              title: const Text('فترة مخصصة…'),
-              onTap: () => Navigator.pop(ctx, 'custom'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.clear_all_rounded),
-              title: const Text('كل الفترات'),
-              onTap: () => Navigator.pop(ctx, 'all'),
-            ),
-          ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'اختر النطاق الزمني',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.today_rounded),
+                title: const Text('اليوم فقط'),
+                selected: _activePreset == TxPeriodPreset.today,
+                onTap: () => Navigator.pop(ctx, TxPeriodPreset.today),
+              ),
+              ListTile(
+                leading: const Icon(Icons.history_rounded),
+                title: const Text('يوم أمس'),
+                selected: _activePreset == TxPeriodPreset.yesterday,
+                onTap: () => Navigator.pop(ctx, TxPeriodPreset.yesterday),
+              ),
+              ListTile(
+                leading: const Icon(Icons.view_week_rounded),
+                title: const Text('أسبوعي (آخر 7 أيام)'),
+                selected: _activePreset == TxPeriodPreset.weekly,
+                onTap: () => Navigator.pop(ctx, TxPeriodPreset.weekly),
+              ),
+              ListTile(
+                leading: const Icon(Icons.calendar_view_month_rounded),
+                title: const Text('شهري (الشهر الحالي)'),
+                selected: _activePreset == TxPeriodPreset.monthly,
+                onTap: () => Navigator.pop(ctx, TxPeriodPreset.monthly),
+              ),
+              ListTile(
+                leading: const Icon(Icons.calendar_today_rounded),
+                title: const Text('سنوي (السنة الحالية)'),
+                selected: _activePreset == TxPeriodPreset.yearly,
+                onTap: () => Navigator.pop(ctx, TxPeriodPreset.yearly),
+              ),
+              ListTile(
+                leading: const Icon(Icons.date_range_rounded),
+                title: const Text('فترة مخصصة…'),
+                selected: _activePreset == TxPeriodPreset.custom,
+                onTap: () => Navigator.pop(ctx, TxPeriodPreset.custom),
+              ),
+              ListTile(
+                leading: const Icon(Icons.clear_all_rounded),
+                title: const Text('كل الفترات'),
+                selected: _activePreset == TxPeriodPreset.all,
+                onTap: () => Navigator.pop(ctx, TxPeriodPreset.all),
+              ),
+            ],
+          ),
         ),
       ),
     );
-    if (choice == 'all') {
-      _set(f.copyWith(from: null, to: null));
+    if (choice == null) return;
+    if (choice == TxPeriodPreset.all) {
+      _set(f.copyWith(clearFrom: true, clearTo: true));
+      await _persistPeriod(TxPeriodPreset.all);
       return;
     }
-    if (choice == 'today') {
-      final now = DateTime.now();
-      _set(f.copyWith(
-        from: DateTime(now.year, now.month, now.day),
-        to: DateTime(now.year, now.month, now.day, 23, 59, 59),
-      ));
-      return;
-    }
-    if (choice == 'yesterday') {
-      final yest = DateTime.now().subtract(const Duration(days: 1));
-      _set(f.copyWith(
-        from: DateTime(yest.year, yest.month, yest.day),
-        to: DateTime(yest.year, yest.month, yest.day, 23, 59, 59),
-      ));
-      return;
-    }
-    if (choice == 'custom') {
+    if (choice == TxPeriodPreset.custom) {
       if (!mounted) return;
       final r = await showDateRangePicker(
         context: context,
@@ -532,13 +744,19 @@ class _TxFilterBarState extends ConsumerState<_TxFilterBar> {
             : null,
       );
       if (r == null) return;
-      _set(
-        f.copyWith(
-          from: DateTime(r.start.year, r.start.month, r.start.day),
-          to: DateTime(r.end.year, r.end.month, r.end.day, 23, 59, 59),
-        ),
+      final fromDt = DateTime(r.start.year, r.start.month, r.start.day);
+      final toDt = DateTime(r.end.year, r.end.month, r.end.day, 23, 59, 59);
+      _set(f.copyWith(from: fromDt, to: toDt));
+      await _persistPeriod(
+        TxPeriodPreset.custom,
+        customFrom: fromDt,
+        customTo: toDt,
       );
+      return;
     }
+    final range = rangeForTxPeriodPreset(choice, DateTime.now());
+    _set(f.copyWith(from: range.from, to: range.to));
+    await _persistPeriod(choice);
   }
 
   /// عدد الفلاتر المفعّلة حالياً (يظهر على زر التصفية).
@@ -558,9 +776,18 @@ class _TxFilterBarState extends ConsumerState<_TxFilterBar> {
           : (accounts.where((a) => a.id == f.accountId).firstOrNull?.name ??
               'حساب محدد');
 
-  String _rangeLabel(TxFilter f) => f.from == null && f.to == null
-      ? 'كل الفترات'
-      : '${f.from != null ? Fmt.date(f.from!) : '…'} → ${f.to != null ? Fmt.date(f.to!) : '…'}';
+  String _rangeLabel(TxFilter f) {
+    if (f.from == null && f.to == null) return 'كل الفترات';
+    return switch (_activePreset) {
+      TxPeriodPreset.today => 'اليوم فقط',
+      TxPeriodPreset.yesterday => 'يوم أمس',
+      TxPeriodPreset.weekly => 'أسبوعي',
+      TxPeriodPreset.monthly => 'شهري',
+      TxPeriodPreset.yearly => 'سنوي',
+      _ =>
+        '${f.from != null ? Fmt.date(f.from!) : '…'} → ${f.to != null ? Fmt.date(f.to!) : '…'}',
+    };
+  }
 
   /// نافذة واحدة تجمع كل خيارات الفلترة (النوع/الحساب/العملة/الفترة/الترتيب/مسح).
   Future<void> _openFilters(
@@ -666,8 +893,7 @@ class _TxFilterBarState extends ConsumerState<_TxFilterBar> {
                 enabled: f.isActive,
                 onTap: () {
                   Navigator.pop(sheetCtx);
-                  _q.clear();
-                  _set(const TxFilter());
+                  _clearAllFilters();
                 },
               ),
               const SizedBox(height: 8),

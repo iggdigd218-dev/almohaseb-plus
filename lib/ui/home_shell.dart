@@ -470,18 +470,39 @@ class _HomeShellState extends ConsumerState<HomeShell>
       }
       final summary =
           await DailyHarvestService.checkAndNotify(repo, enforceEndOfDay: true);
-      if (summary == null || !summary.shouldShow || !mounted) return;
-      ref.invalidate(notificationsProvider);
-      ref.invalidate(unreadCountProvider);
-      while (mounted && _isAnotherModalOpen) {
-        await Future<void>.delayed(const Duration(seconds: 1));
+      if (summary != null && summary.shouldShow && mounted) {
+        ref.invalidate(notificationsProvider);
+        ref.invalidate(unreadCountProvider);
+        while (mounted && _isAnotherModalOpen) {
+          await Future<void>.delayed(const Duration(seconds: 1));
+        }
+        if (!mounted) return;
+        _modalBusy = true;
+        try {
+          await DailyHarvestService.showHarvestDialog(context, summary);
+        } finally {
+          _modalBusy = false;
+        }
       }
-      if (!mounted) return;
-      _modalBusy = true;
-      try {
-        await DailyHarvestService.showHarvestDialog(context, summary);
-      } finally {
-        _modalBusy = false;
+
+      // فحص الحصاد الدوري المكتمل (أسبوعي / شهري / سنوي) للمدير فقط دون تكرار.
+      final periodic = await DailyHarvestService.checkAndNotifyPeriodicIfDue(repo);
+      if (periodic.isNotEmpty && mounted) {
+        ref.invalidate(notificationsProvider);
+        ref.invalidate(unreadCountProvider);
+        while (mounted && _isAnotherModalOpen) {
+          await Future<void>.delayed(const Duration(seconds: 1));
+        }
+        if (!mounted) return;
+        _modalBusy = true;
+        try {
+          await DailyHarvestService.showPeriodicHarvestDialog(
+            context,
+            periodic.first,
+          );
+        } finally {
+          _modalBusy = false;
+        }
       }
     } catch (e) {
       debugPrint('HomeShell._maybeShowDailyHarvest error: $e');

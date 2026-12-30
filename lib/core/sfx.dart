@@ -212,6 +212,23 @@ class Sfx {
     if (!_isAndroid && _soundEnabled) SystemSound.play(SystemSoundType.click);
   }
 
+  /// نغمة مبهجة قصيرة (ثانية واحدة) لملخص الحصاد اليومي والدوري.
+  static void harvest() {
+    if (_muted) return;
+    _playCustom('sfx_harvest');
+    final h = _hapticEnabled;
+    if (h) HapticFeedback.lightImpact();
+    Future.delayed(
+      const Duration(milliseconds: 140),
+      h ? HapticFeedback.lightImpact : null,
+    );
+    Future.delayed(
+      const Duration(milliseconds: 280),
+      h ? HapticFeedback.mediumImpact : null,
+    );
+    if (!_isAndroid && _soundEnabled) SystemSound.play(SystemSoundType.click);
+  }
+
   /// إنشاء عملية جديدة: صوت الدفع + اهتزاز طويل ملموس (1.5 ثانية).
   static void opCreated() {
     if (_muted) return;
@@ -372,5 +389,6 @@ class Sfx {
         ('error', 'خطأ', error),
         ('delete', 'حذف', delete),
         ('notify', 'إشعار داخلي', notify),
+        ('harvest', 'نغمة الحصاد والملخص', harvest),
       ];
 }
