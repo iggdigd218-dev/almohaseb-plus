@@ -4059,8 +4059,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                               ),
                             ),
                           ),
-                        if (!isLocalStandalone &&
-                            (rref.watch(subscriptionProvider).valueOrNull?.isSubscribed == true))
+                        if (rref.watch(subscriptionProvider).valueOrNull?.isSubscribed == true)
                           const PopupMenuItem<String>(
                             value: 'users_switch',
                             child: ListTile(

@@ -2781,7 +2781,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       allowGroup: allowGroupInMenu,
     );
 
-    final allowShiftSwitch = !isLocalStandalone &&
+    final allowShiftSwitch =
         (ref.watch(subscriptionProvider).valueOrNull?.isSubscribed == true);
     final canAddTx = me == null || me.can('add_tx');
     final canToggleAccounting =
@@ -3786,7 +3786,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                     settings: stMenu,
                     googleLinked: googleLinked,
                   );
-                  final allowShiftSwitch = !isLocalStandalone &&
+                  final allowShiftSwitch =
                       (rref.watch(subscriptionProvider).valueOrNull?.isSubscribed == true);
                   final isVisitMenu = rref.watch(isVisitModeProvider);
                   final allowGroupInMenu = !isLocalStandalone &&
@@ -5040,7 +5040,7 @@ class _Drawer extends ConsumerWidget {
                                                 ? devName
                                                 : 'المحاسب'));
                                 final subNow = rref.watch(subscriptionProvider).valueOrNull;
-                                final allowShiftSwitch = !isLocalStandalone &&
+                                final allowShiftSwitch =
                                     (subNow?.isSubscribed == true);
                                 return Row(
                                   children: [
