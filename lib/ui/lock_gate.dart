@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/diagnostic_logger.dart';
 import '../core/security.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
@@ -64,7 +65,9 @@ class _LockGateState extends ConsumerState<LockGate>
       }
       final me = await repo.currentUser();
       if (me != null && me.password.trim().isNotEmpty) return true;
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('lock_gate.detect_fallback', e, stackTrace: st);
+    }
     return false;
   }
 
@@ -96,7 +99,9 @@ class _LockGateState extends ConsumerState<LockGate>
           Security.verify(clean, me.password.trim())) {
         return true;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('lock_gate.verify_fallback', e, stackTrace: st);
+    }
     return false;
   }
 
@@ -121,19 +126,23 @@ class _LockGateState extends ConsumerState<LockGate>
           final prefs = await SharedPreferences.getInstance();
           await prefs.setBool(Security.kPrefBiometricMirror, enabled);
           await prefs.setBool(Security.kPrefAutoLockMirror, _autoLock);
-        } catch (_) {}
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('lock_gate.mirror_prefs', e, stackTrace: st);
+        }
         if (enabled) {
           bioAvail = await Security.biometricsAvailable();
           hasPw = await _detectPasswordFallback(repo);
         }
       }
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('lock_gate.init_repo', e, stackTrace: st);
       // قاعدة البيانات غير متاحة مؤقتاً: نعتمد على مرآة SharedPreferences بمبدأ الإغلاق الآمن (Fail-Closed).
       try {
         final prefs = await SharedPreferences.getInstance();
         enabled = prefs.getBool(Security.kPrefBiometricMirror) ?? false;
         _autoLock = prefs.getBool(Security.kPrefAutoLockMirror) ?? false;
-      } catch (_) {
+      } catch (e2, st2) {
+        DiagnosticLogger.instance.recordError('lock_gate.init_prefs_fallback', e2, stackTrace: st2);
         enabled = false;
       }
       if (enabled) {

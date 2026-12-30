@@ -16,6 +16,8 @@ import '../core/desktop.dart';
 import '../core/media_paths.dart';
 import '../core/models.dart';
 import '../core/app_version.dart';
+import '../core/diagnostic_logger.dart';
+import '../core/workspace_mode.dart';
 import '../core/theme.dart';
 import '../data/daily_harvest_service.dart';
 import '../data/providers.dart';
@@ -462,6 +464,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       unawaited(() async {
         try {
           await BackupEngine.maybeRunLocalAutoBackup(repo);
+          await BackupEngine.maybeRunWeeklyLocalCompaction(repo);
           final reminder =
               await BackupEngine.checkLocalBackupFreshnessReminder(repo);
           if (reminder != null) {
@@ -1749,11 +1752,23 @@ class _HomeShellState extends ConsumerState<HomeShell>
       showSnack(context, 'النسخ الاحتياطي متاح لمدير النظام فقط', error: true);
       return;
     }
+    final googleLinked = ref.read(googleLinkedProvider).valueOrNull ?? false;
+    final stNow = ref.read(settingsProvider).valueOrNull ?? const <String, String>{};
+    final isLocalStandalone = isPureLocalStandaloneState(
+      workspaceMode: wsMode,
+      settings: stNow,
+      googleLinked: googleLinked,
+    );
+    if (isLocalStandalone &&
+        (s == AppScreen.chat ||
+            s == AppScreen.syncOps ||
+            s == AppScreen.activity)) {
+      return;
+    }
     if (s == AppScreen.activity && !isAdmin) {
       showSnack(context, 'سجل النشاط متاح لمدير النظام فقط', error: true);
       return;
     }
-    final googleLinked = ref.read(googleLinkedProvider).valueOrNull ?? false;
     final isVisitMode = ref.read(isVisitModeProvider);
     if (s == AppScreen.group &&
         (isVisitMode ||
@@ -1823,9 +1838,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final isOwner = (wsMode == 'member') ? false : (isOwnerAsync ?? true);
     final googleLinked = ref.watch(googleLinkedProvider).valueOrNull ?? false;
     final st = ref.watch(settingsProvider).valueOrNull ?? const <String, String>{};
-    final isIndividual = (st['account.type'] ?? '') == 'individual';
-    final isLocalStandalone =
-        (wsMode == 'standalone' && !googleLinked) || isIndividual;
+    final isLocalStandalone = isPureLocalStandaloneState(
+      workspaceMode: wsMode,
+      settings: st,
+      googleLinked: googleLinked,
+    );
     final isVisitMode = ref.watch(isVisitModeProvider);
     final devRole = ref.watch(deviceRoleProvider).valueOrNull?.role;
     final canManageGroup =
@@ -1857,7 +1874,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final allowBackup =
         wsMode != 'member' && (isAdmin || perms.isAdmin);
     final allowSync = !isLocalStandalone;
-    final allowWorkspaceSwitch = googleLinked && !isIndividual;
+    final allowWorkspaceSwitch = googleLinked && !isLocalStandalone;
 
     void pushUtilityScreen(String title, IconData icon, Widget screen) {
       Navigator.of(context).push(
@@ -1884,6 +1901,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       workspaceTitle: bizName,
       facilityName: effectiveFacility,
       deviceId: devId,
+      isLocalStandalone: isLocalStandalone,
       canManageWarehouses:
           isOwner || (me?.can('manage_warehouses') ?? false),
       onOpenSyncOps: allowSync
@@ -1987,8 +2005,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
           _go(AppScreen.settings);
         },
       );
-    } catch (_) {
+    } catch (e, st) {
       // إشعار تجميلي: أي فشل هنا لا يجوز أن يعطّل الإقلاع.
+      DiagnosticLogger.instance.recordError('home_shell.profile_nudge', e, stackTrace: st);
     }
   }
 
@@ -2242,9 +2261,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
     );
     final st = ref.watch(settingsProvider).valueOrNull ?? const <String, String>{};
     final googleLinked = ref.watch(googleLinkedProvider).valueOrNull ?? false;
-    final isLocalStandalone =
-        (wsMode == 'standalone' && !googleLinked) ||
-            (st['account.type'] ?? '') == 'individual';
+    final isLocalStandalone = isPureLocalStandaloneState(
+      workspaceMode: wsMode,
+      settings: st,
+      googleLinked: googleLinked,
+    );
     final isVisitMode = ref.watch(isVisitModeProvider);
     final allowGroupInMenu = !isLocalStandalone &&
         !isVisitMode &&
@@ -2267,7 +2288,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final availableSet = <AppScreen>{
       if (!simpleRestaurant && me?.role != UserRole.cashier) AppScreen.dashboard,
       ...allowed,
-      if (!standalone) AppScreen.syncOps,
+      if (!isLocalStandalone && !standalone) AppScreen.syncOps,
     };
 
     const primaryOrder = <AppScreen>[
@@ -2319,8 +2340,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final brandLabel = bizName.isNotEmpty
         ? bizName
         : (devName != null && devName.isNotEmpty ? devName : 'المحاسب بلاس');
-    final isIndividual = (st['account.type'] ?? '') == 'individual';
-    final canSwitchWorkspaces = googleLinked && !isIndividual;
+    final canSwitchWorkspaces = googleLinked && !isLocalStandalone;
     final unreadChat = ref.watch(unreadChatProvider).valueOrNull ?? 0;
     final isMasterAdmin = !isVisitMode &&
         (effectiveRole == UserRole.admin || effectiveRole == UserRole.agent);
@@ -2732,9 +2752,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
     );
     final st = ref.watch(settingsProvider).valueOrNull ?? const <String, String>{};
     final googleLinked = ref.watch(googleLinkedProvider).valueOrNull ?? false;
-    final isLocalStandalone =
-        (wsMode == 'standalone' && !googleLinked) ||
-            (st['account.type'] ?? '') == 'individual';
+    final isLocalStandalone = isPureLocalStandaloneState(
+      workspaceMode: wsMode,
+      settings: st,
+      googleLinked: googleLinked,
+    );
     final isVisitMode = ref.watch(isVisitModeProvider);
     final allowGroupInMenu = !isLocalStandalone &&
         !isVisitMode &&
@@ -2759,7 +2781,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
       allowGroup: allowGroupInMenu,
     );
 
-    final isIndividual = (st['account.type'] ?? '') == 'individual';
+    final allowShiftSwitch =
+        (ref.watch(subscriptionProvider).valueOrNull?.isSubscribed == true);
     final canAddTx = me == null || me.can('add_tx');
     final canToggleAccounting =
         wsMode == 'standalone' || isOwner || me?.role == UserRole.admin;
@@ -2798,10 +2821,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
             final showDate = avail >= 820;
             return Row(
               children: [
-                // الترحيب والمستخدم النشط (قابل للنقر لتبديل المستخدم/الوردية)
+                // الترحيب والمستخدم النشط (قابل للنقر لتبديل المستخدم/الوردية عند توفر الاشتراك والوضع السحابي)
                 InkWell(
                   borderRadius: BorderRadius.circular(10),
-                  onTap: () => openUsersSwitcherSheet(context, ref),
+                  onTap: allowShiftSwitch
+                      ? () => openUsersSwitcherSheet(context, ref)
+                      : null,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 6,
@@ -2860,12 +2885,14 @@ class _HomeShellState extends ConsumerState<HomeShell>
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 2),
-                                  Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    size: 16,
-                                    color: AppColors.text3Of(context),
-                                  ),
+                                  if (allowShiftSwitch) ...[
+                                    const SizedBox(width: 2),
+                                    Icon(
+                                      Icons.keyboard_arrow_down_rounded,
+                                      size: 16,
+                                      color: AppColors.text3Of(context),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ],
@@ -3018,7 +3045,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                   ),
                   const SizedBox(width: 6),
                 ],
-                if ((wsMode == 'standalone' && !googleLinked) || isIndividual)
+                if (isLocalStandalone)
                   _appBarSquircleAction(
                     tooltip: 'محفوظ محلياً على هذا الجهاز',
                     bg: isDark
@@ -3140,10 +3167,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
                     if (val == 'refresh') {
                       bump(ref);
                       _refreshSync();
-                      try {
-                        ref.read(syncEngineProvider).forceSyncNow();
-                      } catch (e) {
-                        debugPrint('HomeShell refresh sync error: $e');
+                      if (!isLocalStandalone) {
+                        try {
+                          ref.read(syncEngineProvider).forceSyncNow();
+                        } catch (e) {
+                          debugPrint('HomeShell refresh sync error: $e');
+                        }
                       }
                       _checkForAppUpdate();
                     } else if (val == 'profile') {
@@ -3190,6 +3219,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                           ],
                         ),
                       ),
+                    if (allowShiftSwitch)
                     const PopupMenuItem<String>(
                       value: 'users_switch',
                       child: Row(
@@ -3290,9 +3320,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final wsMode = ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
     final googleLinked = ref.watch(googleLinkedProvider).valueOrNull ?? false;
     final st = ref.watch(settingsProvider).valueOrNull ?? const <String, String>{};
-    final isLocalStandalone =
-        (wsMode == 'standalone' && !googleLinked) ||
-            (st['account.type'] ?? '') == 'individual';
+    final isLocalStandalone = isPureLocalStandaloneState(
+      workspaceMode: wsMode,
+      settings: st,
+      googleLinked: googleLinked,
+    );
     final devs = ref.watch(deviceSyncStatusProvider).valueOrNull ?? const [];
     final waitingCount = devs.where((d) => !d.fullySynced).length;
 
@@ -3494,10 +3526,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
                               final hasGoogleAuth =
                                   rref.watch(googleLinkedProvider).valueOrNull ??
                                       false;
-                              final isLocalStandalone = wsMode == 'standalone' &&
-                                  (st['cloudWorkspaceProvisioned'] ?? '') != '1' &&
-                                  (st['account.email'] ?? '').trim().isEmpty &&
-                                  !hasGoogleAuth;
+                              final isLocalStandalone = isPureLocalStandaloneState(
+                                workspaceMode: wsMode,
+                                settings: st,
+                                googleLinked: hasGoogleAuth,
+                              );
                               if (isLocalStandalone) return const SizedBox.shrink();
                               return const TrialCountdownBanner();
                             },
@@ -3574,10 +3607,15 @@ class _HomeShellState extends ConsumerState<HomeShell>
               );
               final googleLinkedForTitle =
                   rref.watch(googleLinkedProvider).valueOrNull ?? false;
-              final isIndividualForTitle =
-                  (st['account.type'] ?? '') == 'individual';
+              final wsModeForTitle =
+                  rref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
+              final isLocalForTitle = isPureLocalStandaloneState(
+                workspaceMode: wsModeForTitle,
+                settings: st,
+                googleLinked: googleLinkedForTitle,
+              );
               final canSwitchWorkspaces =
-                  googleLinkedForTitle && !isIndividualForTitle;
+                  googleLinkedForTitle && !isLocalForTitle;
               return InkWell(
                 borderRadius: BorderRadius.circular(10),
                 onTap: canSwitchWorkspaces
@@ -3628,9 +3666,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
                     rref.watch(settingsProvider).valueOrNull ?? const {};
                 final hasGoogleAuth =
                     rref.watch(googleLinkedProvider).valueOrNull ?? false;
-                final isLocalStandalone =
-                    (wsMode == 'standalone' && !hasGoogleAuth) ||
-                        (st['account.type'] ?? '') == 'individual';
+                final isLocalStandalone = isPureLocalStandaloneState(
+                  workspaceMode: wsMode,
+                  settings: st,
+                  googleLinked: hasGoogleAuth,
+                );
                 if (isLocalStandalone) {
                   final isDark = Theme.of(ctx).brightness == Brightness.dark;
                   return _appBarSquircleAction(
@@ -3741,9 +3781,13 @@ class _HomeShellState extends ConsumerState<HomeShell>
                   );
                   final googleLinked =
                       rref.watch(googleLinkedProvider).valueOrNull ?? false;
-                  final isLocalStandalone =
-                      (wsMode == 'standalone' && !googleLinked) ||
-                          (stMenu['account.type'] ?? '') == 'individual';
+                  final isLocalStandalone = isPureLocalStandaloneState(
+                    workspaceMode: wsMode,
+                    settings: stMenu,
+                    googleLinked: googleLinked,
+                  );
+                  final allowShiftSwitch =
+                      (rref.watch(subscriptionProvider).valueOrNull?.isSubscribed == true);
                   final isVisitMenu = rref.watch(isVisitModeProvider);
                   final allowGroupInMenu = !isLocalStandalone &&
                       !isVisitMenu &&
@@ -3793,10 +3837,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
                       if (val == 'refresh') {
                         bump(ref);
                         _refreshSync();
-                        try {
-                          ref.read(syncEngineProvider).forceSyncNow();
-                        } catch (e) {
-                          debugPrint('HomeShell refresh sync error: $e');
+                        if (!isLocalStandalone) {
+                          try {
+                            ref.read(syncEngineProvider).forceSyncNow();
+                          } catch (e) {
+                            debugPrint('HomeShell refresh sync error: $e');
+                          }
                         }
                         _checkForAppUpdate();
                       } else if (val == 'users_switch') {
@@ -3840,8 +3886,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
                             ],
                           ),
                         ),
-                      const PopupMenuItem<String>(
-                        value: 'users_switch',
+                      if (allowShiftSwitch)
+                        const PopupMenuItem<String>(
+                          value: 'users_switch',
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -3936,10 +3983,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
                             final hasGoogleAuth =
                                 rref.watch(googleLinkedProvider).valueOrNull ??
                                     false;
-                            final isLocalStandalone = wsMode == 'standalone' &&
-                                (st['cloudWorkspaceProvisioned'] ?? '') != '1' &&
-                                (st['account.email'] ?? '').trim().isEmpty &&
-                                !hasGoogleAuth;
+                            final isLocalStandalone = isPureLocalStandaloneState(
+                              workspaceMode: wsMode,
+                              settings: st,
+                              googleLinked: hasGoogleAuth,
+                            );
                             if (isLocalStandalone) {
                               return const SizedBox.shrink();
                             }
@@ -3969,10 +4017,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
                           const {};
                       final hasGoogleAuth =
                           rref.watch(googleLinkedProvider).valueOrNull ?? false;
-                      final isLocalStandalone = wsMode == 'standalone' &&
-                          (st['cloudWorkspaceProvisioned'] ?? '') != '1' &&
-                          (st['account.email'] ?? '').trim().isEmpty &&
-                          !hasGoogleAuth;
+                      final isLocalStandalone = isPureLocalStandaloneState(
+                        workspaceMode: wsMode,
+                        settings: st,
+                        googleLinked: hasGoogleAuth,
+                      );
                       if (isLocalStandalone) return const SizedBox.shrink();
                       return const TrialCountdownBanner();
                     },
@@ -4598,7 +4647,9 @@ class _Drawer extends ConsumerWidget {
       // بثّ الاسم الجديد فوراً لكل الأقران (LAN + سحابة) — توحيد الهوية.
       try {
         await ref.read(syncEngineProvider).broadcastRosterChange();
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('home_shell.rename_broadcast', e, stackTrace: st);
+      }
       bump(ref);
       Sfx.pop();
     } catch (e) {
@@ -4675,7 +4726,9 @@ class _Drawer extends ConsumerWidget {
     var hasIcon = false;
     try {
       hasIcon = ((await repo.settings())['org.icon.b64'] ?? '').isNotEmpty;
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('home_shell.manage_org_icon', e, stackTrace: st);
+    }
     if (!context.mounted) return;
     final action = await showModalBottomSheet<String>(
       context: context,
@@ -4804,9 +4857,11 @@ class _Drawer extends ConsumerWidget {
     final accountingMode = ref.watch(restaurantAccountingModeProvider);
     final simpleRestaurant = isRestaurant && !accountingMode;
     final googleLinked = ref.watch(googleLinkedProvider).valueOrNull ?? false;
-    final isLocalStandalone =
-        (wsMode == 'standalone' && !googleLinked) ||
-            (stDrawer['account.type'] ?? '') == 'individual';
+    final isLocalStandalone = isPureLocalStandaloneState(
+      workspaceMode: wsMode,
+      settings: stDrawer,
+      googleLinked: googleLinked,
+    );
     final allowGroupInDrawer = !isLocalStandalone &&
         !isVisitMode &&
         isOwner &&
@@ -4985,7 +5040,8 @@ class _Drawer extends ConsumerWidget {
                                                 ? devName
                                                 : 'المحاسب'));
                                 final subNow = rref.watch(subscriptionProvider).valueOrNull;
-                                final allowShiftSwitch = subNow?.isSubscribed == true;
+                                final allowShiftSwitch =
+                                    (subNow?.isSubscribed == true);
                                 return Row(
                                   children: [
                                     Flexible(
@@ -5162,7 +5218,9 @@ class _Drawer extends ConsumerWidget {
                                         Icon(
                                           wsMode == 'member'
                                               ? Icons.groups_rounded
-                                              : Icons.cloud_sync_rounded,
+                                              : (isLocalStandalone
+                                                  ? Icons.verified_user_outlined
+                                                  : Icons.cloud_sync_rounded),
                                           size: 13,
                                           color: Colors.white70,
                                         ),
@@ -5171,7 +5229,9 @@ class _Drawer extends ConsumerWidget {
                                           child: Text(
                                             wsMode == 'member'
                                                 ? 'جهاز عضو مرتبط بالمجموعة'
-                                                : 'وضع محلي — اضغط لتسجيل الدخول من الملف الشخصي',
+                                                : (isLocalStandalone
+                                                    ? 'الوضع المحلي المستقل — محفوظ على الجهاز'
+                                                    : 'وضع محلي — اضغط لتسجيل الدخول من الملف الشخصي'),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
@@ -5861,8 +5921,9 @@ class DrawerItems {
         }
         // العملات: صلاحية إدارة العملات.
         if (s == AppScreen.currencies) return can('manage_currencies');
-        // سجل النشاط: خاص بمدير النظام والوكيل فقط لمراقبة كل الأجهزة.
+        // سجل النشاط: خاص بمدير النظام والوكيل فقط لمراقبة كل الأجهزة (مخفي في الوضع المحلي المستقل).
         if (s == AppScreen.activity) {
+          if (standalone) return false;
           return isAdmin;
         }
         // الإعدادات: متاحة لجميع المستخدمين لتخصيص المظهر واللغة والأصوات.

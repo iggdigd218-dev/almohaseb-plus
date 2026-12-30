@@ -41,3 +41,12 @@ bool isLocalStandaloneAccountType(String? raw) {
   final normalized = (raw ?? '').trim().toLowerCase();
   return normalized == 'individual' || normalized == 'local';
 }
+
+/// مصدر الحقيقة الموحد لحالة الوضع المحلي المستقل عبر الشاشات والقوالب.
+bool isPureLocalStandaloneState({
+  required String workspaceMode,
+  required Map<String, String> settings,
+  required bool googleLinked,
+}) =>
+    (workspaceMode == 'standalone' && !googleLinked) ||
+    isLocalStandaloneAccountType(settings['account.type']);

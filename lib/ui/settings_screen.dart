@@ -13,6 +13,7 @@ import '../core/models.dart';
 import '../core/security.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
+import '../core/workspace_mode.dart';
 import '../data/daily_harvest_service.dart';
 import '../data/providers.dart';
 import '../data/repository.dart';
@@ -92,6 +93,70 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   /// (استرداد طارئ — 1) المالك الحالي يعيد الإدارة للمالك السابق طواعية
   /// بنقرة واحدة — يعمل حتى لو كانت أزرار الإدارة الأخرى لا تظهر.
+  Future<String?> _promptSetLocalPin(BuildContext context) async {
+    final c1 = TextEditingController();
+    final c2 = TextEditingController();
+    String? err;
+    final savedPin = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('ضبط رمز PIN الاحتياطي'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: c1,
+                keyboardType: TextInputType.number,
+                obscureText: true,
+                maxLength: 6,
+                decoration: const InputDecoration(
+                  labelText: 'رمز جديد (4 إلى 6 أرقام)',
+                ),
+              ),
+              TextField(
+                controller: c2,
+                keyboardType: TextInputType.number,
+                obscureText: true,
+                maxLength: 6,
+                decoration: InputDecoration(
+                  labelText: 'تأكيد الرمز',
+                  errorText: err,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final p1 = c1.text.trim();
+                final p2 = c2.text.trim();
+                final digitsOnly = RegExp(r'^\d{4,6}$');
+                if (!digitsOnly.hasMatch(p1)) {
+                  setS(() => err = 'أدخل من 4 إلى 6 أرقام فقط');
+                  return;
+                }
+                if (p1 != p2) {
+                  setS(() => err = 'الرمزان غير متطابقين');
+                  return;
+                }
+                Navigator.pop(ctx, p1);
+              },
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+    c1.dispose();
+    c2.dispose();
+    return savedPin;
+  }
+
   Future<void> _handbackOwnership(BuildContext context, String prevName) async {
     if (ref.read(isVisitModeProvider) || ref.read(repoProvider).isVisitMode) {
       showSnack(context, 'وضع الزيارة للمعاينة فقط — أنهِ الزيارة لإجراء التعديلات', error: true);
@@ -529,6 +594,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         final currencies = ref.watch(currenciesProvider).valueOrNull ?? [];
         final isRestaurant =
             isRestaurantBusinessActivity(st['businessActivity']);
+        final isPharmacy =
+            isPharmacyBusinessActivity(st['businessActivity']);
         // جهاز العضو داخل مجموعة لا يعدّل بيانات المؤسسة — المجموعة حساب
         // واحد وبياناتها بيد المدير فقط، لذا نخفي القسم بالكامل.
         final wsMode =
@@ -550,9 +617,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         final accountType = hasEmailLinked
             ? 'enterprise'
             : (storedType.isNotEmpty
-                ? storedType
+                ? (isLocalStandaloneAccountType(storedType)
+                    ? 'individual'
+                    : storedType)
                 : (wsMode == 'standalone' ? 'individual' : 'enterprise'));
-        final isIndividual = accountType != 'enterprise';
+        final isIndividual =
+            isLocalStandaloneAccountType(accountType) || accountType != 'enterprise';
         // (3.70.0 — إعادة التصميم) تبويبات وبطاقات نقر مستقلة مصنّفة —
         // بلا قوائم منسدلة متداخلة (ExpansionTile) إطلاقاً.
         // (3.98.34) شاشة الإعدادات: قائمة بطاقات عمودية — كل قسم صفحة
@@ -595,17 +665,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                     border: Border.all(
                                         color: Theme.of(context).dividerColor),
                                   ),
-                                  child: const Row(
+                                  child: Row(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      Icon(Icons.verified_user_outlined,
+                                      const Icon(Icons.verified_user_outlined,
                                           size: 18, color: Color(0xFF0284C7)),
-                                      SizedBox(width: 8),
+                                      const SizedBox(width: 8),
                                       Expanded(
                                         child: Text(
-                                          'البريد الإلكتروني ورقم الهاتف الأساسي للحساب محميان ومرتبطان بالهوية السحابية ولا يُعدّلان من هنا؛ وتعتمد الفواتير وكشوفات الحساب رقم الواتساب تلقائياً عند عدم وجود رقم آخر.',
-                                          style: TextStyle(
+                                          (isIndividual && wsMode == 'standalone')
+                                              ? 'في الوضع المحلي المستقل، تُحفظ بيانات المنشأة محلياً على هذا الجهاز؛ وتعتمد الفواتير وكشوفات الحساب رقم الواتساب تلقائياً عند عدم وجود رقم آخر.'
+                                              : 'البريد الإلكتروني ورقم الهاتف الأساسي للحساب محميان ومرتبطان بالهوية السحابية ولا يُعدّلان من هنا؛ وتعتمد الفواتير وكشوفات الحساب رقم الواتساب تلقائياً عند عدم وجود رقم آخر.',
+                                          style: const TextStyle(
                                               fontSize: 11.5, height: 1.45),
                                         ),
                                       ),
@@ -1032,6 +1104,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 onChanged: (!_bioSupported || isVisit)
                                     ? null
                                     : (v) async {
+                                        final repo = ref.read(repoProvider);
                                         if (v) {
                                           final ok =
                                               await Security.authenticate(
@@ -1056,16 +1129,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                                           '')
                                                       .trim()
                                                       .isNotEmpty;
-                                          if (!hasPin &&
-                                              !hasPw &&
-                                              context.mounted) {
-                                            showSnack(
-                                              context,
-                                              'يُنصح بضبط رمز PIN احتياطي أسفل هذا الخيار لتجنّب تعذّر فتح التطبيق إذا تعطل الحساس.',
+                                          if (!hasPin && !hasPw) {
+                                            if (!context.mounted) return;
+                                            final savedPin = await _promptSetLocalPin(context);
+                                            if (savedPin == null || savedPin.isEmpty) {
+                                              if (context.mounted) {
+                                                showSnack(
+                                                  context,
+                                                  'يجب تعيين رمز PIN احتياطي (4–6 أرقام) أولاً قبل تفعيل البصمة.',
+                                                  error: true,
+                                                );
+                                              }
+                                              return;
+                                            }
+                                            await repo.setSetting(
+                                              'app.local_pin_hash',
+                                              Security.hash(savedPin),
                                             );
                                           }
                                         }
-                                        await ref.read(repoProvider).setSetting(
+                                        await repo.setSetting(
                                             'biometric', v ? '1' : '0');
                                         bump(ref);
                                       },
@@ -1110,90 +1193,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 onTap: isVisit
                                     ? null
                                     : () async {
-                                        final c1 = TextEditingController();
-                                        final c2 = TextEditingController();
-                                        String? err;
+                                        final repo = ref.read(repoProvider);
                                         final savedPin =
-                                            await showDialog<String>(
-                                          context: context,
-                                          builder: (ctx) => StatefulBuilder(
-                                            builder: (ctx, setS) => AlertDialog(
-                                              title: const Text(
-                                                'ضبط رمز PIN الاحتياطي',
-                                              ),
-                                              content: Column(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  TextField(
-                                                    controller: c1,
-                                                    keyboardType:
-                                                        TextInputType.number,
-                                                    obscureText: true,
-                                                    maxLength: 6,
-                                                    decoration:
-                                                        const InputDecoration(
-                                                      labelText:
-                                                          'رمز جديد (4 إلى 6 أرقام)',
-                                                    ),
-                                                  ),
-                                                  TextField(
-                                                    controller: c2,
-                                                    keyboardType:
-                                                        TextInputType.number,
-                                                    obscureText: true,
-                                                    maxLength: 6,
-                                                    decoration: InputDecoration(
-                                                      labelText: 'تأكيد الرمز',
-                                                      errorText: err,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                              actions: [
-                                                TextButton(
-                                                  onPressed: () =>
-                                                      Navigator.pop(ctx),
-                                                  child: const Text('إلغاء'),
-                                                ),
-                                                FilledButton(
-                                                  onPressed: () {
-                                                    final p1 = c1.text.trim();
-                                                    final p2 = c2.text.trim();
-                                                    final digitsOnly =
-                                                        RegExp(r'^\d{4,6}$');
-                                                    if (!digitsOnly
-                                                        .hasMatch(p1)) {
-                                                      setS(
-                                                        () => err =
-                                                            'أدخل من 4 إلى 6 أرقام فقط',
-                                                      );
-                                                      return;
-                                                    }
-                                                    if (p1 != p2) {
-                                                      setS(
-                                                        () => err =
-                                                            'الرمزان غير متطابقين',
-                                                      );
-                                                      return;
-                                                    }
-                                                    Navigator.pop(ctx, p1);
-                                                  },
-                                                  child: const Text('حفظ'),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        );
-                                        c1.dispose();
-                                        c2.dispose();
+                                            await _promptSetLocalPin(context);
                                         if (savedPin != null &&
                                             savedPin.isNotEmpty) {
-                                          await ref
-                                              .read(repoProvider)
-                                              .setSetting(
-                                                'app.local_pin_hash',
-                                                Security.hash(savedPin),
-                                              );
+                                          await repo.setSetting(
+                                            'app.local_pin_hash',
+                                            Security.hash(savedPin),
+                                          );
                                           bump(ref);
                                           if (context.mounted) {
                                             showSnack(
@@ -1409,7 +1417,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               color: const Color(0xFF059669),
                               children: [
                                 const _DataHealthCard(),
-                                if (!isRestaurant) ...[
+                                if (!isRestaurant && !isPharmacy) ...[
                                   const SizedBox(height: 6),
                                   const _InventoryMaintenanceCard(),
                                 ],
@@ -2199,12 +2207,32 @@ class _SettingsHome extends ConsumerWidget {
     final accountingMode = ref.watch(restaurantAccountingModeProvider);
     final canAccounting =
         (isAdmin || isAccountant) && !(isRestaurant && !accountingMode);
-    final visibleItems = _items.where((it) {
-      if (it.$5 == 0 || it.$5 == 2 || it.$5 == 3) return isAdmin;
-      if (it.$5 == 1) return canInvoices;
-      if (it.$5 == 5) return canAccounting;
-      return true; // المظهر واللغة متاحة للجميع
-    }).toList();
+    final googleLinked = ref.watch(googleLinkedProvider).valueOrNull ?? false;
+    final isLocalStandalone = isPureLocalStandaloneState(
+      workspaceMode: wsMode,
+      settings: settingsMap,
+      googleLinked: googleLinked,
+    );
+    final visibleItems = _items
+        .where((it) {
+          if (it.$5 == 0 || it.$5 == 2 || it.$5 == 3) return isAdmin;
+          if (it.$5 == 1) return canInvoices;
+          if (it.$5 == 5) return canAccounting;
+          return true; // المظهر واللغة متاحة للجميع
+        })
+        .map((it) {
+          if (isLocalStandalone && it.$5 == 3) {
+            return (
+              'النظام والصيانة',
+              'الإشعارات والصيانة والدعم',
+              Icons.tune_rounded,
+              it.$4,
+              it.$5,
+            );
+          }
+          return it;
+        })
+        .toList();
     final isDesktop = isDesktopLayout(context);
 
     void openItem((String, String, IconData, Color, int) it) {
@@ -2260,7 +2288,13 @@ class _SettingsHome extends ConsumerWidget {
                 icon: Icons.settings_outlined,
                 title: 'الإعدادات والنظام',
                 subtitle: isAdmin
-                    ? 'تهيئة بيانات المنشأة، الفواتير، المظهر، الأمان، والمزامنة السحابية'
+                    ? (isPureLocalStandaloneState(
+                        workspaceMode: wsMode,
+                        settings: settingsMap,
+                        googleLinked: ref.watch(googleLinkedProvider).valueOrNull ?? false,
+                      )
+                        ? 'تهيئة بيانات المنشأة، الفواتير، المظهر، الأمان، والنظام'
+                        : 'تهيئة بيانات المنشأة، الفواتير، المظهر، الأمان، والمزامنة السحابية')
                     : 'تخصيص اللغة، المظهر، الوضع الليلي، والأصوات',
                 actions: [
                   if (onSave != null && (isAdmin || canInvoices))
@@ -3236,7 +3270,7 @@ class _AutoBackupControlsState extends ConsumerState<_AutoBackupControls> {
           title: const Text('Google Drive — مجاني ودائم',
               style: TextStyle(fontSize: 13)),
           subtitle: const Text(
-            'يتطلب تسجيل دخول Google. لا يتأثر بانتهاء التجربة.',
+            'حفظ تلقائي في حساب Drive للنسخ فقط دون تسجيل دخول أو مزامنة المنشأة.',
             style: TextStyle(fontSize: 11),
           ),
           value: _drive,
@@ -3259,10 +3293,27 @@ class _AutoBackupControlsState extends ConsumerState<_AutoBackupControls> {
           label: const Text('نسخ الآن'),
         ),
         const SizedBox(height: 6),
-        const Text(
-          'تُحفظ اللقطة المحلية باسم backup_{store_id}_{timestamp}.db — '
-          'والنسخ إلى السحابة الخاصة متاح أثناء التجربة أو الاشتراك فقط.',
-          style: TextStyle(fontSize: 10.5, height: 1.5),
+        Builder(
+          builder: (ctx) {
+            final wsModeCur =
+                ref.watch(workspaceModeProvider).valueOrNull ?? 'standalone';
+            final stCur =
+                ref.watch(settingsProvider).valueOrNull ?? const <String, String>{};
+            final gLinkedCur =
+                ref.watch(googleLinkedProvider).valueOrNull ?? false;
+            final isLocalCur = isPureLocalStandaloneState(
+              workspaceMode: wsModeCur,
+              settings: stCur,
+              googleLinked: gLinkedCur,
+            );
+            return Text(
+              isLocalCur
+                  ? 'تُحفظ اللقطة المحلية تلقائياً على جهازك مع إمكانية رفعها إلى Drive عند تفعيله.'
+                  : 'تُحفظ اللقطة المحلية باسم backup_{store_id}_{timestamp}.db — '
+                      'والنسخ إلى السحابة الخاصة متاح أثناء التجربة أو الاشتراك فقط.',
+              style: const TextStyle(fontSize: 10.5, height: 1.5),
+            );
+          },
         ),
       ],
     );

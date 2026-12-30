@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/desktop.dart';
+import '../core/diagnostic_logger.dart';
 import '../core/format.dart';
 import '../core/models.dart';
 import '../core/theme.dart';
@@ -46,6 +47,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   String _storeName = '';
   String _backupLocationLabel = '';
   bool _localAutoEnabled = true;
+  bool _localAutoEncrypted = false;
 
   /// بريد حساب Google المخصص للنسخ الاحتياطي على Drive فقط (معزول عن بريد المنشأة).
   String? _accountEmail;
@@ -91,7 +93,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (mounted && _liveSyncActive != liveSync) {
         setState(() => _liveSyncActive = liveSync);
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('backup_screen.refresh_sync', e, stackTrace: st);
+    }
   }
 
   Future<void> _loadCloudState() async {
@@ -118,7 +122,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       final stAll = await repo.settings();
       storeName = (stAll['businessName'] ?? '').trim();
       final autoPref = (stAll['backup.local_auto_enabled'] ?? '1').trim();
-      if (mounted) _localAutoEnabled = autoPref != '0';
+      final autoEncPass =
+          (stAll[BackupEngine.kLocalAutoPassEncKey] ?? '').trim();
+      if (mounted) {
+        _localAutoEnabled = autoPref != '0';
+        _localAutoEncrypted = autoEncPass.isNotEmpty;
+      }
       localBackups = await BackupEngine.listLocalBackups(repo);
       backupLocationLabel =
           await BackupEngine.describeActiveBackupLocation(repo);
@@ -128,7 +137,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (driveEmail.isNotEmpty && driveEmail.contains('@')) {
         accountEmail = driveEmail;
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('backup_screen.load_local_state', e, stackTrace: st);
+    }
     try {
       account = await _drive.restoreSession();
       if (account != null) {
@@ -137,7 +148,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           try {
             final repo = ref.read(repoProvider);
             await repo.setSetting('drive.backup_email', accountEmail);
-          } catch (_) {}
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError('backup_screen.save_drive_email', e, stackTrace: st);
+          }
         }
         try {
           backup = await _drive.latestBackup(workspaceId: wsId);
@@ -176,8 +189,100 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       if (mounted) {
         setState(() => _localBackups = list);
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('backup_screen.refresh_local_list', e, stackTrace: st);
+    }
     return file;
+  }
+
+  Future<void> _configureAutoBackupPassword(bool enable) async {
+    final repo = ref.read(repoProvider);
+    if (!enable) {
+      await BackupEngine.setLocalAutoBackupPassword(repo, null);
+      if (mounted) {
+        setState(() => _localAutoEncrypted = false);
+        showSnack(context, 'تم إيقاف التشفير التلقائي للنسخ اليومية');
+      }
+      return;
+    }
+    final ctrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    var obscure = true;
+    String? err;
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('كلمة مرور النسخ التلقائي'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'ستُشفَّر كل نسخة احتياطية يومية تلقائية بهذه الكلمة لحماية بياناتك حتى لو نُسخت الملفات.',
+                style: TextStyle(fontSize: 12.5, height: 1.5),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                obscureText: obscure,
+                decoration: InputDecoration(
+                  labelText: 'كلمة المرور',
+                  prefixIcon: const Icon(Icons.lock_outline_rounded),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                    onPressed: () => setS(() => obscure = !obscure),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: confirmCtrl,
+                obscureText: obscure,
+                decoration: InputDecoration(
+                  labelText: 'تأكيد كلمة المرور',
+                  errorText: err,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final p1 = ctrl.text.trim();
+                final p2 = confirmCtrl.text.trim();
+                if (p1.length < 4) {
+                  setS(() => err = 'أدخل كلمة مرور من 4 أحرف على الأقل');
+                  return;
+                }
+                if (p1 != p2) {
+                  setS(() => err = 'كلمتا المرور غير متطابقتين');
+                  return;
+                }
+                Navigator.of(ctx).pop(p1);
+              },
+              child: const Text('حفظ التشفير'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
+    confirmCtrl.dispose();
+    if (saved == null || saved.isEmpty) return;
+    await BackupEngine.setLocalAutoBackupPassword(repo, saved);
+    if (mounted) {
+      setState(() => _localAutoEncrypted = true);
+      showSnack(context, 'تم تفعيل التشفير للنسخ اليومية التلقائية ✅');
+    }
   }
 
   Future<({bool cancelled, String? password})> _promptOptionalBackupPassword() async {
@@ -388,7 +493,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           );
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('backup_screen.open_public_dir', e, stackTrace: st);
+    }
   }
 
   Future<File> _materializePickedFile(PlatformFile picked) async {
@@ -400,7 +507,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     Directory dir;
     try {
       dir = await getTemporaryDirectory();
-    } catch (_) {
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('backup_screen.temp_dir_picked', e, stackTrace: st);
       dir = Directory.systemTemp;
     }
     final safeName = (picked.name.isNotEmpty ? picked.name : 'picked.nexora')
@@ -616,7 +724,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     if (account == null) {
       try {
         account = await _drive.signIn(forceAccountPicker: forcePicker);
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('backup_screen.drive_sign_in', e, stackTrace: st);
+      }
     }
     if (account != null) {
       try {
@@ -624,7 +734,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         if (account.email.trim().isNotEmpty) {
           await repo.setSetting('drive.backup_email', account.email.trim());
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('backup_screen.persist_drive_email', e, stackTrace: st);
+      }
       GoogleDriveBackupInfo? backup;
       String? cloudError;
       try {
@@ -1054,6 +1166,23 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                               );
                         },
                 ),
+                if (_localAutoEnabled)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: _localAutoEncrypted,
+                    title: const Text(
+                      'تشفير النسخ التلقائية بكلمة مرور',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      _localAutoEncrypted
+                          ? 'مفعّل — تُحمى النسخ اليومية تلقائياً بكلمة مرورك'
+                          : 'اختياري — يحمي النسخ التلقائية على وحدة التخزين',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                    onChanged: _busy ? null : _configureAutoBackupPassword,
+                  ),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: TextButton.icon(
@@ -1728,7 +1857,8 @@ class _DriveBackupPickerDialogState extends State<DriveBackupPickerDialog> {
       } else {
         try {
           dir = await getTemporaryDirectory();
-        } catch (_) {
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError('backup_screen.temp_dir_share', e, stackTrace: st);
           dir = Directory.systemTemp;
         }
       }
@@ -1765,7 +1895,8 @@ class _DriveBackupPickerDialogState extends State<DriveBackupPickerDialog> {
       Directory dir;
       try {
         dir = await getTemporaryDirectory();
-      } catch (_) {
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('backup_screen.temp_dir_export', e, stackTrace: st);
         dir = Directory.systemTemp;
       }
       final safeName = item.name.replaceAll(RegExp(r'[^\w\-. ]'), '_');
@@ -2503,7 +2634,9 @@ Future<void> showActivityDetails(
         limit: 1,
       );
       if (rows.isNotEmpty) linked = rows.first;
-    } catch (_) {}
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('backup_screen.google_auth_probe', e, stackTrace: st);
+    }
   }
 
   final details = <(String, String)>[];

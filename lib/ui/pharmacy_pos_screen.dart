@@ -44,6 +44,7 @@ class PharmacyPosScreen extends StatefulWidget {
   final String currentPharmacist;
   final String facilityName;
   final String? deviceId;
+  final bool isLocalStandalone;
   final bool lockPrices;
   final bool? canManageWarehouses;
   final List<PharmacyDrug>? drugsOverride;
@@ -61,6 +62,7 @@ class PharmacyPosScreen extends StatefulWidget {
     required this.currentPharmacist,
     this.facilityName = 'المركز الرئيسي - الإدارة العامة',
     this.deviceId,
+    this.isLocalStandalone = false,
     this.lockPrices = false,
     this.canManageWarehouses,
     this.drugsOverride,
@@ -728,7 +730,12 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
         _validationErrors = [];
         _headerTab = 0;
       });
-      _showToast('تم تعليق الفاتورة ${held.invoiceNo} وحفظها ومزامنتها بنجاح.', isSuccess: true);
+      _showToast(
+        widget.isLocalStandalone
+            ? 'تم تعليق الفاتورة ${held.invoiceNo} وحفظها بنجاح.'
+            : 'تم تعليق الفاتورة ${held.invoiceNo} وحفظها ومزامنتها بنجاح.',
+        isSuccess: true,
+      );
       _focusSearch();
     } catch (e) {
       if (!mounted) return;
@@ -1643,7 +1650,8 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                         : 1;
                 if (_headerTab == 0) {
                   return _responsiveGrid(cols, [
-                    _labeledField('الفرع', _textBox(_branchCtrl, readOnly: _isViewingSaved, onChanged: (v) => _draft = _draft.copyWith(branchName: v))),
+                    if (!widget.isLocalStandalone)
+                      _labeledField('الفرع', _textBox(_branchCtrl, readOnly: _isViewingSaved, onChanged: (v) => _draft = _draft.copyWith(branchName: v))),
                     _labeledField('رقم الفاتورة', _readOnlyBox(_draft.invoiceNo, accent: true)),
                     _labeledField(
                       'نوع الفاتورة',
@@ -2913,7 +2921,8 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
           Wrap(
             spacing: 14,
             children: [
-              Text('المستخدم: ${_draft.pharmacistName}', style: _auditStyle),
+              if (!widget.isLocalStandalone)
+                Text('المستخدم: ${_draft.pharmacistName}', style: _auditStyle),
               if (MediaQuery.of(context).size.width >= 900)
                 Text('الوقت: ${_draft.updatedAt}', style: _auditStyle),
               if (_draft.printCount > 0 || MediaQuery.of(context).size.width >= 900)

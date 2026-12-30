@@ -20,6 +20,7 @@ import '../core/icon_catalog.dart';
 import '../core/l10n.dart';
 import '../core/currency_math.dart';
 import '../core/models.dart';
+import '../core/workspace_mode.dart';
 import '../core/restaurant_ops.dart';
 import '../core/sales_return_math.dart';
 import '../core/thermal_invoice_doc.dart';
@@ -3844,9 +3845,11 @@ class _PosScreenState extends ConsumerState<PosScreen>
                         rref.watch(googleLinkedProvider).valueOrNull ?? false;
                     final stMenu =
                         rref.watch(settingsProvider).valueOrNull ?? const {};
-                    final isLocalStandalone =
-                        (wsMode == 'standalone' && !googleLinked) ||
-                            (stMenu['account.type'] ?? '') == 'individual';
+                    final isLocalStandalone = isPureLocalStandaloneState(
+                      workspaceMode: wsMode,
+                      settings: stMenu,
+                      googleLinked: googleLinked,
+                    );
                     final effectiveWsMode = isLocalStandalone
                         ? 'standalone'
                         : ((wsMode == 'standalone' && googleLinked)
@@ -3878,7 +3881,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             effectiveRole == UserRole.admin ||
                             effectiveRole == UserRole.agent);
                     final allowTrash = canPerm('delete_tx');
-                    final allowActivity = isAdmin;
+                    final allowActivity = !isLocalStandalone && isAdmin;
                     const allowSettings = true;
                     final hasSystemMenu = allowGroup ||
                         allowBackup ||
@@ -4056,7 +4059,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                               ),
                             ),
                           ),
-                        if (ref.watch(subscriptionProvider).valueOrNull?.isSubscribed == true)
+                        if (rref.watch(subscriptionProvider).valueOrNull?.isSubscribed == true)
                           const PopupMenuItem<String>(
                             value: 'users_switch',
                             child: ListTile(
