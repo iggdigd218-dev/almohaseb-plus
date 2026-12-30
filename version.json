@@ -1,10 +1,10 @@
 {
-  "version": "3.99.45+462",
+  "version": "3.99.46+463",
   "minSupported": "3.13.0",
-  "sha256": "efb96168c7b36073d9064d903c2d420b4c1ddcd119806bf3254d4cf9ac618362",
+  "sha256": "d405f80e009b57ae2e8258e9630472ee61a696d5e92a7c0f95f94ff2d85a5ac0",
   "sha256Variants": {
-    "arm64": "efb96168c7b36073d9064d903c2d420b4c1ddcd119806bf3254d4cf9ac618362",
-    "armv7": "2fcdb471211b7d9ef0bde28046e19c74cac3ed5fbd5f143c5c4fa19168b34729"
+    "arm64": "d405f80e009b57ae2e8258e9630472ee61a696d5e92a7c0f95f94ff2d85a5ac0",
+    "armv7": "33ccc7e083178a90a70c6e25752e8d7ff26ce567809067e4c058b8a679115d9e"
   },
   "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
   "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.45-462/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.46-463/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.45-462/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.45-462/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.46-463/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.46-463/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.45-462/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.46-463/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-29T23:29:30Z",
-  "notes": "• إضافة اختيار نوع النشاط التجاري في شاشة الاستقلال المحلي ليتم تفعيل القالب والهوية والإعدادات فوراً.\n• تبسيط تجربة الورديات للأعضاء (إخفاء سجل الورديات وحصرها بالمدير مع إضافة زر الإغلاق الجماعي للمعلقات).\n• تحسين إشعارات الحصاد الذكية بزر التفاصيل، إضافة خيار 'يوم أمس' وتصفية العمليات، وتنظيف خيارات العملاء."
+  "publishedAt": "2026-12-30T00:15:37Z",
+  "notes": "• تفصيل حقيقي لمبيعات كل موظف في نافذة «التفاصيل» بالحصاد اليومي من بيانات الفواتير والمرتجعات مع احترام عزل المنشأة وصلاحية العضو.\n• إضافة خيار إظهار وإخفاء بطاقة ملخص الحسابات (محفوظ في الإعدادات) واختصار تسمية نوع الحساب «حساب عام» إلى «عام».\n• إخفاء تبويب سجل الورديات تماماً لأجهزة الأعضاء والموظفين وحصره على المالك والمدير مع الإبقاء على زر الإغلاق الجماعي."
 }
