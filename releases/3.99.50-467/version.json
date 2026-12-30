@@ -1,0 +1,37 @@
+{
+  "version": "3.99.50+467",
+  "minSupported": "3.13.0",
+  "sha256": "0476008a8b8c43ae166005d74737f419f5d05cf66ef871ae10cf3833fbfe87e8",
+  "sha256Variants": {
+    "arm64": "0476008a8b8c43ae166005d74737f419f5d05cf66ef871ae10cf3833fbfe87e8",
+    "armv7": "18761986c18c3f14d7af309d41f8d941c43ac02d4a79281cda01a35aa37ce58b"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.50-467/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.50-467/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.50-467/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.50-467/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2026-12-30T13:11:02Z",
+  "notes": "• إضافة البحث السريع في قائمة الثلاث نقاط الرئيسية وتنظيم شاشة العملاء بدمج العرض والفرز والتصفية وتقديم البحث.\n• تحديث صياغة إشعارات العمليات بصيغة المخاطب (لكم/عليكم) وإشعارات إبراء الذمة وتذكير سداد الدين بثلاث نبرات.\n• إصلاح جذري لإيقاف مزامنة صور الأصناف فور تعطيلها من الإدارة ومنع تجاوز الإعداد المحلي عبر الذاكرة المؤقتة."
+}
