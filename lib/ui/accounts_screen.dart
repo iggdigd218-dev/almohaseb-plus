@@ -117,6 +117,9 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
     final selectedCustomCat = ref.watch(_selectedCustomCategoryProvider);
     final sortMode = ref.watch(_accountSortProvider);
     final compactView = ref.watch(_accountCompactViewProvider);
+    final settingsMap =
+        ref.watch(settingsProvider).valueOrNull ?? const <String, String>{};
+    final showSummaryCard = (settingsMap['accounts.showSummaryCard'] ?? '1') != '0';
     final txCounts =
         ref.watch(accountTxCountsProvider).valueOrNull ?? const {};
     final latestTxDates =
@@ -316,14 +319,16 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
                   child: ListView(
                     padding: const EdgeInsets.only(bottom: 24),
                     children: [
-                      _DesktopAccountsSummaryStrip(
-                        items: items,
-                        currencies: curs,
-                        hidden: hidden,
-                        scopeLabel: activeScopeLabel,
-                        selectedCurrencyCode: filter.currency,
-                      ),
-                      const SizedBox(height: 12),
+                      if (showSummaryCard) ...[
+                        _DesktopAccountsSummaryStrip(
+                          items: items,
+                          currencies: curs,
+                          hidden: hidden,
+                          scopeLabel: activeScopeLabel,
+                          selectedCurrencyCode: filter.currency,
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       if (_desktopGridMode)
                         LayoutBuilder(
                           builder: (ctx, box) {
@@ -366,17 +371,18 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
 
               return Column(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
-                    child: _MobileAccountsCategorySummaryCard(
-                      key: const ValueKey('accounts_category_summary_card'),
-                      items: items,
-                      currencies: curs,
-                      hidden: hidden,
-                      scopeLabel: activeScopeLabel,
-                      selectedCurrencyCode: filter.currency,
+                  if (showSummaryCard)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+                      child: _MobileAccountsCategorySummaryCard(
+                        key: const ValueKey('accounts_category_summary_card'),
+                        items: items,
+                        currencies: curs,
+                        hidden: hidden,
+                        scopeLabel: activeScopeLabel,
+                        selectedCurrencyCode: filter.currency,
+                      ),
                     ),
-                  ),
                   Expanded(
                     child: RefreshIndicator(
                       onRefresh: () async => bump(ref),
@@ -1593,6 +1599,30 @@ class _AccountsHeaderControlsState
                     Navigator.pop(c);
                   },
                 ),
+                const Divider(height: 1),
+                Consumer(
+                  builder: (_, sRef, __) {
+                    final st = sRef.watch(settingsProvider).valueOrNull ??
+                        const <String, String>{};
+                    final visible = (st['accounts.showSummaryCard'] ?? '1') != '0';
+                    return SwitchListTile(
+                      key: const ValueKey('accounts_summary_toggle_switch'),
+                      secondary: Icon(
+                        visible
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                      title: const Text('إظهار بطاقة الملخص'),
+                      value: visible,
+                      onChanged: (val) async {
+                        await sRef
+                            .read(repoProvider)
+                            .setSetting('accounts.showSummaryCard', val ? '1' : '0');
+                        sRef.invalidate(settingsProvider);
+                      },
+                    );
+                  },
+                ),
                 const SizedBox(height: 8),
               ],
             ),
@@ -1677,7 +1707,18 @@ class _AccountsHeaderControlsState
                       await _openSortSheet();
                     case 'search':
                       widget.onOpenSearch();
-
+                    case 'toggle_summary':
+                      {
+                        final st = ref.read(settingsProvider).valueOrNull ??
+                            const <String, String>{};
+                        final currentlyVisible =
+                            (st['accounts.showSummaryCard'] ?? '1') != '0';
+                        await ref.read(repoProvider).setSetting(
+                              'accounts.showSummaryCard',
+                              currentlyVisible ? '0' : '1',
+                            );
+                        ref.invalidate(settingsProvider);
+                      }
                     case 'manage_categories':
                       await _openManageAccountCategoriesDialog(context, ref);
                     case 'new_account':
@@ -1743,6 +1784,29 @@ class _AccountsHeaderControlsState
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.search_rounded),
                       title: Text('بحث'),
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    value: 'toggle_summary',
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        ((ref.read(settingsProvider).valueOrNull ??
+                                        const <String, String>{})['accounts.showSummaryCard'] ??
+                                    '1') !=
+                                '0'
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                      ),
+                      title: Text(
+                        ((ref.read(settingsProvider).valueOrNull ??
+                                        const <String, String>{})['accounts.showSummaryCard'] ??
+                                    '1') !=
+                                '0'
+                            ? 'إخفاء بطاقة الملخص'
+                            : 'إظهار بطاقة الملخص',
+                      ),
                     ),
                   ),
                   const PopupMenuDivider(),

@@ -47,6 +47,21 @@ class DailyNotifyConfig {
       DailyHarvestService.formatArabicClock(shiftDefaultHour, shiftDefaultMinute);
 }
 
+/// تفصيل مبيعات موظف واحد ضمن ملخص الحصاد اليومي.
+class DailyHarvestEmployeeBreakdown {
+  final String name;
+  final double netSales;
+  final int invoiceCount;
+  final int returnCount;
+
+  const DailyHarvestEmployeeBreakdown({
+    required this.name,
+    required this.netSales,
+    required this.invoiceCount,
+    this.returnCount = 0,
+  });
+}
+
 /// نتيجة تقييم ملخص المبيعات اليومية (الحصاد اليومي الذكي).
 class DailyHarvestSummary {
   final String dateKey;
@@ -60,6 +75,7 @@ class DailyHarvestSummary {
   final DailyHarvestLevel level;
   final String title;
   final String message;
+  final List<DailyHarvestEmployeeBreakdown> employeeBreakdown;
 
   const DailyHarvestSummary({
     required this.dateKey,
@@ -73,6 +89,7 @@ class DailyHarvestSummary {
     required this.level,
     required this.title,
     required this.message,
+    this.employeeBreakdown = const [],
   });
 
   /// شرط الظهور الصارم: لا يظهر الإشعار إطلاقاً إذا كانت مبيعات اليوم تساوي
@@ -475,9 +492,36 @@ class DailyHarvestService {
       }
     } catch (_) {}
 
+    final userNamesById = <int, String>{};
+    try {
+      final users = await repo.users();
+      for (final u in users) {
+        if (u.id != null && u.name.trim().isNotEmpty) {
+          userNamesById[u.id!] = u.name.trim();
+        }
+      }
+    } catch (e) {
+      debugPrint('DailyHarvestService.evaluate users error: $e');
+    }
+
+    String operatorLabelFor(Tx t) {
+      final cName = t.cashierName.trim();
+      if (cName.isNotEmpty) return cName;
+      if (t.createdByUserId != null) {
+        final found = userNamesById[t.createdByUserId!];
+        if (found != null && found.isNotEmpty) return found;
+        return 'مستخدم #${t.createdByUserId}';
+      }
+      if (!isManager && myUserName.isNotEmpty) return myUserName;
+      return 'المستخدم الرئيسي';
+    }
+
     double todaySales = 0.0;
     int todayInvoices = 0;
     double prevSales = 0.0;
+    final perEmployeeSales = <String, double>{};
+    final perEmployeeInvoices = <String, int>{};
+    final perEmployeeReturns = <String, int>{};
 
     for (final t in allTxs) {
       if (!belongsToScope(t)) continue;
@@ -496,11 +540,16 @@ class DailyHarvestService {
       );
 
       if (isSameLocalCalendarDay(t.date, dayStart)) {
+        final opName = operatorLabelFor(t);
         if (isSale) {
           todaySales += converted;
           todayInvoices++;
+          perEmployeeSales[opName] = (perEmployeeSales[opName] ?? 0.0) + converted;
+          perEmployeeInvoices[opName] = (perEmployeeInvoices[opName] ?? 0) + 1;
         } else if (isRet) {
           todaySales -= converted;
+          perEmployeeSales[opName] = (perEmployeeSales[opName] ?? 0.0) - converted;
+          perEmployeeReturns[opName] = (perEmployeeReturns[opName] ?? 0) + 1;
         }
       } else if (isSameLocalCalendarDay(t.date, prevDayStart)) {
         if (isSale) {
@@ -513,6 +562,29 @@ class DailyHarvestService {
 
     todaySales = todaySales.clamp(0.0, double.infinity);
     prevSales = prevSales.clamp(0.0, double.infinity);
+
+    final employeeKeys = <String>{
+      ...perEmployeeSales.keys,
+      ...perEmployeeInvoices.keys,
+      ...perEmployeeReturns.keys,
+    };
+    final employeeBreakdown = employeeKeys
+        .map(
+          (name) => DailyHarvestEmployeeBreakdown(
+            name: name,
+            netSales: (perEmployeeSales[name] ?? 0.0).clamp(0.0, double.infinity),
+            invoiceCount: perEmployeeInvoices[name] ?? 0,
+            returnCount: perEmployeeReturns[name] ?? 0,
+          ),
+        )
+        .toList()
+      ..sort((a, b) {
+        final cmpSales = b.netSales.compareTo(a.netSales);
+        if (cmpSales != 0) return cmpSales;
+        final cmpInv = b.invoiceCount.compareTo(a.invoiceCount);
+        if (cmpInv != 0) return cmpInv;
+        return a.name.compareTo(b.name);
+      });
 
     if (todaySales <= 0 || todayInvoices <= 0) {
       return DailyHarvestSummary(
@@ -552,6 +624,7 @@ class DailyHarvestService {
       level: level,
       title: title,
       message: message,
+      employeeBreakdown: employeeBreakdown,
     );
   }
 
@@ -836,8 +909,7 @@ class DailyHarvestService {
                         ),
                         onPressed: () {
                           Navigator.of(ctx).pop();
-                          // Show employee breakdown dialog
-                          _showEmployeeBreakdownDialog(context, summary);
+                          showEmployeeBreakdownDialog(context, summary);
                         },
                         icon: const Icon(Icons.analytics_outlined, size: 18),
                         label: const Text(
@@ -872,27 +944,132 @@ class DailyHarvestService {
       ),
     );
   }
-}
 
-
-  Future<void> _showEmployeeBreakdownDialog(
+  /// عرض نافذة تفاصيل مبيعات كل موظف لليوم المحدد من بيانات الحصاد الفعلية.
+  static Future<void> showEmployeeBreakdownDialog(
     BuildContext context,
     DailyHarvestSummary summary,
   ) async {
-    showDialog<void>(
+    if (!context.mounted) return;
+    await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('تفاصيل مبيعات الموظفين'),
+        key: const ValueKey('harvest_employee_breakdown_dialog'),
+        title: Row(
+          children: [
+            Icon(Icons.analytics_outlined, color: AppColors.primaryOf(ctx)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                summary.isManager
+                    ? 'تفاصيل مبيعات الموظفين (${summary.dateKey})'
+                    : 'تفاصيل مبيعاتك (${summary.dateKey})',
+                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
         content: SizedBox(
-          width: 360,
-          child: FutureBuilder<List<Map<String, Object?>>>(
-            future: Future.value([]), // can query database for employee breakdown if needed
-            builder: (c, snap) {
-              return const Text(
-                'عرض مبيعات وحركات كل موظف على حدة تم تصفيتها بنجاح لإشعار الحصاد.',
-                style: TextStyle(fontSize: 13.5, height: 1.5),
-              );
-            },
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.surface2Of(ctx),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'الإجمالي (${summary.invoiceCount} عملية)',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.text2Of(ctx),
+                      ),
+                    ),
+                    Text(
+                      '${Fmt.money(summary.totalSales, summary.currencyDecimals)} ${summary.currencySymbol}',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.primaryOf(ctx),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (summary.employeeBreakdown.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Text(
+                    'لا توجد حركات مبيعات مسجلة لتفصيلها في هذا اليوم.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.text2Of(ctx),
+                    ),
+                  ),
+                )
+              else
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 320),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: summary.employeeBreakdown.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, i) {
+                      final row = summary.employeeBreakdown[i];
+                      final returnsLabel = row.returnCount > 0
+                          ? ' • ${row.returnCount} مرتجع'
+                          : '';
+                      return ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                        leading: CircleAvatar(
+                          radius: 16,
+                          backgroundColor:
+                              AppColors.primaryOf(ctx).withValues(alpha: 0.12),
+                          child: Text(
+                            '${i + 1}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.primaryOf(ctx),
+                            ),
+                          ),
+                        ),
+                        title: Text(
+                          row.name,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${row.invoiceCount} فاتورة بيع$returnsLabel',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.text2Of(ctx),
+                          ),
+                        ),
+                        trailing: Text(
+                          '${Fmt.money(row.netSales, summary.currencyDecimals)} ${summary.currencySymbol}',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
           ),
         ),
         actions: [
@@ -904,3 +1081,4 @@ class DailyHarvestService {
       ),
     );
   }
+}
