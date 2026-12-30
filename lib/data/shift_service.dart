@@ -229,14 +229,113 @@ class ShiftService {
     return WorkShift.fromMap(rows.first);
   }
 
-  /// ضمان وجود وردية مفتوحة (`open`) للمستخدم الحالي وإرجاعها (تُستأنف المعلّقة إن وُجدت).
+  /// يتحقق مما إذا كان تاريخ فتح الوردية يقع في يوم تقويمي محلي سابق لليوم المرجعي.
+  static bool isPreviousLocalCalendarDay(
+    DateTime openedAt,
+    DateTime referenceNow,
+  ) {
+    final openLocal = openedAt.isUtc ? openedAt.toLocal() : openedAt;
+    final refLocal = referenceNow.isUtc ? referenceNow.toLocal() : referenceNow;
+    final openDay = DateTime(openLocal.year, openLocal.month, openLocal.day);
+    final refDay = DateTime(refLocal.year, refLocal.month, refLocal.day);
+    return openDay.isBefore(refDay);
+  }
+
+  /// يغلق تلقائياً أي ورديات مفتوحة أو معلّقة بقيت من يوم تقويمي محلي سابق
+  /// لمنع استمرار الوردية عبر عدة أيام متتالية مع حفظ أرقامها ومزامنتها.
+  static Future<int> autoCloseCrossDayShifts(
+    DatabaseExecutor db, {
+    required String workspaceId,
+    required String deviceId,
+    int? syncUserId,
+    DateTime? nowOverride,
+  }) async {
+    final now = nowOverride ?? DateTime.now();
+    final nowIso = now.toIso8601String();
+    final rows = await db.query(
+      'work_shifts',
+      where:
+          "workspace_id = ? AND device_id = ? AND status IN ('open', 'parked')",
+      whereArgs: [workspaceId, deviceId],
+    );
+    var closedCount = 0;
+    for (final row in rows) {
+      final shift = WorkShift.fromMap(row);
+      if (shift.id == null) continue;
+      if (!isPreviousLocalCalendarDay(shift.openedAt, now)) continue;
+
+      final openLocal =
+          shift.openedAt.isUtc ? shift.openedAt.toLocal() : shift.openedAt;
+      final endOfShiftDay = DateTime(
+        openLocal.year,
+        openLocal.month,
+        openLocal.day,
+        23,
+        59,
+        59,
+        999,
+      );
+      final effectiveUntil = endOfShiftDay.isBefore(now) ? endOfShiftDay : now;
+      final metrics = await computeShiftMetrics(
+        db,
+        shift,
+        until: effectiveUntil,
+      );
+      const autoNote = 'إغلاق تلقائي بسبب تغيّر اليوم';
+      final mergedNotes = shift.notes.trim().isEmpty
+          ? autoNote
+          : (shift.notes.contains(autoNote)
+              ? shift.notes.trim()
+              : '${shift.notes.trim()} — $autoNote');
+      final closedIso = effectiveUntil.toIso8601String();
+      final patch = <String, Object?>{
+        'status': 'closed',
+        'closed_at': closedIso,
+        'sales_total': metrics.salesTotal,
+        'returns_total': metrics.returnsTotal,
+        'net_sales': metrics.netSales,
+        'invoice_count': metrics.invoiceCount,
+        'notes': mergedNotes,
+        'updated_at': nowIso,
+      };
+      await db.update(
+        'work_shifts',
+        patch,
+        where: 'id = ?',
+        whereArgs: [shift.id],
+      );
+      await _recordShiftSync(
+        db,
+        workspaceId: workspaceId,
+        deviceId: deviceId,
+        shiftRow: {...row, ...patch, 'id': shift.id},
+        opType: OpKind.update,
+        userId: syncUserId ?? shift.userId,
+      );
+      closedCount++;
+    }
+    return closedCount;
+  }
+
+  /// ضمان وجود وردية مفتوحة (`open`) للمستخدم الحالي وإرجاعها (تُستأنف المعلّقة من نفس اليوم فقط).
   static Future<WorkShift> ensureOpenShift(
     DatabaseExecutor db, {
     required String workspaceId,
     required String deviceId,
     required AppUser user,
     bool resumeParked = true,
+    DateTime? nowOverride,
   }) async {
+    final now = nowOverride ?? DateTime.now();
+    // حارس اليوم المتقاطع: إغلاق أي ورديات مفتوحة أو معلّقة من أيام سابقة قبل الفتح/الاستئناف.
+    await autoCloseCrossDayShifts(
+      db,
+      workspaceId: workspaceId,
+      deviceId: deviceId,
+      syncUserId: user.id,
+      nowOverride: now,
+    );
+
     final existingOpen = await getOpenShift(
       db,
       workspaceId: workspaceId,
@@ -253,7 +352,6 @@ class ShiftService {
       where: "workspace_id = ? AND device_id = ? AND status = 'open'",
       whereArgs: [workspaceId, deviceId],
     );
-    final now = DateTime.now();
     final nowIso = now.toIso8601String();
     for (final row in otherOpens) {
       final other = WorkShift.fromMap(row);
@@ -292,7 +390,9 @@ class ShiftService {
         deviceId: deviceId,
         userId: user.id!,
       );
-      if (parked != null && parked.id != null) {
+      if (parked != null &&
+          parked.id != null &&
+          !isPreviousLocalCalendarDay(parked.openedAt, now)) {
         final openLocal =
             parked.openedAt.isUtc ? parked.openedAt.toLocal() : parked.openedAt;
         final nowLocal = now.isUtc ? now.toLocal() : now;
