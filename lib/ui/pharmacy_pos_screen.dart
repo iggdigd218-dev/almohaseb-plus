@@ -730,7 +730,12 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
         _validationErrors = [];
         _headerTab = 0;
       });
-      _showToast('تم تعليق الفاتورة ${held.invoiceNo} وحفظها ومزامنتها بنجاح.', isSuccess: true);
+      _showToast(
+        widget.isLocalStandalone
+            ? 'تم تعليق الفاتورة ${held.invoiceNo} وحفظها بنجاح.'
+            : 'تم تعليق الفاتورة ${held.invoiceNo} وحفظها ومزامنتها بنجاح.',
+        isSuccess: true,
+      );
       _focusSearch();
     } catch (e) {
       if (!mounted) return;
@@ -2916,7 +2921,8 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
           Wrap(
             spacing: 14,
             children: [
-              Text('المستخدم: ${_draft.pharmacistName}', style: _auditStyle),
+              if (!widget.isLocalStandalone)
+                Text('المستخدم: ${_draft.pharmacistName}', style: _auditStyle),
               if (MediaQuery.of(context).size.width >= 900)
                 Text('الوقت: ${_draft.updatedAt}', style: _auditStyle),
               if (_draft.printCount > 0 || MediaQuery.of(context).size.width >= 900)
