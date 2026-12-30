@@ -7,5 +7,5 @@
     <!-- تنزيل DownloadManager يذهب إلى external files/updates (يستمر بالخلفية). -->
     <external-files-path name="ext_updates" path="updates/" />
     <!-- (2026-09-22) التحديث يُحفظ في المجلد العام Download/Nexora. -->
-    <external-path name="public_downloads" path="Download/" />
+    <external-path name="public_downloads" path="Download/Nexora/" />
 </paths>

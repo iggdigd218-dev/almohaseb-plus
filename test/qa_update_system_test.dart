@@ -40,10 +40,13 @@ String manifest({
       'version': version,
       if (minSupported != null) 'minSupported': minSupported,
       if (sha256 != null) 'sha256': sha256,
-      'releaseUrl': 'https://github.com/x/y/releases/tag/latest',
+      'releaseUrl':
+          'https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest',
       'downloads': {
-        'android': 'https://github.com/x/y/releases/download/latest/app.apk',
-        'windows': 'https://github.com/x/y/releases/download/latest/app.zip',
+        'android':
+            'https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/app.apk',
+        'windows':
+            'https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/app.zip',
       },
       'publishedAt': '2026-09-06T10:00:00Z',
       'notes': notes,

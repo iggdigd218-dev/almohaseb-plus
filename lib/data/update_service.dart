@@ -13,6 +13,7 @@ import 'package:http/http.dart' as http;
 
 import '../core/app_version.dart';
 import '../core/platform_info.dart';
+import 'update_installer.dart';
 
 /// مفتاح معالج أندرويد الحالي، أو `null` إن لم نعرفه (منصّة أخرى).
 ///
@@ -44,11 +45,15 @@ String? pickAndroidApkUrl(Object? downloads, String? abiKey) {
     final variants = downloads['androidVariants'];
     if (variants is Map) {
       final v = variants[abiKey];
-      if (v is String && v.startsWith('https://')) return v;
+      if (v is String && UpdateInstaller.isSafeHttpsUri(Uri.tryParse(v))) {
+        return v;
+      }
     }
   }
   final v = downloads['android'];
-  return (v is String && v.startsWith('https://')) ? v : null;
+  return (v is String && UpdateInstaller.isSafeHttpsUri(Uri.tryParse(v)))
+      ? v
+      : null;
 }
 
 /// يتحقق من أن النص يمثل بصمة SHA-256 صالحة (64 محرفاً سداسياً عشرياً).
@@ -285,8 +290,12 @@ class UpdateService {
   }
 
   Future<UpdateInfo> _fetchFromUrl(String targetUrl) async {
+    final isOfficialSource = manifestUrl == kDefaultManifestUrl;
     final uri = Uri.tryParse(targetUrl);
-    if (uri == null || !uri.isScheme('https')) {
+    final validInitial = isOfficialSource
+        ? UpdateInstaller.isTrustedUpdateUrl(targetUrl)
+        : UpdateInstaller.isSafeHttpsUri(uri);
+    if (!validInitial || uri == null) {
       return UpdateInfo(
         status: UpdateStatus.unknown,
         current: current,
@@ -295,16 +304,58 @@ class UpdateService {
     }
     // كسر كاش CDN الوسيط: GitHub/Fastly قد يخدمان version.json قديماً
     // لدقائق بعد النشر — معامل عشوائي لكل طلب يضمن قراءة أحدث بيان.
-    final uriWithBuster = uri.replace(queryParameters: {
+    var currentUri = uri.replace(queryParameters: {
       ...uri.queryParameters,
       't': '${DateTime.now().millisecondsSinceEpoch}',
     });
     final client = _clientFactory();
     try {
-      final res = await client.get(uriWithBuster, headers: {
-        'Accept': 'application/json',
-        'Cache-Control': 'no-cache',
-      }).timeout(timeout);
+      http.Response? finalRes;
+      for (var hop = 0; hop <= 5; hop++) {
+        final req = http.Request('GET', currentUri)
+          ..followRedirects = false
+          ..headers.addAll({
+            'Accept': 'application/json',
+            'Cache-Control': 'no-cache',
+          });
+        final streamed = await client.send(req).timeout(timeout);
+        if (streamed.statusCode >= 300 && streamed.statusCode < 400) {
+          final loc = streamed.headers['location'];
+          try {
+            await streamed.stream.drain<void>();
+          } catch (_) {}
+          if (loc == null || loc.trim().isEmpty) {
+            return UpdateInfo(
+              status: UpdateStatus.unknown,
+              current: current,
+              error: 'تحويل رابط بيان التحديث غير صالح.',
+            );
+          }
+          final nextUri = currentUri.resolve(loc.trim());
+          final okNext = isOfficialSource
+              ? UpdateInstaller.isTrustedUpdateUrl(nextUri.toString())
+              : UpdateInstaller.isSafeHttpsUri(nextUri);
+          if (!okNext) {
+            return UpdateInfo(
+              status: UpdateStatus.unknown,
+              current: current,
+              error: 'تم رفض إعادة توجيه بيان التحديث إلى رابط غير موثوق.',
+            );
+          }
+          currentUri = nextUri;
+          continue;
+        }
+        finalRes = await http.Response.fromStream(streamed);
+        break;
+      }
+      if (finalRes == null) {
+        return UpdateInfo(
+          status: UpdateStatus.unknown,
+          current: current,
+          error: 'تجاوز عدد إعادة التوجيهات المسموح بها.',
+        );
+      }
+      final res = finalRes;
       if (res.statusCode < 200 || res.statusCode >= 300) {
         return UpdateInfo(
           status: UpdateStatus.unknown,
@@ -393,13 +444,15 @@ class UpdateService {
     if (downloads is Map) {
       if (platform == UpdatePlatform.android) {
         // حزمة المعالج المطابق (أصغر بنحو النصف) والشاملة بديلاً آمناً.
-        downloadUrl = pickAndroidApkUrl(downloads, abiKey);
+        final candidate = pickAndroidApkUrl(downloads, abiKey);
+        if (candidate != null &&
+            UpdateInstaller.isTrustedUpdateUrl(candidate)) {
+          downloadUrl = candidate;
+        }
       } else if (platform == UpdatePlatform.windows) {
         final v = downloads['windows'];
-        if (v is String && v.startsWith('https://')) {
-          downloadUrl = v;
-        } else if (downloads['windows'] != null) {
-          downloadUrl = downloads['windows'].toString();
+        if (v is String && UpdateInstaller.isTrustedUpdateUrl(v)) {
+          downloadUrl = v.trim();
         }
       }
     }
@@ -408,28 +461,39 @@ class UpdateService {
     final githubFallbackMap = map['downloadsFallbackGithub'];
     if (mirrorMap is Map) {
       if (platform == UpdatePlatform.android) {
-        fallbackDownloadUrl = pickAndroidApkUrl(mirrorMap, abiKey);
+        final candidate = pickAndroidApkUrl(mirrorMap, abiKey);
+        if (candidate != null &&
+            UpdateInstaller.isTrustedUpdateUrl(candidate)) {
+          fallbackDownloadUrl = candidate;
+        }
       } else if (platform == UpdatePlatform.windows) {
         final v = mirrorMap['windows'];
-        if (v is String && v.startsWith('https://')) {
-          fallbackDownloadUrl = v;
+        if (v is String && UpdateInstaller.isTrustedUpdateUrl(v)) {
+          fallbackDownloadUrl = v.trim();
         }
       }
     }
     if (fallbackDownloadUrl == null && githubFallbackMap is Map) {
       if (platform == UpdatePlatform.android) {
-        fallbackDownloadUrl = pickAndroidApkUrl(githubFallbackMap, abiKey);
+        final candidate = pickAndroidApkUrl(githubFallbackMap, abiKey);
+        if (candidate != null &&
+            UpdateInstaller.isTrustedUpdateUrl(candidate)) {
+          fallbackDownloadUrl = candidate;
+        }
       } else if (platform == UpdatePlatform.windows) {
         final v = githubFallbackMap['windows'];
-        if (v is String && v.startsWith('https://')) {
-          fallbackDownloadUrl = v;
+        if (v is String && UpdateInstaller.isTrustedUpdateUrl(v)) {
+          fallbackDownloadUrl = v.trim();
         }
       }
     }
     // إعطاء الأولوية للرابط المباشر مع الاحتفاظ بمرآة Fastly (github.io) كمسار سريع بديل.
+    final dlHost = downloadUrl != null
+        ? (Uri.tryParse(downloadUrl)?.host.toLowerCase() ?? '')
+        : '';
     if (downloadUrl != null &&
-        (downloadUrl.contains('iggdigd218-dev.github.io/') ||
-            downloadUrl.contains('nexora-broker.web.app/'))) {
+        (dlHost == 'iggdigd218-dev.github.io' ||
+            dlHost == 'nexora-broker.web.app')) {
       final previousMirror = downloadUrl;
       if (platform == UpdatePlatform.windows ||
           downloadUrl.endsWith('NexoraSetup.exe')) {
@@ -450,10 +514,11 @@ class UpdateService {
         downloadUrl != null) {
       final apkName =
           abiKey == 'armv7' ? 'nexora-armv7.apk' : 'Almohaseb-Plus-arm64.apk';
-      if (downloadUrl.contains('github.io/')) {
+      final host = Uri.tryParse(downloadUrl)?.host.toLowerCase() ?? '';
+      if (host == 'iggdigd218-dev.github.io') {
         fallbackDownloadUrl =
             'https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/$apkName';
-      } else if (downloadUrl.contains('github.com/')) {
+      } else if (host == 'github.com') {
         final vdir =
             '${latest.major}.${latest.minor}.${latest.patch}-${latest.build}';
         fallbackDownloadUrl =
@@ -473,9 +538,10 @@ class UpdateService {
       }
     }
     final release = map['releaseUrl'];
-    final releaseUrl = (release is String && release.startsWith('https://'))
-        ? release
-        : kFallbackReleaseUrl;
+    final releaseUrl =
+        (release is String && UpdateInstaller.isTrustedUpdateUrl(release))
+            ? release.trim()
+            : kFallbackReleaseUrl;
 
     final status = () {
       if (minSupported != null && current < minSupported) {
