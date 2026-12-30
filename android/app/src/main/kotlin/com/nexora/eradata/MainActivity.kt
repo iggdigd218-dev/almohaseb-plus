@@ -200,31 +200,40 @@ class MainActivity : FlutterFragmentActivity() {
      */
     private fun captureTileAction(intent: Intent?) {
         if (intent?.action != ACTION_QUICK_POS) return
+        val token = intent.getStringExtra(NotificationHelper.EXTRA_INTENT_TOKEN)
+        val needPerm = intent.getBooleanExtra(QuickPosTileService.EXTRA_NEED_PERMISSION, false)
+        intent.action = null
+        intent.removeExtra(QuickPosTileService.EXTRA_NEED_PERMISSION)
+        intent.removeExtra(NotificationHelper.EXTRA_INTENT_TOKEN)
+        if (!NotificationHelper.isValidIntentToken(this, token)) return
         val args = mapOf<String, Any?>(
-            "permission" to intent.getBooleanExtra(
-                QuickPosTileService.EXTRA_NEED_PERMISSION, false
-            )
+            "permission" to needPerm
         )
         pendingTileAction = args
         try {
             overlayMethod?.invokeMethod("tile", args)
         } catch (_: Exception) { }
-        // لا نُعالج النية نفسها مرتين عند استئناف النشاط.
-        intent.action = null
-        intent.removeExtra(QuickPosTileService.EXTRA_NEED_PERMISSION)
     }
 
-    /** يلتقط بيانات الكيان من Intent نقرة الإشعار الخارجي (إن وُجدت). */
+    /** يلتقط بيانات الكيان من Intent نقرة الإشعار الخارجي (بعد التحقق من الرمز والنوع والطول). */
     private fun captureNotifyTap(intent: Intent?) {
-        val type = intent?.getStringExtra("nx_entity_type") ?: return
+        val rawType = intent?.getStringExtra("nx_entity_type")
+        val rawId = intent?.getStringExtra("nx_entity_id")
+        val token = intent?.getStringExtra(NotificationHelper.EXTRA_INTENT_TOKEN)
+        intent?.removeExtra("nx_entity_type")
+        intent?.removeExtra("nx_entity_id")
+        intent?.removeExtra(NotificationHelper.EXTRA_INTENT_TOKEN)
+        val type = rawType?.trim() ?: return
         if (type.isEmpty()) return
+        if (!NotificationHelper.isValidIntentToken(this, token)) return
+        if (!NotificationHelper.isAllowedEntityType(type)) return
+        val entityId = rawId?.trim() ?: ""
+        if (entityId.length > NotificationHelper.MAX_ENTITY_ID_LEN) return
+        if (entityId.any { it == '\u0000' || it == '\r' || it == '\n' }) return
         pendingNotifyTap = mapOf(
             "entityType" to type,
-            "entityId" to (intent.getStringExtra("nx_entity_id") ?: ""),
+            "entityId" to entityId,
         )
-        // لا نلتقط النقرة نفسها مرتين عند استئناف النشاط.
-        intent.removeExtra("nx_entity_type")
-        intent.removeExtra("nx_entity_id")
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -746,7 +755,47 @@ class MainActivity : FlutterFragmentActivity() {
         true
     } catch (_: Exception) { false }
 
+    private val trustedUpdateExactHosts = setOf(
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "github-releases.githubusercontent.com",
+        "nexora-broker.web.app",
+    )
+
+    private val trustedUpdateHostPathPrefixes = mapOf(
+        "iggdigd218-dev.github.io" to "/almohaseb-plus/",
+        "github.com" to "/iggdigd218-dev/almohaseb-plus/",
+        "raw.githubusercontent.com" to "/iggdigd218-dev/almohaseb-plus/",
+        "nexora-broker-default-rtdb.europe-west1.firebasedatabase.app" to "/system/plus/",
+    )
+
+    private fun isTrustedUpdateUrl(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return false
+        if (trimmed.contains('\\') ||
+            trimmed.any { it.isWhitespace() || it.code < 0x20 || it.code == 0x7f }
+        ) {
+            return false
+        }
+        val lower = trimmed.lowercase()
+        if (lower.contains("%2e%2e") || lower.contains("%5c")) return false
+        val uri = try { Uri.parse(trimmed) } catch (_: Exception) { return false }
+        if (!"https".equals(uri.scheme, ignoreCase = true)) return false
+        val authority = uri.encodedAuthority ?: return false
+        if (authority.contains('@')) return false
+        if (uri.port != -1 && uri.port != 443) return false
+        val host = uri.host?.lowercase() ?: return false
+        if (host.isEmpty() || host.endsWith('.')) return false
+        val segments = try { uri.pathSegments } catch (_: Exception) { return false }
+        if (segments.any { it == ".." }) return false
+        if (host in trustedUpdateExactHosts) return true
+        val prefix = trustedUpdateHostPathPrefixes[host] ?: return false
+        val path = uri.path ?: return false
+        return path.startsWith(prefix)
+    }
+
     private fun startUpdateDownload(url: String): Long = try {
+        if (!isTrustedUpdateUrl(url)) return -1L
         val dm = getSystemService(android.content.Context.DOWNLOAD_SERVICE)
             as android.app.DownloadManager
         try {
@@ -795,8 +844,8 @@ class MainActivity : FlutterFragmentActivity() {
      * مع منع تطبيق GitHub على أندرويد من اعتراض الرابط وفتح شاشة المستودع.
      */
     private fun openBrowserDownload(url: String): Boolean {
-        if (url.isBlank()) return false
-        val uri = try { Uri.parse(url) } catch (_: Exception) { return false }
+        if (!isTrustedUpdateUrl(url)) return false
+        val uri = try { Uri.parse(url.trim()) } catch (_: Exception) { return false }
         val knownBrowsers = listOf(
             "com.android.chrome",
             "com.sec.android.app.sbrowser",

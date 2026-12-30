@@ -103,10 +103,68 @@ class UpdateInstaller {
     return kGithubAndroidArm64Url;
   }
 
+  static const Set<String> _trustedExactHosts = {
+    'objects.githubusercontent.com',
+    'release-assets.githubusercontent.com',
+    'github-releases.githubusercontent.com',
+    'nexora-broker.web.app',
+  };
+
+  static const Map<String, String> _trustedHostPathPrefixes = {
+    'iggdigd218-dev.github.io': '/almohaseb-plus/',
+    'github.com': '/iggdigd218-dev/almohaseb-plus/',
+    'raw.githubusercontent.com': '/iggdigd218-dev/almohaseb-plus/',
+    'nexora-broker-default-rtdb.europe-west1.firebasedatabase.app':
+        '/system/plus/',
+  };
+
+  /// يتحقق من أن الرابط نص HTTPS سليم بدون بيانات اعتماد أو منفذ مخصص أو محارف تحكم.
+  static bool isSafeHttpsUri(Uri? uri) {
+    if (uri == null) return false;
+    if (uri.scheme.toLowerCase() != 'https') return false;
+    final host = uri.host.toLowerCase();
+    if (host.isEmpty || host.endsWith('.')) return false;
+    if (uri.userInfo.isNotEmpty) return false;
+    if (uri.hasPort && uri.port != 443) return false;
+    final raw = uri.toString();
+    if (raw.contains('\\') || RegExp(r'[\s\x00-\x1f\x7f]').hasMatch(raw)) {
+      return false;
+    }
+    return true;
+  }
+
+  /// يتحقق بصرامة من أن رابط التحديث ينتمي إلى نطاق رسمي موثوق ومسار مسموح فقط.
+  static bool isTrustedUpdateUrl(String? raw) {
+    if (raw == null) return false;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return false;
+    if (trimmed.contains('\\') ||
+        RegExp(r'[\s\x00-\x1f\x7f]').hasMatch(trimmed)) {
+      return false;
+    }
+    final lower = trimmed.toLowerCase();
+    if (lower.contains('%2e%2e') || lower.contains('%5c')) return false;
+    final uri = Uri.tryParse(trimmed);
+    if (!isSafeHttpsUri(uri)) return false;
+    if (uri!.pathSegments.contains('..')) return false;
+    final host = uri.host.toLowerCase();
+    if (_trustedExactHosts.contains(host)) return true;
+    final requiredPrefix = _trustedHostPathPrefixes[host];
+    if (requiredPrefix != null) {
+      return uri.path.startsWith(requiredPrefix);
+    }
+    return false;
+  }
+
   static String sourceLabelFor(String url) {
-    final u = url.toLowerCase();
-    if (u.contains('github.io')) return 'مرآة Fastly السريعة';
-    if (u.contains('githubusercontent.com')) return 'خادم الملفات المباشر';
+    final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
+    if (host == 'iggdigd218-dev.github.io') return 'مرآة Fastly السريعة';
+    if (host == 'raw.githubusercontent.com' ||
+        host == 'objects.githubusercontent.com' ||
+        host == 'release-assets.githubusercontent.com' ||
+        host == 'github-releases.githubusercontent.com') {
+      return 'خادم الملفات المباشر';
+    }
     return 'خادم التحديث الرئيسي';
   }
 
@@ -127,32 +185,51 @@ class UpdateInstaller {
         ? kGithubWindowsUrl
         : (isArmv7Target ? kGithubAndroidArmv7Url : kGithubAndroidArm64Url);
 
+    final trimmedPrimary = primaryUrl.trim();
+    final trimmedFallback = fallbackUrl?.trim() ?? '';
     final candidates = <String>{
       shortMirror,
-      if (fallbackUrl != null &&
-          fallbackUrl.trim().isNotEmpty &&
-          fallbackUrl.contains('github.io'))
-        fallbackUrl.trim(),
-      if (primaryUrl.trim().isNotEmpty) primaryUrl.trim(),
-      if (fallbackUrl != null && fallbackUrl.trim().isNotEmpty)
-        fallbackUrl.trim(),
+      if (trimmedFallback.isNotEmpty &&
+          isTrustedUpdateUrl(trimmedFallback) &&
+          Uri.tryParse(trimmedFallback)?.host.toLowerCase() ==
+              'iggdigd218-dev.github.io')
+        trimmedFallback,
+      if (trimmedPrimary.isNotEmpty && isTrustedUpdateUrl(trimmedPrimary))
+        trimmedPrimary,
+      if (trimmedFallback.isNotEmpty && isTrustedUpdateUrl(trimmedFallback))
+        trimmedFallback,
       defaultGithubFallback,
     }.toList();
 
     for (final candidate in candidates) {
-      final uri = Uri.tryParse(candidate);
-      if (uri == null || !uri.isScheme('https')) continue;
-
+      if (!isTrustedUpdateUrl(candidate)) continue;
       final client = HttpClient()
         ..connectionTimeout = const Duration(seconds: 2);
       try {
-        final req = await client
-            .headUrl(uri)
-            .timeout(const Duration(seconds: 2));
-        req.followRedirects = false;
-        final res = await req.close().timeout(const Duration(seconds: 2));
-        await res.drain<void>();
-        if (res.statusCode >= 200 && res.statusCode < 400) {
+        var currentUri = Uri.parse(candidate);
+        var ok = false;
+        for (var hop = 0; hop <= 5; hop++) {
+          if (!isTrustedUpdateUrl(currentUri.toString())) break;
+          final req = await client
+              .headUrl(currentUri)
+              .timeout(const Duration(seconds: 2));
+          req.followRedirects = false;
+          final res = await req.close().timeout(const Duration(seconds: 2));
+          final loc = res.headers.value(HttpHeaders.locationHeader);
+          await res.drain<void>();
+          if (res.statusCode >= 300 && res.statusCode < 400) {
+            if (loc == null || loc.trim().isEmpty) break;
+            final nextUri = currentUri.resolve(loc.trim());
+            if (!isTrustedUpdateUrl(nextUri.toString())) break;
+            currentUri = nextUri;
+            continue;
+          }
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            ok = true;
+          }
+          break;
+        }
+        if (ok) {
           return candidate;
         }
       } catch (_) {
@@ -161,23 +238,14 @@ class UpdateInstaller {
       }
     }
 
-    // عند تعذّر فحص HEAD لكل المسارات نعيد المرآة القصيرة إن وُجدت وإلا الرابط الأساسي.
-    return primaryUrl.trim().isNotEmpty ? primaryUrl.trim() : shortMirror;
+    // عند تعذّر فحص HEAD لكل المسارات نعيد فقط رابطاً موثوقاً.
+    return isTrustedUpdateUrl(trimmedPrimary) ? trimmedPrimary : shortMirror;
   }
 
   static Future<bool> _openExternalUri(Uri uri) async {
+    if (!isTrustedUpdateUrl(uri.toString())) return false;
     try {
-      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-        return true;
-      }
-    } catch (_) {}
-    try {
-      if (await launchUrl(uri, mode: LaunchMode.platformDefault)) {
-        return true;
-      }
-    } catch (_) {}
-    try {
-      return await launchUrl(uri);
+      return await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (_) {
       return false;
     }
@@ -192,34 +260,39 @@ class UpdateInstaller {
     final isWinTarget = lowerPrimary.endsWith('.exe') ||
         (lowerPrimary.isEmpty && PlatformInfo.isWindows);
     final isArmv7Target = lowerPrimary.contains('armv7');
-    final effectiveFallback = (fallbackUrl != null && fallbackUrl.trim().isNotEmpty)
-        ? fallbackUrl.trim()
-        : githubFallbackUrlFor(
-            forWindows: isWinTarget,
-            abi: isArmv7Target ? 'armv7' : 'arm64',
-          );
+    final trimmedFallback = fallbackUrl?.trim() ?? '';
+    final effectiveFallback =
+        (trimmedFallback.isNotEmpty && isTrustedUpdateUrl(trimmedFallback))
+            ? trimmedFallback
+            : githubFallbackUrlFor(
+                forWindows: isWinTarget,
+                abi: isArmv7Target ? 'armv7' : 'arm64',
+              );
 
     final directUrl = await resolveDirectBinaryUrl(
       primaryUrl,
       fallbackUrl: effectiveFallback,
     );
 
-    if (PlatformInfo.isAndroid) {
-      try {
-        final ok = await _channel.invokeMethod<bool>(
-          'openBrowserDownload',
-          {'url': directUrl},
-        );
-        if (ok == true) return true;
-      } catch (_) {}
+    if (isTrustedUpdateUrl(directUrl)) {
+      if (PlatformInfo.isAndroid) {
+        try {
+          final ok = await _channel.invokeMethod<bool>(
+            'openBrowserDownload',
+            {'url': directUrl},
+          );
+          if (ok == true) return true;
+        } catch (_) {}
+      }
+
+      final uri = Uri.tryParse(directUrl);
+      if (uri != null && await _openExternalUri(uri)) {
+        return true;
+      }
     }
 
-    final uri = Uri.tryParse(directUrl);
-    if (uri != null && await _openExternalUri(uri)) {
-      return true;
-    }
-
-    if (effectiveFallback != directUrl) {
+    if (effectiveFallback != directUrl &&
+        isTrustedUpdateUrl(effectiveFallback)) {
       if (PlatformInfo.isAndroid) {
         try {
           final ok = await _channel.invokeMethod<bool>(
@@ -361,10 +434,21 @@ class UpdateInstaller {
     String? sha256,
     String? fallbackUrl,
   }) async* {
+    if (!isTrustedUpdateUrl(url)) {
+      yield const InstallProgress(
+        InstallPhase.failed,
+        error: 'رابط التحديث غير موثوق أو غير آمن.',
+      );
+      return;
+    }
+    final safeFallback =
+        (fallbackUrl != null && isTrustedUpdateUrl(fallbackUrl))
+            ? fallbackUrl.trim()
+            : null;
     if (PlatformInfo.isWindows) {
       yield* _windowsDownloadAndInstall(
-        url,
-        fallbackUrl: fallbackUrl,
+        url.trim(),
+        fallbackUrl: safeFallback,
       );
       return;
     }
@@ -375,6 +459,8 @@ class UpdateInstaller {
       );
       return;
     }
+    url = url.trim();
+    fallbackUrl = safeFallback;
 
     // 0) إذن «المصادر غير المعروفة»: إن لم يُمنح نفتح إعداداته وننتظر المستخدم.
     if (!await canInstall()) {
@@ -797,19 +883,52 @@ class UpdateInstaller {
     return dir;
   }
 
+  Future<http.StreamedResponse?> _sendWithValidatedRedirects(
+    http.Client client,
+    String method,
+    String startUrl, {
+    Map<String, String>? headers,
+    Duration timeout = const Duration(seconds: 25),
+    int maxRedirects = 5,
+  }) async {
+    var currentUrl = startUrl;
+    for (var hop = 0; hop <= maxRedirects; hop++) {
+      if (!isTrustedUpdateUrl(currentUrl)) return null;
+      final currentUri = Uri.parse(currentUrl);
+      final req = http.Request(method, currentUri)..followRedirects = false;
+      if (headers != null) {
+        req.headers.addAll(headers);
+      }
+      final res = await client.send(req).timeout(timeout);
+      if (res.statusCode >= 300 && res.statusCode < 400) {
+        final loc = res.headers['location'];
+        try {
+          await res.stream.drain<void>();
+        } catch (_) {}
+        if (loc == null || loc.trim().isEmpty) return null;
+        final nextUrl = currentUri.resolve(loc.trim()).toString();
+        if (!isTrustedUpdateUrl(nextUrl)) return null;
+        currentUrl = nextUrl;
+        continue;
+      }
+      return res;
+    }
+    return null;
+  }
+
   List<String> _buildFastCandidateUrls(String primary, String? fallback) {
     final rawSet = <String>{
-      if (primary.trim().isNotEmpty) primary.trim(),
-      if (fallback != null && fallback.trim().isNotEmpty) fallback.trim(),
+      if (primary.trim().isNotEmpty && isTrustedUpdateUrl(primary.trim()))
+        primary.trim(),
+      if (fallback != null &&
+          fallback.trim().isNotEmpty &&
+          isTrustedUpdateUrl(fallback.trim()))
+        fallback.trim(),
     };
+    if (rawSet.isEmpty) return const <String>[];
     final fastMirrors = <String>[];
     final others = <String>[];
-    final isOfficialChannel = rawSet.any(
-      (u) =>
-          u.contains('iggdigd218-dev') ||
-          u.contains('almohaseb-plus') ||
-          u.contains('nexora-broker'),
-    );
+    final isOfficialChannel = rawSet.any(isTrustedUpdateUrl);
     if (isOfficialChannel) {
       final isWin = rawSet.any((u) => u.toLowerCase().endsWith('.exe')) ||
           PlatformInfo.isWindows;
@@ -826,20 +945,27 @@ class UpdateInstaller {
       }
     }
     for (final u in rawSet) {
-      if (u.contains('github.io/almohaseb-plus/')) {
+      final parsed = Uri.tryParse(u);
+      if (parsed != null &&
+          parsed.host.toLowerCase() == 'iggdigd218-dev.github.io' &&
+          parsed.path.startsWith('/almohaseb-plus/')) {
         fastMirrors.add(u);
-        final idx = u.indexOf('/releases/');
+        final idx = parsed.path.indexOf('/releases/');
         if (idx >= 0) {
-          final tail = u.substring(idx + 1).split('?').first;
-          fastMirrors.add(
-            'https://raw.githubusercontent.com/iggdigd218-dev/almohaseb-plus/releases/$tail',
-          );
+          final tail = parsed.path.substring(idx + 1);
+          final rawMirror =
+              'https://raw.githubusercontent.com/iggdigd218-dev/almohaseb-plus/$tail';
+          if (isTrustedUpdateUrl(rawMirror)) {
+            fastMirrors.add(rawMirror);
+          }
         }
       } else {
         others.add(u);
       }
     }
-    return <String>{...fastMirrors, ...others}.toList();
+    return <String>{...fastMirrors, ...others}
+        .where(isTrustedUpdateUrl)
+        .toList();
   }
 
   Future<bool> _downloadParallelRanges(
@@ -869,11 +995,14 @@ class UpdateInstaller {
         IOSink? sink;
         try {
           receivedPerChunk[index] = 0;
-          final req = http.Request('GET', Uri.parse(candidateUrl));
-          req.headers['Range'] = 'bytes=$start-$end';
-          final res =
-              await client.send(req).timeout(const Duration(seconds: 20));
-          if (res.statusCode != 206) {
+          final res = await _sendWithValidatedRedirects(
+            client,
+            'GET',
+            candidateUrl,
+            headers: {'Range': 'bytes=$start-$end'},
+            timeout: const Duration(seconds: 20),
+          );
+          if (res == null || res.statusCode != 206) {
             return false;
           }
           sink = partFiles[index].openWrite();
@@ -969,14 +1098,18 @@ class UpdateInstaller {
       try {
         final probeClient = _clientFactory();
         try {
-          final headReq = http.Request('HEAD', Uri.parse(candidateUrl));
-          final headRes = await probeClient
-              .send(headReq)
-              .timeout(const Duration(seconds: 12));
-          final totalLen = headRes.contentLength ?? -1;
+          final headRes = await _sendWithValidatedRedirects(
+            probeClient,
+            'HEAD',
+            candidateUrl,
+            timeout: const Duration(seconds: 12),
+          );
+          final totalLen = headRes?.contentLength ?? -1;
           final acceptsRanges =
-              (headRes.headers['accept-ranges'] ?? '').toLowerCase() == 'bytes';
-          if (headRes.statusCode >= 200 &&
+              ((headRes?.headers['accept-ranges'] ?? '').toLowerCase()) ==
+                  'bytes';
+          if (headRes != null &&
+              headRes.statusCode >= 200 &&
               headRes.statusCode < 300 &&
               acceptsRanges &&
               totalLen > 2 * 1024 * 1024) {
@@ -1026,12 +1159,19 @@ class UpdateInstaller {
           try {
             final existingBytes =
                 partFile.existsSync() ? partFile.lengthSync() : 0;
-            final req = http.Request('GET', Uri.parse(candidateUrl));
-            if (existingBytes > 0) {
-              req.headers['Range'] = 'bytes=$existingBytes-';
+            final res = await _sendWithValidatedRedirects(
+              client,
+              'GET',
+              candidateUrl,
+              headers: existingBytes > 0
+                  ? {'Range': 'bytes=$existingBytes-'}
+                  : null,
+              timeout: const Duration(seconds: 25),
+            );
+            if (res == null) {
+              lastError = 'تم رفض إعادة التوجيه إلى رابط غير موثوق.';
+              break;
             }
-            final res =
-                await client.send(req).timeout(const Duration(seconds: 25));
             if (res.statusCode == 416) {
               try {
                 if (partFile.existsSync()) await partFile.delete();

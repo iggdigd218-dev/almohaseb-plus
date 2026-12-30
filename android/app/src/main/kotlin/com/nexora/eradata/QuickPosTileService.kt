@@ -74,6 +74,10 @@ class QuickPosTileService : TileService() {
         val intent = Intent(this, MainActivity::class.java).apply {
             action = MainActivity.ACTION_QUICK_POS
             putExtra(EXTRA_NEED_PERMISSION, needPermission)
+            putExtra(
+                NotificationHelper.EXTRA_INTENT_TOKEN,
+                NotificationHelper.getOrCreateIntentToken(this@QuickPosTileService),
+            )
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or

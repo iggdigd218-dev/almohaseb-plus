@@ -841,12 +841,8 @@ Future<bool> launchActivationWhatsApp(String text) async {
     }
   } catch (_) {}
   try {
-    if (await launchUrl(web, mode: LaunchMode.externalApplication).timeout(const Duration(seconds: 1))) {
-      return true;
-    }
-  } catch (_) {}
-  try {
-    return await launchUrl(web).timeout(const Duration(seconds: 1)); // آخر احتياط: الوضع الافتراضي للمنصة.
+    return await launchUrl(web, mode: LaunchMode.externalApplication)
+        .timeout(const Duration(seconds: 1));
   } catch (_) {
     return false;
   }
