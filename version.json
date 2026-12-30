@@ -1,10 +1,10 @@
 {
-  "version": "3.99.48+465",
+  "version": "3.99.49+466",
   "minSupported": "3.13.0",
-  "sha256": "14fefd790cbdf83d13f74ca4b471b72012f124bacf702bd939a0e09dd90796a5",
+  "sha256": "b9ed37bc9ee5f66960fddd930e54367ce634fb2a1bb0d02af14e844e5b31b408",
   "sha256Variants": {
-    "arm64": "14fefd790cbdf83d13f74ca4b471b72012f124bacf702bd939a0e09dd90796a5",
-    "armv7": "37e50f5214c36c1499e85013c867a3da77d1f8c50cd8530859d505eee014eae3"
+    "arm64": "b9ed37bc9ee5f66960fddd930e54367ce634fb2a1bb0d02af14e844e5b31b408",
+    "armv7": "81a3d7a485eba2f489f5425ae2eebdcbbace5bc3d13b4b10f7a818475f164193"
   },
   "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
   "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.48-465/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.49-466/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.48-465/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.48-465/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.49-466/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.49-466/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.48-465/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.49-466/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-30T06:18:26Z",
-  "notes": "• تقوية الأمان المحلي: تشفير اختياري للنسخ الاحتياطية بكلمة مرور، رمز احتياطي مع حماية من التخمين المتكرر، نسخ محلي تلقائي يومي، وأداة فحص وضغط قاعدة البيانات.\n• فصل تام بين حساب النسخ الاحتياطي على Drive وتسجيل الدخول للتطبيق لمنع التحويل التلقائي لوضع الدخول، وإتاحة الاستعادة المحلية مباشرة.\n• تنظيف قالب الصيدليات وإزالة التناقضات والبيانات التقنية غير الضرورية، وفتح المزايا المحلية الكاملة في الوضع المستقل."
+  "publishedAt": "2026-12-30T07:51:25Z",
+  "notes": "• عزل كامل للوضع المحلي المستقل عبر جميع القوالب والإعدادات وإخفاء خيارات السحابة والورديات وسجل النشاط.\n• تشفير اختياري للنسخ الاحتياطي التلقائي اليومي، وضغط أسبوعي تلقائي لقاعدة البيانات، وإلزام رمز احتياطي مع البصمة.\n• دعم تصنيف المستلزمات غير الدوائية في قالب الصيدليات لإخفاء الحقول الدوائية غير اللازمة وتقليل الازدحام."
 }
