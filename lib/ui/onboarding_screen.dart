@@ -2007,7 +2007,7 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
                   labelText: context.tr('اسم العضو *', 'Member Name *'),
                   hintText: context.tr('مثال: محمد حمود', 'e.g. John Doe'),
                   prefixIcon: const Icon(Icons.badge_outlined),
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 14),
@@ -2027,7 +2027,7 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
                   hintText: '123456',
                   counterText: '',
                   prefixIcon: const Icon(Icons.pin_outlined),
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 16),
@@ -2172,7 +2172,7 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
                   labelText: context.tr('اسم المتجر / النشاط', 'Store / Business Name'),
                   hintText: context.tr('مثال: متجر الأمانة', 'e.g. Al-Amana Store'),
                   prefixIcon: const Icon(Icons.store_outlined),
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 14),
@@ -2840,7 +2840,7 @@ class _ForgotPasswordRecoveryScreenState
                                     decoration: InputDecoration(
                                       labelText: context.tr('مفتاح الدولة', 'Country Code'),
                                       border: const OutlineInputBorder(),
-                                      contentPadding: EdgeInsets.symmetric(
+                                      contentPadding: const EdgeInsets.symmetric(
                                           horizontal: 10, vertical: 14),
                                     ),
                                     items: [
@@ -2881,7 +2881,7 @@ class _ForgotPasswordRecoveryScreenState
                                       hintText: '77xxxxxxx',
                                       prefixIcon:
                                           const Icon(Icons.phone_iphone_rounded),
-                                      border: OutlineInputBorder(),
+                                      border: const OutlineInputBorder(),
                                     ),
                                   ),
                                 ),
@@ -2897,7 +2897,7 @@ class _ForgotPasswordRecoveryScreenState
                                 labelText: context.tr('البريد الإلكتروني للمنشأة (اختياري)', 'Workspace Email (Optional)'),
                                 hintText: 'name@example.com',
                                 prefixIcon: const Icon(Icons.email_outlined),
-                                border: OutlineInputBorder(),
+                                border: const OutlineInputBorder(),
                               ),
                             ),
                             if (_generatedAiPacket != null) ...[
@@ -3019,7 +3019,7 @@ class _ForgotPasswordRecoveryScreenState
                                 labelText: context.tr('البريد الإلكتروني المسجل *', 'Registered Email *'),
                                 hintText: 'name@example.com',
                                 prefixIcon: const Icon(Icons.email_outlined),
-                                border: OutlineInputBorder(),
+                                border: const OutlineInputBorder(),
                               ),
                             ),
                             const SizedBox(height: 18),
