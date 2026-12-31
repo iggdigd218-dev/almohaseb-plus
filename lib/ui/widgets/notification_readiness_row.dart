@@ -7,6 +7,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../core/theme.dart';
+import '../../core/l10n.dart';
 
 /// حالة أذونات جاهزية الإشعارات في الخلفية.
 class NotificationReadinessItem {
@@ -52,7 +53,13 @@ class NotificationReadinessRow extends StatelessWidget {
 
   bool get allGranted => missingCount == 0;
 
-  static String missingSummaryText(int missing) {
+  static String missingSummaryText(int missing, {bool isEn = false}) {
+    if (isEn) {
+      if (missing <= 0) return 'Background Notification Readiness: Enabled';
+      if (missing == 1) return 'Notification Readiness: 1 setting missing';
+      if (missing == 2) return 'Notification Readiness: 2 settings missing';
+      return 'Notification Readiness: $missing settings missing';
+    }
     if (missing <= 0) return 'جاهزية الإشعارات في الخلفية: مفعّلة';
     if (missing == 1) return 'جاهزية الإشعارات: ينقصها إعداد واحد';
     if (missing == 2) return 'جاهزية الإشعارات: ينقصها إعدادان';
@@ -62,21 +69,21 @@ class NotificationReadinessRow extends StatelessWidget {
   Future<void> showDetailsSheet(BuildContext context) {
     final items = <NotificationReadinessItem>[
       NotificationReadinessItem(
-        title: 'إذن إشعارات النظام',
+        title: context.tr('إذن إشعارات النظام', 'System Notification Permission'),
         granted: notificationsGranted,
-        actionLabel: 'تفعيل',
+        actionLabel: context.tr('تفعيل', 'Enable'),
         onAction: onRequestNotifications,
       ),
       NotificationReadinessItem(
-        title: 'استثناء تحسينات البطارية',
+        title: context.tr('استثناء تحسينات البطارية', 'Battery Optimization Exemption'),
         granted: batteryExempt,
-        actionLabel: 'استثناء',
+        actionLabel: context.tr('استثناء', 'Exempt'),
         onAction: onRequestBatteryExempt,
       ),
       NotificationReadinessItem(
-        title: 'المنبّهات الدقيقة',
+        title: context.tr('المنبّهات الدقيقة', 'Exact Alarms'),
         granted: exactAlarmOk,
-        actionLabel: 'ضبط',
+        actionLabel: context.tr('ضبط', 'Configure'),
         onAction: onOpenExactAlarm,
       ),
     ];
@@ -107,17 +114,17 @@ class NotificationReadinessRow extends StatelessWidget {
                       color: missing == 0 ? okColor : warnColor,
                     ),
                     const SizedBox(width: 8),
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        'جاهزية الإشعارات في الخلفية',
-                        style: TextStyle(
+                        ctx.tr('جاهزية الإشعارات في الخلفية', 'Background Notification Readiness'),
+                        style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
                     IconButton(
-                      tooltip: 'تحديث الحالة',
+                      tooltip: ctx.tr('تحديث الحالة', 'Refresh Status'),
                       onPressed: checking
                           ? null
                           : () async {
@@ -159,9 +166,9 @@ class NotificationReadinessRow extends StatelessWidget {
                           ),
                         ),
                         if (items[i].granted)
-                          const Text(
-                            'مفعّل',
-                            style: TextStyle(
+                          Text(
+                            ctx.tr('مفعّل', 'Enabled'),
+                            style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: okColor,
@@ -193,7 +200,10 @@ class NotificationReadinessRow extends StatelessWidget {
                 if (missing > 0) ...[
                   const SizedBox(height: 10),
                   Text(
-                    'في أجهزة توفير الطاقة الصارمة، يضمن استثناء البطارية والسماح بالتشغيل التلقائي وصول الإشعارات حتى عند إغلاق التطبيق.',
+                    ctx.tr(
+                      'في أجهزة توفير الطاقة الصارمة، يضمن استثناء البطارية والسماح بالتشغيل التلقائي وصول الإشعارات حتى عند إغلاق التطبيق.',
+                      'On strict power-saving devices, battery exemption and autostart ensure notifications arrive even when the app is closed.',
+                    ),
                     style: TextStyle(
                       fontSize: 11.5,
                       height: 1.45,
@@ -256,7 +266,7 @@ class NotificationReadinessRow extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  missingSummaryText(missingCount),
+                  missingSummaryText(missingCount, isEn: context.l10n.isEn),
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,

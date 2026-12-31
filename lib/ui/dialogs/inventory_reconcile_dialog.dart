@@ -10,6 +10,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../data/sync/inventory_reconcile_guard.dart';
+import '../../core/l10n.dart';
 
 class InventoryReconcileDialog extends StatefulWidget {
   final List<InventoryReconcilePreviewItem> preview;
@@ -65,9 +66,9 @@ class _InventoryReconcileDialogState extends State<InventoryReconcileDialog> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: ctx.l10n.textDirection,
         child: AlertDialog(
-          title: const Text('اعتماد المخزون الحالي كخط أساس'),
+          title: Text(ctx.tr('اعتماد المخزون الحالي كخط أساس')),
           content: const Text(
             'لن يتم تغيير أي كمية في المتجر مطلقاً (تبقى جميع الأرصدة الحالية كما هي 100%). '
             'سيتم أخذ لقطة أمان مسبقة (Safety_Snapshot_Before_Restore) ثم اعتماد الأرصدة الحالية '
@@ -77,12 +78,12 @@ class _InventoryReconcileDialogState extends State<InventoryReconcileDialog> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('إلغاء'),
+              child: Text(ctx.tr('إلغاء')),
             ),
             FilledButton.icon(
               onPressed: () => Navigator.of(ctx).pop(true),
               icon: const Icon(Icons.verified_outlined, size: 18),
-              label: const Text('تأكيد الاعتماد'),
+              label: Text(ctx.tr('تأكيد الاعتماد')),
             ),
           ],
         ),
@@ -222,11 +223,11 @@ class _InventoryReconcileDialogState extends State<InventoryReconcileDialog> {
               onChanged: (v) => setState(() => _query = v),
               decoration: InputDecoration(
                 isDense: true,
-                hintText: 'ابحث باسم الصنف أو السبب…',
+                hintText: context.tr('ابحث باسم الصنف أو السبب…'),
                 prefixIcon: const Icon(Icons.search, size: 18),
                 suffixIcon: _query.isNotEmpty
                     ? IconButton(
-                        tooltip: 'مسح البحث',
+                        tooltip: context.tr('مسح البحث'),
                         icon: const Icon(Icons.close, size: 16),
                         onPressed: () {
                           _searchCtrl.clear();
@@ -272,9 +273,9 @@ class _InventoryReconcileDialogState extends State<InventoryReconcileDialog> {
                       visualDensity: VisualDensity.compact,
                     ),
                     onPressed: selectedCount == 0 ? null : _clearSelection,
-                    child: const Text(
-                      'إلغاء التحديد',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                    child: Text(
+                      context.tr('إلغاء التحديد'),
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
                     ),
                   ),
                   OutlinedButton(
@@ -491,7 +492,7 @@ class _InventoryReconcileDialogState extends State<InventoryReconcileDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, null),
-          child: const Text('إلغاء'),
+          child: Text(context.tr('إلغاء')),
         ),
         if (widget.isOwner)
           FilledButton(

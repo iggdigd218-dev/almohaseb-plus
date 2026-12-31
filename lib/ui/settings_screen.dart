@@ -101,7 +101,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
-          title: const Text('ضبط رمز PIN الاحتياطي'),
+          title: Text(ctx.tr('ضبط رمز PIN الاحتياطي')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -110,8 +110,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 keyboardType: TextInputType.number,
                 obscureText: true,
                 maxLength: 6,
-                decoration: const InputDecoration(
-                  labelText: 'رمز جديد (4 إلى 6 أرقام)',
+                decoration: InputDecoration(
+                  labelText: ctx.tr('رمز جديد (4 إلى 6 أرقام)'),
                 ),
               ),
               TextField(
@@ -120,7 +120,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 obscureText: true,
                 maxLength: 6,
                 decoration: InputDecoration(
-                  labelText: 'تأكيد الرمز',
+                  labelText: ctx.tr('تأكيد الرمز'),
                   errorText: err,
                 ),
               ),
@@ -129,7 +129,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
+              child: Text(ctx.tr('إلغاء', 'Cancel')),
             ),
             FilledButton(
               onPressed: () {
@@ -137,16 +137,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 final p2 = c2.text.trim();
                 final digitsOnly = RegExp(r'^\d{4,6}$');
                 if (!digitsOnly.hasMatch(p1)) {
-                  setS(() => err = 'أدخل من 4 إلى 6 أرقام فقط');
+                  setS(() => err = ctx.tr('أدخل من 4 إلى 6 أرقام فقط'));
                   return;
                 }
                 if (p1 != p2) {
-                  setS(() => err = 'الرمزان غير متطابقين');
+                  setS(() => err = ctx.tr('الرمزان غير متطابقين'));
                   return;
                 }
                 Navigator.pop(ctx, p1);
               },
-              child: const Text('حفظ'),
+              child: Text(ctx.tr('حفظ', 'Save')),
             ),
           ],
         ),
@@ -167,24 +167,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.assignment_return_outlined,
             color: Color(0xFFB45309), size: 40),
-        title: const Text('إرجاع الإدارة للمالك السابق'),
+        title: Text(context.tr('إرجاع الإدارة للمالك السابق')),
         content: Text(
-          'ستعود ملكية مساحة العمل فوراً إلى «$prevName» ويصله إشعار: '
-          '«لقد تم استلام صلاحية المدير وعادت إليك».\n\n'
-          'سيتحول جهازك إلى عضو بدور «عرض فقط» (يمكن للمدير تغييره '
-          'لاحقاً).\n\nهل تريد المتابعة؟',
+          ctx.tr(
+            'ستعود ملكية مساحة العمل فوراً إلى «$prevName» ويصله إشعار: «لقد تم استلام صلاحية المدير وعادت إليك».\n\nسيتحول جهازك إلى عضو بدور «عرض فقط» (يمكن للمدير تغييره لاحقاً).\n\nهل تريد المتابعة؟',
+            'Workspace ownership will immediately return to "$prevName", and they will be notified.\n\nYour device will switch to a View Only member role (can be changed later by the admin).\n\nContinue?',
+          ),
           style: const TextStyle(height: 1.6),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء', 'Cancel')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xFFB45309)),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('إرجاع الإدارة'),
+            child: Text(ctx.tr('إرجاع الإدارة')),
           ),
         ],
       ),
@@ -221,24 +221,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.workspace_premium,
             color: Color(0xFF7C3AED), size: 40),
-        title: const Text('استرداد ملكية مساحة العمل'),
-        content: const Text(
-          'أنت منشئ هذه المساحة — سجلك محفوظ في السحابة بشكل دائم.\n\n'
-          'سيتم التحقق من سجل المنشئ سحابياً ثم تستعيد الملكية فوراً: '
-          'تصبح أنت المدير، ويتحول المالك الحالي إلى عضو، ويُبثّ التغيير '
-          'لكل الأجهزة.\n\nهل تريد الاسترداد الآن؟',
-          style: TextStyle(height: 1.6),
+        title: Text(context.tr('استرداد ملكية مساحة العمل')),
+        content: Text(
+          ctx.tr(
+            'أنت منشئ هذه المساحة — سجلك محفوظ في السحابة بشكل دائم.\n\nسيتم التحقق من سجل المنشئ سحابياً ثم تستعيد الملكية فوراً: تصبح أنت المدير، ويتحول المالك الحالي إلى عضو، ويُبثّ التغيير لكل الأجهزة.\n\nهل تريد الاسترداد الآن؟',
+            'You are the creator of this workspace — your record is permanently stored in the cloud.\n\nYour creator record will be verified, you will become admin again, the current owner becomes a member, and all devices will be updated.\n\nRecover ownership now?',
+          ),
+          style: const TextStyle(height: 1.6),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء', 'Cancel')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xFF7C3AED)),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('استرداد الملكية'),
+            child: Text(ctx.tr('استرداد الملكية')),
           ),
         ],
       ),
@@ -277,24 +277,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.settings_backup_restore_rounded,
             color: Color(0xFFB45309), size: 40),
-        title: const Text('استرجاع إدارة الأجهزة'),
-        content: const Text(
-          'ستستعيد إدارة المنشأة والأجهزة وتصبح المدير من جديد، ويتحول الجهاز '
-          'الذي سلّمته الإدارة إلى عضو.\n\n'
-          'استخدم هذا فقط إذا تعذّر تفعيل الإدارة على الجهاز الجديد.\n\n'
-          'هل تريد المتابعة؟',
-          style: TextStyle(height: 1.6),
+        title: Text(context.tr('استرجاع إدارة الأجهزة')),
+        content: Text(
+          ctx.tr(
+            'ستستعيد إدارة المنشأة والأجهزة وتصبح المدير من جديد، ويتحول الجهاز الذي سلّمته الإدارة إلى عضو.\n\nاستخدم هذا فقط إذا تعذّر تفعيل الإدارة على الجهاز الجديد.\n\nهل تريد المتابعة؟',
+            'You will reclaim admin control of the workspace and devices, and the previously handed-over device will become a member.\n\nUse this only if admin activation failed on the new device.\n\nContinue?',
+          ),
+          style: const TextStyle(height: 1.6),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء', 'Cancel')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xFFB45309)),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('استرجاع الإدارة'),
+            child: Text(ctx.tr('استرجاع الإدارة')),
           ),
         ],
       ),
@@ -329,21 +329,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.logout, color: Colors.orange, size: 40),
-        title: const Text('طلب مغادرة المجموعة'),
-        content: const Text(
-          'سيُرسل طلبك إلى مدير المجموعة. بعد موافقته تُحذف بيانات '
-          'المجموعة من جهازك نهائياً ويعود جهازك مستقلاً.\n\nهل أنت متأكد؟',
-          style: TextStyle(height: 1.6),
+        title: Text(context.tr('طلب مغادرة المجموعة')),
+        content: Text(
+          ctx.tr(
+            'سيُرسل طلبك إلى مدير المجموعة. بعد موافقته تُحذف بيانات المجموعة من جهازك نهائياً ويعود جهازك مستقلاً.\n\nهل أنت متأكد؟',
+            'Your request will be sent to the group admin. Once approved, group data will be permanently removed from this device and it will become standalone.\n\nAre you sure?',
+          ),
+          style: const TextStyle(height: 1.6),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء', 'Cancel')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.orange),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('إرسال الطلب'),
+            child: Text(ctx.tr('إرسال الطلب')),
           ),
         ],
       ),
@@ -477,15 +479,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final settings = ref.watch(settingsProvider);
 
     return settings.when(
-      loading: () => const Center(
+      loading: () => Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
+          padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 12),
-              Text('جارٍ تحميل الإعدادات…'),
+              const CircularProgressIndicator(),
+              const SizedBox(height: 12),
+              Text(context.tr('جارٍ تحميل الإعدادات…')),
             ],
           ),
         ),
@@ -506,7 +508,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               FilledButton.icon(
                 onPressed: () => bump(ref),
                 icon: const Icon(Icons.refresh),
-                label: const Text('إعادة المحاولة'),
+                label: Text(context.tr('إعادة المحاولة', 'Retry')),
               ),
             ],
           ),
@@ -550,17 +552,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         children: [
                           const Icon(Icons.save_outlined, color: Colors.white),
                           const SizedBox(width: 10),
-                          const Expanded(
+                          Expanded(
                             child: Text(
-                              'لديك تعديلات غير محفوظة',
-                              style: TextStyle(
+                              context.tr('لديك تعديلات غير محفوظة'),
+                              style: const TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
                           Text(
-                            _saving ? 'جارٍ الحفظ…' : 'حفظ الآن',
+                            context.tr(_saving ? 'جارٍ الحفظ…' : 'حفظ الآن'),
                             style: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.w800,
@@ -675,8 +677,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                       Expanded(
                                         child: Text(
                                           (isIndividual && wsMode == 'standalone')
-                                              ? 'في الوضع المحلي المستقل، تُحفظ بيانات المنشأة محلياً على هذا الجهاز؛ وتعتمد الفواتير وكشوفات الحساب رقم الواتساب تلقائياً عند عدم وجود رقم آخر.'
-                                              : 'البريد الإلكتروني ورقم الهاتف الأساسي للحساب محميان ومرتبطان بالهوية السحابية ولا يُعدّلان من هنا؛ وتعتمد الفواتير وكشوفات الحساب رقم الواتساب تلقائياً عند عدم وجود رقم آخر.',
+                                              ? context.tr('في الوضع المحلي المستقل، تُحفظ بيانات المنشأة محلياً على هذا الجهاز؛ وتعتمد الفواتير وكشوفات الحساب رقم الواتساب تلقائياً عند عدم وجود رقم آخر.')
+                                              : context.tr('البريد الإلكتروني ورقم الهاتف الأساسي للحساب محميان ومرتبطان بالهوية السحابية ولا يُعدّلان من هنا؛ وتعتمد الفواتير وكشوفات الحساب رقم الواتساب تلقائياً عند عدم وجود رقم آخر.'),
                                           style: const TextStyle(
                                               fontSize: 11.5, height: 1.45),
                                         ),
@@ -704,9 +706,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               ListTile(
                                 contentPadding: EdgeInsets.zero,
                                 enabled: !isVisit,
-                                title: const Text('العملة الافتراضية'),
+                                title: Text(context.tr('العملة الافتراضية')),
                                 subtitle: Text(st['defaultCurrency'] ?? 'YER'),
-                                trailing: const Icon(Icons.chevron_left),
+                                trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
                                 onTap: isVisit
                                     ? null
                                     : () async {
@@ -755,9 +757,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                     Icons.account_balance_wallet_outlined,
                                     color: AppColors.primaryOf(context),
                                   ),
-                                  title: const Text('تفعيل وضع المحاسبة'),
-                                  subtitle: const Text(
-                                    'إظهار القوائم والدفاتر المحاسبية والتقارير التفصيلية وسندات القبض والصرف بجانب نقطة البيع (مخفي افتراضياً لنشاط المأكولات)',
+                                  title: Text(context.tr('تفعيل وضع المحاسبة')),
+                                  subtitle: Text(
+                                    context.tr('إظهار القوائم والدفاتر المحاسبية والتقارير التفصيلية وسندات القبض والصرف بجانب نقطة البيع (مخفي افتراضياً لنشاط المأكولات)'),
                                   ),
                                   value: (st[kRestaurantAccountingModeKey] ?? '0') == '1',
                                   onChanged: isVisit
@@ -787,11 +789,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                     Icons.receipt_long_rounded,
                                     color: AppColors.primaryOf(context),
                                   ),
-                                  title: const Text(
-                                    'تقسيم الفواتير الحرارية حسب الأقسام + فاتورة الزبون',
+                                  title: Text(
+                                    context.tr('تقسيم الفواتير الحرارية حسب الأقسام + فاتورة الزبون'),
                                   ),
-                                  subtitle: const Text(
-                                    'عند وجود أصناف من أكثر من قسم في الفاتورة، يتم إصدار تذكرة مستقلة لكل قسم مع إرفاق فاتورة الزبون المجمّعة بشكل تسلسلي دون تكرار خصم المخزون',
+                                  subtitle: Text(
+                                    context.tr('عند وجود أصناف من أكثر من قسم في الفاتورة، يتم إصدار تذكرة مستقلة لكل قسم مع إرفاق فاتورة الزبون المجمّعة بشكل تسلسلي دون تكرار خصم المخزون'),
                                   ),
                                   value: (st[kRestaurantSplitPrintBySectionKey] ?? '1') != '0',
                                   onChanged: isVisit
@@ -819,12 +821,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   ListTile(
                                     contentPadding: EdgeInsets.zero,
                                     leading: const Icon(Icons.low_priority_rounded),
-                                    title: const Text('ترتيب الطباعة التسلسلية'),
+                                    title: Text(context.tr('ترتيب الطباعة التسلسلية')),
                                     subtitle: Text(
                                       (st[kRestaurantSplitPrintOrderKey] ?? 'sections_first') ==
                                               'customer_first'
-                                          ? 'الترتيب المعتمد: تُطبع فاتورة الزبون المجمّعة أولاً ثم تذاكر الأقسام بالتتابع'
-                                          : 'الترتيب المعتمد: تُطبع تذاكر الأقسام أولاً بالتتابع ثم فاتورة الزبون المجمّعة في النهاية',
+                                          ? context.tr('الترتيب المعتمد: تُطبع فاتورة الزبون المجمّعة أولاً ثم تذاكر الأقسام بالتتابع')
+                                          : context.tr('الترتيب المعتمد: تُطبع تذاكر الأقسام أولاً بالتتابع ثم فاتورة الزبون المجمّعة في النهاية'),
                                     ),
                                     trailing: DropdownButton<String>(
                                       value: (st[kRestaurantSplitPrintOrderKey] ?? 'sections_first') ==
@@ -832,14 +834,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                           ? 'customer_first'
                                           : 'sections_first',
                                       underline: const SizedBox.shrink(),
-                                      items: const [
+                                      items: [
                                         DropdownMenuItem(
                                           value: 'sections_first',
-                                          child: Text('الأقسام أولاً ثم الزبون'),
+                                          child: Text(context.tr('الأقسام أولاً ثم الزبون')),
                                         ),
                                         DropdownMenuItem(
                                           value: 'customer_first',
-                                          child: Text('الزبون أولاً ثم الأقسام'),
+                                          child: Text(context.tr('الزبون أولاً ثم الأقسام')),
                                         ),
                                       ],
                                       onChanged: isVisit
@@ -862,35 +864,35 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               ListTile(
                                 contentPadding: EdgeInsets.zero,
                                 leading: const Icon(Icons.swap_horiz),
-                                title: const Text('نوع العملية الافتراضي'),
+                                title: Text(context.tr('نوع العملية الافتراضي')),
                                 dense: true,
                                 trailing: DropdownButton<String>(
                                   value: st['defaultOp'] ?? 'inflow',
                                   underline: const SizedBox.shrink(),
-                                  items: const [
+                                  items: [
                                     DropdownMenuItem(
                                       value: 'inflow',
-                                      child: Text('قبض (مبيعة/دفعة)'),
+                                      child: Text(context.tr('قبض (مبيعة/دفعة)')),
                                     ),
                                     DropdownMenuItem(
                                       value: 'debit',
-                                      child: Text('عليه (دين آجل)'),
+                                      child: Text(context.tr('عليه (دين آجل)')),
                                     ),
                                     DropdownMenuItem(
                                       value: 'outflow',
-                                      child: Text('صرف'),
+                                      child: Text(context.tr('صرف')),
                                     ),
                                     DropdownMenuItem(
                                       value: 'credit',
-                                      child: Text('له (دائن)'),
+                                      child: Text(context.tr('له (دائن)')),
                                     ),
                                     DropdownMenuItem(
                                       value: 'revenue',
-                                      child: Text('إيراد'),
+                                      child: Text(context.tr('إيراد')),
                                     ),
                                     DropdownMenuItem(
                                       value: 'expense',
-                                      child: Text('مصروف'),
+                                      child: Text(context.tr('مصروف')),
                                     ),
                                   ],
                                   onChanged: isVisit
@@ -910,7 +912,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   contentPadding: EdgeInsets.zero,
                                   secondary:
                                       const Icon(Icons.inventory_2_outlined),
-                                  title: const Text('تنبيه انخفاض المخزون'),
+                                  title: Text(context.tr('تنبيه انخفاض المخزون')),
                                   dense: true,
                                   value: (st['warnLowStock'] ?? '1') == '1',
                                   onChanged: isVisit
@@ -928,7 +930,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   secondary:
                                       const Icon(Icons.trending_down_rounded),
                                   dense: true,
-                                  title: const Text('البيع عند نفاد المخزون'),
+                                  title: Text(context.tr('البيع عند نفاد المخزون')),
                                   value:
                                       (st['allowNegativeStock'] ?? '0') == '1',
                                   onChanged: isVisit
@@ -949,26 +951,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 enabled: !isVisit,
                                 leading: const Icon(Icons.lock_clock_outlined),
                                 title:
-                                    const Text('قفل السجلات المالية القديمة'),
+                                    Text(context.tr('قفل السجلات المالية القديمة')),
                                 dense: true,
                                 subtitle: Text(
                                   (int.tryParse(st['auditLockDays'] ?? '0') ??
                                               0) <=
                                           0
-                                      ? 'معطّل'
-                                      : 'أقدم من ${st['auditLockDays']} يوم',
+                                      ? context.tr('معطّل')
+                                      : context.tr('أقدم من ${st['auditLockDays']} يوم', 'Older than ${st['auditLockDays']} days'),
                                   style: const TextStyle(fontSize: 11.5),
                                 ),
-                                trailing: const Icon(Icons.chevron_left),
+                                trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
                                 onTap: isVisit
                                     ? null
                                     : () async {
                                         final v = await showQuickAmountPad(
                                           context,
-                                          title: 'مدة القفل بالأيام (0 = تعطيل)',
+                                          title: context.tr('مدة القفل بالأيام (0 = تعطيل)'),
                                           initial: double.tryParse(
                                               st['auditLockDays'] ?? '0'),
-                                          hint: 'مثال: 30',
+                                          hint: context.tr('مثال: 30'),
                                         );
                                         if (v == null) return;
                                         await ref
@@ -984,15 +986,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 contentPadding: EdgeInsets.zero,
                                 enabled: !isVisit,
                                 leading: const Icon(Icons.pin_outlined),
-                                title: const Text('رمز مشرف نقطة البيع'),
+                                title: Text(context.tr('رمز مشرف نقطة البيع')),
                                 dense: true,
                                 subtitle: Text(
                                   (st['pos.master_pin'] ?? '').trim().isEmpty
-                                      ? 'غير معيّن'
-                                      : 'مُعيّن',
+                                      ? context.tr('غير معيّن')
+                                      : context.tr('مُعيّن'),
                                   style: const TextStyle(fontSize: 11.5),
                                 ),
-                                trailing: const Icon(Icons.chevron_left),
+                                trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
                                 onTap: isVisit
                                     ? null
                                     : () async {
@@ -1013,7 +1015,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                         final saved = await showDialog<String>(
                                           context: context,
                                           builder: (ctx) => AlertDialog(
-                                            title: const Text('رمز مشرف نقطة البيع'),
+                                            title: Text(context.tr('رمز مشرف نقطة البيع')),
                                             content: TextField(
                                               controller: ctrl,
                                               obscureText: true,
@@ -1022,10 +1024,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                               autofocus: true,
                                               decoration: InputDecoration(
                                                 labelText: hasExistingPin
-                                                    ? 'رمز سري جديد (4–8 أرقام)'
-                                                    : 'الرمز السري الجديد (4 أرقام على الأقل)',
+                                                    ? ctx.tr('رمز سري جديد (4–8 أرقام)')
+                                                    : ctx.tr('الرمز السري الجديد (4 أرقام على الأقل)'),
                                                 hintText: hasExistingPin
-                                                    ? 'محفوظ ومشفّر — أدخل رمزاً جديداً للتغيير'
+                                                    ? ctx.tr('محفوظ ومشفّر — أدخل رمزاً جديداً للتغيير')
                                                     : null,
                                                 border: const OutlineInputBorder(),
                                               ),
@@ -1033,7 +1035,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                             actions: [
                                               TextButton(
                                                 onPressed: () => Navigator.pop(ctx),
-                                                child: const Text('إلغاء'),
+                                                child: Text(ctx.tr('إلغاء', 'Cancel')),
                                               ),
                                               if (hasExistingPin)
                                                 TextButton(
@@ -1041,7 +1043,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                                   style: TextButton.styleFrom(
                                                     foregroundColor: Colors.redAccent,
                                                   ),
-                                                  child: const Text('إيقاف الرمز'),
+                                                  child: Text(ctx.tr('إيقاف الرمز')),
                                                 ),
                                               FilledButton(
                                                 onPressed: () {
@@ -1056,7 +1058,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                                   }
                                                   Navigator.pop(ctx, val);
                                                 },
-                                                child: const Text('حفظ'),
+                                                child: Text(ctx.tr('حفظ', 'Save')),
                                               ),
                                             ],
                                           ),
@@ -1093,10 +1095,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 SwitchListTile(
                                 contentPadding: EdgeInsets.zero,
                                 secondary: const Icon(Icons.fingerprint),
-                                title: const Text('فتح التطبيق بالبصمة'),
+                                title: Text(context.tr('فتح التطبيق بالبصمة')),
                                 dense: true,
                                 subtitle: Text(
-                                  _bioSupported ? _bioLabel : 'غير متاحة بالجهاز',
+                                  _bioSupported ? _bioLabel : context.tr('غير متاحة بالجهاز'),
                                   style: const TextStyle(fontSize: 11.5),
                                 ),
                                 value: _bioSupported &&
@@ -1108,7 +1110,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                         if (v) {
                                           final ok =
                                               await Security.authenticate(
-                                            reason: 'أكّد بصمتك لتفعيل القفل',
+                                            reason: context.tr('أكّد بصمتك لتفعيل القفل'),
                                           );
                                           if (!ok) {
                                             if (context.mounted) {
@@ -1158,13 +1160,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 contentPadding: EdgeInsets.zero,
                                 enabled: !isVisit,
                                 leading: const Icon(Icons.pin_outlined),
-                                title: const Text('رمز PIN احتياطي لفتح القفل'),
+                                title: Text(context.tr('رمز PIN احتياطي لفتح القفل')),
                                 subtitle: Text(
                                   (st['app.local_pin_hash'] ?? '')
                                           .trim()
                                           .isNotEmpty
-                                      ? 'مفعّل — يُستخدم كبديل آمن إذا تعذّرت البصمة'
-                                      : 'غير مضبوط — يُنصح بتعيين رمز من 4 إلى 6 أرقام',
+                                      ? context.tr('مفعّل — يُستخدم كبديل آمن إذا تعذّرت البصمة')
+                                      : context.tr('غير مضبوط — يُنصح بتعيين رمز من 4 إلى 6 أرقام'),
                                 ),
                                 trailing: (st['app.local_pin_hash'] ?? '')
                                         .trim()
@@ -1187,7 +1189,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                                   );
                                                 }
                                               },
-                                        child: const Text('إزالة'),
+                                        child: Text(context.tr('إزالة')),
                                       )
                                     : null,
                                 onTap: isVisit
@@ -1218,7 +1220,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 secondary:
                                     const Icon(Icons.lock_clock_outlined),
                                 dense: true,
-                                title: const Text('القفل عند التصغير'),
+                                title: Text(context.tr('القفل عند التصغير')),
                                 value: (st['autoLock'] ?? '0') == '1',
                                 onChanged: (isVisit || (st['biometric'] ?? '0') != '1')
                                     ? null
@@ -1234,7 +1236,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 enabled: !isVisit,
                                 leading: const Icon(Icons.password_rounded, color: Color(0xFF0284C7)),
                                 dense: true,
-                                title: const Text('تغيير كلمة المرور', style: TextStyle(fontWeight: FontWeight.w700)),
+                                title: Text(context.tr('تغيير كلمة المرور'), style: const TextStyle(fontWeight: FontWeight.w700)),
                                 trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
                                 onTap: isVisit
                                     ? null
@@ -1283,16 +1285,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 Icons.logout_rounded,
                                 color: Colors.redAccent,
                               ),
-                              title: const Text(
-                                'تسجيل الخروج',
-                                style: TextStyle(
+                              title: Text(
+                                context.tr('تسجيل الخروج'),
+                                style: const TextStyle(
                                   fontWeight: FontWeight.w700,
                                   color: Colors.redAccent,
                                 ),
                               ),
-                              subtitle: const Text(
-                                'إنهاء الجلسة الحالية وإغلاق قاعدة البيانات والعودة لشاشة البداية',
-                                style: TextStyle(fontSize: 12),
+                              subtitle: Text(
+                                context.tr('إنهاء الجلسة الحالية وإغلاق قاعدة البيانات والعودة لشاشة البداية'),
+                                style: const TextStyle(fontSize: 12),
                               ),
                               trailing: const Icon(Icons.chevron_left,
                                   color: Colors.redAccent),
@@ -1317,17 +1319,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 leading: const Icon(
                                     Icons.assignment_return_outlined,
                                     color: Color(0xFFB45309)),
-                                title: const Text(
-                                  'إرجاع إدارة مساحة العمل للمالك السابق',
-                                  style: TextStyle(fontWeight: FontWeight.w800),
+                                title: Text(
+                                  context.tr('إرجاع إدارة مساحة العمل للمالك السابق'),
+                                  style: const TextStyle(fontWeight: FontWeight.w800),
                                 ),
                                 subtitle: Text(
-                                  'أنت المدير الحالي بعد تسليم سابق. بنقرة واحدة '
-                                  'تعود الإدارة إلى «$prevName» ويصله إشعار فوري.',
+                                  context.tr('أنت المدير الحالي بعد تسليم سابق. بنقرة واحدة تعود الإدارة إلى «$prevName» ويصله إشعار فوري.', 'You are the current admin after a previous handover. Return admin to "$prevName" in one tap with an instant notification.'),
                                   style: const TextStyle(
                                       fontSize: 11.5, height: 1.5),
                                 ),
-                                trailing: const Icon(Icons.chevron_left),
+                                trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
                                 onTap: isVisit
                                     ? null
                                     : () => _handbackOwnership(context, prevName),
@@ -1368,7 +1369,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                     Icons.notifications_active_outlined,
                                     color: Color(0xFF059669),
                                   ),
-                                  title: const Text('إشعارات عمليات الأجهزة'),
+                                  title: Text(context.tr('إشعارات عمليات الأجهزة')),
                                   value: (st['notify.ownerAllPeerOps'] ?? '1') ==
                                       '1',
                                   onChanged: isVisit
@@ -1399,8 +1400,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                     Icons.fact_check_outlined,
                                     color: Color(0xFF0284C7),
                                   ),
-                                  title: const Text('طلبات خروج الموظفين'),
-                                  trailing: const Icon(Icons.chevron_left),
+                                  title: Text(context.tr('طلبات خروج الموظفين')),
+                                  trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
                                   onTap: isVisit
                                       ? null
                                       : () => showLogoutRequestsSheet(ref),
@@ -1448,14 +1449,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                       size: 18,
                                     ),
                                   ),
-                                  title: const Text(
-                                    'الدردشة المباشرة',
-                                    style: TextStyle(
+                                  title: Text(
+                                    context.tr('الدردشة المباشرة'),
+                                    style: const TextStyle(
                                       fontWeight: FontWeight.w800,
                                       fontSize: 13.5,
                                     ),
                                   ),
-                                  trailing: const Icon(Icons.chevron_left_rounded),
+                                  trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right_rounded : Icons.chevron_left_rounded),
                                   onTap: () {
                                     Navigator.of(context).push(
                                       MaterialPageRoute(
@@ -1522,7 +1523,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                         ),
                                       ),
                                       title: Text(
-                                        'الدعم الفني الرسمي',
+                                        context.tr('الدعم الفني الرسمي'),
                                         style: TextStyle(
                                           fontWeight: FontWeight.w800,
                                           fontSize: 13.5,
@@ -1530,7 +1531,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                         ),
                                       ),
                                       subtitle: Text(
-                                        'تطوير: منير الوصابي 774190040',
+                                        context.tr('تطوير: منير الوصابي 774190040', 'Developed by: Moneer Al-Wasabi 774190040'),
                                         style: TextStyle(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w600,
@@ -1543,7 +1544,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                           IconButton(
                                             visualDensity:
                                                 VisualDensity.compact,
-                                            tooltip: 'اتصال مباشر',
+                                            tooltip: ctx.tr('اتصال مباشر'),
                                             icon: Icon(
                                               Icons.call_rounded,
                                               color: accent,
@@ -1554,7 +1555,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                           IconButton(
                                             visualDensity:
                                                 VisualDensity.compact,
-                                            tooltip: 'واتساب',
+                                            tooltip: ctx.tr('واتساب'),
                                             icon: Icon(
                                               Icons.chat_rounded,
                                               color: accent,
@@ -1587,11 +1588,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                     Icons.cloud_upload_rounded,
                                     color: Color(0xFF0284C7),
                                   ),
-                                  title: const Text(
-                                    'ترقية المنشأة إلى السحابة',
-                                    style: TextStyle(fontWeight: FontWeight.w700),
+                                  title: Text(
+                                    context.tr('ترقية المنشأة إلى السحابة'),
+                                    style: const TextStyle(fontWeight: FontWeight.w700),
                                   ),
-                                  trailing: const Icon(Icons.chevron_left),
+                                  trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
                                   onTap: isVisit
                                       ? null
                                       : () => showAccountProfileDialog(context, ref),
@@ -1605,8 +1606,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                     Icons.group_add_outlined,
                                     color: Color(0xFF7C3AED),
                                   ),
-                                  title: const Text('الانضمام إلى مجموعة'),
-                                  trailing: const Icon(Icons.chevron_left),
+                                  title: Text(context.tr('الانضمام إلى مجموعة')),
+                                  trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
                                   onTap: isVisit
                                       ? null
                                       : () => startJoinApprovalFlow(context, ref),
@@ -1629,8 +1630,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                     Icons.logout,
                                     color: Color(0xFFEA580C),
                                   ),
-                                  title: const Text('طلب مغادرة المجموعة'),
-                                  trailing: const Icon(Icons.chevron_left),
+                                  title: Text(context.tr('طلب مغادرة المجموعة')),
+                                  trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
                                   onTap: isVisit
                                       ? null
                                       : () => _requestLeaveGroup(context),
@@ -1653,8 +1654,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                       Icons.workspace_premium,
                                       color: Color(0xFF7C3AED),
                                     ),
-                                    title: const Text('استرداد ملكية مساحة العمل'),
-                                    trailing: const Icon(Icons.chevron_left),
+                                    title: Text(context.tr('استرداد ملكية مساحة العمل')),
+                                    trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
                                     onTap: isVisit
                                         ? null
                                         : () => _creatorRecover(context),
@@ -1678,8 +1679,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                       Icons.admin_panel_settings_outlined,
                                       color: Color(0xFFB45309),
                                     ),
-                                    title: const Text('استرجاع إدارة الأجهزة'),
-                                    trailing: const Icon(Icons.chevron_left),
+                                    title: Text(context.tr('استرجاع إدارة الأجهزة')),
+                                    trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
                                     onTap: isVisit
                                         ? null
                                         : () => _reclaimOwnership(context),
@@ -1801,7 +1802,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     enabled: !saving,
                     textDirection: TextDirection.ltr,
                     decoration: InputDecoration(
-                      labelText: 'كلمة المرور الحالية *',
+                      labelText: ctx.tr('كلمة المرور الحالية *'),
                       prefixIcon:
                           const Icon(Icons.lock_outline_rounded, size: 19),
                       suffixIcon: IconButton(
@@ -1824,8 +1825,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     enabled: !saving,
                     textDirection: TextDirection.ltr,
                     decoration: InputDecoration(
-                      labelText: 'كلمة المرور الجديدة *',
-                      hintText: '6 أحرف على الأقل',
+                      labelText: ctx.tr('كلمة المرور الجديدة *'),
+                      hintText: ctx.tr('6 أحرف على الأقل'),
                       prefixIcon: const Icon(Icons.key_rounded, size: 19),
                       suffixIcon: IconButton(
                         icon: Icon(
@@ -1847,7 +1848,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     enabled: !saving,
                     textDirection: TextDirection.ltr,
                     decoration: InputDecoration(
-                      labelText: 'تأكيد كلمة المرور الجديدة *',
+                      labelText: ctx.tr('تأكيد كلمة المرور الجديدة *'),
                       prefixIcon:
                           const Icon(Icons.verified_user_outlined, size: 19),
                       suffixIcon: IconButton(
@@ -1881,7 +1882,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           actions: [
             TextButton(
               onPressed: saving ? null : () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
+              child: Text(ctx.tr('إلغاء', 'Cancel')),
             ),
             FilledButton.icon(
               onPressed: saving
@@ -1892,22 +1893,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       final p2 = confirmCtrl.text.trim();
                       if (cur.isEmpty) {
                         setDState(
-                            () => errMsg = 'يرجى إدخال كلمة المرور الحالية.');
+                            () => errMsg = ctx.tr('يرجى إدخال كلمة المرور الحالية.'));
                         return;
                       }
                       if (p1.length < 6) {
-                        setDState(() => errMsg =
-                            'كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف.');
+                        setDState(() => errMsg = ctx.tr('كلمة المرور الجديدة يجب ألا تقل عن 6 أحرف.'));
                         return;
                       }
                       if (p1 == cur) {
-                        setDState(() => errMsg =
-                            'كلمة المرور الجديدة يجب أن تختلف عن كلمة المرور الحالية.');
+                        setDState(() => errMsg = ctx.tr('كلمة المرور الجديدة يجب أن تختلف عن كلمة المرور الحالية.'));
                         return;
                       }
                       if (p1 != p2) {
                         setDState(
-                            () => errMsg = 'كلمتا المرور الجديدتان غير متطابقتين.');
+                            () => errMsg = ctx.tr('كلمتا المرور الجديدتان غير متطابقتين.'));
                         return;
                       }
                       setDState(() {
@@ -2089,7 +2088,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       } catch (e) {
                         setDState(() {
                           saving = false;
-                          errMsg = 'حدث خطأ أثناء تغيير كلمة المرور: $e';
+                          errMsg = ctx.tr('حدث خطأ أثناء تغيير كلمة المرور: $e', 'Failed to change password: $e');
                         });
                         Sfx.error();
                       }
@@ -2104,7 +2103,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                     )
                   : const Icon(Icons.check_circle_outline, size: 16),
-              label: Text(saving ? 'جارٍ الحفظ...' : 'حفظ التغييرات'),
+              label: Text(ctx.tr(saving ? 'جارٍ الحفظ...' : 'حفظ التغييرات')),
             ),
           ],
         ),
@@ -2632,20 +2631,18 @@ class _GroupWipeTileState extends ConsumerState<_GroupWipeTile> {
     // 1) تأكيد نصي واضح.
     final sure = await confirmDialog(
       context,
-      title: '⚠️ تهيئة المجموعة من الصفر',
-      message: 'سيُحذف كل شيء نهائياً من جهازك ومن أجهزة كل الأعضاء:\n'
-          'الحسابات، العمليات، السندات، الأصناف، المخزون، الدردشة، '
-          'سلة المهملات، سجل النشاط والإشعارات.\n\n'
-          'تبقى المجموعة قائمة: الأجهزة المقترنة والمستخدمون والصلاحيات '
-          'والإعدادات لا تُمس.\n\n'
-          'بعد التنفيذ يُقفل هذا الخيار لمدة شهر كامل. لا يمكن التراجع!',
-      confirmText: 'متابعة',
+      title: context.tr('⚠️ تهيئة المجموعة من الصفر', '⚠️ Wipe & Reset Group'),
+      message: context.tr(
+            'سيُحذف كل شيء نهائياً من جهازك ومن أجهزة كل الأعضاء:\nالحسابات، العمليات، السندات، الأصناف، المخزون، الدردشة، سلة المهملات، سجل النشاط والإشعارات.\n\nتبقى المجموعة قائمة: الأجهزة المقترنة والمستخدمون والصلاحيات والإعدادات لا تُمس.\n\nبعد التنفيذ يُقفل هذا الخيار لمدة شهر كامل. لا يمكن التراجع!',
+            'Everything will be permanently deleted from your device and all member devices:\nAccounts, transactions, vouchers, items, inventory, chat, trash, activity log, and notifications.\n\nThe group itself remains: paired devices, users, permissions, and settings are untouched.\n\nThis option will be locked for 1 full month after execution. Cannot be undone!',
+          ),
+      confirmText: context.tr('متابعة'),
       danger: true,
     );
     if (!sure || !mounted) return;
     // 2) مصادقة النظام: بصمة أو رمز قفل الشاشة — إلزامية للتنفيذ.
     final authed = await Security.authenticate(
-      reason: 'أكّد هويتك لتهيئة المجموعة وحذف كل البيانات',
+      reason: context.tr('أكّد هويتك لتهيئة المجموعة وحذف كل البيانات', 'Confirm your identity to wipe all group data'),
     );
     if (!authed) {
       if (mounted) {
@@ -2694,9 +2691,8 @@ class _GroupWipeTileState extends ConsumerState<_GroupWipeTile> {
     final isVisit = ref.watch(isVisitModeProvider);
     final locked = _lockedUntil != null;
     final lockLabel = locked
-        ? 'مقفل حتى ${_lockedUntil!.toIso8601String().substring(0, 10)} — '
-            'يُتاح مرة واحدة كل شهر'
-        : 'يتطلب بصمة أو رمز قفل الشاشة للتنفيذ';
+        ? context.tr('مقفل حتى ${_lockedUntil!.toIso8601String().substring(0, 10)} — يُتاح مرة واحدة كل شهر', 'Locked until ${_lockedUntil!.toIso8601String().substring(0, 10)} — available once per month')
+        : context.tr('يتطلب بصمة أو رمز قفل الشاشة للتنفيذ', 'Requires biometrics or screen lock to execute');
     return Card(
       child: ListTile(
         enabled: !locked && !_busy && !isVisit,
@@ -2711,7 +2707,7 @@ class _GroupWipeTileState extends ConsumerState<_GroupWipeTile> {
                 color: (locked || isVisit) ? AppColors.text3Of(context) : Colors.red,
               ),
         title: Text(
-          'حذف كامل البيانات وتهيئة المجموعة من الصفر',
+          context.tr('حذف كامل البيانات وتهيئة المجموعة من الصفر'),
           style: TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w800,
@@ -2719,8 +2715,7 @@ class _GroupWipeTileState extends ConsumerState<_GroupWipeTile> {
           ),
         ),
         subtitle: Text(
-          'يفرغ دفاتر جهازك وأجهزة الأعضاء دون المساس بالإعدادات '
-          'والصلاحيات.\n$lockLabel',
+          context.tr('يفرغ دفاتر جهازك وأجهزة الأعضاء دون المساس بالإعدادات والصلاحيات.\n$lockLabel', 'Clears ledgers on your device and member devices without touching settings or permissions.\n$lockLabel'),
           style: const TextStyle(fontSize: 11.5, height: 1.5),
         ),
         onTap: (locked || _busy || isVisit) ? null : _wipe,
@@ -2753,24 +2748,23 @@ class _FactoryResetTileState extends ConsumerState<_FactoryResetTile> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('⚠️ إعادة ضبط المصنع'),
-        content: const Text(
-          'هل أنت متأكد من رغبتك في تصفير البرنامج وحذف قاعدة البيانات '
-          'المحلية؟\n\nسيُحذف ملف قاعدة البيانات نهائياً من هذا الكمبيوتر '
-          '(الحسابات، العمليات، الأصناف، الإعدادات، بيانات الاقتران) '
-          'ويبدأ التطبيق من شاشة الترحيب كأنه مثبت للتو.\n\n'
-          'هذا الإجراء لا يمكن التراجع عنه.',
-          style: TextStyle(height: 1.6),
+        title: Text(context.tr('⚠️ إعادة ضبط المصنع')),
+        content: Text(
+          ctx.tr(
+            'هل أنت متأكد من رغبتك في تصفير البرنامج وحذف قاعدة البيانات المحلية؟\n\nسيُحذف ملف قاعدة البيانات نهائياً من هذا الكمبيوتر (الحسابات، العمليات، الأصناف، الإعدادات، بيانات الاقتران) ويبدأ التطبيق من شاشة الترحيب كأنه مثبت للتو.\n\nهذا الإجراء لا يمكن التراجع عنه.',
+            'Are you sure you want to reset the app and delete the local database?\n\nThe database file will be permanently deleted from this computer (accounts, transactions, items, settings, pairing data) and the app will start fresh from onboarding.\n\nThis action cannot be undone.',
+          ),
+          style: const TextStyle(height: 1.6),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء', 'Cancel')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('تصفير وحذف نهائي'),
+            child: Text(ctx.tr('تصفير وحذف نهائي')),
           ),
         ],
       ),
@@ -2827,19 +2821,17 @@ class _FactoryResetTileState extends ConsumerState<_FactoryResetTile> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
             : const Icon(Icons.restart_alt, color: Colors.red),
-        title: const Text(
-          'مسح كافة البيانات وإعادة ضبط المصنع (نسخة الكمبيوتر)',
-          style: TextStyle(
+        title: Text(
+          context.tr('مسح كافة البيانات وإعادة ضبط المصنع (نسخة الكمبيوتر)'),
+          style: const TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w800,
             color: Colors.red,
           ),
         ),
-        subtitle: const Text(
-          'يحذف ملف قاعدة البيانات المحلية نهائياً من هذا الجهاز ويعيد '
-          'البرنامج إلى شاشة الترحيب — يُستخدم عند تعذّر تنظيف البيانات '
-          'القديمة يدوياً.',
-          style: TextStyle(fontSize: 11.5, height: 1.5),
+        subtitle: Text(
+          context.tr('يحذف ملف قاعدة البيانات المحلية نهائياً من هذا الجهاز ويعيد البرنامج إلى شاشة الترحيب — يُستخدم عند تعذّر تنظيف البيانات القديمة يدوياً.', 'Permanently deletes the local database file on this device and resets to onboarding.'),
+          style: const TextStyle(fontSize: 11.5, height: 1.5),
         ),
         onTap: (_busy || isVisit) ? null : _reset,
       ),
@@ -2883,28 +2875,23 @@ class _DissolveGroupTileState extends ConsumerState<_DissolveGroupTile> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('⚠️ حذف المجموعة نهائياً'),
+        title: Text(context.tr('⚠️ حذف المجموعة نهائياً')),
         content: Text(
-          'سيتم حل المجموعة بالكامل:\n\n'
-          '• إلغاء ارتباط كل الأجهزة المرتبطة '
-          '${peerCount > 0 ? '($peerCount جهاز) ' : ''}فوراً — كل عضو '
-          'يعود إلى حسابه الفردي المستقل وبياناته المحلية تبقى له.\n'
-          '• حذف بيانات المجموعة من السحابة (السجل، العمليات، الدعوات).\n'
-          '• حذف الأعضاء والدردشات من جهازك.\n\n'
-          'دفاترك (الحسابات والعمليات والأصناف) تبقى سليمة على جهازك، '
-          'ويمكنك إنشاء مجموعة جديدة وإعادة ربط الأجهزة في أي وقت.\n\n'
-          'هذا الإجراء لا يمكن التراجع عنه.',
+          ctx.tr(
+            'سيتم حل المجموعة بالكامل:\n\n• إلغاء ارتباط كل الأجهزة المرتبطة ${peerCount > 0 ? '($peerCount جهاز) ' : ''}فوراً — كل عضو يعود إلى حسابه الفردي المستقل وبياناته المحلية تبقى له.\n• حذف بيانات المجموعة من السحابة (السجل، العمليات، الدعوات).\n• حذف الأعضاء والدردشات من جهازك.\n\nدفاترك (الحسابات والعمليات والأصناف) تبقى سليمة على جهازك، ويمكنك إنشاء مجموعة جديدة وإعادة ربط الأجهزة في أي وقت.\n\nهذا الإجراء لا يمكن التراجع عنه.',
+            'The group will be completely dissolved:\n\n• All linked devices ${peerCount > 0 ? '($peerCount devices) ' : ''}will be unlinked immediately — each member keeps their local data as a standalone account.\n• Group data will be deleted from the cloud (logs, ops, invites).\n• Members and chats will be removed from this device.\n\nYour ledgers remain intact on this device and you can create a new group anytime.\n\nThis action cannot be undone.',
+          ),
           style: const TextStyle(height: 1.6),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء', 'Cancel')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('حل المجموعة نهائياً'),
+            child: Text(ctx.tr('حل المجموعة نهائياً')),
           ),
         ],
       ),
@@ -2912,7 +2899,7 @@ class _DissolveGroupTileState extends ConsumerState<_DissolveGroupTile> {
     if (sure != true || !mounted) return;
     // 2) مصادقة النظام (بصمة/قفل شاشة) — إجراء مدمّر على مستوى المجموعة.
     final authed = await Security.authenticate(
-      reason: 'أكّد هويتك لحل المجموعة وإلغاء ارتباط كل الأجهزة',
+      reason: context.tr('أكّد هويتك لحل المجموعة وإلغاء ارتباط كل الأجهزة', 'Confirm your identity to dissolve the group and unlink all devices'),
     );
     if (!authed) {
       if (mounted) {
@@ -2980,19 +2967,17 @@ class _DissolveGroupTileState extends ConsumerState<_DissolveGroupTile> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
             : const Icon(Icons.group_off, color: Colors.red),
-        title: const Text(
-          'حذف المجموعة وإلغاء كل الارتباطات',
-          style: TextStyle(
+        title: Text(
+          context.tr('حذف المجموعة وإلغاء كل الارتباطات'),
+          style: const TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w800,
             color: Colors.red,
           ),
         ),
-        subtitle: const Text(
-          'يفك ارتباط جميع الأجهزة فوراً (تعود مستقلة وتُمسح بيانات '
-          'المجموعة منها)، يحذف المجموعة من السحابة، ويعيد جهازك مستقلاً '
-          'مع الاحتفاظ بدفاترك — لإعادة الربط من الصفر.',
-          style: TextStyle(fontSize: 11.5, height: 1.5),
+        subtitle: Text(
+          context.tr('يفك ارتباط جميع الأجهزة فوراً (تعود مستقلة وتُمسح بيانات المجموعة منها)، يحذف المجموعة من السحابة، ويعيد جهازك مستقلاً مع الاحتفاظ بدفاترك — لإعادة الربط من الصفر.', 'Immediately unlinks all devices, deletes the group from cloud, and returns your device to standalone while keeping your ledgers.'),
+          style: const TextStyle(fontSize: 11.5, height: 1.5),
         ),
         onTap: (_busy || isVisit) ? null : _dissolve,
       ),
@@ -3023,34 +3008,30 @@ class _DeleteAccountTileState extends ConsumerState<_DeleteAccountTile> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('⚠️ حذف الحساب نهائياً'),
-        content: const Text(
-          'سيُحذف كل شيء يخص حسابك:\n\n'
-          '• كل البيانات المحلية: الحسابات، العمليات، السندات، الأصناف، '
-          'الإعدادات، الدردشات.\n'
-          '• كل بياناتك من قاعدة البيانات السحابية: المساحة، النسخ، '
-          'السجل، الدعوات.\n\n'
-          'يُستثنى من الحذف: بصمة الجهاز والاشتراك المدفوع فقط.\n\n'
-          'بعدها يعود التطبيق لشاشة الترحيب كأنه مثبت للتو.\n'
-          'هذا الإجراء لا يمكن التراجع عنه.',
-          style: TextStyle(height: 1.6),
+        title: Text(context.tr('⚠️ حذف الحساب نهائياً')),
+        content: Text(
+          ctx.tr(
+            'سيُحذف كل شيء يخص حسابك:\n\n• كل البيانات المحلية: الحسابات، العمليات، السندات، الأصناف، الإعدادات، الدردشات.\n• كل بياناتك من قاعدة البيانات السحابية: المساحة، النسخ، السجل، الدعوات.\n\nيُستثنى من الحذف: بصمة الجهاز والاشتراك المدفوع فقط.\n\nبعدها يعود التطبيق لشاشة الترحيب كأنه مثبت للتو.\nهذا الإجراء لا يمكن التراجع عنه.',
+            'Everything associated with your account will be permanently deleted:\n\n• All local data: accounts, transactions, vouchers, items, settings, chats.\n• All cloud data: workspace, backups, logs, invites.\n\nExcluded: device fingerprint and paid subscription only.\n\nThe app will return to onboarding as freshly installed.\nThis action cannot be undone.',
+          ),
+          style: const TextStyle(height: 1.6),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء', 'Cancel')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('حذف كل شيء نهائياً'),
+            child: Text(ctx.tr('حذف كل شيء نهائياً')),
           ),
         ],
       ),
     );
     if (sure != true || !mounted) return;
     final authed = await Security.authenticate(
-      reason: 'أكّد هويتك لحذف الحساب وكل بياناته نهائياً',
+      reason: context.tr('أكّد هويتك لحذف الحساب وكل بياناته نهائياً', 'Confirm your identity to permanently delete your account'),
     );
     if (!authed) {
       if (mounted) {
@@ -3131,14 +3112,13 @@ class _DeleteAccountTileState extends ConsumerState<_DeleteAccountTile> {
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
             : const Icon(Icons.person_remove_alt_1_outlined, color: Colors.red),
-        title: const Text('حذف الحساب نهائياً',
-            style: TextStyle(fontWeight: FontWeight.w800, color: Colors.red)),
-        subtitle: const Text(
-          'يحذف كل بياناتك محلياً ومن قاعدة البيانات — عدا بصمة الجهاز '
-          'والاشتراك المدفوع.',
-          style: TextStyle(fontSize: 11.5, height: 1.5),
+        title: Text(context.tr('حذف الحساب نهائياً'),
+            style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.red)),
+        subtitle: Text(
+          context.tr('يحذف كل بياناتك محلياً ومن قاعدة البيانات — عدا بصمة الجهاز والاشتراك المدفوع.', 'Deletes all your local and cloud data except device fingerprint and paid subscription.'),
+          style: const TextStyle(fontSize: 11.5, height: 1.5),
         ),
-        trailing: const Icon(Icons.chevron_left),
+        trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
         onTap: (_busy || isVisit) ? null : _delete,
       ),
     );
@@ -3236,11 +3216,11 @@ class _AutoBackupControlsState extends ConsumerState<_AutoBackupControls> {
         DropdownButtonFormField<String>(
           initialValue: _mode,
           decoration:
-              const InputDecoration(labelText: 'الجدولة', isDense: true),
-          items: const [
-            DropdownMenuItem(value: 'off', child: Text('إيقاف')),
-            DropdownMenuItem(value: 'every2h', child: Text('كل ساعتين')),
-            DropdownMenuItem(value: 'daily', child: Text('يومياً في وقت محدد')),
+              InputDecoration(labelText: context.tr('الجدولة'), isDense: true),
+          items: [
+            DropdownMenuItem(value: 'off', child: Text(context.tr('إيقاف'))),
+            DropdownMenuItem(value: 'every2h', child: Text(context.tr('كل ساعتين'))),
+            DropdownMenuItem(value: 'daily', child: Text(context.tr('يومياً في وقت محدد'))),
           ],
           onChanged: isVisit
               ? null
@@ -3255,8 +3235,8 @@ class _AutoBackupControlsState extends ConsumerState<_AutoBackupControls> {
           TextField(
             controller: _timeCtl,
             enabled: !isVisit,
-            decoration: const InputDecoration(
-              labelText: 'الوقت يومياً (HH:MM — 24 ساعة)',
+            decoration: InputDecoration(
+              labelText: context.tr('الوقت يومياً (HH:MM — 24 ساعة)'),
               isDense: true,
             ),
             keyboardType: TextInputType.datetime,
@@ -3267,11 +3247,11 @@ class _AutoBackupControlsState extends ConsumerState<_AutoBackupControls> {
         ],
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Google Drive — مجاني ودائم',
-              style: TextStyle(fontSize: 13)),
-          subtitle: const Text(
-            'حفظ تلقائي في حساب Drive للنسخ فقط دون تسجيل دخول أو مزامنة المنشأة.',
-            style: TextStyle(fontSize: 11),
+          title: Text(context.tr('Google Drive — مجاني ودائم'),
+              style: const TextStyle(fontSize: 13)),
+          subtitle: Text(
+            context.tr('حفظ تلقائي في حساب Drive للنسخ فقط دون تسجيل دخول أو مزامنة المنشأة.'),
+            style: const TextStyle(fontSize: 11),
           ),
           value: _drive,
           onChanged: isVisit
@@ -3290,7 +3270,7 @@ class _AutoBackupControlsState extends ConsumerState<_AutoBackupControls> {
                   height: 14,
                   child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.backup_rounded, size: 17),
-          label: const Text('نسخ الآن'),
+          label: Text(context.tr('نسخ الآن')),
         ),
         const SizedBox(height: 6),
         Builder(
@@ -3308,9 +3288,8 @@ class _AutoBackupControlsState extends ConsumerState<_AutoBackupControls> {
             );
             return Text(
               isLocalCur
-                  ? 'تُحفظ اللقطة المحلية تلقائياً على جهازك مع إمكانية رفعها إلى Drive عند تفعيله.'
-                  : 'تُحفظ اللقطة المحلية باسم backup_{store_id}_{timestamp}.db — '
-                      'والنسخ إلى السحابة الخاصة متاح أثناء التجربة أو الاشتراك فقط.',
+                  ? ctx.tr('تُحفظ اللقطة المحلية تلقائياً على جهازك مع إمكانية رفعها إلى Drive عند تفعيله.')
+                  : ctx.tr('تُحفظ اللقطة المحلية باسم backup_{store_id}_{timestamp}.db — والنسخ إلى السحابة الخاصة متاح أثناء التجربة أو الاشتراك فقط.'),
               style: const TextStyle(fontSize: 10.5, height: 1.5),
             );
           },
@@ -3365,7 +3344,7 @@ class _DeviceAndUpdatesBody extends StatelessWidget {
                         'standalone';
                 final isLinked = wsModeCur != 'standalone';
                 final devName = rref.watch(ownDeviceNameProvider).valueOrNull ??
-                    (isLinked ? 'جهاز عضو بالمنشأة' : 'جهاز محلي');
+                    (isLinked ? context.tr('جهاز عضو بالمنشأة') : context.tr('جهاز محلي'));
                 final curU = rref.watch(currentUserProvider).valueOrNull;
                 final ownDevId = (stMap['sync.deviceId'] ?? '').trim();
                 return Card(
@@ -3404,7 +3383,7 @@ class _DeviceAndUpdatesBody extends StatelessWidget {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'المستخدم: ${curU?.name ?? "عضو"} (${curU?.role.label ?? "مستخدم"})',
+                                    ctx.tr('المستخدم: ${curU?.name ?? "عضو"} (${curU?.role.label ?? "مستخدم"})', 'User: ${curU?.name ?? "Member"} (${curU != null ? ctx.tr(curU.role.label) : ctx.tr("مستخدم", "User")})'),
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: AppColors.text2Of(ctx),
@@ -3426,7 +3405,7 @@ class _DeviceAndUpdatesBody extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                isLinked ? 'متصل بالمنشأة' : 'محلي',
+                                ctx.tr(isLinked ? 'متصل بالمنشأة' : 'محلي'),
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w800,
@@ -3441,7 +3420,7 @@ class _DeviceAndUpdatesBody extends StatelessWidget {
                         if (ownDevId.isNotEmpty) ...[
                           const SizedBox(height: 8),
                           Text(
-                            'معرف الجهاز: $ownDevId',
+                            ctx.tr('معرف الجهاز: $ownDevId', 'Device ID: $ownDevId'),
                             style: TextStyle(
                               fontSize: 11,
                               color: AppColors.text3Of(ctx),
@@ -3463,7 +3442,7 @@ class _DeviceAndUpdatesBody extends StatelessWidget {
                 child: Column(
                   children: [
                     Text(
-                      'المحاسب',
+                      context.tr('المحاسب', 'Almohaseb'),
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: 4),
@@ -3476,7 +3455,7 @@ class _DeviceAndUpdatesBody extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'تطوير: منير الوصابي 774190040',
+                      context.tr('تطوير: منير الوصابي 774190040', 'Developed by: Moneer Al-Wasabi 774190040'),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -3583,18 +3562,16 @@ class _LeavePendingDialogState extends State<_LeavePendingDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       icon: const Icon(Icons.hourglass_top_rounded, color: Colors.orange, size: 40),
-      title: const Text('بانتظار موافقة مدير المجموعة'),
-      content: const Column(
+      title: Text(context.tr('بانتظار موافقة مدير المجموعة')),
+      content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          CircularProgressIndicator(),
-          SizedBox(height: 16),
+          const CircularProgressIndicator(),
+          const SizedBox(height: 16),
           Text(
-            'تم إرسال طلب المغادرة إلى مدير المجموعة.\n'
-            'فور موافقة المدير، سيتم فك ارتباط الجهاز تلقائياً، '
-            'وحذف بيانات المجموعة، والعودة إلى شاشة البداية لاختيار نوع الحساب.',
+            context.tr('تم إرسال طلب المغادرة إلى مدير المجموعة.\nفور موافقة المدير، سيتم فك ارتباط الجهاز تلقائياً، وحذف بيانات المجموعة، والعودة إلى شاشة البداية لاختيار نوع الحساب.', 'Leave request sent to group admin.\nOnce approved, this device will automatically unlink, group data will be cleared, and you will return to the start screen.'),
             textAlign: TextAlign.center,
-            style: TextStyle(height: 1.5, fontSize: 13),
+            style: const TextStyle(height: 1.5, fontSize: 13),
           ),
         ],
       ),
@@ -3611,10 +3588,10 @@ class _LeavePendingDialogState extends State<_LeavePendingDialog> {
             } catch (_) {}
             if (context.mounted) {
               Navigator.of(context).pop();
-              showSnack(context, 'تم إلغاء طلب المغادرة.');
+              showSnack(context, context.tr('تم إلغاء طلب المغادرة.'));
             }
           },
-          child: const Text('إلغاء الطلب'),
+          child: Text(context.tr('إلغاء الطلب')),
         ),
       ],
     );
@@ -3634,8 +3611,8 @@ class _DataHealthCard extends StatelessWidget {
           color: Color(0xFF059669),
         ),
         dense: true,
-        title: const Text('فحص صحة البيانات'),
-        trailing: const Icon(Icons.chevron_left),
+        title: Text(context.tr('فحص صحة البيانات')),
+        trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
         onTap: () {
           Navigator.of(context).push(
             MaterialPageRoute(
@@ -3727,8 +3704,8 @@ class _InventoryMaintenanceCard extends ConsumerWidget {
           color: Color(0xFF0284C7),
         ),
         dense: true,
-        title: const Text('مطابقة المخزون'),
-        trailing: const Icon(Icons.chevron_left),
+        title: Text(context.tr('مطابقة المخزون')),
+        trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
         onTap: isVisit ? null : () => _run(context, ref),
       ),
     );
@@ -3792,7 +3769,7 @@ class _DailyAndShiftNotificationsSectionState
           contentPadding: EdgeInsets.zero,
           secondary: const Icon(Icons.trending_up_rounded, color: Color(0xFF10B981)),
           dense: true,
-          title: const Text('ملخص المبيعات اليومي'),
+          title: Text(context.tr('ملخص المبيعات اليومي')),
           value: cfg.dailyEnabled,
           onChanged: isVisit
               ? null
@@ -3811,12 +3788,12 @@ class _DailyAndShiftNotificationsSectionState
             enabled: !isVisit,
             leading: const Icon(Icons.nightlight_round, color: Color(0xFF6366F1)),
             dense: true,
-            title: const Text('وقت الملخص'),
+            title: Text(context.tr('وقت الملخص')),
             subtitle: Text(
-              cfg.arabicDailyTimeLabel,
+              context.l10n.isEn ? '${cfg.hour.toString().padLeft(2, '0')}:${cfg.minute.toString().padLeft(2, '0')}' : cfg.arabicDailyTimeLabel,
               style: const TextStyle(fontSize: 11.5),
             ),
-            trailing: const Icon(Icons.chevron_left),
+            trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
             onTap: isVisit
                 ? null
                 : () async {
@@ -3835,7 +3812,7 @@ class _DailyAndShiftNotificationsSectionState
                     if (context.mounted) {
                       showSnack(
                         context,
-                        'تم ضبط إشعار المبيعات اليومية عند ${DailyHarvestService.formatArabicClock(picked.hour, picked.minute)} ✅',
+                        context.tr('تم ضبط إشعار المبيعات اليومية عند ${DailyHarvestService.formatArabicClock(picked.hour, picked.minute)} ✅', 'Daily sales summary alert set to ${picked.format(context)} ✅'),
                       );
                     }
                   },
@@ -3857,7 +3834,7 @@ class _DailyAndShiftNotificationsSectionState
                         Sfx.tap();
                       },
                 icon: const Icon(Icons.restore_rounded, size: 17),
-                label: const Text('إعادة للوقت الافتراضي (12:00 منتصف الليل)'),
+                label: Text(context.tr('إعادة للوقت الافتراضي (12:00 منتصف الليل)')),
               ),
             ),
         ],
@@ -3868,7 +3845,7 @@ class _DailyAndShiftNotificationsSectionState
             contentPadding: EdgeInsets.zero,
             secondary: const Icon(Icons.schedule_rounded, color: Color(0xFF0284C7)),
             dense: true,
-            title: const Text('تنبيه نهاية الدوام'),
+            title: Text(context.tr('تنبيه نهاية الدوام')),
             value: cfg.shiftEnabled,
             onChanged: isVisit
                 ? null
@@ -3887,12 +3864,12 @@ class _DailyAndShiftNotificationsSectionState
               enabled: !isVisit,
               leading: const Icon(Icons.access_time_filled_rounded, color: Color(0xFF0EA5E9)),
               dense: true,
-              title: const Text('وقت نهاية الدوام'),
+              title: Text(context.tr('وقت نهاية الدوام')),
               subtitle: Text(
-                cfg.arabicShiftTimeLabel,
+                context.l10n.isEn ? '${cfg.shiftDefaultHour.toString().padLeft(2, '0')}:${cfg.shiftDefaultMinute.toString().padLeft(2, '0')}' : cfg.arabicShiftTimeLabel,
                 style: const TextStyle(fontSize: 11.5),
               ),
-              trailing: const Icon(Icons.chevron_left),
+              trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
               onTap: isVisit
                   ? null
                   : () async {
@@ -3947,7 +3924,7 @@ class _DailyAndShiftNotificationsSectionState
                   },
             icon: const Icon(Icons.notifications_none_rounded, size: 18),
             label: Text(
-              _testingNow ? 'جارٍ التقييم…' : 'معاينة ملخص المبيعات اليومي الآن',
+              context.tr(_testingNow ? 'جارٍ التقييم…' : 'معاينة ملخص المبيعات اليومي الآن'),
             ),
           ),
         ),

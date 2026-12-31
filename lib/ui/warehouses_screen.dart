@@ -10,6 +10,7 @@ import '../data/providers.dart';
 import '../data/repository.dart' show RepoErpExtension;
 import 'desktop_widgets.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 /// شاشة تعدد المخازن والتحويلات المخزنية (Phase 2 ERP).
 class WarehousesScreen extends ConsumerStatefulWidget {
@@ -78,16 +79,16 @@ class _WarehousesScreenState extends ConsumerState<WarehousesScreen>
                     ),
                   ),
                 ),
-                segments: const [
+                segments: [
                   ButtonSegment(
                     value: 0,
-                    icon: Icon(Icons.warehouse_outlined, size: 16),
-                    label: Text('المخازن وأرصدتها'),
+                    icon: const Icon(Icons.warehouse_outlined, size: 16),
+                    label: Text(context.tr('المخازن وأرصدتها')),
                   ),
                   ButtonSegment(
                     value: 1,
-                    icon: Icon(Icons.compare_arrows_rounded, size: 16),
-                    label: Text('التحويلات المخزنية'),
+                    icon: const Icon(Icons.compare_arrows_rounded, size: 16),
+                    label: Text(context.tr('التحويلات المخزنية')),
                   ),
                 ],
                 selected: {_desktopTab},
@@ -213,12 +214,12 @@ class _WarehousesTab extends ConsumerWidget {
                         items: items,
                       ),
                       icon: const Icon(Icons.compare_arrows_rounded, size: 18),
-                      label: const Text('سند تحويل مخزني'),
+                      label: Text(context.tr('سند تحويل مخزني')),
                     ),
                   FilledButton.icon(
                     onPressed: () => _openWarehouseDialog(context, ref),
                     icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('إضافة مخزن'),
+                    label: Text(context.tr('إضافة مخزن')),
                   ),
                 ],
               ),
@@ -238,7 +239,7 @@ class _WarehousesTab extends ConsumerWidget {
                     child: DesktopHeroStatCard(
                       title: 'إجمالي الوحدات الموزعة',
                       value: Fmt.qty(totalUnits),
-                      caption: 'عبر جميع المستودعات',
+                      caption: context.tr('عبر جميع المستودعات'),
                       icon: Icons.inventory_2_rounded,
                       color: AppColors.greenOf(context),
                     ),
@@ -385,12 +386,12 @@ class _WarehousesTab extends ConsumerWidget {
                                       icon: const Icon(
                                           Icons.inventory_2_outlined,
                                           size: 15),
-                                      label: const Text('جرد',
-                                          style: TextStyle(fontSize: 11.5)),
+                                      label: Text(context.tr('جرد'),
+                                          style: const TextStyle(fontSize: 11.5)),
                                     ),
                                     if (w.id != null && w.id != defId)
                                       IconButton(
-                                        tooltip: 'تعيين افتراضي للجهاز',
+                                        tooltip: context.tr('تعيين افتراضي للجهاز'),
                                         visualDensity: VisualDensity.compact,
                                         icon: Icon(
                                           Icons.check_circle_outline,
@@ -409,7 +410,7 @@ class _WarehousesTab extends ConsumerWidget {
                                         },
                                       ),
                                     IconButton(
-                                      tooltip: 'تعديل',
+                                      tooltip: context.tr('تعديل'),
                                       visualDensity: VisualDensity.compact,
                                       icon: const Icon(Icons.edit_outlined,
                                           size: 17),
@@ -419,7 +420,7 @@ class _WarehousesTab extends ConsumerWidget {
                                     ),
                                     if (!w.isDefault)
                                       IconButton(
-                                        tooltip: 'حذف',
+                                        tooltip: context.tr('حذف'),
                                         visualDensity: VisualDensity.compact,
                                         icon: Icon(Icons.delete_outline,
                                             size: 17,
@@ -468,7 +469,7 @@ class _WarehousesTab extends ConsumerWidget {
                 FilledButton.icon(
                   onPressed: () => _openWarehouseDialog(context, ref),
                   icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('إضافة مخزن'),
+                  label: Text(context.tr('إضافة مخزن')),
                 ),
                 if (whs.length >= 2)
                   OutlinedButton.icon(
@@ -479,7 +480,7 @@ class _WarehousesTab extends ConsumerWidget {
                       items: items,
                     ),
                     icon: const Icon(Icons.compare_arrows_rounded, size: 18),
-                    label: const Text('سند تحويل مخزني'),
+                    label: Text(context.tr('سند تحويل مخزني')),
                   ),
               ],
             ),
@@ -615,7 +616,7 @@ class _WarehousesTab extends ConsumerWidget {
                               ActionChip(
                                 avatar: const Icon(Icons.inventory_2_outlined,
                                     size: 16),
-                                label: const Text('جرد المخزن'),
+                                label: Text(context.tr('جرد المخزن')),
                                 onPressed: () =>
                                     _openWarehouseStockSheet(context, ref, w, isSingleWarehouse: isSingleWarehouse),
                               ),
@@ -624,7 +625,7 @@ class _WarehousesTab extends ConsumerWidget {
                                   avatar: const Icon(
                                       Icons.check_circle_outline,
                                       size: 16),
-                                  label: const Text('تعيين افتراضي للجهاز'),
+                                  label: Text(context.tr('تعيين افتراضي للجهاز')),
                                   onPressed: () async {
                                     await ref
                                         .read(repoProvider)
@@ -638,7 +639,7 @@ class _WarehousesTab extends ConsumerWidget {
                                 ),
                               ActionChip(
                                 avatar: const Icon(Icons.edit_outlined, size: 16),
-                                label: const Text('تعديل'),
+                                label: Text(context.tr('تعديل')),
                                 onPressed: () => _openWarehouseDialog(
                                   context,
                                   ref,
@@ -652,7 +653,7 @@ class _WarehousesTab extends ConsumerWidget {
                                     size: 16,
                                     color: AppColors.dangerOf(context),
                                   ),
-                                  label: const Text('حذف'),
+                                  label: Text(context.tr('حذف')),
                                   onPressed: () async {
                                     final ok = await confirmDialog(
                                       context,
@@ -843,7 +844,7 @@ class _TransfersTab extends ConsumerWidget {
                                           visualDensity: VisualDensity.compact,
                                         ),
                                         icon: const Icon(Icons.undo_rounded, size: 14),
-                                        label: const Text('عكس', style: TextStyle(fontSize: 11.5)),
+                                        label: Text(context.tr('عكس'), style: const TextStyle(fontSize: 11.5)),
                                         onPressed: () => _confirmReverseTransfer(context, ref, tr),
                                       ),
                                   ],
@@ -970,7 +971,7 @@ class _TransfersTab extends ConsumerWidget {
                                 visualDensity: VisualDensity.compact,
                               ),
                               icon: const Icon(Icons.undo_rounded, size: 15),
-                              label: const Text('عكس السند وإرجاع الأصناف', style: TextStyle(fontSize: 11.5)),
+                              label: Text(context.tr('عكس السند وإرجاع الأصناف'), style: const TextStyle(fontSize: 11.5)),
                               onPressed: () => _confirmReverseTransfer(context, ref, tr),
                             ),
                           ),
@@ -1008,27 +1009,27 @@ Future<void> _openWarehouseDialog(
             children: [
               TextField(
                 controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'اسم المخزن *'),
+                decoration: InputDecoration(labelText: ctx.tr('اسم المخزن *')),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: codeCtrl,
-                decoration: const InputDecoration(labelText: 'الرمز (اختياري)'),
+                decoration: InputDecoration(labelText: ctx.tr('الرمز (اختياري)')),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: locCtrl,
-                decoration: const InputDecoration(labelText: 'الموقع / العنوان'),
+                decoration: InputDecoration(labelText: ctx.tr('الموقع / العنوان')),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: mgrCtrl,
-                decoration: const InputDecoration(labelText: 'اسم المسؤول'),
+                decoration: InputDecoration(labelText: ctx.tr('اسم المسؤول')),
               ),
               CheckboxListTile(
                 value: isDefault,
                 contentPadding: EdgeInsets.zero,
-                title: const Text('تعيين كمخزن رئيسي افتراضي للمنشأة'),
+                title: Text(ctx.tr('تعيين كمخزن رئيسي افتراضي للمنشأة')),
                 onChanged: (v) => setS(() => isDefault = v ?? false),
               ),
             ],
@@ -1037,7 +1038,7 @@ Future<void> _openWarehouseDialog(
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء')),
           ),
           FilledButton(
             onPressed: () async {
@@ -1062,7 +1063,7 @@ Future<void> _openWarehouseDialog(
                 if (ctx.mounted) showSnack(ctx, '$e', error: true);
               }
             },
-            child: const Text('حفظ'),
+            child: Text(ctx.tr('حفظ')),
           ),
         ],
       ),
@@ -1178,28 +1179,28 @@ Future<void> _openWarehouseStockSheet(
                             child: Row(
                               children: [
                                 ChoiceChip(
-                                  label: Text('الكل (${allEntries.length})'),
+                                  label: Text(context.tr('الكل (${allEntries.length})', 'All (${allEntries.length})')),
                                   selected: filterMode == 0,
                                   onSelected: (_) =>
                                       setSheetState(() => filterMode = 0),
                                 ),
                                 const SizedBox(width: 6),
                                 ChoiceChip(
-                                  label: Text('المتوفر ($posCount)'),
+                                  label: Text(context.tr('المتوفر ($posCount)', 'In Stock ($posCount)')),
                                   selected: filterMode == 1,
                                   onSelected: (_) =>
                                       setSheetState(() => filterMode = 1),
                                 ),
                                 const SizedBox(width: 6),
                                 ChoiceChip(
-                                  label: Text('السالب ($negCount)'),
+                                  label: Text(context.tr('السالب ($negCount)', 'Negative ($negCount)')),
                                   selected: filterMode == 2,
                                   onSelected: (_) =>
                                       setSheetState(() => filterMode = 2),
                                 ),
                                 const SizedBox(width: 6),
                                 ChoiceChip(
-                                  label: Text('الصفري ($zeroCount)'),
+                                  label: Text(context.tr('الصفري ($zeroCount)', 'Zero ($zeroCount)')),
                                   selected: filterMode == 3,
                                   onSelected: (_) =>
                                       setSheetState(() => filterMode = 3),
@@ -1272,7 +1273,7 @@ Future<void> _confirmReverseTransfer(
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('تأكيد عكس سند التحويل'),
+      title: Text(ctx.tr('تأكيد عكس سند التحويل')),
       content: Text(
         'هل أنت متأكد من عكس سند التحويل $numStr؟\n\n'
         'سيتم إنشاء سند تحويل عكسي لإعادة الأصناف المنقولة إلى المخزن المصدر '
@@ -1281,7 +1282,7 @@ Future<void> _confirmReverseTransfer(
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('إلغاء'),
+          child: Text(ctx.tr('إلغاء')),
         ),
         FilledButton.icon(
           style: FilledButton.styleFrom(
@@ -1289,7 +1290,7 @@ Future<void> _confirmReverseTransfer(
           ),
           onPressed: () => Navigator.pop(ctx, true),
           icon: const Icon(Icons.undo_rounded, size: 18),
-          label: const Text('تأكيد العكس'),
+          label: Text(ctx.tr('تأكيد العكس')),
         ),
       ],
     ),
@@ -1360,7 +1361,7 @@ Future<void> _openCreateTransferDialog(
         final currentItemStock = fromStocks[selectedItemId] ?? 0.0;
 
         return AlertDialog(
-          title: const Text('سند تحويل مخزني'),
+          title: Text(ctx.tr('سند تحويل مخزني')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1369,7 +1370,7 @@ Future<void> _openCreateTransferDialog(
                 DropdownButtonFormField<int>(
                   initialValue: fromWh,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'من مخزن (المصدر)'),
+                  decoration: InputDecoration(labelText: ctx.tr('من مخزن (المصدر)')),
                   items: [
                     for (final w in warehouses)
                       DropdownMenuItem(value: w.id, child: Text(w.name)),
@@ -1407,7 +1408,7 @@ Future<void> _openCreateTransferDialog(
                   key: ValueKey('transfer_to_wh_${fromWh}_$toWh'),
                   initialValue: toWh,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'إلى مخزن (الوجهة)'),
+                  decoration: InputDecoration(labelText: ctx.tr('إلى مخزن (الوجهة)')),
                   items: [
                     for (final w in toWhCandidates)
                       DropdownMenuItem(value: w.id, child: Text(w.name)),
@@ -1426,7 +1427,7 @@ Future<void> _openCreateTransferDialog(
                         initialValue: selectedItemId,
                         isExpanded: true,
                         decoration: InputDecoration(
-                          labelText: 'الصنف',
+                          labelText: ctx.tr('الصنف'),
                           helperText: 'المتاح بالمصدر: ${Fmt.qty(currentItemStock)}',
                           helperStyle: TextStyle(
                             color: currentItemStock <= 0
@@ -1457,13 +1458,13 @@ Future<void> _openCreateTransferDialog(
                         controller: qtyCtrl,
                         keyboardType:
                             const TextInputType.numberWithOptions(decimal: true),
-                        decoration: const InputDecoration(labelText: 'الكمية'),
+                        decoration: InputDecoration(labelText: ctx.tr('الكمية')),
                       ),
                     ),
                     IconButton(
                       icon: const Icon(Icons.add_circle_rounded),
                       color: AppColors.primaryOf(context),
-                      tooltip: 'إضافة الصنف',
+                      tooltip: ctx.tr('إضافة الصنف'),
                       onPressed: () {
                         final q = Fmt.parseAmount(qtyCtrl.text) ?? 0;
                         if (q <= 0) {
@@ -1528,8 +1529,8 @@ Future<void> _openCreateTransferDialog(
                 ),
                 if (lines.isNotEmpty) ...[
                   const SizedBox(height: 10),
-                  const Text('الأصناف المجهزة للتحويل:',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                  Text(ctx.tr('الأصناف المجهزة للتحويل:'),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 4),
                   for (var i = 0; i < lines.length; i++) ...[
                     Builder(
@@ -1579,7 +1580,7 @@ Future<void> _openCreateTransferDialog(
                 const SizedBox(height: 8),
                 TextField(
                   controller: notesCtrl,
-                  decoration: const InputDecoration(labelText: 'ملاحظات التحويل'),
+                  decoration: InputDecoration(labelText: ctx.tr('ملاحظات التحويل')),
                 ),
               ],
             ),
@@ -1587,7 +1588,7 @@ Future<void> _openCreateTransferDialog(
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
+              child: Text(ctx.tr('إلغاء')),
             ),
             FilledButton(
               onPressed: () async {
@@ -1635,7 +1636,7 @@ Future<void> _openCreateTransferDialog(
                   if (ctx.mounted) showSnack(ctx, '$e', error: true);
                 }
               },
-              child: const Text('ترحيل التحويل'),
+              child: Text(ctx.tr('ترحيل التحويل')),
             ),
           ],
         );

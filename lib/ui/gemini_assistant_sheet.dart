@@ -8,6 +8,7 @@ import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
 import '../data/repository.dart';
+import '../core/l10n.dart';
 
 class GeminiChatTurn {
   final String id;
@@ -492,18 +493,18 @@ class _GeminiAssistantSheetState extends ConsumerState<_GeminiAssistantSheet> {
       final approved = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('موافقة مشاركة الملخص المالي'),
+          title: Text(ctx.tr('موافقة مشاركة الملخص المالي')),
           content: const Text(
             'هل توافق على إرسال ملخص المؤشرات المالية (إجمالي الأرصدة، أعلى المدينين، ونواقص المخزون) إلى خدمة التحليل الذكي للإجابة على استفساراتك؟\n\nيمكنك الرفض والاكتفاء بالتحليل المحلي داخل جهازك.',
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('تحليل محلي فقط'),
+              child: Text(ctx.tr('تحليل محلي فقط')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('موافق'),
+              child: Text(ctx.tr('موافق')),
             ),
           ],
         ),
@@ -656,7 +657,7 @@ class _GeminiAssistantSheetState extends ConsumerState<_GeminiAssistantSheet> {
                         ),
                       ),
                       IconButton(
-                        tooltip: 'تخصيص الدور والنموذج',
+                        tooltip: context.tr('تخصيص الدور والنموذج'),
                         onPressed: () =>
                             setState(() => _showConfig = !_showConfig),
                         icon: Icon(
@@ -667,7 +668,7 @@ class _GeminiAssistantSheetState extends ConsumerState<_GeminiAssistantSheet> {
                         ),
                       ),
                       IconButton(
-                        tooltip: 'مسح المحادثة',
+                        tooltip: context.tr('مسح المحادثة'),
                         onPressed: _clearChat,
                         icon: const Icon(
                           Icons.delete_sweep_rounded,
@@ -675,7 +676,7 @@ class _GeminiAssistantSheetState extends ConsumerState<_GeminiAssistantSheet> {
                         ),
                       ),
                       IconButton(
-                        tooltip: 'إغلاق',
+                        tooltip: context.tr('إغلاق'),
                         onPressed: () => Navigator.pop(context),
                         icon: const Icon(
                           Icons.close_rounded,
@@ -942,7 +943,7 @@ class _GeminiAssistantSheetState extends ConsumerState<_GeminiAssistantSheet> {
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => _sendMessage(),
                       decoration: InputDecoration(
-                        hintText: 'اسأل روبوت المحاسب عن المبيعات، الديون، الأصناف...',
+                        hintText: context.tr('اسأل روبوت المحاسب عن المبيعات، الديون، الأصناف...'),
                         hintStyle: const TextStyle(fontSize: 12),
                         isDense: true,
                         contentPadding: const EdgeInsets.symmetric(
@@ -970,9 +971,9 @@ class _GeminiAssistantSheetState extends ConsumerState<_GeminiAssistantSheet> {
                     ),
                     onPressed: _sending ? null : () => _sendMessage(),
                     icon: const Icon(Icons.send_rounded, size: 18),
-                    label: const Text(
-                      'إرسال',
-                      style: TextStyle(fontWeight: FontWeight.w800),
+                    label: Text(
+                      context.tr('إرسال'),
+                      style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                   ),
                 ],

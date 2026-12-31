@@ -6,6 +6,7 @@ import '../core/pharmacy_rules.dart';
 import '../data/pharmacy_repository.dart';
 import 'barcode_scanner.dart';
 import 'pharmacy_theme.dart';
+import '../core/l10n.dart';
 
 T? _findFirst<T>(Iterable<T> items, bool Function(T) test) {
   for (final item in items) {
@@ -440,13 +441,13 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
       builder: (ctx) => PharmacyTheme.wrapLight(
         ctx,
         Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: ctx.l10n.textDirection,
           child: AlertDialog(
             backgroundColor: Colors.white,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
-          title: const Text(
-            'اختيار أو إضافة عميل',
-            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
+          title: Text(
+            ctx.tr('اختيار أو إضافة عميل'),
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
           ),
           content: SizedBox(
             width: 340,
@@ -456,7 +457,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (list.isNotEmpty) ...[
-                    const Text('العملاء المسجلون:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: PharmacyTheme.textLabel)),
+                    Text(ctx.tr('العملاء المسجلون:'), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: PharmacyTheme.textLabel)),
                     const SizedBox(height: 4),
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxHeight: 150),
@@ -485,13 +486,13 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                     ),
                     const Divider(height: 16),
                   ],
-                  const Text('إضافة عميل جديد:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: PharmacyTheme.textLabel)),
+                  Text(ctx.tr('إضافة عميل جديد:'), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: PharmacyTheme.textLabel)),
                   const SizedBox(height: 6),
                   TextField(
                     controller: nameCtrl,
                     style: const TextStyle(fontSize: 12, color: PharmacyTheme.textDark),
                     cursorColor: PharmacyTheme.primary,
-                    decoration: const InputDecoration(isDense: true, labelText: 'اسم العميل *', border: OutlineInputBorder()),
+                    decoration: InputDecoration(isDense: true, labelText: ctx.tr('اسم العميل *'), border: const OutlineInputBorder()),
                   ),
                   const SizedBox(height: 6),
                   TextField(
@@ -499,7 +500,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                     keyboardType: TextInputType.phone,
                     style: const TextStyle(fontSize: 12, color: PharmacyTheme.textDark),
                     cursorColor: PharmacyTheme.primary,
-                    decoration: const InputDecoration(isDense: true, labelText: 'رقم الهاتف', border: OutlineInputBorder()),
+                    decoration: InputDecoration(isDense: true, labelText: ctx.tr('رقم الهاتف'), border: const OutlineInputBorder()),
                   ),
                   const SizedBox(height: 6),
                   TextField(
@@ -507,14 +508,14 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     style: const TextStyle(fontSize: 12, color: PharmacyTheme.textDark),
                     cursorColor: PharmacyTheme.primary,
-                    decoration: const InputDecoration(isDense: true, labelText: 'رصيد/دين سابق (اختياري)', border: OutlineInputBorder()),
+                    decoration: InputDecoration(isDense: true, labelText: ctx.tr('رصيد/دين سابق (اختياري)'), border: const OutlineInputBorder()),
                   ),
                 ],
               ),
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('إغلاق')),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(ctx.tr('إغلاق'))),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: PharmacyTheme.saveGreen, foregroundColor: Colors.white),
               onPressed: () async {
@@ -546,7 +547,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                   _showToast('تعذّر إضافة العميل: $e', isError: true);
                 }
               },
-              child: const Text('حفظ واختيار'),
+              child: Text(ctx.tr('حفظ واختيار')),
             ),
           ],
         ),
@@ -900,7 +901,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
       builder: (ctx, child) => PharmacyTheme.wrapLight(
         ctx,
         Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: ctx.l10n.textDirection,
           child: child ?? const SizedBox.shrink(),
         ),
       ),
@@ -1006,7 +1007,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                           ),
                           const SizedBox(width: 6),
                           IconButton(
-                            tooltip: 'حذف المسودة المعلّقة',
+                            tooltip: ctx.tr('حذف المسودة المعلّقة'),
                             visualDensity: VisualDensity.compact,
                             icon: const Icon(Icons.delete_outline, size: 18, color: PharmacyTheme.statusCritical),
                             onPressed: () async {
@@ -1374,7 +1375,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('الإجمالي:', style: TextStyle(fontSize: 11)),
+                      Text(ctx.tr('الإجمالي:'), style: const TextStyle(fontSize: 11)),
                       Text(formatMoney(t.subtotal), style: const TextStyle(fontSize: 11, fontFeatures: PharmacyTheme.tabular)),
                     ],
                   ),
@@ -1382,14 +1383,14 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('الخصم:', style: TextStyle(fontSize: 11)),
+                        Text(ctx.tr('الخصم:'), style: const TextStyle(fontSize: 11)),
                         Text(formatMoney(t.discountAmount), style: const TextStyle(fontSize: 11, fontFeatures: PharmacyTheme.tabular)),
                       ],
                     ),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('الصافي المستحق:', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark)),
+                      Text(ctx.tr('الصافي المستحق:'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark)),
                       Text(
                         '${formatMoney(t.patientPayable)} ${_draft.currency}',
                         style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: PharmacyTheme.primary, fontFeatures: PharmacyTheme.tabular),
@@ -1421,7 +1422,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
   Widget build(BuildContext context) {
     final totals = _currentTotals();
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: context.l10n.textDirection,
       child: CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.f2): _handleNewInvoice,
@@ -1658,11 +1659,11 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                       _dropdownBox<InvoiceType>(
                         value: _draft.invoiceType,
                         enabled: !_isViewingSaved,
-                        items: const [
-                          DropdownMenuItem(value: InvoiceType.cash, child: Text('1 - مبيعات نقدية')),
-                          DropdownMenuItem(value: InvoiceType.credit, child: Text('2 - مبيعات آجلة')),
-                          DropdownMenuItem(value: InvoiceType.insurance, child: Text('3 - تأمين طبي')),
-                          DropdownMenuItem(value: InvoiceType.return_, child: Text('4 - مرتجع مبيعات')),
+                        items: [
+                          DropdownMenuItem(value: InvoiceType.cash, child: Text(context.tr('1 - مبيعات نقدية'))),
+                          DropdownMenuItem(value: InvoiceType.credit, child: Text(context.tr('2 - مبيعات آجلة'))),
+                          DropdownMenuItem(value: InvoiceType.insurance, child: Text(context.tr('3 - تأمين طبي'))),
+                          DropdownMenuItem(value: InvoiceType.return_, child: Text(context.tr('4 - مرتجع مبيعات'))),
                         ],
                         onChanged: (v) {
                           if (v != null) _handleInvoiceTypeChange(v);
@@ -1730,10 +1731,10 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                             child: _dropdownBox<String>(
                               value: _draft.currency,
                               enabled: !_isViewingSaved,
-                              items: const [
-                                DropdownMenuItem(value: 'YER', child: Text('YER - ريال يمني')),
-                                DropdownMenuItem(value: 'SAR', child: Text('SAR - ريال سعودي')),
-                                DropdownMenuItem(value: 'USD', child: Text('USD - دولار')),
+                              items: [
+                                DropdownMenuItem(value: 'YER', child: Text(context.tr('YER - ريال يمني'))),
+                                DropdownMenuItem(value: 'SAR', child: Text(context.tr('SAR - ريال سعودي'))),
+                                DropdownMenuItem(value: 'USD', child: Text(context.tr('USD - دولار'))),
                               ],
                               onChanged: (v) {
                                 if (v != null) setState(() => _draft = _draft.copyWith(currency: v));
@@ -1820,15 +1821,15 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                       _dropdownBox<String>(
                         value: _draft.paymentMethod,
                         enabled: !_isViewingSaved,
-                        items: const [
-                          DropdownMenuItem(value: 'نقد', child: Text('نقد')),
-                          DropdownMenuItem(value: 'تحويل / بطاقة', child: Text('تحويل / بطاقة')),
-                          DropdownMenuItem(value: 'آجل', child: Text('آجل')),
-                          DropdownMenuItem(value: 'مختلط', child: Text('دفع مختلط (نقد + تحويل + آجل)')),
-                          DropdownMenuItem(value: 'تأمين طبي', child: Text('تأمين طبي')),
-                          DropdownMenuItem(value: 'مرتجع نقدي', child: Text('مرتجع نقدي')),
-                          DropdownMenuItem(value: 'مرتجع تحويل', child: Text('مرتجع تحويل')),
-                          DropdownMenuItem(value: 'مرتجع آجل', child: Text('مرتجع آجل')),
+                        items: [
+                          DropdownMenuItem(value: 'نقد', child: Text(context.tr('نقد'))),
+                          const DropdownMenuItem(value: 'تحويل / بطاقة', child: Text('تحويل / بطاقة')),
+                          const DropdownMenuItem(value: 'آجل', child: Text('آجل')),
+                          const DropdownMenuItem(value: 'مختلط', child: Text('دفع مختلط (نقد + تحويل + آجل)')),
+                          const DropdownMenuItem(value: 'تأمين طبي', child: Text('تأمين طبي')),
+                          const DropdownMenuItem(value: 'مرتجع نقدي', child: Text('مرتجع نقدي')),
+                          const DropdownMenuItem(value: 'مرتجع تحويل', child: Text('مرتجع تحويل')),
+                          const DropdownMenuItem(value: 'مرتجع آجل', child: Text('مرتجع آجل')),
                         ],
                         onChanged: (v) {
                           if (v != null) _handlePaymentMethodChange(v);
@@ -2054,7 +2055,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                   cursorColor: PharmacyTheme.primary,
                   onChanged: _onSearchChanged,
                   onSubmitted: _onSearchSubmitted,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     isDense: true,
                     filled: false,
                     fillColor: Colors.transparent,
@@ -2065,8 +2066,8 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                     errorBorder: InputBorder.none,
                     focusedErrorBorder: InputBorder.none,
                     contentPadding: EdgeInsets.zero,
-                    hintText: 'امسح الباركود أو ابحث بالاسم التجاري / المادة الفعالة / رقم الصنف / التشغيلة ثم Enter...',
-                    hintStyle: TextStyle(fontSize: 11, color: Color(0xFF6B849B)),
+                    hintText: context.tr('امسح الباركود أو ابحث بالاسم التجاري / المادة الفعالة / رقم الصنف / التشغيلة ثم Enter...'),
+                    hintStyle: const TextStyle(fontSize: 11, color: Color(0xFF6B849B)),
                   ),
                 ),
               ),

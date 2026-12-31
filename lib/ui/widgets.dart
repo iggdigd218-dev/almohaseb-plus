@@ -103,7 +103,7 @@ class BalanceText extends StatelessWidget {
     final natureColor = zero
         ? Theme.of(context).hintColor
         : (value > 0 ? const Color(0xFFEF4444) : const Color(0xFF10B981));
-    final nature = zero ? 'متساوٍ' : (value > 0 ? 'عليه' : 'له');
+    final nature = zero ? context.tr('متساوٍ', 'Even') : (value > 0 ? 'عليه' : 'له');
 
     if (hidden) {
       return Text(
@@ -210,7 +210,7 @@ class StatCard extends StatelessWidget {
                             const SizedBox(height: 6),
                             FittedBox(
                               fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerRight,
+                              alignment: AlignmentDirectional.centerStart,
                               child: Text(
                                 value,
                                 style: TextStyle(
@@ -241,7 +241,7 @@ class StatCard extends StatelessWidget {
                   if (sub != null) ...[
                     const SizedBox(height: 8),
                     Text(
-                      sub!,
+                      context.tr(sub!),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -286,7 +286,7 @@ class EmptyState extends StatelessWidget {
               Icon(icon, size: 54, color: Theme.of(context).disabledColor),
               const SizedBox(height: 14),
               Text(
-                title,
+                context.tr(title),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                     fontSize: 15.5, fontWeight: FontWeight.w700),
@@ -294,7 +294,7 @@ class EmptyState extends StatelessWidget {
               if (message != null) ...[
                 const SizedBox(height: 6),
                 Text(
-                  message!,
+                  context.tr(message!),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13,
@@ -369,24 +369,29 @@ Future<String?> promptDialog(
   required String title,
   String initial = '',
   String label = '',
-  String confirmText = 'موافق',
-  String cancelText = 'إلغاء',
+  String? confirmText,
+  String? cancelText,
 }) {
   final ctrl = TextEditingController(text: initial);
   return showDialog<String>(
     context: context,
     builder: (c) => AlertDialog(
-      title: Text(title),
+      title: Text(c.tr(title)),
       content: TextField(
         controller: ctrl,
         autofocus: true,
-        decoration: InputDecoration(labelText: label.isEmpty ? title : label),
+        decoration: InputDecoration(
+          labelText: label.isEmpty ? c.tr(title) : c.tr(label),
+        ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(c), child: Text(cancelText)),
+        TextButton(
+          onPressed: () => Navigator.pop(c),
+          child: Text(cancelText != null ? c.tr(cancelText) : c.tr('إلغاء', 'Cancel')),
+        ),
         FilledButton(
           onPressed: () => Navigator.pop(c, ctrl.text),
-          child: Text(confirmText),
+          child: Text(confirmText != null ? c.tr(confirmText) : c.tr('موافق', 'OK')),
         ),
       ],
     ),
@@ -397,7 +402,7 @@ Future<bool> confirmDialog(
   BuildContext context, {
   required String title,
   required String message,
-  String confirmText = 'تأكيد',
+  String? confirmText,
   bool danger = false,
 }) async {
   // لمسة اهتزاز عند فتح الحوار (نقرة خفيفة).
@@ -405,15 +410,15 @@ Future<bool> confirmDialog(
   final r = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
-      title: Text(title),
-      content: Text(message, style: const TextStyle(height: 1.6)),
+      title: Text(c.tr(title)),
+      content: Text(c.tr(message), style: const TextStyle(height: 1.6)),
       actions: [
         TextButton(
           onPressed: () {
             Sfx.click();
             Navigator.pop(c, false);
           },
-          child: const Text('إلغاء'),
+          child: Text(c.tr('إلغاء', 'Cancel')),
         ),
         FilledButton(
           onPressed: () {
@@ -427,7 +432,7 @@ Future<bool> confirmDialog(
           style: danger
               ? FilledButton.styleFrom(backgroundColor: AppColors.red)
               : null,
-          child: Text(confirmText),
+          child: Text(confirmText != null ? c.tr(confirmText) : c.tr('تأكيد', 'Confirm')),
         ),
       ],
     ),
@@ -449,14 +454,22 @@ void showSnack(
     showProminentError(context, message);
     return;
   }
+  final isEn = context.l10n.isEn;
+  final lowerMsg = message.toLowerCase();
   // ردود فعل صوتية/اهتزازية تلقائية لجميع الرسائل ما لم يُطلب الصمت صراحة.
   if (!silent) {
     if (message.contains('حذف') ||
         message.contains('أرشفة') ||
-        message.contains('طرد')) {
+        message.contains('طرد') ||
+        lowerMsg.contains('deleted') ||
+        lowerMsg.contains('archived') ||
+        lowerMsg.contains('expelled') ||
+        lowerMsg.contains('removed')) {
       // إجراءات تدميرية: اهتزاز ثقيل تحذيري.
       Sfx.delete();
-    } else if (message.contains('⚠️') || message.contains('تحذير')) {
+    } else if (message.contains('⚠️') ||
+        message.contains('تحذير') ||
+        lowerMsg.contains('warning')) {
       Sfx.warning();
     } else if (message.contains('✅') ||
         message.contains('نجح') ||
@@ -464,7 +477,11 @@ void showSnack(
         message.contains('أُضيف') ||
         message.contains('تمت ') ||
         message.contains('اكتمل') ||
-        message.startsWith('تم ')) {
+        message.startsWith('تم ') ||
+        lowerMsg.contains('saved') ||
+        lowerMsg.contains('added') ||
+        lowerMsg.contains('success') ||
+        lowerMsg.contains('completed')) {
       // رسائل النجاح — نغمة خفيفة. المواضع التي تُصدِر أصواتًا مخصّصة (كحفظ
       // العمليات في tx_form) تُمرّر silent: true لتجنب التكرار.
       Sfx.pop();
@@ -474,7 +491,8 @@ void showSnack(
   }
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
-  final displayMessage = error ? friendlyErrorText(message) : message;
+  final displayMessage =
+      error ? friendlyErrorText(message, isEn: isEn) : context.tr(message);
   messenger
     ..clearSnackBars()
     ..showSnackBar(
@@ -501,19 +519,29 @@ void showSnack(
 }
 
 /// يترجم نصوص الأخطاء التقنية إلى شرح عربي مفهوم للمستخدم بدون أي أكواد خام أو StackTrace.
-String friendlyErrorText(dynamic raw) {
+String friendlyErrorText(dynamic raw, {bool isEn = false}) {
   final str = (raw ?? '').toString().trim();
-  if (str.isEmpty) return AppErrorMapper.genericErrorMessage;
+  if (str.isEmpty) {
+    return isEn
+        ? 'Could not complete the operation right now. Please try again.'
+        : AppErrorMapper.genericErrorMessage;
+  }
   final low = str.toLowerCase();
 
   if (low.contains('awaiting-offline-peers')) {
-    return 'بعض أجهزة المجموعة غير متصلة الآن — ستصلها التغييرات تلقائياً فور اتصالها.';
+    return isEn
+        ? 'Some group devices are currently offline — changes will reach them automatically once online.'
+        : 'بعض أجهزة المجموعة غير متصلة الآن — ستصلها التغييرات تلقائياً فور اتصالها.';
   }
   if (low.contains('workspace-mismatch')) {
-    return 'هذا الجهاز يتبع مجموعة مختلفة — لا يمكن المزامنة بين مجموعتين مختلفتين.';
+    return isEn
+        ? 'This device belongs to a different workspace — cannot sync across different groups.'
+        : 'هذا الجهاز يتبع مجموعة مختلفة — لا يمكن المزامنة بين مجموعتين مختلفتين.';
   }
   if (low.contains('expelled')) {
-    return 'تم إخراج هذا الجهاز من المجموعة من قِبل المدير.';
+    return isEn
+        ? 'This device has been removed from the group by the admin.'
+        : 'تم إخراج هذا الجهاز من المجموعة من قِبل المدير.';
   }
   final isCloudToken = low.contains('id_token') ||
       low.contains('idtoken') ||
@@ -525,9 +553,11 @@ String friendlyErrorText(dynamic raw) {
   if (!isCloudToken &&
       low.contains('token') &&
       (low.contains('expired') || low.contains('invalid'))) {
-    return 'رمز الاقتران غير صالح أو انتهت مدته. اطلب من المدير توليد رمز جديد وأعد المحاولة.';
+    return isEn
+        ? 'Pairing token is invalid or expired. Ask the admin to generate a new code and retry.'
+        : 'رمز الاقتران غير صالح أو انتهت مدته. اطلب من المدير توليد رمز جديد وأعد المحاولة.';
   }
-  return AppErrorMapper.toUserFriendlyMessage(raw);
+  return AppErrorMapper.toUserFriendlyMessage(raw, null, isEn);
 }
 
 /// نافذة خطأ بارزة وسط الشاشة (بدل الشريط الأحمر الصغير أسفل الشاشة
@@ -536,9 +566,13 @@ String friendlyErrorText(dynamic raw) {
 void showProminentError(
   BuildContext context,
   String message, {
-  String title = 'حدث خطأ',
+  String? title,
 }) {
-  final friendly = friendlyErrorText(message);
+  final isEn = context.l10n.isEn;
+  final resolvedTitle = title != null
+      ? context.tr(title)
+      : context.tr('حدث خطأ', 'An Error Occurred');
+  final friendly = friendlyErrorText(message, isEn: isEn);
   showDialog<void>(
     context: context,
     barrierDismissible: true,
@@ -567,7 +601,7 @@ void showProminentError(
               ),
               const SizedBox(height: 16),
               Text(
-                title,
+                resolvedTitle,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontWeight: FontWeight.w800,
@@ -603,9 +637,9 @@ void showProminentError(
                     ),
                   ),
                   onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text(
-                    'حسناً، فهمت',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+                  child: Text(
+                    ctx.tr('حسناً، فهمت', 'OK, Got It'),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
               ),
@@ -663,7 +697,7 @@ class _AmountWordsState extends State<AmountWords> {
           const SizedBox(width: 6),
           Expanded(
             child: Text(
-              numberToWords(v),
+              context.l10n.isEn ? numberToWordsEn(v) : numberToWords(v),
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.5,
@@ -726,7 +760,7 @@ Future<double?> showQuickAmountPad(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(title,
+            Text(ctx.tr(title),
                 style:
                     const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             const SizedBox(height: 10),
@@ -739,7 +773,7 @@ Future<double?> showQuickAmountPad(
               textAlign: TextAlign.center,
               style:
                   const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-              decoration: InputDecoration(hintText: hint, isDense: true),
+              decoration: InputDecoration(hintText: hint == null ? null : ctx.tr(hint), isDense: true),
               onSubmitted: (_) => submit(),
             ),
             const SizedBox(height: 10),
@@ -766,7 +800,7 @@ Future<double?> showQuickAmountPad(
                   child: FilledButton.icon(
                     onPressed: submit,
                     icon: const Icon(Icons.check),
-                    label: const Text('تم'),
+                    label: Text(ctx.tr('تم', 'Done')),
                   ),
                 ),
               ],

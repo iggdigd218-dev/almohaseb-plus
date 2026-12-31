@@ -18,6 +18,7 @@ import 'trial_ui.dart' show featureNeedsStamp;
 import 'voucher_doc.dart';
 import 'widgets.dart';
 import 'widgets/first_visit_tip.dart';
+import '../core/l10n.dart';
 
 class VouchersScreen extends ConsumerWidget {
   const VouchersScreen({super.key});
@@ -43,9 +44,9 @@ class VouchersScreen extends ConsumerWidget {
               FilledButton.icon(
                 onPressed: () => openVoucherForm(context, ref),
                 icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text(
-                  'سند جديد',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                label: Text(
+                  context.tr('سند جديد'),
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
                 ),
               ),
             ],
@@ -72,7 +73,7 @@ class VouchersScreen extends ConsumerWidget {
                     action: FilledButton.icon(
                       onPressed: () => openVoucherForm(context, ref),
                       icon: const Icon(Icons.add),
-                      label: const Text('سند جديد'),
+                      label: Text(context.tr('سند جديد')),
                     ),
                   );
                 }
@@ -269,7 +270,7 @@ class VouchersScreen extends ConsumerWidget {
             child: FilledButton.icon(
               onPressed: () => openVoucherForm(context, ref),
               icon: const Icon(Icons.add, size: 18),
-              label: const Text('سند جديد'),
+              label: Text(context.tr('سند جديد')),
             ),
           ),
         ),
@@ -293,7 +294,7 @@ class VouchersScreen extends ConsumerWidget {
                   action: FilledButton.icon(
                     onPressed: () => openVoucherForm(context, ref),
                     icon: const Icon(Icons.add),
-                    label: const Text('سند جديد'),
+                    label: Text(context.tr('سند جديد')),
                   ),
                 );
               }
@@ -354,9 +355,9 @@ class _DesktopVoucherFilterBarState
         child: TextField(
           controller: _q,
           style: TextStyle(fontSize: 13, color: AppColors.textOf(context)),
-          decoration: const InputDecoration(
-            hintText: 'ابحث برقم السند أو الحساب أو البيان…',
-            prefixIcon: Icon(Icons.search_rounded, size: 18),
+          decoration: InputDecoration(
+            hintText: context.tr('ابحث برقم السند أو الحساب أو البيان…'),
+            prefixIcon: const Icon(Icons.search_rounded, size: 18),
             isDense: true,
           ),
           onChanged: (v) => set(f.copyWith(query: v)),
@@ -382,7 +383,7 @@ class _DesktopVoucherFilterBarState
                 color: AppColors.textOf(context),
               ),
               items: [
-                const DropdownMenuItem(value: null, child: Text('كل الأنواع')),
+                DropdownMenuItem(value: null, child: Text(context.tr('كل الأنواع'))),
                 for (final k in VoucherKind.values)
                   DropdownMenuItem(
                     value: k,
@@ -413,11 +414,11 @@ class _DesktopVoucherFilterBarState
                 fontWeight: FontWeight.w700,
                 color: AppColors.textOf(context),
               ),
-              items: const [
-                DropdownMenuItem(value: null, child: Text('كل الحالات')),
-                DropdownMenuItem(value: 'approved', child: Text('معتمد')),
-                DropdownMenuItem(value: 'draft', child: Text('مسودة')),
-                DropdownMenuItem(value: 'cancelled', child: Text('ملغى')),
+              items: [
+                DropdownMenuItem(value: null, child: Text(context.tr('كل الحالات'))),
+                DropdownMenuItem(value: 'approved', child: Text(context.tr('معتمد'))),
+                DropdownMenuItem(value: 'draft', child: Text(context.tr('مسودة'))),
+                DropdownMenuItem(value: 'cancelled', child: Text(context.tr('ملغى'))),
               ],
               onChanged: (v) => v == null
                   ? set(f.copyWith(clearStatus: true))
@@ -465,9 +466,9 @@ class _VoucherFilterBarState extends ConsumerState<_VoucherFilterBar> {
         children: [
           TextField(
             controller: _q,
-            decoration: const InputDecoration(
-              hintText: 'ابحث برقم السند أو الحساب أو البيان...',
-              prefixIcon: Icon(Icons.search),
+            decoration: InputDecoration(
+              hintText: context.tr('ابحث برقم السند أو الحساب أو البيان...'),
+              prefixIcon: const Icon(Icons.search),
               isDense: true,
             ),
             onChanged: (v) => set(f.copyWith(query: v)),
@@ -731,7 +732,7 @@ Future<void> openVoucherPreview(
                           }
                         },
                         icon: const Icon(Icons.verified_outlined),
-                        label: const Text('اعتماد'),
+                        label: Text(context.tr('اعتماد')),
                       ),
                     ),
                   if (v.status == 'approved' && canApprove)
@@ -760,7 +761,7 @@ Future<void> openVoucherPreview(
                           }
                         },
                         icon: const Icon(Icons.cancel_outlined),
-                        label: const Text('إلغاء السند'),
+                        label: Text(context.tr('إلغاء السند')),
                       ),
                     ),
                   if (canApprove) const SizedBox(width: 10),
@@ -817,12 +818,12 @@ Future<void> openVoucherPreview(
                         );
                       },
                       icon: const Icon(Icons.chat_outlined),
-                      label: const Text('واتساب'),
+                      label: Text(context.tr('واتساب')),
                     ),
                   ),
                   const SizedBox(width: 10),
                   IconButton.filledTonal(
-                    tooltip: 'حذف',
+                    tooltip: context.tr('حذف'),
                     onPressed: () async {
                       final ok = await confirmDialog(
                         context,
@@ -1099,7 +1100,7 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
       builder: (context, scroll) => Column(
         children: [
           const SizedBox(height: 12),
-          Text('🧾 سند جديد', style: Theme.of(context).textTheme.titleLarge),
+          Text(context.tr('🧾 سند جديد'), style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 10),
           const Divider(height: 1),
           Expanded(
@@ -1189,9 +1190,9 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
                             ? _toAccountId
                             : null,
                         isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'إلى حساب (الوجهة)',
-                          prefixIcon: Icon(Icons.swap_horiz_rounded),
+                        decoration: InputDecoration(
+                          labelText: context.tr('إلى حساب (الوجهة)'),
+                          prefixIcon: const Icon(Icons.swap_horiz_rounded),
                         ),
                         items: _accounts
                             .where((a) => a.id != _accountId)
@@ -1229,9 +1230,9 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
                           controller: _rate,
                           keyboardType: const TextInputType.numberWithOptions(
                               decimal: true),
-                          decoration: const InputDecoration(
-                            labelText: 'سعر التحويل إلى عملة الوجهة',
-                            prefixIcon: Icon(Icons.currency_exchange_rounded),
+                          decoration: InputDecoration(
+                            labelText: context.tr('سعر التحويل إلى عملة الوجهة'),
+                            prefixIcon: const Icon(Icons.currency_exchange_rounded),
                           ),
                           validator: (v) {
                             if (_kind != VoucherKind.transfer) return null;
@@ -1255,15 +1256,15 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
                           ? _cashboxId
                           : null,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'الصندوق / الخزينة',
-                        prefixIcon: Icon(Icons.account_balance_wallet_outlined),
+                      decoration: InputDecoration(
+                        labelText: context.tr('الصندوق / الخزينة'),
+                        prefixIcon: const Icon(Icons.account_balance_wallet_outlined),
                       ),
                       items: [
-                        const DropdownMenuItem<int?>(
+                        DropdownMenuItem<int?>(
                           value: null,
                           child: Text(
-                            'تلقائي (الصندوق الافتراضي)',
+                            context.tr('تلقائي (الصندوق الافتراضي)'),
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -1380,9 +1381,9 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
                           onChanged: (_) {
                             if (_kind == VoucherKind.debit) setState(() {});
                           },
-                          decoration: const InputDecoration(
-                            labelText: 'المبلغ *',
-                            prefixIcon: Icon(Icons.payments_outlined),
+                          decoration: InputDecoration(
+                            labelText: context.tr('المبلغ *'),
+                            prefixIcon: const Icon(Icons.payments_outlined),
                           ),
                           validator: (v) {
                             final n = Fmt.parseAmount(v ?? '');
@@ -1447,9 +1448,9 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
                       if (d != null) setState(() => _date = d);
                     },
                     child: InputDecorator(
-                      decoration: const InputDecoration(
-                        labelText: 'التاريخ',
-                        prefixIcon: Icon(Icons.event_outlined),
+                      decoration: InputDecoration(
+                        labelText: context.tr('التاريخ'),
+                        prefixIcon: const Icon(Icons.event_outlined),
                       ),
                       child: Text(
                         Fmt.date(_date),
@@ -1461,18 +1462,18 @@ class _VoucherFormState extends ConsumerState<_VoucherForm> {
                   TextFormField(
                     controller: _statement,
                     maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'بيان السند / وصف العملية',
-                      prefixIcon: Icon(Icons.notes_outlined),
+                    decoration: InputDecoration(
+                      labelText: context.tr('بيان السند / وصف العملية'),
+                      prefixIcon: const Icon(Icons.notes_outlined),
                     ),
                   ),
                   const SizedBox(height: 14),
                   TextFormField(
                     controller: _notes,
                     maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'ملاحظات إضافية',
-                      prefixIcon: Icon(Icons.sticky_note_2_outlined),
+                    decoration: InputDecoration(
+                      labelText: context.tr('ملاحظات إضافية'),
+                      prefixIcon: const Icon(Icons.sticky_note_2_outlined),
                     ),
                   ),
                   const SizedBox(height: 8),

@@ -432,7 +432,10 @@ void main() {
     final posSrc = File('lib/ui/pos_screen.dart').readAsStringSync();
     expect(posSrc.contains('عميل نقدي (بدون حساب)'), isFalse,
         reason: 'يجب إزالة عبارة عميل نقدي (بدون حساب) من نافذة الدفع');
-    expect(posSrc.contains("child: Text('بيع نقدي')"), isTrue,
+    expect(
+      posSrc.contains("child: Text('بيع نقدي')") ||
+          posSrc.contains("child: Text(context.tr('بيع نقدي'))"),
+      isTrue,
         reason: 'يجب اعتماد تسمية بيع نقدي في نافذة الدفع');
     expect(posSrc.contains('بدون هاتف'), isFalse,
         reason: 'يجب إزالة رقم الهاتف والأقواس من القائمة المنسدلة للعملاء');

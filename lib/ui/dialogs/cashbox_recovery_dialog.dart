@@ -8,6 +8,7 @@ import '../../core/format.dart';
 import '../../data/providers.dart';
 import '../../data/services/cashbox_ledger_service.dart';
 import '../widgets.dart' show showSnack;
+import '../../core/l10n.dart';
 
 /// يعرض معاينة قراءة فقط (Dry-Run) للحركات المفقودة أو اليتيمة في دفتر الصندوق،
 /// ولا ينفّذ أي تعديل إلا بعد تأكيد المالك الصريح مع أخذ لقطة أمان مسبقة.
@@ -59,9 +60,9 @@ Future<bool> showCashboxRecoveryDialog(
     context: context,
     barrierDismissible: false,
     builder: (ctx) => Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: ctx.l10n.textDirection,
       child: AlertDialog(
-        title: const Text('معاينة إعادة بناء دفتر الصندوق'),
+        title: Text(ctx.tr('معاينة إعادة بناء دفتر الصندوق')),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -108,12 +109,12 @@ Future<bool> showCashboxRecoveryDialog(
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء')),
           ),
           FilledButton.icon(
             onPressed: () => Navigator.of(ctx).pop(true),
             icon: const Icon(Icons.fact_check_outlined, size: 18),
-            label: const Text('تأكيد وإعادة بناء الدفتر'),
+            label: Text(ctx.tr('تأكيد وإعادة بناء الدفتر')),
           ),
         ],
       ),

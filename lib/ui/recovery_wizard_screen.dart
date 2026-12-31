@@ -20,6 +20,7 @@ import '../data/sync/account_workspace.dart';
 import '../data/sync/firebase_auth_service.dart';
 import '../data/sync/recovery_wizard_logic.dart';
 import 'onboarding_screen.dart' show ForgotPasswordRecoveryScreen;
+import '../core/l10n.dart';
 
 class RecoveryWizardScreen extends ConsumerStatefulWidget {
   const RecoveryWizardScreen({
@@ -421,7 +422,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('استعادة الحساب'),
+        title: Text(context.tr('استعادة الحساب')),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () {
@@ -525,7 +526,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
                 Expanded(
                   child: FilterChip(
                     avatar: const Icon(Icons.key_rounded, size: 16),
-                    label: const Text('كود الاسترجاع من الإدارة'),
+                    label: Text(context.tr('كود الاسترجاع من الإدارة')),
                     selected: _useSupportCode,
                     onSelected: (s) => setState(() {
                       _useSupportCode = true;
@@ -537,7 +538,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
                 Expanded(
                   child: FilterChip(
                     avatar: const Icon(Icons.quiz_outlined, size: 16),
-                    label: const Text('معالج الأسئلة الذكي'),
+                    label: Text(context.tr('معالج الأسئلة الذكي')),
                     selected: !_useSupportCode,
                     onSelected: (s) => setState(() {
                       _useSupportCode = false;
@@ -591,7 +592,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
               OutlinedButton.icon(
                 onPressed: _busy ? null : _openSupportOrEmailRecovery,
                 icon: const Icon(Icons.support_agent_outlined, size: 18),
-                label: const Text('طلب كود من الإدارة (واتساب) أو رابط البريد'),
+                label: Text(context.tr('طلب كود من الإدارة (واتساب) أو رابط البريد')),
               ),
             ] else ...[
               Text('١) تحديد الحساب', style: theme.textTheme.titleMedium),
@@ -611,7 +612,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
               TextButton.icon(
                 onPressed: _busy ? null : _openSupportOrEmailRecovery,
                 icon: const Icon(Icons.support_agent_outlined, size: 18),
-                label: const Text('طلب كود من الدعم أو إرسال رابط بريد إلكتروني'),
+                label: Text(context.tr('طلب كود من الدعم أو إرسال رابط بريد إلكتروني')),
               ),
             ],
           ],
@@ -687,7 +688,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
                         }
                       },
                 icon: const Icon(Icons.email_outlined, size: 18),
-                label: const Text('إرسال رابط الاستعادة إلى البريد الإلكتروني'),
+                label: Text(context.tr('إرسال رابط الاستعادة إلى البريد الإلكتروني')),
               ),
             ],
           ],
@@ -781,7 +782,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
               FilledButton.tonalIcon(
                 onPressed: _busy ? null : _openSupportOrEmailRecovery,
                 icon: const Icon(Icons.support_agent_outlined, size: 18),
-                label: const Text('طلب كود استرجاع من الدعم / رابط البريد'),
+                label: Text(context.tr('طلب كود استرجاع من الدعم / رابط البريد')),
               ),
             ],
           ],

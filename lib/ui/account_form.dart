@@ -13,6 +13,7 @@ import '../core/sfx.dart';
 import '../data/providers.dart';
 import 'widgets.dart';
 import '../core/platform_info.dart';
+import '../core/l10n.dart';
 
 /// فتح نموذج إضافة/تعديل حساب كبطاقة منبثقة مدمجة تعلو الكيبورد.
 Future<bool> openAccountForm(
@@ -319,14 +320,14 @@ class _State extends ConsumerState<AccountFormScreen> {
             expired: sub?.expired == true,
           );
         },
-        child: const InputDecorator(
+        child: InputDecorator(
           decoration: InputDecoration(
-            labelText: 'إشعار السندات تلقائياً',
+            labelText: context.tr('إشعار السندات تلقائياً'),
             isDense: true,
-            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-            suffixIcon: Icon(Icons.lock_outline, size: 17),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            suffixIcon: const Icon(Icons.lock_outline, size: 17),
           ),
-          child: Text(
+          child: const Text(
             'بدون مشاركة',
             style: TextStyle(fontSize: 13),
           ),
@@ -338,10 +339,10 @@ class _State extends ConsumerState<AccountFormScreen> {
       initialValue: validValue,
       isExpanded: true,
       style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 13),
-      decoration: const InputDecoration(
-        labelText: 'إشعار السندات تلقائياً',
+      decoration: InputDecoration(
+        labelText: context.tr('إشعار السندات تلقائياً'),
         isDense: true,
-        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
       ),
       items: [
         for (final opt in _shareOptions)
@@ -382,10 +383,10 @@ class _State extends ConsumerState<AccountFormScreen> {
                   child: TextFormField(
                     controller: _name,
                     style: const TextStyle(fontSize: 13.5),
-                    decoration: const InputDecoration(
-                      labelText: 'اسم الحساب *',
+                    decoration: InputDecoration(
+                      labelText: context.tr('اسم الحساب *'),
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
+                      contentPadding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 10,
                       ),
@@ -397,7 +398,7 @@ class _State extends ConsumerState<AccountFormScreen> {
                 ),
                 const SizedBox(width: 6),
                 IconButton.filledTonal(
-                  tooltip: 'جلب من جهات الاتصال',
+                  tooltip: context.tr('جلب من جهات الاتصال'),
                   visualDensity: VisualDensity.compact,
                   style: IconButton.styleFrom(
                     backgroundColor: Colors.blue.withValues(alpha: 0.12),
@@ -422,10 +423,10 @@ class _State extends ConsumerState<AccountFormScreen> {
                       fontWeight: FontWeight.w700,
                       color: AppColors.textOf(context),
                     ),
-                    decoration: const InputDecoration(
-                      labelText: 'النوع',
+                    decoration: InputDecoration(
+                      labelText: context.tr('النوع'),
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
+                      contentPadding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 9,
                       ),
@@ -462,11 +463,11 @@ class _State extends ConsumerState<AccountFormScreen> {
                   child: TextFormField(
                     controller: _opening,
                     style: const TextStyle(fontSize: 13.5),
-                    decoration: const InputDecoration(
-                      labelText: 'الرصيد الافتتاحي',
+                    decoration: InputDecoration(
+                      labelText: context.tr('الرصيد الافتتاحي'),
                       hintText: '0.00',
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
+                      contentPadding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 10,
                       ),
@@ -490,7 +491,7 @@ class _State extends ConsumerState<AccountFormScreen> {
                         curs.any((c) => c.code == _currency) ? _currency : null,
                     isExpanded: true,
                     decoration: InputDecoration(
-                      labelText: 'العملة',
+                      labelText: context.tr('العملة'),
                       isDense: true,
                       helperText: (_isEdit && _hasTransactions)
                           ? 'مقفل لوجود عمليات مسجلة'
@@ -530,11 +531,11 @@ class _State extends ConsumerState<AccountFormScreen> {
                     controller: _phone,
                     keyboardType: TextInputType.phone,
                     style: const TextStyle(fontSize: 13.5),
-                    decoration: const InputDecoration(
-                      labelText: 'رقم الجوال',
+                    decoration: InputDecoration(
+                      labelText: context.tr('رقم الجوال'),
                       hintText: '7xxxxxxxx',
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
+                      contentPadding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 10,
                       ),
@@ -546,11 +547,11 @@ class _State extends ConsumerState<AccountFormScreen> {
                   child: TextFormField(
                     controller: _limit,
                     style: const TextStyle(fontSize: 13.5),
-                    decoration: const InputDecoration(
-                      labelText: 'حد ائتماني',
+                    decoration: InputDecoration(
+                      labelText: context.tr('حد ائتماني'),
                       hintText: '0.00',
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
+                      contentPadding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 10,
                       ),
@@ -573,11 +574,11 @@ class _State extends ConsumerState<AccountFormScreen> {
                     TextFormField(
                       controller: _category,
                       style: const TextStyle(fontSize: 13.5),
-                      decoration: const InputDecoration(
-                        labelText: 'تصنيف الحساب (اختياري)',
-                        hintText: 'مثال: كبار العملاء، موزعون…',
+                      decoration: InputDecoration(
+                        labelText: ctx.tr('تصنيف الحساب (اختياري)'),
+                        hintText: ctx.tr('مثال: كبار العملاء، موزعون…'),
                         isDense: true,
-                        contentPadding: EdgeInsets.symmetric(
+                        contentPadding: const EdgeInsets.symmetric(
                           horizontal: 10,
                           vertical: 10,
                         ),

@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../data/providers.dart';
 import '../data/repository.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 const List<String> kPurchaseReturnReasons = <String>[
   'اتفاق سوق',
@@ -151,8 +152,8 @@ Future<int?> openPurchaseReturnDialog(
                     DropdownButtonFormField<int?>(
                       initialValue: selectedSupplierId,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'المورد / تاجر الجملة',
+                      decoration: InputDecoration(
+                        labelText: ctx.tr('المورد / تاجر الجملة'),
                         isDense: true,
                       ),
                       items: [
@@ -184,8 +185,8 @@ Future<int?> openPurchaseReturnDialog(
                     DropdownButtonFormField<int?>(
                       initialValue: selectedWhId,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'المخزن الذي تُخصم منه البضاعة',
+                      decoration: InputDecoration(
+                        labelText: ctx.tr('المخزن الذي تُخصم منه البضاعة'),
                         isDense: true,
                       ),
                       items: [
@@ -206,16 +207,16 @@ Future<int?> openPurchaseReturnDialog(
 
                   // طريقة التسوية المالية
                   SegmentedButton<bool>(
-                    segments: const [
+                    segments: [
                       ButtonSegment<bool>(
                         value: false,
-                        icon: Icon(Icons.account_balance_wallet_outlined, size: 16),
-                        label: Text('خصم من الذمة', style: TextStyle(fontSize: 12)),
+                        icon: const Icon(Icons.account_balance_wallet_outlined, size: 16),
+                        label: Text(ctx.tr('خصم من الذمة'), style: const TextStyle(fontSize: 12)),
                       ),
                       ButtonSegment<bool>(
                         value: true,
-                        icon: Icon(Icons.payments_outlined, size: 16),
-                        label: Text('استرداد نقدي', style: TextStyle(fontSize: 12)),
+                        icon: const Icon(Icons.payments_outlined, size: 16),
+                        label: Text(ctx.tr('استرداد نقدي'), style: const TextStyle(fontSize: 12)),
                       ),
                     ],
                     selected: {refundCash},
@@ -228,8 +229,8 @@ Future<int?> openPurchaseReturnDialog(
                     DropdownButtonFormField<int?>(
                       initialValue: selectedCashboxId,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'الصندوق المستلم للنقد',
+                      decoration: InputDecoration(
+                        labelText: ctx.tr('الصندوق المستلم للنقد'),
                         isDense: true,
                       ),
                       items: [
@@ -250,8 +251,8 @@ Future<int?> openPurchaseReturnDialog(
                   DropdownButtonFormField<String>(
                     initialValue: reason,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'سبب الإرجاع',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('سبب الإرجاع'),
                       isDense: true,
                     ),
                     items: [
@@ -289,7 +290,7 @@ Future<int?> openPurchaseReturnDialog(
                     ),
                     const SizedBox(height: 6),
                     if (linkedRows.isEmpty)
-                      const Text('لا توجد أصناف متاحة للإرجاع.')
+                      Text(ctx.tr('لا توجد أصناف متاحة للإرجاع.'))
                     else
                       for (final r in linkedRows) ...[
                         Builder(
@@ -339,8 +340,8 @@ Future<int?> openPurchaseReturnDialog(
                                       keyboardType:
                                           const TextInputType.numberWithOptions(
                                               decimal: true),
-                                      decoration: const InputDecoration(
-                                        labelText: 'كمية',
+                                      decoration: InputDecoration(
+                                        labelText: ctx.tr('كمية'),
                                         isDense: true,
                                       ),
                                       onChanged: (_) => setS(() {}),
@@ -360,8 +361,8 @@ Future<int?> openPurchaseReturnDialog(
                           child: DropdownButtonFormField<int?>(
                             initialValue: freeItemId,
                             isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'الصنف',
+                            decoration: InputDecoration(
+                              labelText: ctx.tr('الصنف'),
                               isDense: true,
                             ),
                             items: [
@@ -394,8 +395,8 @@ Future<int?> openPurchaseReturnDialog(
                             controller: freeQtyCtrl,
                             keyboardType: const TextInputType.numberWithOptions(
                                 decimal: true),
-                            decoration: const InputDecoration(
-                              labelText: 'الكمية',
+                            decoration: InputDecoration(
+                              labelText: ctx.tr('الكمية'),
                               isDense: true,
                             ),
                           ),
@@ -407,8 +408,8 @@ Future<int?> openPurchaseReturnDialog(
                             controller: freePriceCtrl,
                             keyboardType: const TextInputType.numberWithOptions(
                                 decimal: true),
-                            decoration: const InputDecoration(
-                              labelText: 'سعر الإرجاع',
+                            decoration: InputDecoration(
+                              labelText: ctx.tr('سعر الإرجاع'),
                               isDense: true,
                             ),
                           ),
@@ -488,8 +489,8 @@ Future<int?> openPurchaseReturnDialog(
                   const SizedBox(height: 10),
                   TextField(
                     controller: notesCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'ملاحظات إضافية (اختياري)',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('ملاحظات إضافية (اختياري)'),
                       isDense: true,
                     ),
                   ),
@@ -518,11 +519,11 @@ Future<int?> openPurchaseReturnDialog(
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
+              child: Text(ctx.tr('إلغاء')),
             ),
             FilledButton.icon(
               icon: const Icon(Icons.assignment_return_outlined, size: 18),
-              label: const Text('اعتماد مرتجع المشتريات'),
+              label: Text(ctx.tr('اعتماد مرتجع المشتريات')),
               onPressed: () async {
                 final submitLines = <InvoiceLine>[];
                 if (isLinked) {

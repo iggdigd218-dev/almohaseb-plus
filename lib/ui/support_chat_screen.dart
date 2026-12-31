@@ -17,6 +17,7 @@ import '../data/providers.dart';
 import '../data/sync/cloud_control_service.dart';
 import '../data/sync/subscription_guard.dart';
 import 'widgets.dart' show showSnack;
+import '../core/l10n.dart';
 
 class SupportChatScreen extends ConsumerStatefulWidget {
   const SupportChatScreen({super.key});
@@ -87,7 +88,7 @@ class _SupportChatScreenState extends ConsumerState<SupportChatScreen> {
           effectiveBackendUrl((st['cloudBackendUrl'] ?? '').toString());
       if (backendUrl.isEmpty) {
         if (mounted) {
-          showSnack(context, 'المزامنة السحابية غير مفعلة', error: true);
+          showSnack(context, context.tr('المزامنة السحابية غير مفعلة', 'Cloud sync is not enabled'), error: true);
         }
         return;
       }
@@ -110,7 +111,7 @@ class _SupportChatScreenState extends ConsumerState<SupportChatScreen> {
         );
       }
     } catch (e) {
-      if (mounted) showSnack(context, 'تعذّر إرسال الرسالة: $e', error: true);
+      if (mounted) showSnack(context, context.tr('تعذّر إرسال الرسالة: $e', 'Failed to send message: $e'), error: true);
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -120,11 +121,11 @@ class _SupportChatScreenState extends ConsumerState<SupportChatScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.support_agent_rounded, size: 24),
-            SizedBox(width: 8),
-            Text('الدعم الفني وخدمة العملاء'),
+            const Icon(Icons.support_agent_rounded, size: 24),
+            const SizedBox(width: 8),
+            Text(context.tr('الدعم الفني وخدمة العملاء', 'Technical Support & Customer Care')),
           ],
         ),
       ),
@@ -142,7 +143,7 @@ class _SupportChatScreenState extends ConsumerState<SupportChatScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'محادثة مباشرة ومشفرة مع إدارة النظام. (رسائل نصية ورموز تعبيرية فقط).',
+                    context.tr('محادثة مباشرة ومشفرة مع إدارة النظام. (رسائل نصية ورموز تعبيرية فقط).', 'Direct encrypted chat with system support (text & emojis only).'),
                     style: TextStyle(
                       fontSize: 11,
                       color: AppColors.primaryOf(context),
@@ -166,14 +167,14 @@ class _SupportChatScreenState extends ConsumerState<SupportChatScreen> {
                             Icon(Icons.chat_bubble_outline_rounded,
                                 size: 56, color: AppColors.text3Of(context)),
                             const SizedBox(height: 12),
-                            const Text(
-                              'لا توجد رسائل سابقة',
-                              style: TextStyle(
+                            Text(
+                              context.tr('لا توجد رسائل سابقة', 'No previous messages'),
+                              style: const TextStyle(
                                   fontSize: 14, fontWeight: FontWeight.w800),
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'اكتب استفسارك أدناه وسيقوم فريق الدعم بالرد المباشر.',
+                              context.tr('اكتب استفسارك أدناه وسيقوم فريق الدعم بالرد المباشر.', 'Write your inquiry below and support will reply directly.'),
                               style: TextStyle(
                                   fontSize: 12,
                                   color: AppColors.text2Of(context)),
@@ -233,7 +234,7 @@ class _SupportChatScreenState extends ConsumerState<SupportChatScreen> {
                                     Padding(
                                       padding: const EdgeInsets.only(bottom: 4),
                                       child: Text(
-                                        'إدارة النظام',
+                                        context.tr('إدارة النظام', 'System Admin'),
                                         style: TextStyle(
                                           fontSize: 11,
                                           fontWeight: FontWeight.w800,
@@ -271,8 +272,8 @@ class _SupportChatScreenState extends ConsumerState<SupportChatScreen> {
                       controller: _textCtrl,
                       minLines: 1,
                       maxLines: 4,
-                      decoration: const InputDecoration(
-                        hintText: 'اكتب استفسارك للدعم الفني (نص فقط)...',
+                      decoration: InputDecoration(
+                        hintText: context.tr('اكتب استفسارك للدعم الفني (نص فقط)...', 'Type your inquiry to support (text only)...'),
                         isDense: true,
                       ),
                       onSubmitted: (_) => _sendMessage(),
@@ -280,7 +281,7 @@ class _SupportChatScreenState extends ConsumerState<SupportChatScreen> {
                   ),
                   const SizedBox(width: 8),
                   IconButton.filled(
-                    tooltip: 'إرسال',
+                    tooltip: context.tr('إرسال', 'Send'),
                     onPressed: _sending ? null : _sendMessage,
                     icon: _sending
                         ? const SizedBox(

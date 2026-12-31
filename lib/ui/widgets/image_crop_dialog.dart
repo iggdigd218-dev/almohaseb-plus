@@ -7,6 +7,7 @@ import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/theme.dart';
+import '../../core/l10n.dart';
 
 /// نافذة تفاعلية لاقتصاص صورة الصنف قبل اعتمادها وحفظها.
 ///
@@ -14,14 +15,16 @@ import '../../core/theme.dart';
 Future<String?> showImageCropDialog(
   BuildContext context, {
   required String sourcePath,
-  String title = 'اقتصاص صورة الصنف',
+  String? title,
 }) {
+  final resolvedTitle =
+      title != null ? context.tr(title) : context.tr('اقتصاص صورة الصنف', 'Crop Item Image');
   return showDialog<String>(
     context: context,
     barrierDismissible: false,
     builder: (ctx) => _ImageCropDialog(
       sourcePath: sourcePath,
-      title: title,
+      title: resolvedTitle,
     ),
   );
 }
@@ -75,7 +78,7 @@ class _ImageCropDialogState extends State<_ImageCropDialog> {
         if (!mounted) return;
         setState(() {
           _loading = false;
-          _error = 'تعذّر قراءة الصورة للاقتصاص';
+          _error = mounted ? context.tr('تعذّر قراءة الصورة للاقتصاص', 'Failed to decode image for cropping') : 'تعذّر قراءة الصورة للاقتصاص';
         });
         return;
       }
@@ -92,7 +95,7 @@ class _ImageCropDialogState extends State<_ImageCropDialog> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = 'تعذّر فتح الصورة';
+        _error = mounted ? context.tr('تعذّر فتح الصورة', 'Failed to open image') : 'تعذّر فتح الصورة';
       });
     }
   }
@@ -317,7 +320,7 @@ class _ImageCropDialogState extends State<_ImageCropDialog> {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _error = 'تعذّر حفظ الصورة المقتصّة';
+        _error = mounted ? context.tr('تعذّر حفظ الصورة المقتصّة', 'Failed to save cropped image') : 'تعذّر حفظ الصورة المقتصّة';
       });
     }
   }
@@ -351,7 +354,7 @@ class _ImageCropDialogState extends State<_ImageCropDialog> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'إلغاء',
+                    tooltip: context.tr('إلغاء', 'Cancel'),
                     onPressed: _saving ? null : () => Navigator.pop(context),
                     icon: const Icon(Icons.close_rounded, size: 20),
                   ),
@@ -422,7 +425,7 @@ class _ImageCropDialogState extends State<_ImageCropDialog> {
                 child: Row(
                   children: [
                     Text(
-                      'النسبة:',
+                      context.tr('النسبة:', 'Ratio:'),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -432,7 +435,7 @@ class _ImageCropDialogState extends State<_ImageCropDialog> {
                     const SizedBox(width: 8),
                     for (final preset in _CropAspectPreset.values) ...[
                       ChoiceChip(
-                        label: Text(preset.label, style: const TextStyle(fontSize: 12)),
+                        label: Text(context.tr(preset.label), style: const TextStyle(fontSize: 12)),
                         selected: _preset == preset,
                         showCheckmark: false,
                         visualDensity: VisualDensity.compact,
@@ -451,7 +454,7 @@ class _ImageCropDialogState extends State<_ImageCropDialog> {
                   Expanded(
                     child: OutlinedButton(
                       onPressed: _saving ? null : () => Navigator.pop(context),
-                      child: const Text('إلغاء'),
+                      child: Text(context.tr('إلغاء', 'Cancel')),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -471,7 +474,7 @@ class _ImageCropDialogState extends State<_ImageCropDialog> {
                               ),
                             )
                           : const Icon(Icons.check_rounded, size: 18),
-                      label: const Text('اعتماد الصورة'),
+                      label: Text(context.tr('اعتماد الصورة', 'Apply Image')),
                     ),
                   ),
                 ],

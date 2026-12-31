@@ -22,6 +22,7 @@ import 'calculator.dart';
 import 'pos_screen.dart';
 import 'tx_share.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 /// يفتح نموذج العملية المالية (إضافة / تعديل / تكرار) كبطاقة مدمجة تعلو الكيبورد.
 Future<Object?> openTxForm(
@@ -451,7 +452,7 @@ class _TxFormState extends ConsumerState<TxForm> {
     nav.push(
       MaterialPageRoute(
         builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('🛒 المبيعات')),
+          appBar: AppBar(title: Text(context.tr('🛒 المبيعات'))),
           body: const PosScreen(),
         ),
       ),
@@ -728,7 +729,7 @@ class _TxFormState extends ConsumerState<TxForm> {
             const SizedBox(height: 12),
             FilledButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('حسنًا'),
+              child: Text(context.tr('حسنًا')),
             ),
           ],
         ),
@@ -769,7 +770,7 @@ class _TxFormState extends ConsumerState<TxForm> {
                 ),
                 if (_hasInvoiceDetails)
                   IconButton(
-                    tooltip: 'فتح شاشة المبيعات لإضافة الفاتورة',
+                    tooltip: context.tr('فتح شاشة المبيعات لإضافة الفاتورة'),
                     visualDensity: VisualDensity.compact,
                     constraints: const BoxConstraints(
                       minWidth: 32,
@@ -1007,7 +1008,7 @@ class _TxFormState extends ConsumerState<TxForm> {
               Expanded(
                 flex: 3,
                 child: PopupMenuButton<OpType>(
-                  tooltip: 'أنواع عمليات أخرى',
+                  tooltip: context.tr('أنواع عمليات أخرى'),
                   onSelected: _selectType,
                   itemBuilder: (_) => [
                     for (final t in otherTypes)
@@ -1153,10 +1154,10 @@ class _TxFormState extends ConsumerState<TxForm> {
                   if (d != null) setState(() => _date = d);
                 },
                 child: InputDecorator(
-                  decoration: const InputDecoration(
-                    labelText: 'التاريخ',
+                  decoration: InputDecoration(
+                    labelText: context.tr('التاريخ'),
                     isDense: true,
-                    contentPadding: EdgeInsets.symmetric(
+                    contentPadding: const EdgeInsets.symmetric(
                       horizontal: 8,
                       vertical: 9,
                     ),
@@ -1193,10 +1194,10 @@ class _TxFormState extends ConsumerState<TxForm> {
             key: ValueKey('to_$_accountId'),
             initialValue: _toId,
             isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'إلى حساب',
+            decoration: InputDecoration(
+              labelText: context.tr('إلى حساب'),
               isDense: true,
-              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
             ),
             items: _accounts
                 .where((a) => a.id != _accountId)
@@ -1239,7 +1240,7 @@ class _TxFormState extends ConsumerState<TxForm> {
             inputFormatters: const [ThousandsFormatter()],
             style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
             decoration: InputDecoration(
-              labelText: 'المبلغ *',
+              labelText: context.tr('المبلغ *'),
               hintText: '0.00',
               isDense: true,
               contentPadding: const EdgeInsets.symmetric(
@@ -1250,7 +1251,7 @@ class _TxFormState extends ConsumerState<TxForm> {
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                tooltip: 'آلة حاسبة',
+                tooltip: context.tr('آلة حاسبة'),
                 icon: const Icon(Icons.calculate_outlined, size: 18),
                 onPressed: _isCompanionFinancialLocked
                     ? null
@@ -1283,10 +1284,10 @@ class _TxFormState extends ConsumerState<TxForm> {
                 ? _currency
                 : (_currencies.isNotEmpty ? _currencies.first.code : null),
             isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'العملة',
+            decoration: InputDecoration(
+              labelText: context.tr('العملة'),
               isDense: true,
-              contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
             ),
             items: _currencies
                 .map(
@@ -1333,10 +1334,10 @@ class _TxFormState extends ConsumerState<TxForm> {
                 decimal: true,
               ),
               style: const TextStyle(fontSize: 13),
-              decoration: const InputDecoration(
-                labelText: 'الصرف',
+              decoration: InputDecoration(
+                labelText: context.tr('الصرف'),
                 isDense: true,
-                contentPadding: EdgeInsets.symmetric(
+                contentPadding: const EdgeInsets.symmetric(
                   horizontal: 8,
                   vertical: 10,
                 ),
@@ -1361,8 +1362,8 @@ class _TxFormState extends ConsumerState<TxForm> {
           style: const TextStyle(fontSize: 13.5),
           decoration: InputDecoration(
             isDense: true,
-            labelText: 'البيان / الوصف',
-            hintText: 'وصف مختصر (اختياري)',
+            labelText: context.tr('البيان / الوصف'),
+            hintText: context.tr('وصف مختصر (اختياري)'),
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 10,
               vertical: 10,
@@ -1384,7 +1385,7 @@ class _TxFormState extends ConsumerState<TxForm> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'إزالة الصورة',
+                    tooltip: context.tr('إزالة الصورة'),
                     visualDensity: VisualDensity.compact,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
@@ -1397,7 +1398,7 @@ class _TxFormState extends ConsumerState<TxForm> {
                   ),
                 ],
                 PopupMenuButton<String>(
-                  tooltip: 'إرفاق صورة',
+                  tooltip: context.tr('إرفاق صورة'),
                   onSelected: (v) {
                     if (v == 'camera') {
                       _captureImage();
@@ -1669,14 +1670,14 @@ class _TxFormState extends ConsumerState<TxForm> {
       onChanged: (v) {
         if (v != null) setState(() => _sign = v);
       },
-      child: const Row(
+      child: Row(
         children: [
           Expanded(
             child: RadioListTile<String>(
               value: '+',
               title: Text(
-                'بالزيادة (+)',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                context.tr('بالزيادة (+)'),
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
               ),
               contentPadding: EdgeInsets.zero,
               dense: true,
@@ -1686,8 +1687,8 @@ class _TxFormState extends ConsumerState<TxForm> {
             child: RadioListTile<String>(
               value: '-',
               title: Text(
-                'بالنقصان (−)',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                context.tr('بالنقصان (−)'),
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
               ),
               contentPadding: EdgeInsets.zero,
               dense: true,
@@ -1723,17 +1724,17 @@ class _TxFormState extends ConsumerState<TxForm> {
             key: ValueKey('cb_${safeCbVal}_${_cashboxes.length}'),
             initialValue: safeCbVal,
             isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'الصندوق / الخزينة',
+            decoration: InputDecoration(
+              labelText: context.tr('الصندوق / الخزينة'),
               isDense: true,
-              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
             ),
             items: [
-              const DropdownMenuItem<int?>(
+              DropdownMenuItem<int?>(
                 value: null,
-                child: Text('تلقائي (الصندوق الافتراضي)',
+                child: Text(context.tr('تلقائي (الصندوق الافتراضي)'),
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12)),
+                    style: const TextStyle(fontSize: 12)),
               ),
               for (final c in _cashboxes)
                 DropdownMenuItem<int?>(
@@ -1757,18 +1758,18 @@ class _TxFormState extends ConsumerState<TxForm> {
               key: ValueKey('ec_${safeCatVal}_${_expenseCategories.length}'),
               initialValue: safeCatVal,
               isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'بند المصروف',
+              decoration: InputDecoration(
+                labelText: context.tr('بند المصروف'),
                 isDense: true,
                 contentPadding:
-                    EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
               ),
               items: [
-                const DropdownMenuItem<int?>(
+                DropdownMenuItem<int?>(
                   value: null,
-                  child: Text('عام',
+                  child: Text(context.tr('عام'),
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12)),
+                      style: const TextStyle(fontSize: 12)),
                 ),
                 for (final cat in _expenseCategories)
                   DropdownMenuItem<int?>(
@@ -1800,11 +1801,11 @@ class _TxFormState extends ConsumerState<TxForm> {
       key: ValueKey('wh_${safeWhVal}_${_warehouses.length}'),
       initialValue: safeWhVal,
       isExpanded: true,
-      decoration: const InputDecoration(
-        labelText: 'المخزن',
-        prefixIcon: Icon(Icons.warehouse_outlined, size: 18),
+      decoration: InputDecoration(
+        labelText: context.tr('المخزن'),
+        prefixIcon: const Icon(Icons.warehouse_outlined, size: 18),
         isDense: true,
-        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
       ),
       items: [
         const DropdownMenuItem<int?>(

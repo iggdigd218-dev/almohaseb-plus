@@ -14,6 +14,7 @@ import '../data/providers.dart';
 import '../data/sync/sync_activity.dart';
 import 'desktop_widgets.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 class SyncOpsScreen extends ConsumerStatefulWidget {
   const SyncOpsScreen({super.key});
@@ -97,7 +98,7 @@ class _SyncOpsScreenState extends ConsumerState<SyncOpsScreen> {
             subtitle: 'متابعة تزامن السجلات بين الأجهزة المتصلة',
             actions: [
               IconButton(
-                tooltip: 'تحديث',
+                tooltip: context.tr('تحديث'),
                 onPressed: _refresh,
                 icon: const Icon(Icons.refresh),
               ),
@@ -173,7 +174,7 @@ class _SyncOpsScreenState extends ConsumerState<SyncOpsScreen> {
                                   strokeWidth: 2, color: Colors.white),
                             )
                           : const Icon(Icons.sync, size: 18),
-                      label: const Text('مزامنة الآن'),
+                      label: Text(context.tr('مزامنة الآن')),
                     ),
                   ],
                 ),
@@ -282,10 +283,10 @@ class _SyncOpsScreenState extends ConsumerState<SyncOpsScreen> {
     );
     return Scaffold(
       appBar: AppBar(
-        title: const Text('حالة المزامنة والأجهزة'),
+        title: Text(context.tr('حالة المزامنة والأجهزة')),
         actions: [
           IconButton(
-            tooltip: 'تحديث',
+            tooltip: context.tr('تحديث'),
             onPressed: _refresh,
             icon: const Icon(Icons.refresh),
           ),

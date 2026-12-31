@@ -11,6 +11,7 @@ import '../data/providers.dart';
 import '../data/repository.dart' show RepoErpExtension;
 import 'desktop_widgets.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 /// شاشة شؤون الموظفين والرواتب والسلف (Phase 3 ERP).
 class EmployeesScreen extends ConsumerStatefulWidget {
@@ -92,7 +93,7 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                       currencies: currencies,
                     ),
                     icon: const Icon(Icons.person_add_outlined, size: 18),
-                    label: const Text('إضافة موظف جديد'),
+                    label: Text(context.tr('إضافة موظف جديد')),
                   ),
                 ],
               ),
@@ -136,9 +137,9 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                   child: TextField(
                     style: TextStyle(
                         fontSize: 13, color: AppColors.textOf(context)),
-                    decoration: const InputDecoration(
-                      hintText: 'بحث عن موظف بالاسم أو الوظيفة أو القسم…',
-                      prefixIcon: Icon(Icons.search_rounded, size: 18),
+                    decoration: InputDecoration(
+                      hintText: context.tr('بحث عن موظف بالاسم أو الوظيفة أو القسم…'),
+                      prefixIcon: const Icon(Icons.search_rounded, size: 18),
                       isDense: true,
                     ),
                     onChanged: (v) => setState(() => _query = v),
@@ -147,8 +148,8 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                 filters: [
                   FilterChip(
                     selected: _showInactive,
-                    label: const Text('إظهار غير النشطين',
-                        style: TextStyle(fontSize: 12)),
+                    label: Text(context.tr('إظهار غير النشطين'),
+                        style: const TextStyle(fontSize: 12)),
                     onSelected: (v) => setState(() => _showInactive = v),
                   ),
                 ],
@@ -295,8 +296,8 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                                         icon: const Icon(
                                             Icons.payments_outlined,
                                             size: 15),
-                                        label: const Text('صرف راتب',
-                                            style: TextStyle(fontSize: 11.5)),
+                                        label: Text(context.tr('صرف راتب'),
+                                            style: const TextStyle(fontSize: 11.5)),
                                       ),
                                       TextButton.icon(
                                         style: TextButton.styleFrom(
@@ -309,11 +310,11 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                                         icon: const Icon(
                                             Icons.request_quote_outlined,
                                             size: 15),
-                                        label: const Text('سلفة/خصم',
-                                            style: TextStyle(fontSize: 11.5)),
+                                        label: Text(context.tr('سلفة/خصم'),
+                                            style: const TextStyle(fontSize: 11.5)),
                                       ),
                                       IconButton(
-                                        tooltip: 'تعديل',
+                                        tooltip: context.tr('تعديل'),
                                         visualDensity: VisualDensity.compact,
                                         icon: const Icon(Icons.edit_outlined,
                                             size: 17),
@@ -325,7 +326,7 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                                         ),
                                       ),
                                       IconButton(
-                                        tooltip: 'حذف',
+                                        tooltip: context.tr('حذف'),
                                         visualDensity: VisualDensity.compact,
                                         icon: Icon(Icons.delete_outline,
                                             size: 17,
@@ -397,9 +398,9 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
               children: [
                 Expanded(
                   child: TextField(
-                    decoration: const InputDecoration(
-                      hintText: 'بحث عن موظف بالاسم أو الوظيفة أو القسم...',
-                      prefixIcon: Icon(Icons.search_rounded),
+                    decoration: InputDecoration(
+                      hintText: context.tr('بحث عن موظف بالاسم أو الوظيفة أو القسم...'),
+                      prefixIcon: const Icon(Icons.search_rounded),
                       isDense: true,
                     ),
                     onChanged: (v) => setState(() => _query = v),
@@ -408,7 +409,7 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                 const SizedBox(width: 8),
                 FilterChip(
                   selected: _showInactive,
-                  label: const Text('غير النشطين'),
+                  label: Text(context.tr('غير النشطين')),
                   onSelected: (v) => setState(() => _showInactive = v),
                 ),
               ],
@@ -423,7 +424,7 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                   currencies: currencies,
                 ),
                 icon: const Icon(Icons.person_add_outlined, size: 18),
-                label: const Text('إضافة موظف جديد'),
+                label: Text(context.tr('إضافة موظف جديد')),
               ),
             ),
             const SizedBox(height: 12),
@@ -572,7 +573,7 @@ class _EmployeeCard extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'الراتب الأساسي',
+                        context.tr('الراتب الأساسي'),
                         style: TextStyle(
                           fontSize: 11,
                           color: AppColors.text3Of(context),
@@ -601,7 +602,7 @@ class _EmployeeCard extends StatelessWidget {
                       size: 16,
                       color: AppColors.greenOf(context),
                     ),
-                    label: const Text('صرف راتب'),
+                    label: Text(context.tr('صرف راتب')),
                     onPressed: onPaySalary,
                   ),
                   ActionChip(
@@ -610,17 +611,17 @@ class _EmployeeCard extends StatelessWidget {
                       size: 16,
                       color: AppColors.accentOf(context),
                     ),
-                    label: const Text('سلفة / مكافأة / خصم'),
+                    label: Text(context.tr('سلفة / مكافأة / خصم')),
                     onPressed: onAddMove,
                   ),
                   ActionChip(
                     avatar: const Icon(Icons.list_alt_rounded, size: 16),
-                    label: const Text('السجل'),
+                    label: Text(context.tr('السجل')),
                     onPressed: onLedger,
                   ),
                   ActionChip(
                     avatar: const Icon(Icons.edit_outlined, size: 16),
-                    label: const Text('تعديل'),
+                    label: Text(context.tr('تعديل')),
                     onPressed: onEdit,
                   ),
                   ActionChip(
@@ -629,7 +630,7 @@ class _EmployeeCard extends StatelessWidget {
                       size: 16,
                       color: AppColors.dangerOf(context),
                     ),
-                    label: const Text('حذف'),
+                    label: Text(context.tr('حذف')),
                     onPressed: onDelete,
                   ),
                 ],
@@ -673,23 +674,23 @@ Future<void> _openEmployeeDialog(
             children: [
               TextField(
                 controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'اسم الموظف *'),
+                decoration: InputDecoration(labelText: ctx.tr('اسم الموظف *')),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: jobCtrl,
-                decoration: const InputDecoration(labelText: 'المسمى الوظيفي'),
+                decoration: InputDecoration(labelText: ctx.tr('المسمى الوظيفي')),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: deptCtrl,
-                decoration: const InputDecoration(labelText: 'القسم / الفرع'),
+                decoration: InputDecoration(labelText: ctx.tr('القسم / الفرع')),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: phoneCtrl,
                 keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'رقم الجوال'),
+                decoration: InputDecoration(labelText: ctx.tr('رقم الجوال')),
               ),
               const SizedBox(height: 10),
               Row(
@@ -701,7 +702,7 @@ Future<void> _openEmployeeDialog(
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
                       decoration:
-                          const InputDecoration(labelText: 'الراتب الأساسي'),
+                          InputDecoration(labelText: ctx.tr('الراتب الأساسي')),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -711,7 +712,7 @@ Future<void> _openEmployeeDialog(
                       initialValue: currencies.any((c) => c.code == cur)
                           ? cur
                           : currencies.first.code,
-                      decoration: const InputDecoration(labelText: 'العملة'),
+                      decoration: InputDecoration(labelText: ctx.tr('العملة')),
                       items: [
                         for (final c in currencies)
                           DropdownMenuItem(value: c.code, child: Text(c.code)),
@@ -726,12 +727,12 @@ Future<void> _openEmployeeDialog(
               const SizedBox(height: 10),
               TextField(
                 controller: notesCtrl,
-                decoration: const InputDecoration(labelText: 'ملاحظات'),
+                decoration: InputDecoration(labelText: ctx.tr('ملاحظات')),
               ),
               SwitchListTile(
                 value: active,
                 contentPadding: EdgeInsets.zero,
-                title: const Text('موظف نشط على رأس العمل'),
+                title: Text(ctx.tr('موظف نشط على رأس العمل')),
                 onChanged: (v) => setS(() => active = v),
               ),
             ],
@@ -740,7 +741,7 @@ Future<void> _openEmployeeDialog(
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء')),
           ),
           FilledButton(
             onPressed: () async {
@@ -772,7 +773,7 @@ Future<void> _openEmployeeDialog(
                 if (ctx.mounted) showSnack(ctx, '$e', error: true);
               }
             },
-            child: const Text('حفظ'),
+            child: Text(ctx.tr('حفظ')),
           ),
         ],
       ),
@@ -913,8 +914,8 @@ Future<void> _openPaySalaryDialog(
               children: [
                 TextField(
                   controller: monthCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'شهر الاستحقاق (YYYY-MM)',
+                  decoration: InputDecoration(
+                    labelText: ctx.tr('شهر الاستحقاق (YYYY-MM)'),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -934,7 +935,7 @@ Future<void> _openPaySalaryDialog(
                         controller: bonusCtrl,
                         keyboardType: const TextInputType.numberWithOptions(
                             decimal: true),
-                        decoration: const InputDecoration(labelText: 'المكافأة (+)'),
+                        decoration: InputDecoration(labelText: ctx.tr('المكافأة (+)')),
                         onChanged: (_) => setS(() {}),
                       ),
                     ),
@@ -944,7 +945,7 @@ Future<void> _openPaySalaryDialog(
                         controller: dedCtrl,
                         keyboardType: const TextInputType.numberWithOptions(
                             decimal: true),
-                        decoration: const InputDecoration(labelText: 'الخصم (-)'),
+                        decoration: InputDecoration(labelText: ctx.tr('الخصم (-)')),
                         onChanged: (_) => setS(() {}),
                       ),
                     ),
@@ -964,7 +965,7 @@ Future<void> _openPaySalaryDialog(
                   const SizedBox(height: 8),
                   DropdownButtonFormField<int?>(
                     initialValue: cashboxId,
-                    decoration: const InputDecoration(labelText: 'الصندوق الدافع'),
+                    decoration: InputDecoration(labelText: ctx.tr('الصندوق الدافع')),
                     items: [
                       for (final cb in cbs)
                         DropdownMenuItem(
@@ -985,7 +986,7 @@ Future<void> _openPaySalaryDialog(
                 const SizedBox(height: 8),
                 TextField(
                   controller: notesCtrl,
-                  decoration: const InputDecoration(labelText: 'ملاحظات'),
+                  decoration: InputDecoration(labelText: ctx.tr('ملاحظات')),
                 ),
                 const SizedBox(height: 12),
                 Container(
@@ -1015,7 +1016,7 @@ Future<void> _openPaySalaryDialog(
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
+              child: Text(ctx.tr('إلغاء')),
             ),
             FilledButton(
               onPressed: net < 0
@@ -1042,7 +1043,7 @@ Future<void> _openPaySalaryDialog(
                         if (ctx.mounted) showSnack(ctx, '$e', error: true);
                       }
                     },
-              child: const Text('اعتماد وصرف'),
+              child: Text(ctx.tr('اعتماد وصرف')),
             ),
           ],
         );
@@ -1084,23 +1085,23 @@ Future<void> _openLedgerEntryDialog(
             children: [
               DropdownButtonFormField<EmployeeLedgerKind>(
                 initialValue: kind,
-                decoration: const InputDecoration(labelText: 'نوع الحركة'),
-                items: const [
+                decoration: InputDecoration(labelText: ctx.tr('نوع الحركة')),
+                items: [
                   DropdownMenuItem(
                     value: EmployeeLedgerKind.advance,
-                    child: Text('سلفة نقدية'),
+                    child: Text(ctx.tr('سلفة نقدية')),
                   ),
                   DropdownMenuItem(
                     value: EmployeeLedgerKind.repayment,
-                    child: Text('سداد سلفة'),
+                    child: Text(ctx.tr('سداد سلفة')),
                   ),
                   DropdownMenuItem(
                     value: EmployeeLedgerKind.bonus,
-                    child: Text('مكافأة / حافز'),
+                    child: Text(ctx.tr('مكافأة / حافز')),
                   ),
                   DropdownMenuItem(
                     value: EmployeeLedgerKind.deduction,
-                    child: Text('خصم / جزاء'),
+                    child: Text(ctx.tr('خصم / جزاء')),
                   ),
                 ],
                 onChanged: (v) {
@@ -1119,13 +1120,13 @@ Future<void> _openLedgerEntryDialog(
                 SwitchListTile(
                   value: recordCash,
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('تسجيل قيد مالي وحركة صندوق'),
+                  title: Text(ctx.tr('تسجيل قيد مالي وحركة صندوق')),
                   onChanged: (v) => setS(() => recordCash = v),
                 ),
                 if (recordCash && cbs.isNotEmpty)
                   DropdownButtonFormField<int?>(
                     initialValue: cashboxId,
-                    decoration: const InputDecoration(labelText: 'الصندوق'),
+                    decoration: InputDecoration(labelText: ctx.tr('الصندوق')),
                     items: [
                       for (final cb in cbs)
                         DropdownMenuItem(
@@ -1146,7 +1147,7 @@ Future<void> _openLedgerEntryDialog(
               const SizedBox(height: 10),
               TextField(
                 controller: notesCtrl,
-                decoration: const InputDecoration(labelText: 'ملاحظات'),
+                decoration: InputDecoration(labelText: ctx.tr('ملاحظات')),
               ),
             ],
           ),
@@ -1154,7 +1155,7 @@ Future<void> _openLedgerEntryDialog(
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء')),
           ),
           FilledButton(
             onPressed: () async {
@@ -1176,7 +1177,7 @@ Future<void> _openLedgerEntryDialog(
                 if (ctx.mounted) showSnack(ctx, '$e', error: true);
               }
             },
-            child: const Text('حفظ'),
+            child: Text(ctx.tr('حفظ')),
           ),
         ],
       ),

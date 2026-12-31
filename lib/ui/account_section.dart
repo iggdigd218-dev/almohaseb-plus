@@ -16,6 +16,7 @@ import '../data/sync/firebase_auth_service.dart';
 import '../data/sync/cloud_join.dart';
 import '../data/sync/subscription_guard.dart';
 import 'profile_dialog.dart';
+import '../core/l10n.dart';
 
 class AccountSection extends ConsumerStatefulWidget {
   const AccountSection({super.key});
@@ -54,11 +55,17 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
           linked ? Icons.verified_user_outlined : Icons.account_circle_outlined,
           color: linked ? const Color(0xFF059669) : const Color(0xFF0284C7),
         ),
-        title: Text(linked ? 'حساب Google المرتبط' : 'حساب Google والمنشأة'),
+        title: Text(linked ? context.tr('حساب Google المرتبط', 'Linked Google Account') : context.tr('حساب Google والمنشأة', 'Google Account & Workspace')),
         subtitle: Text(
           linked
-              ? '$_email\nتتم إدارة الحساب والمزامنة وربط الأعضاء من أيقونة الحساب أعلى القائمة الجانبية.'
-              : 'لتسجيل الدخول بحساب Google أو الانضمام لمجموعة، انقر على أيقونة الحساب أعلى القائمة الجانبية.',
+              ? context.tr(
+                  '$_email\nتتم إدارة الحساب والمزامنة وربط الأعضاء من أيقونة الحساب أعلى القائمة الجانبية.',
+                  '$_email\nManage account, sync & member linking from the account icon at the top of the sidebar.',
+                )
+              : context.tr(
+                  'لتسجيل الدخول بحساب Google أو الانضمام لمجموعة، انقر على أيقونة الحساب أعلى القائمة الجانبية.',
+                  'To sign in with Google or join a group, tap the account icon at the top of the sidebar.',
+                ),
           style: const TextStyle(fontSize: 11.5, height: 1.5),
         ),
         isThreeLine: true,

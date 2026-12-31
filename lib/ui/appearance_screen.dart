@@ -172,10 +172,10 @@ class ThemeModeSelectorCard extends ConsumerWidget {
                   size: 21,
                 ),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'وضع المظهر (النهاري / الليلي)',
-                    style: TextStyle(
+                    context.tr('وضع المظهر (النهاري / الليلي)', 'Theme Mode (Light / Dark)'),
+                    style: const TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 15,
                     ),
@@ -193,13 +193,13 @@ class ThemeModeSelectorCard extends ConsumerWidget {
                 Icons.light_mode_rounded,
                 color: Color(0xFFD97706),
               ),
-              title: const Text(
-                'الوضع النهاري (فاتح دائماً)',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+              title: Text(
+                context.tr('الوضع النهاري (فاتح دائماً)', 'Light Mode (Always Light)'),
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
               ),
-              subtitle: const Text(
-                'ثابت ومستقل تماماً عن إعدادات الجهاز',
-                style: TextStyle(fontSize: 11.5),
+              subtitle: Text(
+                context.tr('ثابت ومستقل تماماً عن إعدادات الجهاز', 'Fixed light mode regardless of device setting'),
+                style: const TextStyle(fontSize: 11.5),
               ),
               onChanged: (v) async {
                 if (v == null) return;
@@ -217,13 +217,13 @@ class ThemeModeSelectorCard extends ConsumerWidget {
                 Icons.dark_mode_rounded,
                 color: Color(0xFF6366F1),
               ),
-              title: const Text(
-                'الوضع الليلي (داكن دائماً)',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+              title: Text(
+                context.tr('الوضع الليلي (داكن دائماً)', 'Dark Mode (Always Dark)'),
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
               ),
-              subtitle: const Text(
-                'مريح للعين في الإضاءة المنخفضة بشكل دائم',
-                style: TextStyle(fontSize: 11.5),
+              subtitle: Text(
+                context.tr('مريح للعين في الإضاءة المنخفضة بشكل دائم', 'Easy on the eyes in low light'),
+                style: const TextStyle(fontSize: 11.5),
               ),
               onChanged: (v) async {
                 if (v == null) return;
@@ -241,13 +241,13 @@ class ThemeModeSelectorCard extends ConsumerWidget {
                 Icons.brightness_auto_rounded,
                 color: primary,
               ),
-              title: const Text(
-                'حسب إعدادات الجهاز (تلقائي)',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+              title: Text(
+                context.tr('حسب إعدادات الجهاز (تلقائي)', 'Follow Device Setting (Auto)'),
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
               ),
-              subtitle: const Text(
-                'يتبع وضع النظام (نهاري أو ليلي) تلقائياً',
-                style: TextStyle(fontSize: 11.5),
+              subtitle: Text(
+                context.tr('يتبع وضع النظام (نهاري أو ليلي) تلقائياً', 'Automatically follows system light/dark mode'),
+                style: const TextStyle(fontSize: 11.5),
               ),
               onChanged: (v) async {
                 if (v == null) return;
@@ -273,10 +273,10 @@ class AppearanceScreen extends ConsumerWidget {
       padding: EdgeInsets.all(isDesktop ? 24 : 14),
       children: [
         if (isDesktop)
-          const DesktopPageHeader(
+          DesktopPageHeader(
             icon: Icons.palette_outlined,
-            title: 'المظهر واللغة',
-            subtitle: 'اللغة والمظهر وحجم الخط والأصوات',
+            title: context.tr('المظهر واللغة', 'Appearance & Language'),
+            subtitle: context.tr('اللغة والمظهر وحجم الخط والأصوات', 'Language, theme, font size & sounds'),
           ),
         const LanguageSelectorCard(),
         const SizedBox(height: 12),
@@ -296,7 +296,7 @@ class AppearanceScreen extends ConsumerWidget {
               children: [
                 SwitchListTile(
                   secondary: const Icon(Icons.format_size),
-                  title: const Text('خط أكبر في لوحة التحكم'),
+                  title: Text(context.tr('خط أكبر في لوحة التحكم', 'Larger Text in Dashboard')),
                   subtitle: null,
                   value: (st['bigText'] ?? '1') == '1',
                   onChanged: (v) async {
@@ -311,7 +311,7 @@ class AppearanceScreen extends ConsumerWidget {
                 // والاهتزازات وحتى صوت إشعارات النظام الخارجية بمفتاح واحد.
                 SwitchListTile(
                   secondary: const Icon(Icons.volume_off_outlined),
-                  title: const Text('الوضع الصامت'),
+                  title: Text(context.tr('الوضع الصامت', 'Silent Mode')),
                   subtitle: null,
                   value: (st['sfxMute'] ?? '0') == '1',
                   onChanged: (v) async {
@@ -330,7 +330,7 @@ class AppearanceScreen extends ConsumerWidget {
                 const Divider(height: 1),
                 SwitchListTile(
                   secondary: const Icon(Icons.volume_up_outlined),
-                  title: const Text('الأصوات'),
+                  title: Text(context.tr('الأصوات', 'Sounds')),
                   subtitle: null,
                   value: (st['sfxSound'] ?? '1') == '1',
                   onChanged: (v) async {
@@ -346,7 +346,7 @@ class AppearanceScreen extends ConsumerWidget {
                 const Divider(height: 1),
                 SwitchListTile(
                   secondary: const Icon(Icons.vibration_outlined),
-                  title: const Text('الاهتزاز'),
+                  title: Text(context.tr('الاهتزاز', 'Vibration')),
                   subtitle: null,
                   value: (st['sfxHaptic'] ?? '1') == '1',
                   onChanged: (v) async {

@@ -7,6 +7,7 @@ import '../../core/models.dart';
 import '../../core/theme.dart';
 import '../../data/providers.dart';
 import '../widgets.dart' show showSnack;
+import '../../core/l10n.dart';
 
 /// صف إعداد نظيف ومختصر (العنوان + القيمة الحالية) متوافق مع الوضعين النهاري الأبيض والليلي.
 class _CompactSettingTile extends StatelessWidget {
@@ -133,7 +134,7 @@ Future<void> _saveSynced(
       stackTrace: st,
     );
     if (context.mounted) {
-      showSnack(context, 'تعذّر حفظ الإعداد: $e', error: true);
+      showSnack(context, context.tr('تعذّر حفظ الإعداد: $e', 'Failed to save setting: $e'), error: true);
     }
   }
 }
@@ -166,11 +167,11 @@ Future<String?> _promptTextDialog(
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx),
-          child: const Text('إلغاء'),
+          child: Text(ctx.tr('إلغاء', 'Cancel')),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-          child: const Text('حفظ'),
+          child: Text(ctx.tr('حفظ', 'Save')),
         ),
       ],
     ),
@@ -208,20 +209,20 @@ class InvoiceSettingsSections extends ConsumerWidget {
       children: [
         // 1) ترقيم الفواتير والسندات
         _SectionCard(
-          title: 'ترقيم الفواتير والسندات',
+          title: context.tr('ترقيم الفواتير والسندات', 'Invoice & Voucher Numbering'),
           children: [
             _CompactSettingTile(
               icon: Icons.tag_rounded,
-              title: 'بادئة الترقيم',
-              value: cfg.invoicePrefix.isEmpty ? 'بدون بادئة ($previewRef)' : '${cfg.invoicePrefix} ($previewRef)',
+              title: context.tr('بادئة الترقيم', 'Numbering Prefix'),
+              value: cfg.invoicePrefix.isEmpty ? context.tr('بدون بادئة ($previewRef)', 'No prefix ($previewRef)') : '${cfg.invoicePrefix} ($previewRef)',
               enabled: enabled,
               onTap: () async {
                 final v = await _promptTextDialog(
                   context,
-                  title: 'بادئة رقم الفاتورة',
-                  label: 'البادئة (مثال: INV-)',
+                  title: context.tr('بادئة رقم الفاتورة', 'Invoice Number Prefix'),
+                  label: context.tr('البادئة (مثال: INV-)', 'Prefix (e.g. INV-)'),
                   initialValue: cfg.invoicePrefix,
-                  hint: 'اتركه فارغاً للترقيم الرقمي فقط',
+                  hint: context.tr('اتركه فارغاً للترقيم الرقمي فقط', 'Leave blank for numeric numbering only'),
                 );
                 if (v == null || !context.mounted) return;
                 await _saveSynced(
@@ -234,14 +235,14 @@ class InvoiceSettingsSections extends ConsumerWidget {
             ),
             _CompactSettingTile(
               icon: Icons.format_list_numbered_rounded,
-              title: 'رقم البداية',
+              title: context.tr('رقم البداية', 'Starting Number'),
               value: '${cfg.invoiceStartNumber}',
               enabled: enabled,
               onTap: () async {
                 final v = await _promptTextDialog(
                   context,
-                  title: 'رقم بداية الفواتير الجديدة',
-                  label: 'عدد صحيح موجب (1 أو أكثر)',
+                  title: context.tr('رقم بداية الفواتير الجديدة', 'New Invoices Start Number'),
+                  label: context.tr('عدد صحيح موجب (1 أو أكثر)', 'Positive integer (1 or more)'),
                   initialValue: '${cfg.invoiceStartNumber}',
                   keyboardType: TextInputType.number,
                 );
@@ -258,9 +259,9 @@ class InvoiceSettingsSections extends ConsumerWidget {
             SwitchListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 14),
               secondary: const Icon(Icons.event_repeat_rounded, size: 20),
-              title: const Text(
-                'إعادة الترقيم سنوياً',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              title: Text(
+                context.tr('إعادة الترقيم سنوياً', 'Reset Numbering Yearly'),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
               value: cfg.invoiceYearlyReset,
               onChanged: !enabled
@@ -279,14 +280,14 @@ class InvoiceSettingsSections extends ConsumerWidget {
 
         // 2) الضريبة والتسجيل التجاري
         _SectionCard(
-          title: 'الضريبة والتسجيل التجاري',
+          title: context.tr('الضريبة والتسجيل التجاري', 'Tax & Commercial Registration'),
           children: [
             SwitchListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 14),
               secondary: const Icon(Icons.percent_rounded, size: 20),
-              title: const Text(
-                'تفعيل احتساب الضريبة افتراضياً',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              title: Text(
+                context.tr('تفعيل احتساب الضريبة افتراضياً', 'Enable Tax Calculation by Default'),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
               value: cfg.taxEnabled,
               onChanged: !enabled
@@ -302,16 +303,16 @@ class InvoiceSettingsSections extends ConsumerWidget {
             ),
             _CompactSettingTile(
               icon: Icons.calculate_outlined,
-              title: 'نسبة الضريبة %',
+              title: context.tr('نسبة الضريبة %', 'Tax Rate %'),
               value: cfg.taxEnabled
                   ? '${cfg.taxDefaultRate.toStringAsFixed(cfg.taxDefaultRate % 1 == 0 ? 0 : 2)}%'
-                  : 'معطّلة (0%)',
+                  : context.tr('معطّلة (0%)', 'Disabled (0%)'),
               enabled: enabled,
               onTap: () async {
                 final v = await _promptTextDialog(
                   context,
-                  title: 'نسبة الضريبة الافتراضية',
-                  label: 'النسبة المئوية (0 إلى 100)',
+                  title: context.tr('نسبة الضريبة الافتراضية', 'Default Tax Rate'),
+                  label: context.tr('النسبة المئوية (0 إلى 100)', 'Percentage (0 to 100)'),
                   initialValue: cfg.taxDefaultRate == 0
                       ? '0'
                       : cfg.taxDefaultRate.toString(),
@@ -324,14 +325,14 @@ class InvoiceSettingsSections extends ConsumerWidget {
             ),
             _CompactSettingTile(
               icon: Icons.badge_outlined,
-              title: 'الرقم الضريبي / السجل التجاري',
-              value: cfg.taxRegistrationNo.isEmpty ? 'غير محدد' : cfg.taxRegistrationNo,
+              title: context.tr('الرقم الضريبي / السجل التجاري', 'Tax ID / Commercial Register'),
+              value: cfg.taxRegistrationNo.isEmpty ? context.tr('غير محدد', 'Not set') : cfg.taxRegistrationNo,
               enabled: enabled,
               onTap: () async {
                 final v = await _promptTextDialog(
                   context,
-                  title: 'الرقم الضريبي / السجل التجاري',
-                  label: 'الرقم الرسمي',
+                  title: context.tr('الرقم الضريبي / السجل التجاري', 'Tax ID / Commercial Register'),
+                  label: context.tr('الرقم الرسمي', 'Official Number'),
                   initialValue: cfg.taxRegistrationNo,
                 );
                 if (v == null || !context.mounted) return;
@@ -343,18 +344,18 @@ class InvoiceSettingsSections extends ConsumerWidget {
 
         // 3) خيارات الطباعة والتذييل
         _SectionCard(
-          title: 'خيارات الطباعة والتذييل',
+          title: context.tr('خيارات الطباعة والتذييل', 'Printing & Footer Options'),
           children: [
             _CompactSettingTile(
               icon: Icons.print_outlined,
-              title: 'مقاس ورق الطباعة الافتراضي',
-              value: paperSizeLabelAr(cfg.printPaperSize),
+              title: context.tr('مقاس ورق الطباعة الافتراضي', 'Default Print Paper Size'),
+              value: paperSizeLabelAr(cfg.printPaperSize, isEn: context.l10n.isEn),
               enabled: enabled,
               onTap: () async {
                 final picked = await showDialog<String>(
                   context: context,
                   builder: (ctx) => SimpleDialog(
-                    title: const Text('مقاس ورق الطباعة'),
+                    title: Text(ctx.tr('مقاس ورق الطباعة', 'Print Paper Size')),
                     children: [
                       for (final size in kPrintPaperSizes)
                         SimpleDialogOption(
@@ -369,7 +370,7 @@ class InvoiceSettingsSections extends ConsumerWidget {
                                 color: AppColors.primaryOf(ctx),
                               ),
                               const SizedBox(width: 10),
-                              Text(paperSizeLabelAr(size)),
+                              Text(paperSizeLabelAr(size, isEn: ctx.l10n.isEn)),
                             ],
                           ),
                         ),
@@ -383,9 +384,9 @@ class InvoiceSettingsSections extends ConsumerWidget {
             SwitchListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 14),
               secondary: const Icon(Icons.flash_on_outlined, size: 20),
-              title: const Text(
-                'الطباعة التلقائية بعد البيع',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              title: Text(
+                context.tr('الطباعة التلقائية بعد البيع', 'Auto-Print After Sale'),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
               value: cfg.printAutoAfterSale,
               onChanged: !enabled
@@ -401,14 +402,14 @@ class InvoiceSettingsSections extends ConsumerWidget {
             ),
             _CompactSettingTile(
               icon: Icons.notes_outlined,
-              title: 'تذييل الفواتير والسندات',
-              value: cfg.voucherFooter.isEmpty ? 'غير محدد' : cfg.voucherFooter,
+              title: context.tr('تذييل الفواتير والسندات', 'Invoices & Vouchers Footer'),
+              value: cfg.voucherFooter.isEmpty ? context.tr('غير محدد', 'Not set') : cfg.voucherFooter,
               enabled: enabled,
               onTap: () async {
                 final v = await _promptTextDialog(
                   context,
-                  title: 'تذييل الفواتير والسندات',
-                  label: 'النص أسفل المستند المطبوع',
+                  title: context.tr('تذييل الفواتير والسندات', 'Invoices & Vouchers Footer'),
+                  label: context.tr('النص أسفل المستند المطبوع', 'Text at bottom of printed document'),
                   initialValue: cfg.voucherFooter,
                   maxLines: 2,
                 );
@@ -422,20 +423,20 @@ class InvoiceSettingsSections extends ConsumerWidget {
 
         // 4) سقف خصم الكاشير بدون رمز مشرف
         _SectionCard(
-          title: 'سقف خصم الكاشير',
+          title: context.tr('سقف خصم الكاشير', 'Cashier Discount Limit'),
           children: [
             _CompactSettingTile(
               icon: Icons.discount_outlined,
-              title: 'الحد الأقصى للخصم بدون مشرف',
+              title: context.tr('الحد الأقصى للخصم بدون مشرف', 'Max Discount Without Supervisor'),
               value: cfg.maxCashierDiscountPct >= 100
-                  ? 'غير مقيد (100%)'
-                  : '${cfg.maxCashierDiscountPct.toStringAsFixed(cfg.maxCashierDiscountPct % 1 == 0 ? 0 : 1)}% ${cfg.hasPosMasterPin ? '(محمي برمز)' : '(بلا رمز)'}',
+                  ? context.tr('غير مقيد (100%)', 'Unlimited (100%)')
+                  : '${cfg.maxCashierDiscountPct.toStringAsFixed(cfg.maxCashierDiscountPct % 1 == 0 ? 0 : 1)}% ${cfg.hasPosMasterPin ? context.tr('(محمي برمز)', '(PIN Protected)') : context.tr('(بلا رمز)', '(No PIN)')}',
               enabled: enabled,
               onTap: () async {
                 final v = await _promptTextDialog(
                   context,
-                  title: 'الحد الأقصى لخصم الكاشير %',
-                  label: 'النسبة من 0 إلى 100',
+                  title: context.tr('الحد الأقصى لخصم الكاشير %', 'Max Cashier Discount %'),
+                  label: context.tr('النسبة من 0 إلى 100', 'Percentage (0 to 100)'),
                   initialValue: cfg.maxCashierDiscountPct.toStringAsFixed(
                     cfg.maxCashierDiscountPct % 1 == 0 ? 0 : 1,
                   ),
@@ -479,13 +480,13 @@ class AccountingSettingsPage extends ConsumerWidget {
             .where((w) => w.id == cfg.defaultWarehouseId)
             .map((w) => w.name)
             .firstOrNull ??
-        'افتراضي النظام';
+        context.tr('افتراضي النظام', 'System Default');
     final activeCbName = cashboxes
             .where((c) => c.id == cfg.defaultCashboxId)
             .map((c) => c.name)
             .firstOrNull ??
-        'افتراضي النظام';
-    final monthName = kFiscalMonthNamesAr[cfg.fiscalYearStartMonth] ?? 'يناير';
+        context.tr('افتراضي النظام', 'System Default');
+    final monthName = fiscalMonthName(cfg.fiscalYearStartMonth, isEn: context.l10n.isEn);
     final roundPreview = roundMoneyWithMode(
       10.124,
       cfg.decimalPlaces,
@@ -496,22 +497,22 @@ class AccountingSettingsPage extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
       children: [
         _SectionCard(
-          title: 'المخزن والصندوق الافتراضيان',
+          title: context.tr('المخزن والصندوق الافتراضيان', 'Default Warehouse & Cashbox'),
           children: [
             _CompactSettingTile(
               icon: Icons.warehouse_outlined,
-              title: 'المخزن الافتراضي',
+              title: context.tr('المخزن الافتراضي', 'Default Warehouse'),
               value: activeWhName,
               enabled: enabled,
               onTap: () async {
                 final picked = await showDialog<int>(
                   context: context,
                   builder: (ctx) => SimpleDialog(
-                    title: const Text('اختر المخزن الافتراضي'),
+                    title: Text(ctx.tr('اختر المخزن الافتراضي', 'Select Default Warehouse')),
                     children: [
                       SimpleDialogOption(
                         onPressed: () => Navigator.pop(ctx, 0),
-                        child: const Text('افتراضي النظام'),
+                        child: Text(ctx.tr('افتراضي النظام', 'System Default')),
                       ),
                       for (final w in warehouses)
                         if (w.id != null)
@@ -531,18 +532,18 @@ class AccountingSettingsPage extends ConsumerWidget {
             ),
             _CompactSettingTile(
               icon: Icons.account_balance_wallet_outlined,
-              title: 'الصندوق الافتراضي',
+              title: context.tr('الصندوق الافتراضي', 'Default Cashbox'),
               value: activeCbName,
               enabled: enabled,
               onTap: () async {
                 final picked = await showDialog<int>(
                   context: context,
                   builder: (ctx) => SimpleDialog(
-                    title: const Text('اختر الصندوق الافتراضي'),
+                    title: Text(ctx.tr('اختر الصندوق الافتراضي', 'Select Default Cashbox')),
                     children: [
                       SimpleDialogOption(
                         onPressed: () => Navigator.pop(ctx, 0),
-                        child: const Text('افتراضي النظام'),
+                        child: Text(ctx.tr('افتراضي النظام', 'System Default')),
                       ),
                       for (final c in cashboxes)
                         if (c.id != null)
@@ -565,23 +566,23 @@ class AccountingSettingsPage extends ConsumerWidget {
           ],
         ),
         _SectionCard(
-          title: 'الدقة العشرية والتقريب المالي',
+          title: context.tr('الدقة العشرية والتقريب المالي', 'Decimal Precision & Rounding'),
           children: [
             _CompactSettingTile(
               icon: Icons.pin_outlined,
-              title: 'المنازل العشرية',
-              value: '${cfg.decimalPlaces} منازل',
+              title: context.tr('المنازل العشرية', 'Decimal Places'),
+              value: context.tr('${cfg.decimalPlaces} منازل', '${cfg.decimalPlaces} decimals'),
               enabled: enabled,
               onTap: () async {
                 final picked = await showDialog<int>(
                   context: context,
                   builder: (ctx) => SimpleDialog(
-                    title: const Text('عدد المنازل العشرية'),
+                    title: Text(ctx.tr('عدد المنازل العشرية', 'Number of Decimal Places')),
                     children: [
                       for (final d in const [0, 1, 2, 3])
                         SimpleDialogOption(
                           onPressed: () => Navigator.pop(ctx, d),
-                          child: Text('$d منازل'),
+                          child: Text(ctx.tr('$d منازل', '$d decimals')),
                         ),
                     ],
                   ),
@@ -597,19 +598,19 @@ class AccountingSettingsPage extends ConsumerWidget {
             ),
             _CompactSettingTile(
               icon: Icons.rounded_corner_rounded,
-              title: 'أسلوب التقريب',
-              value: '${roundingModeLabelAr(cfg.roundingMode)} ($roundPreview)',
+              title: context.tr('أسلوب التقريب', 'Rounding Mode'),
+              value: '${roundingModeLabelAr(cfg.roundingMode, isEn: context.l10n.isEn)} ($roundPreview)',
               enabled: enabled,
               onTap: () async {
                 final picked = await showDialog<String>(
                   context: context,
                   builder: (ctx) => SimpleDialog(
-                    title: const Text('أسلوب التقريب المالي'),
+                    title: Text(ctx.tr('أسلوب التقريب المالي', 'Financial Rounding Mode')),
                     children: [
                       for (final mode in kRoundingModes)
                         SimpleDialogOption(
                           onPressed: () => Navigator.pop(ctx, mode),
-                          child: Text(roundingModeLabelAr(mode)),
+                          child: Text(roundingModeLabelAr(mode, isEn: ctx.l10n.isEn)),
                         ),
                     ],
                   ),
@@ -626,23 +627,23 @@ class AccountingSettingsPage extends ConsumerWidget {
           ],
         ),
         _SectionCard(
-          title: 'السنة المالية وتنبيهات الديون',
+          title: context.tr('السنة المالية وتنبيهات الديون', 'Fiscal Year & Debt Alerts'),
           children: [
             _CompactSettingTile(
               icon: Icons.calendar_month_outlined,
-              title: 'بداية السنة المالية',
+              title: context.tr('بداية السنة المالية', 'Fiscal Year Start'),
               value: '$monthName (${cfg.fiscalYearStartMonth})',
               enabled: enabled,
               onTap: () async {
                 final picked = await showDialog<int>(
                   context: context,
                   builder: (ctx) => SimpleDialog(
-                    title: const Text('شهر بداية السنة المالية'),
+                    title: Text(ctx.tr('شهر بداية السنة المالية', 'Fiscal Year Start Month')),
                     children: [
                       for (final e in kFiscalMonthNamesAr.entries)
                         SimpleDialogOption(
                           onPressed: () => Navigator.pop(ctx, e.key),
-                          child: Text('${e.key} — ${e.value}'),
+                          child: Text('${e.key} — ${fiscalMonthName(e.key, isEn: ctx.l10n.isEn)}'),
                         ),
                     ],
                   ),
@@ -658,16 +659,16 @@ class AccountingSettingsPage extends ConsumerWidget {
             ),
             _CompactSettingTile(
               icon: Icons.notification_important_outlined,
-              title: 'حد تنبيه الديون المتأخرة',
+              title: context.tr('حد تنبيه الديون المتأخرة', 'Overdue Debt Alert Threshold'),
               value: cfg.overdueDebtDays == 0
-                  ? 'معطّل'
-                  : '${cfg.overdueDebtDays} يوماً',
+                  ? context.tr('معطّل', 'Disabled')
+                  : context.tr('${cfg.overdueDebtDays} يوماً', '${cfg.overdueDebtDays} days'),
               enabled: enabled,
               onTap: () async {
                 final v = await _promptTextDialog(
                   context,
-                  title: 'حد تنبيه الديون المتأخرة بالأيام',
-                  label: 'عدد الأيام (0 للتعطيل)',
+                  title: context.tr('حد تنبيه الديون المتأخرة بالأيام', 'Overdue Debt Alert (Days)'),
+                  label: context.tr('عدد الأيام (0 للتعطيل)', 'Number of days (0 to disable)'),
                   initialValue: '${cfg.overdueDebtDays}',
                   keyboardType: TextInputType.number,
                 );

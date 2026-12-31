@@ -16,6 +16,7 @@ import '../core/whatsapp.dart';
 import '../data/providers.dart';
 import '../data/repository.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 /// توليد صورة إيصال العملية وإرسالها عبر واتساب.
 ///
@@ -944,7 +945,7 @@ class _TxSuccessDialogState extends ConsumerState<_TxSuccessDialog> {
       actions: [
         OutlinedButton.icon(
           icon: const Icon(Icons.receipt_long_outlined),
-          label: const Text('معاينة السند'),
+          label: Text(context.tr('معاينة السند')),
           onPressed: _sharing ? null : _onPreviewPressed,
         ),
         FilledButton.icon(
@@ -1188,7 +1189,7 @@ Future<void> showReceiptPreview(
                                   }
                                 },
                           icon: const Icon(Icons.share_outlined),
-                          label: const Text('مشاركة السند'),
+                          label: Text(ctx.tr('مشاركة السند')),
                         ),
                       ),
                     ],

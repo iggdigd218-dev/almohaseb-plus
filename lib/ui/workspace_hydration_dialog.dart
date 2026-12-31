@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
 import '../data/sync/hydration_progress.dart';
+import '../core/l10n.dart';
 
 /// نافذة إفصاح مرتبة تعرض حالة المصادقة ثم شريط تحميل مع نسبة مئوية حقيقية.
 class WorkspaceHydrationDialog extends StatelessWidget {
@@ -100,7 +101,7 @@ class WorkspaceHydrationDialog extends StatelessWidget {
         return PopScope(
           canPop: canPop,
           child: Directionality(
-            textDirection: TextDirection.rtl,
+            textDirection: context.l10n.textDirection,
             child: Dialog(
               backgroundColor: AppColors.surfaceOf(context),
               shape: RoundedRectangleBorder(
@@ -140,7 +141,7 @@ class WorkspaceHydrationDialog extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  state.headline,
+                                  context.l10n.text(state.headline),
                                   style: TextStyle(
                                     fontSize: 15.5,
                                     fontWeight: FontWeight.w800,
@@ -210,7 +211,7 @@ class WorkspaceHydrationDialog extends StatelessWidget {
 
                       // وصف المرحلة الحالية
                       Text(
-                        state.detail,
+                        context.l10n.text(state.detail),
                         style: TextStyle(
                           fontSize: 13,
                           height: 1.45,
@@ -238,8 +239,8 @@ class WorkspaceHydrationDialog extends StatelessWidget {
                               Expanded(
                                 child: Text(
                                   state.countsSummary.isNotEmpty
-                                      ? state.countsSummary
-                                      : 'جاري تنزيل البيانات...',
+                                      ? context.l10n.text(state.countsSummary)
+                                      : context.tr('جاري تنزيل البيانات...', 'Downloading data...'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -273,23 +274,23 @@ class WorkspaceHydrationDialog extends StatelessWidget {
                         const SizedBox(height: 14),
                         _StepRow(
                           label: state.isMemberFlow
-                              ? 'تأكيد العضوية والانضمام'
-                              : 'توثيق الحساب والملكية',
+                              ? context.tr('تأكيد العضوية والانضمام', 'Confirm membership & join')
+                              : context.tr('توثيق الحساب والملكية', 'Verify account & ownership'),
                           completed: rank >= 1,
                           active: rank == 1,
                         ),
                         _StepRow(
-                          label: 'فحص وتنزيل بيانات المنشأة',
+                          label: context.tr('فحص وتنزيل بيانات المنشأة', 'Check & download workspace data'),
                           completed: rank >= 4,
                           active: rank == 2 || rank == 3,
                         ),
                         _StepRow(
-                          label: 'التحقق من السلامة والحفظ المحلي',
+                          label: context.tr('التحقق من السلامة والحفظ المحلي', 'Verify integrity & save locally'),
                           completed: rank >= 6,
                           active: rank == 4 || rank == 5,
                         ),
                         _StepRow(
-                          label: 'مطابقة أحدث العمليات',
+                          label: context.tr('مطابقة أحدث العمليات', 'Sync latest transactions'),
                           completed: rank >= 7,
                           active: rank == 6,
                         ),
@@ -298,7 +299,7 @@ class WorkspaceHydrationDialog extends StatelessWidget {
                       if (!isFailed && !isDone) ...[
                         const SizedBox(height: 10),
                         Text(
-                          'يرجى إبقاء التطبيق مفتوحاً حتى يكتمل تحميل البيانات بالكامل.',
+                          context.tr('يرجى إبقاء التطبيق مفتوحاً حتى يكتمل تحميل البيانات بالكامل.', 'Please keep the app open until data loading completes.'),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 11,
@@ -315,7 +316,7 @@ class WorkspaceHydrationDialog extends StatelessWidget {
                             TextButton(
                               onPressed: onClose ??
                                   () => Navigator.of(context).pop(),
-                              child: const Text('إغلاق'),
+                              child: Text(context.tr('إغلاق', 'Close')),
                             ),
                             if (state.canRetry && onRetry != null) ...[
                               const SizedBox(width: 8),
@@ -325,7 +326,7 @@ class WorkspaceHydrationDialog extends StatelessWidget {
                                   Icons.refresh_rounded,
                                   size: 18,
                                 ),
-                                label: const Text('إعادة المحاولة'),
+                                label: Text(context.tr('إعادة المحاولة', 'Retry')),
                               ),
                             ],
                           ],

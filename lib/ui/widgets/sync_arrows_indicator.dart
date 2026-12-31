@@ -11,6 +11,7 @@ import '../../data/sync/sync_activity.dart';
 import '../../data/sync/sync_diagnostics.dart';
 import '../dialogs/sync_resolution_dialog.dart';
 import '../widgets.dart' show showSnack;
+import '../../core/l10n.dart';
 
 /// مؤشر المزامنة السحابية في الشريط العلوي:
 /// - دائرة مكونة من قوسين متناظرين برأسين متعاكسين في الموقع يتبعان بعضهما
@@ -148,10 +149,13 @@ class _SyncArrowsIndicatorState extends ConsumerState<SyncArrowsIndicator>
 
         final tooltipMsg = s.catalogMismatch
             ? (s.catalogMismatchDetails ??
-                '⚠️ تحذير: عدم تطابق في الحسابات أو الأصناف أو الأقسام بين الأجهزة')
+                context.tr(
+                  '⚠️ تحذير: عدم تطابق في الحسابات أو الأصناف أو الأقسام بين الأجهزة',
+                  '⚠️ Warning: Mismatch in accounts, items, or categories across devices',
+                ))
             : (!hydrated
-                ? 'بانتظار استكمال الجلب الأولي للبيانات...'
-                : 'مؤشر المزامنة اللحظية');
+                ? context.tr('بانتظار استكمال الجلب الأولي للبيانات...', 'Waiting for initial data sync...')
+                : context.tr('مؤشر المزامنة اللحظية', 'Live Sync Indicator'));
 
         return Tooltip(
           message: tooltipMsg,
@@ -180,14 +184,14 @@ class _SyncArrowsIndicatorState extends ConsumerState<SyncArrowsIndicator>
                   diag.lastLocalizedError != null) {
                 SyncResolutionDialog.show(context);
               } else if (diag.pushing || diag.pulling || !diagHydrated) {
-                showSnack(context, 'المزامنة السحابية جارية الآن...');
+                showSnack(context, context.tr('المزامنة السحابية جارية الآن...', 'Cloud sync in progress...'));
               } else if (isNetworkFaultOnly) {
                 showSnack(
                   context,
-                  'تعذر الوصول للخادم السحابي مؤقتاً — ستتم المزامنة تلقائياً',
+                  context.tr('تعذر الوصول للخادم السحابي مؤقتاً — ستتم المزامنة تلقائياً', 'Cloud server temporarily unreachable — will sync automatically'),
                 );
               } else {
-                showSnack(context, 'المزامنة السحابية متصلة ومستقرة ✅');
+                showSnack(context, context.tr('المزامنة السحابية متصلة ومستقرة ✅', 'Cloud sync is connected and stable ✅'));
               }
             },
             child: Padding(

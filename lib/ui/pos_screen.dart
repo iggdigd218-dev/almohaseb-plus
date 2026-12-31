@@ -237,12 +237,12 @@ class _PosScreenState extends ConsumerState<PosScreen>
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('الموافقة على الخصم (مشرف/مدير)'),
+        title: Text(ctx.tr('الموافقة على الخصم (مشرف/مدير)')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('أدخل رمز PIN للمشرف أو المدير لتخطي حجب الخصم لهذه الفاتورة:'),
+            Text(ctx.tr('أدخل رمز PIN للمشرف أو المدير لتخطي حجب الخصم لهذه الفاتورة:')),
             const SizedBox(height: 12),
             TextField(
               controller: pinCtrl,
@@ -250,10 +250,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
               keyboardType: TextInputType.number,
               autofocus: true,
               maxLength: 6,
-              decoration: const InputDecoration(
-                labelText: 'رمز PIN',
+              decoration: InputDecoration(
+                labelText: ctx.tr('رمز PIN'),
                 counterText: '',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
             ),
           ],
@@ -261,7 +261,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء')),
           ),
           FilledButton(
             onPressed: () async {
@@ -283,7 +283,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                 }
               }
             },
-            child: const Text('تأكيد'),
+            child: Text(ctx.tr('تأكيد')),
           ),
         ],
       ),
@@ -893,11 +893,11 @@ class _PosScreenState extends ConsumerState<PosScreen>
     final ok = await showDialog<bool>(
       context: context,
       builder: (dlgCtx) => AlertDialog(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.pause_circle_outline_rounded, color: AppColors.primary),
-            SizedBox(width: 8),
-            Text('تعليق الفاتورة الحالية'),
+            const Icon(Icons.pause_circle_outline_rounded, color: AppColors.primary),
+            const SizedBox(width: 8),
+            Text(dlgCtx.tr('تعليق الفاتورة الحالية')),
           ],
         ),
         content: Column(
@@ -912,9 +912,9 @@ class _PosScreenState extends ConsumerState<PosScreen>
             TextField(
               controller: ctrl,
               autofocus: true,
-              decoration: const InputDecoration(
-                labelText: 'تسمية الفاتورة المعلقة',
-                prefixIcon: Icon(Icons.label_outline_rounded),
+              decoration: InputDecoration(
+                labelText: dlgCtx.tr('تسمية الفاتورة المعلقة'),
+                prefixIcon: const Icon(Icons.label_outline_rounded),
               ),
               onSubmitted: (_) => Navigator.of(dlgCtx).pop(true),
             ),
@@ -923,12 +923,12 @@ class _PosScreenState extends ConsumerState<PosScreen>
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dlgCtx).pop(false),
-            child: const Text('إلغاء'),
+            child: Text(dlgCtx.tr('إلغاء')),
           ),
           FilledButton.icon(
             onPressed: () => Navigator.of(dlgCtx).pop(true),
             icon: const Icon(Icons.pause_rounded),
-            label: const Text('تعليق الفاتورة'),
+            label: Text(dlgCtx.tr('تعليق الفاتورة')),
           ),
         ],
       ),
@@ -1030,7 +1030,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
             onPressed: () => setState(() => _tabController.animateTo(0)),
           ),
           title: Text(
-            'المرتجعات وسجل فواتير المبيعات',
+            context.tr('المرتجعات وسجل فواتير المبيعات'),
             style: TextStyle(
               color: onPrimary,
               fontSize: 16.5,
@@ -1555,19 +1555,19 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                     final switchOk = await showDialog<bool>(
                                       context: context,
                                       builder: (dCtx) => AlertDialog(
-                                        title: const Text('السلة الحالية غير فارغة'),
+                                        title: Text(c.tr('السلة الحالية غير فارغة')),
                                         content: const Text(
                                             'هل تريد تعليق الفاتورة الحالية واستئناف هذه الفاتورة المعلقة؟'),
                                         actions: [
                                           TextButton(
                                             onPressed: () =>
                                                 Navigator.of(dCtx).pop(false),
-                                            child: const Text('إلغاء'),
+                                            child: Text(c.tr('إلغاء')),
                                           ),
                                           FilledButton(
                                             onPressed: () =>
                                                 Navigator.of(dCtx).pop(true),
-                                            child: const Text('تعليق الحالية واستئناف'),
+                                            child: Text(c.tr('تعليق الحالية واستئناف')),
                                           ),
                                         ],
                                       ),
@@ -1673,19 +1673,19 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                           final switchOk = await showDialog<bool>(
                                             context: context,
                                             builder: (dCtx) => AlertDialog(
-                                              title: const Text('السلة الحالية غير فارغة'),
+                                              title: Text(c.tr('السلة الحالية غير فارغة')),
                                               content: const Text(
                                                   'هل تريد تعليق الفاتورة الحالية واستئناف هذه الفاتورة المعلقة؟'),
                                               actions: [
                                                 TextButton(
                                                   onPressed: () =>
                                                       Navigator.of(dCtx).pop(false),
-                                                  child: const Text('إلغاء'),
+                                                  child: Text(c.tr('إلغاء')),
                                                 ),
                                                 FilledButton(
                                                   onPressed: () =>
                                                       Navigator.of(dCtx).pop(true),
-                                                  child: const Text('تعليق الحالية واستئناف'),
+                                                  child: Text(c.tr('تعليق الحالية واستئناف')),
                                                 ),
                                               ],
                                             ),
@@ -1701,12 +1701,12 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                         }
                                       },
                                       icon: const Icon(Icons.play_arrow_rounded, size: 17),
-                                      label: const Text('استئناف'),
+                                      label: Text(c.tr('استئناف')),
                                     ),
                                     const SizedBox(width: 4),
                                     // زر حذف
                                     IconButton(
-                                      tooltip: 'حذف الفاتورة المعلقة',
+                                      tooltip: c.tr('حذف الفاتورة المعلقة'),
                                       icon: const Icon(
                                         Icons.delete_outline_rounded,
                                         color: AppColors.red,
@@ -1716,13 +1716,13 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                         final delOk = await showDialog<bool>(
                                           context: context,
                                           builder: (dCtx) => AlertDialog(
-                                            title: const Text('حذف الفاتورة المعلقة؟'),
+                                            title: Text(c.tr('حذف الفاتورة المعلقة؟')),
                                             content: Text('هل أنت متأكد من حذف "$label" نهائياً؟'),
                                             actions: [
                                               TextButton(
                                                 onPressed: () =>
                                                     Navigator.of(dCtx).pop(false),
-                                                child: const Text('إلغاء'),
+                                                child: Text(c.tr('إلغاء')),
                                               ),
                                               FilledButton(
                                                 style: FilledButton.styleFrom(
@@ -1730,7 +1730,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                                 ),
                                                 onPressed: () =>
                                                     Navigator.of(dCtx).pop(true),
-                                                child: const Text('حذف'),
+                                                child: Text(c.tr('حذف')),
                                               ),
                                             ],
                                           ),
@@ -1811,7 +1811,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   padding: EdgeInsets.zero,
                   constraints:
                       const BoxConstraints(minWidth: 28, minHeight: 28),
-                  tooltip: 'المرتجعات وسجل المبيعات',
+                  tooltip: context.tr('المرتجعات وسجل المبيعات'),
                   icon: const Icon(Icons.history_edu_outlined, size: 17),
                   onPressed: () => showModalBottomSheet(
                     context: context,
@@ -1829,7 +1829,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                     padding: EdgeInsets.zero,
                     constraints:
                         const BoxConstraints(minWidth: 28, minHeight: 28),
-                    tooltip: 'الفواتير المعلقة (${held.length})',
+                    tooltip: context.tr('الفواتير المعلقة (${held.length})', 'Held Invoices (${held.length})'),
                     icon: const Icon(Icons.pause_circle_outline, size: 17),
                     onPressed: _showHeldSheet,
                   ),
@@ -1840,7 +1840,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   padding: EdgeInsets.zero,
                   constraints:
                       const BoxConstraints(minWidth: 28, minHeight: 28),
-                  tooltip: 'إفراغ السلة (Esc)',
+                  tooltip: context.tr('إفراغ السلة (Esc)'),
                   icon: const Icon(Icons.delete_sweep_outlined,
                       color: AppColors.red, size: 18),
                   onPressed: _clearCart,
@@ -1951,7 +1951,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                           if (isRestaurant)
                             IconButton(
                               key: ValueKey('pos_line_note_btn_$i'),
-                              tooltip: 'ملاحظة المطبخ',
+                              tooltip: c.tr('ملاحظة المطبخ'),
                               visualDensity: VisualDensity.compact,
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(
@@ -1966,7 +1966,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                               onPressed: () => _editCartLineNote(i, e),
                             ),
                           IconButton(
-                            tooltip: 'إنقاص',
+                            tooltip: c.tr('إنقاص'),
                             visualDensity: VisualDensity.compact,
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(
@@ -2003,7 +2003,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             ),
                           ),
                           IconButton(
-                            tooltip: 'زيادة',
+                            tooltip: c.tr('زيادة'),
                             visualDensity: VisualDensity.compact,
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(
@@ -2137,15 +2137,15 @@ class _PosScreenState extends ConsumerState<PosScreen>
                           ? null
                           : () => _quickSettle(_PosPayment.credit),
                       icon: const Icon(Icons.schedule_outlined, size: 15),
-                      label: const FittedBox(
+                      label: FittedBox(
                         fit: BoxFit.scaleDown,
-                        child: Text('آجل (F2)', style: TextStyle(fontSize: 11.5)),
+                        child: Text(context.tr('آجل (F2)'), style: const TextStyle(fontSize: 11.5)),
                       ),
                     ),
                   ),
                   const SizedBox(width: 5),
                   IconButton.filledTonal(
-                    tooltip: 'تعليق الفاتورة (F12)',
+                    tooltip: context.tr('تعليق الفاتورة (F12)'),
                     visualDensity: VisualDensity.compact,
                     style: IconButton.styleFrom(
                       padding: const EdgeInsets.all(8),
@@ -2168,10 +2168,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
                 onPressed:
                     _saving || _draft.isEmpty ? null : _openCheckoutSheet,
                 icon: const Icon(Icons.tune, size: 14),
-                label: const FittedBox(
+                label: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text('خيارات الدفع الكاملة (خصم/جزئي)',
-                      style: TextStyle(fontSize: 11)),
+                  child: Text(context.tr('خيارات الدفع الكاملة (خصم/جزئي)'),
+                      style: const TextStyle(fontSize: 11)),
                 ),
               ),
             ],
@@ -2284,7 +2284,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
             decoration: InputDecoration(
               isDense: true,
               contentPadding: pad,
-              labelText: 'رسوم التوصيل',
+              labelText: context.tr('رسوم التوصيل'),
               hintText: '0',
               border: OutlineInputBorder(borderRadius: borderRadius),
             ),
@@ -2300,7 +2300,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
             decoration: InputDecoration(
               isDense: true,
               contentPadding: pad,
-              labelText: 'السائق / العنوان / الهاتف',
+              labelText: context.tr('السائق / العنوان / الهاتف'),
               border: OutlineInputBorder(borderRadius: borderRadius),
             ),
             onChanged: _cartCtl.setDeliveryInfo,
@@ -2385,10 +2385,10 @@ class _PosScreenState extends ConsumerState<PosScreen>
                         key: const ValueKey('pos_kitchen_note_input'),
                         controller: ctrl,
                         maxLines: 2,
-                        decoration: const InputDecoration(
-                          labelText: 'ملاحظة خاصة للمطبخ أو الباريستا',
-                          hintText: 'مثال: بدون ثوم، تسوية جيدة...',
-                          border: OutlineInputBorder(),
+                        decoration: InputDecoration(
+                          labelText: ctx.tr('ملاحظة خاصة للمطبخ أو الباريستا'),
+                          hintText: ctx.tr('مثال: بدون ثوم، تسوية جيدة...'),
+                          border: const OutlineInputBorder(),
                         ),
                         onChanged: (_) => setDlgState(() {}),
                       ),
@@ -2399,16 +2399,16 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   if (ctrl.text.trim().isNotEmpty)
                     TextButton(
                       onPressed: () => Navigator.of(dlgCtx).pop(''),
-                      child: const Text('مسح'),
+                      child: Text(ctx.tr('مسح')),
                     ),
                   TextButton(
                     onPressed: () => Navigator.of(dlgCtx).pop(),
-                    child: const Text('إلغاء'),
+                    child: Text(ctx.tr('إلغاء')),
                   ),
                   FilledButton(
                     key: const ValueKey('pos_kitchen_note_save_btn'),
                     onPressed: () => Navigator.of(dlgCtx).pop(ctrl.text),
-                    child: const Text('حفظ'),
+                    child: Text(ctx.tr('حفظ')),
                   ),
                 ],
               );
@@ -2654,11 +2654,11 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             ? _selectedCashboxId
                             : null,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'الصندوق / الحساب',
+                    decoration: InputDecoration(
+                      labelText: context.tr('الصندوق / الحساب'),
                       isDense: true,
                       contentPadding:
-                          EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                          const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     ),
                     items: [
                       DropdownMenuItem<int?>(
@@ -3364,7 +3364,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                     ),
                     onPressed: _clearCart,
                     icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                    label: const Text('إفراغ', style: TextStyle(fontSize: 12)),
+                    label: Text(context.tr('إفراغ'), style: const TextStyle(fontSize: 12)),
                   ),
                 ],
               ),
@@ -3435,7 +3435,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                         if (isRestaurant)
                           IconButton(
                             key: ValueKey('pos_mobile_line_note_btn_$i'),
-                            tooltip: 'ملاحظة المطبخ',
+                            tooltip: ctx.tr('ملاحظة المطبخ'),
                             visualDensity: VisualDensity.compact,
                             padding: EdgeInsets.zero,
                             constraints: const BoxConstraints(
@@ -3555,7 +3555,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                         FilledButton.icon(
                           onPressed: _openCheckoutSheet,
                           icon: const Icon(Icons.payments_outlined, size: 17),
-                          label: const Text('إتمام البيع'),
+                          label: Text(context.tr('إتمام البيع')),
                         ),
                       ],
                     ),
@@ -3702,7 +3702,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                  tooltip: 'القائمة الجانبية',
+                  tooltip: context.tr('القائمة الجانبية'),
                   icon: Icon(Icons.menu, color: onPrimary, size: 22),
                   onPressed: () => _openMainDrawer(context),
                 ),
@@ -3712,7 +3712,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                  tooltip: 'المرتجعات وسجل فواتير المبيعات',
+                  tooltip: context.tr('المرتجعات وسجل فواتير المبيعات'),
                   icon: Icon(Icons.assignment_return_outlined,
                       color: onPrimary, size: 20),
                   onPressed: () => setState(() => _tabController.animateTo(1)),
@@ -3790,7 +3790,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                       padding: EdgeInsets.zero,
                       constraints:
                           const BoxConstraints(minWidth: 34, minHeight: 34),
-                      tooltip: 'ملخص وتقارير مبيعات نقطة البيع',
+                      tooltip: ctx.tr('ملخص وتقارير مبيعات نقطة البيع'),
                       icon: Icon(Icons.bar_chart_rounded,
                           color: onPrimary, size: 21),
                       onPressed: _openPosSalesSummarySheet,
@@ -3805,7 +3805,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                     padding: EdgeInsets.zero,
                     constraints:
                         const BoxConstraints(minWidth: 34, minHeight: 34),
-                    tooltip: 'إقفال اليومية السريع',
+                    tooltip: context.tr('إقفال اليومية السريع'),
                     icon: Icon(Icons.event_available_rounded,
                         color: onPrimary, size: 21),
                     onPressed: () {
@@ -3894,7 +3894,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
 
                     return PopupMenuButton<String>(
                       key: const ValueKey('pos_more_menu_btn'),
-                      tooltip: 'خيارات إضافية',
+                      tooltip: ctx.tr('خيارات إضافية'),
                       padding: EdgeInsets.zero,
                       constraints:
                           const BoxConstraints(minWidth: 34, minHeight: 34),
@@ -3977,13 +3977,13 @@ class _PosScreenState extends ConsumerState<PosScreen>
                           ),
                         ),
                         if (hasCartItems)
-                          const PopupMenuItem<String>(
+                          PopupMenuItem<String>(
                             value: 'name_hold',
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.bookmark_add_outlined),
-                              title: Text('تعليق الفاتورة باسم...'),
+                              leading: const Icon(Icons.bookmark_add_outlined),
+                              title: Text(ctx.tr('تعليق الفاتورة باسم...')),
                             ),
                           ),
                         PopupMenuItem<String>(
@@ -3999,43 +3999,43 @@ class _PosScreenState extends ConsumerState<PosScreen>
                         if (_showItemsMode ||
                             isRestaurant ||
                             _searchQuery.isNotEmpty)
-                          const PopupMenuItem<String>(
+                          PopupMenuItem<String>(
                             value: 'pos_sort',
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.tune_rounded),
-                              title: Text('ترتيب وتصفية الأصناف'),
+                              leading: const Icon(Icons.tune_rounded),
+                              title: Text(ctx.tr('ترتيب وتصفية الأصناف')),
                             ),
                           ),
                         if (!isRestaurant && _showItemsMode)
-                          const PopupMenuItem<String>(
+                          PopupMenuItem<String>(
                             value: 'sections_gate',
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.grid_view_rounded),
-                              title: Text('تصفح شبكة الأقسام'),
+                              leading: const Icon(Icons.grid_view_rounded),
+                              title: Text(ctx.tr('تصفح شبكة الأقسام')),
                             ),
                           ),
                         if (!isRestaurant) ...[
-                          const PopupMenuItem<String>(
+                          PopupMenuItem<String>(
                             value: 'shortages',
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.assignment_late_outlined),
-                              title: Text('قائمة النواقص (حفظ كصورة / PDF)'),
+                              leading: const Icon(Icons.assignment_late_outlined),
+                              title: Text(ctx.tr('قائمة النواقص (حفظ كصورة / PDF)')),
                             ),
                           ),
-                          const PopupMenuItem<String>(
+                          PopupMenuItem<String>(
                             value: 'shortages_screen',
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.warning_amber_rounded),
-                              title: Text(
-                                  'قسم النواقص (الأصناف تحت حد التنبيه)'),
+                              leading: const Icon(Icons.warning_amber_rounded),
+                              title: Text(ctx.tr(
+                                  'قسم النواقص (الأصناف تحت حد التنبيه)')),
                             ),
                           ),
                         ],
@@ -4060,96 +4060,96 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             ),
                           ),
                         if (rref.watch(subscriptionProvider).valueOrNull?.isSubscribed == true)
-                          const PopupMenuItem<String>(
+                          PopupMenuItem<String>(
                             value: 'users_switch',
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(
+                              leading: const Icon(
                                 Icons.switch_account_outlined,
                                 color: Color(0xFF0284C7),
                               ),
-                              title: Text('المستخدمون والورديات'),
+                              title: Text(ctx.tr('المستخدمون والورديات')),
                             ),
                           ),
                         if (hasSystemMenu) const PopupMenuDivider(),
                         if (allowGroup)
-                          const PopupMenuItem<String>(
+                          PopupMenuItem<String>(
                             value: 'group',
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.groups_outlined),
-                              title: Text('إدارة الأجهزة'),
+                              leading: const Icon(Icons.groups_outlined),
+                              title: Text(ctx.tr('إدارة الأجهزة')),
                             ),
                           ),
                         if (allowBackup)
-                          const PopupMenuItem<String>(
+                          PopupMenuItem<String>(
                             value: 'backup',
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.backup_outlined),
-                              title: Text('النسخ الاحتياطي'),
+                              leading: const Icon(Icons.backup_outlined),
+                              title: Text(ctx.tr('النسخ الاحتياطي')),
                             ),
                           ),
                         if (allowTrash)
-                          const PopupMenuItem<String>(
+                          PopupMenuItem<String>(
                             value: 'trash',
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.delete_outline),
-                              title: Text('سلة المهملات'),
+                              leading: const Icon(Icons.delete_outline),
+                              title: Text(ctx.tr('سلة المهملات')),
                             ),
                           ),
                         if (allowActivity)
-                          const PopupMenuItem<String>(
+                          PopupMenuItem<String>(
                             value: 'activity',
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.history),
-                              title: Text('سجل النشاط'),
+                              leading: const Icon(Icons.history),
+                              title: Text(ctx.tr('سجل النشاط')),
                             ),
                           ),
                         if (allowSettings)
-                          const PopupMenuItem<String>(
+                          PopupMenuItem<String>(
                             value: 'settings',
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.settings_outlined),
-                              title: Text('الإعدادات'),
+                              leading: const Icon(Icons.settings_outlined),
+                              title: Text(ctx.tr('الإعدادات')),
                             ),
                           ),
                         if (!isRestaurant) ...[
                           const PopupMenuDivider(),
-                          const PopupMenuItem<String>(
+                          PopupMenuItem<String>(
                             value: 'home',
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.home_outlined),
-                              title: Text('الرئيسية'),
+                              leading: const Icon(Icons.home_outlined),
+                              title: Text(ctx.tr('الرئيسية')),
                             ),
                           ),
-                          const PopupMenuItem<String>(
+                          PopupMenuItem<String>(
                             value: 'user_guide',
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.help_outline_rounded),
-                              title: Text('التعليمات'),
+                              leading: const Icon(Icons.help_outline_rounded),
+                              title: Text(ctx.tr('التعليمات')),
                             ),
                           ),
-                          const PopupMenuItem<String>(
+                          PopupMenuItem<String>(
                             value: 'tech_support',
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.support_agent_rounded),
-                              title: Text('الدعم الفني'),
+                              leading: const Icon(Icons.support_agent_rounded),
+                              title: Text(ctx.tr('الدعم الفني')),
                             ),
                           ),
                         ],
@@ -4349,7 +4349,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   await launchUrl(uri, mode: LaunchMode.externalApplication);
                 },
                 icon: const Icon(Icons.chat_bubble_outline_rounded),
-                label: const Text('مراسلة الدعم الفني عبر واتساب'),
+                label: Text(ctx.tr('مراسلة الدعم الفني عبر واتساب')),
               ),
               const SizedBox(height: 10),
               OutlinedButton.icon(
@@ -4401,7 +4401,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
         decoration: InputDecoration(
           filled: true,
           fillColor: dark ? const Color(0xFF1E293B) : Colors.white,
-          hintText: 'ابحث عن صنف ...',
+          hintText: context.tr('ابحث عن صنف ...'),
           hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
           contentPadding: const EdgeInsets.symmetric(horizontal: 14),
           prefixIcon: const Icon(
@@ -4422,7 +4422,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               IconButton(
-                tooltip: 'مسح الباركود',
+                tooltip: context.tr('مسح الباركود'),
                 icon: const Icon(
                   Icons.barcode_reader,
                   size: 19,
@@ -4557,7 +4557,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(null),
-              child: const Text('إلغاء'),
+              child: Text(ctx.tr('إلغاء')),
             ),
           ],
         );
@@ -4705,7 +4705,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
               ),
             ),
             const SizedBox(height: 14),
-            Text('ترتيب الأصناف',
+            Text(ctx.tr('ترتيب الأصناف'),
                 style: Theme.of(ctx).textTheme.titleLarge),
             const SizedBox(height: 8),
             for (final e in <(int, String, IconData)>[
@@ -5038,7 +5038,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                               }
                             },
                             icon: const Icon(Icons.add_circle_outline_rounded, size: 15),
-                            label: const Text('فاتورة جديدة (+)'),
+                            label: Text(context.tr('فاتورة جديدة (+)')),
                           ),
                           // زر / شارة الفواتير المعلقة ⏸️ المعلقة (X)
                           OutlinedButton.icon(
@@ -5171,7 +5171,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                             ),
                                             if (_isRestaurantActivity)
                                               IconButton(
-                                                tooltip: 'ملاحظة المطبخ',
+                                                tooltip: rowCtx.tr('ملاحظة المطبخ'),
                                                 visualDensity: VisualDensity.compact,
                                                 padding: EdgeInsets.zero,
                                                 constraints: const BoxConstraints(
@@ -5317,7 +5317,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                           labelText: _payment == _PosPayment.electronic
                               ? 'اسم العميل (${_draft.electronicProvider})'
                               : 'اسم العميل (نقداً)',
-                          hintText: 'عميل نقدي',
+                          hintText: context.tr('عميل نقدي'),
                           prefixIcon: const Icon(
                             Icons.person_outline_rounded,
                             size: 20,
@@ -5325,7 +5325,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                           suffixIcon: _cashCustomerNameCtrl.text.isNotEmpty
                               ? IconButton(
                                   visualDensity: VisualDensity.compact,
-                                  tooltip: 'مسح الاسم',
+                                  tooltip: context.tr('مسح الاسم'),
                                   icon: const Icon(Icons.close_rounded, size: 18),
                                   onPressed: () {
                                     _cashCustomerNameCtrl.clear();
@@ -5414,15 +5414,15 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             ),
                             DropdownButtonFormField<int?>(
                               initialValue: _selectedCustomerId,
-                              decoration: const InputDecoration(
+                              decoration: InputDecoration(
                                 isDense: true,
-                                labelText: 'العميل',
-                                prefixIcon: Icon(Icons.person_outline),
+                                labelText: context.tr('العميل'),
+                                prefixIcon: const Icon(Icons.person_outline),
                               ),
                               items: [
-                                const DropdownMenuItem<int?>(
+                                DropdownMenuItem<int?>(
                                   value: null,
-                                  child: Text('بيع نقدي'),
+                                  child: Text(context.tr('بيع نقدي')),
                                 ),
                                 for (final c in customers)
                                   DropdownMenuItem<int?>(
@@ -5521,9 +5521,9 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                         Icons.notifications_active_outlined,
                                         size: 16,
                                       ),
-                                      label: const Text(
-                                        'طلب تفعيل من المدير',
-                                        style: TextStyle(fontSize: 11.5),
+                                      label: Text(
+                                        context.tr('طلب تفعيل من المدير'),
+                                        style: const TextStyle(fontSize: 11.5),
                                       ),
                                     ),
                                   )
@@ -5547,9 +5547,9 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                         Icons.lock_open_rounded,
                                         size: 16,
                                       ),
-                                      label: const Text(
-                                        'إعادة تفعيل الآجل',
-                                        style: TextStyle(fontSize: 11.5),
+                                      label: Text(
+                                        context.tr('إعادة تفعيل الآجل'),
+                                        style: const TextStyle(fontSize: 11.5),
                                       ),
                                     ),
                                   ),
@@ -5622,7 +5622,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                           return null;
                         },
                         decoration: InputDecoration(
-                          labelText: 'المبلغ المدفوع مقدماً',
+                          labelText: context.tr('المبلغ المدفوع مقدماً'),
                           prefixIcon: const Icon(Icons.payments_outlined),
                           isDense: true,
                           // أزرار الأصفار السريعة داخل الحقل.
@@ -5726,9 +5726,9 @@ class _PosScreenState extends ConsumerState<PosScreen>
                               style: const ButtonStyle(
                                 visualDensity: VisualDensity.compact,
                               ),
-                              segments: const [
-                                ButtonSegment(value: false, label: Text('مبلغ')),
-                                ButtonSegment(value: true, label: Text('٪')),
+                              segments: [
+                                ButtonSegment(value: false, label: Text(context.tr('مبلغ'))),
+                                const ButtonSegment(value: true, label: Text('٪')),
                               ],
                               selected: {_draft.discountIsPercent},
                               onSelectionChanged: (set) {
@@ -5760,8 +5760,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('المجموع الفرعي:',
-                          style: TextStyle(fontSize: 12.5)),
+                      Text(context.tr('المجموع الفرعي:'),
+                          style: const TextStyle(fontSize: 12.5)),
                       Text('${Fmt.money(_subtotal)} ${cur.symbol}',
                           style: const TextStyle(fontSize: 12.5)),
                     ],
@@ -6620,11 +6620,11 @@ class _PosScreenState extends ConsumerState<PosScreen>
         bool sharing = false;
         return StatefulBuilder(
           builder: (ctx, setDialogState) => AlertDialog(
-            title: const Row(
+            title: Row(
               children: [
-                Icon(Icons.check_circle, color: AppColors.green),
-                SizedBox(width: 8),
-                Text('تمت العملية بنجاح ✅'),
+                const Icon(Icons.check_circle, color: AppColors.green),
+                const SizedBox(width: 8),
+                Text(ctx.tr('تمت العملية بنجاح ✅')),
               ],
             ),
             content: Column(
@@ -6685,7 +6685,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
             actions: [
               OutlinedButton.icon(
                 icon: const Icon(Icons.print_outlined),
-                label: const Text('طباعة إيصال حراري (80mm)'),
+                label: Text(ctx.tr('طباعة إيصال حراري (80mm)')),
                 onPressed: sharing
                     ? null
                     : () async {
@@ -6758,7 +6758,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
               ),
               TextButton(
                 onPressed: sharing ? null : () => Navigator.pop(ctx),
-                child: const Text('فاتورة جديدة'),
+                child: Text(ctx.tr('فاتورة جديدة')),
               ),
             ],
           ),
@@ -6950,7 +6950,7 @@ class _PosHistoryTabState extends ConsumerState<_PosHistoryTab> {
                   fillColor: Theme.of(context).brightness == Brightness.dark
                       ? const Color(0xFF1E293B)
                       : const Color(0xFFF3F6FB),
-                  hintText: 'ادخل رقم الفاتورة (مثال: 105) أو اسم العميل...',
+                  hintText: context.tr('ادخل رقم الفاتورة (مثال: 105) أو اسم العميل...'),
                   prefixIcon: const Icon(Icons.search_rounded, size: 20),
                   suffixIcon: _query.isEmpty
                       ? null
@@ -7354,9 +7354,9 @@ class _PosHistoryTabState extends ConsumerState<_PosHistoryTab> {
                                 ),
                                 icon: const Icon(
                                     Icons.visibility_outlined, size: 16),
-                                label: const Text(
-                                  'التفاصيل',
-                                  style: TextStyle(fontSize: 12),
+                                label: Text(
+                                  context.tr('التفاصيل'),
+                                  style: const TextStyle(fontSize: 12),
                                 ),
                               ),
                               const SizedBox(width: 4),
@@ -7383,9 +7383,9 @@ class _PosHistoryTabState extends ConsumerState<_PosHistoryTab> {
                                 },
                                 icon:
                                     const Icon(Icons.share_outlined, size: 16),
-                                label: const Text(
-                                  'مشاركة',
-                                  style: TextStyle(fontSize: 12),
+                                label: Text(
+                                  context.tr('مشاركة'),
+                                  style: const TextStyle(fontSize: 12),
                                 ),
                               ),
                               const SizedBox(width: 6),
@@ -7402,9 +7402,9 @@ class _PosHistoryTabState extends ConsumerState<_PosHistoryTab> {
                                   Icons.assignment_return_rounded,
                                   size: 17,
                                 ),
-                                label: const Text(
-                                  'إرجاع صنف / الفاتورة',
-                                  style: TextStyle(
+                                label: Text(
+                                  context.tr('إرجاع صنف / الفاتورة'),
+                                  style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w900,
                                   ),
@@ -7813,9 +7813,9 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
                     });
                   },
                   icon: const Icon(Icons.select_all_rounded, size: 17),
-                  label: const Text(
-                    'إرجاع الفاتورة بالكامل',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                  label: Text(
+                    context.tr('إرجاع الفاتورة بالكامل'),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -7831,9 +7831,9 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
                     });
                   },
                   icon: const Icon(Icons.deselect_outlined, size: 17),
-                  label: const Text(
-                    'تصفير الكميات',
-                    style: TextStyle(fontSize: 12),
+                  label: Text(
+                    context.tr('تصفير الكميات'),
+                    style: const TextStyle(fontSize: 12),
                   ),
                 ),
               ],
@@ -7985,16 +7985,16 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
                   children: [
                     SegmentedButton<bool>(
                       segments: [
-                        const ButtonSegment<bool>(
+                        ButtonSegment<bool>(
                           value: false,
-                          icon: Icon(Icons.account_balance_wallet_outlined, size: 17),
-                          label: Text('خصم من حساب العميل (له)'),
+                          icon: const Icon(Icons.account_balance_wallet_outlined, size: 17),
+                          label: Text(context.tr('خصم من حساب العميل (له)')),
                         ),
                         ButtonSegment<bool>(
                           value: true,
                           enabled: _refundableCashCap > 1e-6,
                           icon: const Icon(Icons.payments_outlined, size: 17),
-                          label: const Text('استرداد نقدي'),
+                          label: Text(context.tr('استرداد نقدي')),
                         ),
                       ],
                       selected: <bool>{
@@ -8037,7 +8037,7 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
               controller: _reasonCtrl,
               decoration: InputDecoration(
                 isDense: true,
-                hintText: 'سبب الإرجاع أو ملاحظة (اختياري)...',
+                hintText: context.tr('سبب الإرجاع أو ملاحظة (اختياري)...'),
                 prefixIcon: const Icon(Icons.notes_rounded, size: 18),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
@@ -8098,9 +8098,9 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
                             ),
                           )
                         : const Icon(Icons.assignment_return_rounded, size: 19),
-                    label: const Text(
-                      'تأكيد المرتجع وإعادة الأصناف',
-                      style: TextStyle(
+                    label: Text(
+                      context.tr('تأكيد المرتجع وإعادة الأصناف'),
+                      style: const TextStyle(
                         fontWeight: FontWeight.w900,
                         fontSize: 13.5,
                       ),

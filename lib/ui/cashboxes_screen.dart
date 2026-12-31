@@ -13,6 +13,7 @@ import '../data/repository.dart' show ExpenseBreakdownDetail, RepoErpExtension;
 import 'desktop_widgets.dart';
 import 'dialogs/cashbox_recovery_dialog.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 CurrencyDef _resolveDefaultCurrencyDef(
   List<CurrencyDef> currencies,
@@ -83,16 +84,16 @@ class _CashboxesScreenState extends ConsumerState<CashboxesScreen>
                     ),
                   ),
                 ),
-                segments: const [
+                segments: [
                   ButtonSegment(
                     value: 0,
-                    icon: Icon(Icons.account_balance_wallet_outlined, size: 16),
-                    label: Text('الصناديق والخزائن'),
+                    icon: const Icon(Icons.account_balance_wallet_outlined, size: 16),
+                    label: Text(context.tr('الصناديق والخزائن')),
                   ),
                   ButtonSegment(
                     value: 1,
-                    icon: Icon(Icons.receipt_long_outlined, size: 16),
-                    label: Text('المصروفات التشغيلية'),
+                    icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                    label: Text(context.tr('المصروفات التشغيلية')),
                   ),
                 ],
                 selected: {_desktopTab},
@@ -257,7 +258,7 @@ class _CashboxesTab extends ConsumerWidget {
                         }
                       },
                       icon: const Icon(Icons.fact_check_outlined, size: 18),
-                      label: const Text('مطابقة وإصلاح الدفتر'),
+                      label: Text(context.tr('مطابقة وإصلاح الدفتر')),
                     ),
                   if (list.length >= 2)
                     OutlinedButton.icon(
@@ -267,7 +268,7 @@ class _CashboxesTab extends ConsumerWidget {
                         cashboxes: list,
                       ),
                       icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-                      label: const Text('تحويل بين الصناديق'),
+                      label: Text(context.tr('تحويل بين الصناديق')),
                     ),
                   FilledButton.icon(
                     onPressed: () => _openCashboxDialog(
@@ -276,7 +277,7 @@ class _CashboxesTab extends ConsumerWidget {
                       currencies: currencies,
                     ),
                     icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('صندوق جديد'),
+                    label: Text(context.tr('صندوق جديد')),
                   ),
                 ],
                 filters: [
@@ -313,7 +314,7 @@ class _CashboxesTab extends ConsumerWidget {
                       child: DesktopHeroStatCard(
                         title: 'عدد الصناديق النشطة',
                         value: '${list.length}',
-                        caption: 'درج / خزينة / حساب بنكي',
+                        caption: context.tr('درج / خزينة / حساب بنكي'),
                         icon: Icons.point_of_sale_rounded,
                         color: AppColors.primaryOf(context),
                       ),
@@ -467,8 +468,8 @@ class _CashboxesTab extends ConsumerWidget {
                                         icon: const Icon(
                                             Icons.arrow_downward_rounded,
                                             size: 15),
-                                        label: const Text('إيداع',
-                                            style: TextStyle(fontSize: 11.5)),
+                                        label: Text(context.tr('إيداع'),
+                                            style: const TextStyle(fontSize: 11.5)),
                                       ),
                                       TextButton.icon(
                                         style: TextButton.styleFrom(
@@ -482,12 +483,12 @@ class _CashboxesTab extends ConsumerWidget {
                                         icon: const Icon(
                                             Icons.arrow_upward_rounded,
                                             size: 15),
-                                        label: const Text('سحب',
-                                            style: TextStyle(fontSize: 11.5)),
+                                        label: Text(context.tr('سحب'),
+                                            style: const TextStyle(fontSize: 11.5)),
                                       ),
                                       if (canEdit)
                                         IconButton(
-                                          tooltip: 'تعديل',
+                                          tooltip: context.tr('تعديل'),
                                           visualDensity: VisualDensity.compact,
                                           onPressed: () => _openCashboxDialog(
                                             context,
@@ -500,7 +501,7 @@ class _CashboxesTab extends ConsumerWidget {
                                         ),
                                       if (!cb.isMain && canEdit)
                                         IconButton(
-                                          tooltip: 'حذف',
+                                          tooltip: context.tr('حذف'),
                                           visualDensity: VisualDensity.compact,
                                           onPressed: () async {
                                             final ok = await confirmDialog(
@@ -559,7 +560,7 @@ class _CashboxesTab extends ConsumerWidget {
                     currencies: currencies,
                   ),
                   icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('صندوق جديد'),
+                  label: Text(context.tr('صندوق جديد')),
                 ),
                 if (list.length >= 2)
                   OutlinedButton.icon(
@@ -569,7 +570,7 @@ class _CashboxesTab extends ConsumerWidget {
                       cashboxes: list,
                     ),
                     icon: const Icon(Icons.swap_horiz_rounded, size: 18),
-                    label: const Text('تحويل بين الصناديق'),
+                    label: Text(context.tr('تحويل بين الصناديق')),
                   ),
                 if (canManageMain && list.isNotEmpty)
                   OutlinedButton.icon(
@@ -583,7 +584,7 @@ class _CashboxesTab extends ConsumerWidget {
                       }
                     },
                     icon: const Icon(Icons.fact_check_outlined, size: 18),
-                    label: const Text('مطابقة وإصلاح الدفتر'),
+                    label: Text(context.tr('مطابقة وإصلاح الدفتر')),
                   ),
               ],
             ),
@@ -759,7 +760,7 @@ class _CashboxCard extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'الرصيد الحالي',
+                        context.tr('الرصيد الحالي'),
                         style: TextStyle(
                           fontSize: 11,
                           color: AppColors.text3Of(context),
@@ -780,7 +781,7 @@ class _CashboxCard extends StatelessWidget {
                       size: 16,
                       color: AppColors.greenOf(context),
                     ),
-                    label: const Text('إيداع / تغذية'),
+                    label: Text(context.tr('إيداع / تغذية')),
                     onPressed: onDeposit,
                   ),
                   ActionChip(
@@ -789,18 +790,18 @@ class _CashboxCard extends StatelessWidget {
                       size: 16,
                       color: AppColors.dangerOf(context),
                     ),
-                    label: const Text('سحب'),
+                    label: Text(context.tr('سحب')),
                     onPressed: onWithdraw,
                   ),
                   ActionChip(
                     avatar: const Icon(Icons.list_alt_rounded, size: 16),
-                    label: const Text('الحركات'),
+                    label: Text(context.tr('الحركات')),
                     onPressed: onTapStatement,
                   ),
                   if (canEdit)
                     ActionChip(
                       avatar: const Icon(Icons.edit_outlined, size: 16),
-                      label: const Text('تعديل'),
+                      label: Text(context.tr('تعديل')),
                       onPressed: onEdit,
                     ),
                   if (onDelete != null && canEdit)
@@ -810,7 +811,7 @@ class _CashboxCard extends StatelessWidget {
                         size: 16,
                         color: AppColors.dangerOf(context),
                       ),
-                      label: const Text('حذف'),
+                      label: Text(context.tr('حذف')),
                       onPressed: onDelete,
                     ),
                 ],
@@ -844,7 +845,7 @@ class _OperatingExpensesTab extends ConsumerWidget {
               OutlinedButton.icon(
                 onPressed: () => _openExpenseCategoryDialog(context, ref),
                 icon: const Icon(Icons.category_outlined, size: 17),
-                label: const Text('بند مصروف جديد'),
+                label: Text(context.tr('بند مصروف جديد')),
               ),
               FilledButton.icon(
                 onPressed: () => _openQuickExpenseDialog(
@@ -853,7 +854,7 @@ class _OperatingExpensesTab extends ConsumerWidget {
                   currencies: currencies,
                 ),
                 icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('تسجيل مصروف تشغيلي'),
+                label: Text(context.tr('تسجيل مصروف تشغيلي')),
               ),
             ],
           ),
@@ -1109,7 +1110,7 @@ class _OperatingExpensesTab extends ConsumerWidget {
                                   mainAxisAlignment: MainAxisAlignment.end,
                                   children: [
                                     IconButton(
-                                      tooltip: 'تعديل',
+                                      tooltip: context.tr('تعديل'),
                                       visualDensity: VisualDensity.compact,
                                       icon: const Icon(Icons.edit_outlined,
                                           size: 17),
@@ -1121,7 +1122,7 @@ class _OperatingExpensesTab extends ConsumerWidget {
                                       ),
                                     ),
                                     IconButton(
-                                      tooltip: 'حذف',
+                                      tooltip: context.tr('حذف'),
                                       visualDensity: VisualDensity.compact,
                                       icon: Icon(
                                         Icons.delete_outline,
@@ -1180,12 +1181,12 @@ class _OperatingExpensesTab extends ConsumerWidget {
                 currencies: currencies,
               ),
               icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('تسجيل مصروف تشغيلي'),
+              label: Text(context.tr('تسجيل مصروف تشغيلي')),
             ),
             OutlinedButton.icon(
               onPressed: () => _openExpenseCategoryDialog(context, ref),
               icon: const Icon(Icons.category_outlined, size: 18),
-              label: const Text('بند مصروف جديد'),
+              label: Text(context.tr('بند مصروف جديد')),
             ),
           ],
         ),
@@ -1199,10 +1200,10 @@ class _OperatingExpensesTab extends ConsumerWidget {
           error: (e, _) => Text('تعذّر التحميل: $e'),
           data: (rows) {
             if (rows.isEmpty) {
-              return const Card(
+              return Card(
                 child: Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text('لا توجد مصروفات مسجلة خلال الشهر الحالي.'),
+                  padding: const EdgeInsets.all(16),
+                  child: Text(context.tr('لا توجد مصروفات مسجلة خلال الشهر الحالي.')),
                 ),
               );
             }
@@ -1216,9 +1217,9 @@ class _OperatingExpensesTab extends ConsumerWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'إجمالي مصروفات الشهر',
-                          style: TextStyle(fontWeight: FontWeight.w800),
+                        Text(
+                          context.tr('إجمالي مصروفات الشهر'),
+                          style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                         Text(
                           '${Fmt.money(totalAll, defCur.decimal)} ${defCur.symbol}',
@@ -1443,12 +1444,12 @@ Future<void> _openCashboxDialog(
             children: [
               TextField(
                 controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'اسم الصندوق *'),
+                decoration: InputDecoration(labelText: ctx.tr('اسم الصندوق *')),
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<CashboxKind>(
                 initialValue: kind,
-                decoration: const InputDecoration(labelText: 'النوع'),
+                decoration: InputDecoration(labelText: ctx.tr('النوع')),
                 items: [
                   for (final k in CashboxKind.values)
                     DropdownMenuItem(value: k, child: Text(k.label)),
@@ -1463,7 +1464,7 @@ Future<void> _openCashboxDialog(
                   initialValue: currencies.any((c) => c.code == cur)
                       ? cur
                       : currencies.first.code,
-                  decoration: const InputDecoration(labelText: 'العملة'),
+                  decoration: InputDecoration(labelText: ctx.tr('العملة')),
                   items: [
                     for (final c in currencies)
                       DropdownMenuItem(
@@ -1480,18 +1481,18 @@ Future<void> _openCashboxDialog(
                 controller: openBalCtrl,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'الرصيد الافتتاحي'),
+                decoration: InputDecoration(labelText: ctx.tr('الرصيد الافتتاحي')),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: notesCtrl,
-                decoration: const InputDecoration(labelText: 'ملاحظات'),
+                decoration: InputDecoration(labelText: ctx.tr('ملاحظات')),
               ),
               if (existing == null || !existing.isMain)
                 CheckboxListTile(
                   value: isMain,
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('صندوق / خزينة رئيسية (للمدير فقط)'),
+                  title: Text(ctx.tr('صندوق / خزينة رئيسية (للمدير فقط)')),
                   onChanged: (v) => setS(() => isMain = v ?? false),
                 ),
             ],
@@ -1500,7 +1501,7 @@ Future<void> _openCashboxDialog(
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء')),
           ),
           FilledButton(
             onPressed: () async {
@@ -1529,7 +1530,7 @@ Future<void> _openCashboxDialog(
                 if (ctx.mounted) showSnack(ctx, '$e', error: true);
               }
             },
-            child: const Text('حفظ'),
+            child: Text(ctx.tr('حفظ')),
           ),
         ],
       ),
@@ -1569,14 +1570,14 @@ Future<void> _openManualMoveDialog(
           const SizedBox(height: 10),
           TextField(
             controller: descCtrl,
-            decoration: const InputDecoration(labelText: 'البيان / السبب'),
+            decoration: InputDecoration(labelText: ctx.tr('البيان / السبب')),
           ),
         ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx),
-          child: const Text('إلغاء'),
+          child: Text(ctx.tr('إلغاء')),
         ),
         FilledButton(
           onPressed: () async {
@@ -1595,7 +1596,7 @@ Future<void> _openManualMoveDialog(
               if (ctx.mounted) showSnack(ctx, '$e', error: true);
             }
           },
-          child: const Text('تنفيذ'),
+          child: Text(ctx.tr('تنفيذ')),
         ),
       ],
     ),
@@ -1658,7 +1659,7 @@ Future<void> _openTransferDialog(
           }
         }
         return AlertDialog(
-          title: const Text('تحويل مالي بين الصناديق'),
+          title: Text(ctx.tr('تحويل مالي بين الصناديق')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1666,7 +1667,7 @@ Future<void> _openTransferDialog(
                 DropdownButtonFormField<int>(
                   initialValue: fromId,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'من صندوق'),
+                  decoration: InputDecoration(labelText: ctx.tr('من صندوق')),
                   items: [
                     for (final c in cashboxes)
                       DropdownMenuItem(
@@ -1682,7 +1683,7 @@ Future<void> _openTransferDialog(
                 DropdownButtonFormField<int>(
                   initialValue: toId,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'إلى صندوق'),
+                  decoration: InputDecoration(labelText: ctx.tr('إلى صندوق')),
                   items: [
                     for (final c in cashboxes)
                       DropdownMenuItem(
@@ -1709,9 +1710,9 @@ Future<void> _openTransferDialog(
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
-                    title: const Text(
-                      'تحويل تلقائي حسب جدول العملات',
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    title: Text(
+                      context.tr('تحويل تلقائي حسب جدول العملات'),
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                     ),
                     value: autoRate,
                     onChanged: (v) => setS(() => autoRate = v),
@@ -1725,8 +1726,8 @@ Future<void> _openTransferDialog(
                       decoration: InputDecoration(
                         labelText:
                             'سعر التحويل المباشر (${fromCb.currency} ← ${toCb.currency})',
-                        helperText:
-                            'مثال: إدخال 1 يرحّل المبلغ بنسبة 1:1 مباشرة',
+                        helperText: context.tr(
+                            'مثال: إدخال 1 يرحّل المبلغ بنسبة 1:1 مباشرة'),
                       ),
                       onChanged: (_) => setS(() {}),
                     ),
@@ -1757,7 +1758,7 @@ Future<void> _openTransferDialog(
                 const SizedBox(height: 10),
                 TextField(
                   controller: notesCtrl,
-                  decoration: const InputDecoration(labelText: 'ملاحظات'),
+                  decoration: InputDecoration(labelText: ctx.tr('ملاحظات')),
                 ),
               ],
             ),
@@ -1765,7 +1766,7 @@ Future<void> _openTransferDialog(
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
+              child: Text(ctx.tr('إلغاء')),
             ),
             FilledButton(
               onPressed: () async {
@@ -1798,7 +1799,7 @@ Future<void> _openTransferDialog(
                   if (ctx.mounted) showSnack(ctx, '$e', error: true);
                 }
               },
-              child: const Text('ترحيل التحويل'),
+              child: Text(ctx.tr('ترحيل التحويل')),
             ),
           ],
         );
@@ -1940,14 +1941,14 @@ Future<void> _openExpenseCategoryDialog(
         children: [
           TextField(
             controller: nameCtrl,
-            decoration: const InputDecoration(labelText: 'اسم البند *'),
+            decoration: InputDecoration(labelText: ctx.tr('اسم البند *')),
           ),
           const SizedBox(height: 10),
           TextField(
             controller: budgetCtrl,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(
-              labelText: 'الميزانية الشهرية المتوقعة (اختياري)',
+            decoration: InputDecoration(
+              labelText: ctx.tr('الميزانية الشهرية المتوقعة (اختياري)'),
             ),
           ),
         ],
@@ -1955,7 +1956,7 @@ Future<void> _openExpenseCategoryDialog(
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx),
-          child: const Text('إلغاء'),
+          child: Text(ctx.tr('إلغاء')),
         ),
         FilledButton(
           onPressed: () async {
@@ -1978,7 +1979,7 @@ Future<void> _openExpenseCategoryDialog(
               if (ctx.mounted) showSnack(ctx, '$e', error: true);
             }
           },
-          child: const Text('حفظ'),
+          child: Text(ctx.tr('حفظ')),
         ),
       ],
     ),
@@ -2021,7 +2022,7 @@ Future<void> _openQuickExpenseDialog(
         final hasCurMismatch =
             cbCur.isNotEmpty && cbCur != cur.trim().toUpperCase();
         return AlertDialog(
-          title: const Text('تسجيل مصروف تشغيلي'),
+          title: Text(ctx.tr('تسجيل مصروف تشغيلي')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -2029,7 +2030,7 @@ Future<void> _openQuickExpenseDialog(
                 if (cats.isNotEmpty)
                   DropdownButtonFormField<int?>(
                     initialValue: selectedCatId,
-                    decoration: const InputDecoration(labelText: 'بند المصروف'),
+                    decoration: InputDecoration(labelText: ctx.tr('بند المصروف')),
                     items: [
                       for (final cat in cats)
                         DropdownMenuItem(value: cat.id, child: Text(cat.name)),
@@ -2040,7 +2041,7 @@ Future<void> _openQuickExpenseDialog(
                 if (cbs.isNotEmpty)
                   DropdownButtonFormField<int?>(
                     initialValue: selectedCbId,
-                    decoration: const InputDecoration(labelText: 'الصندوق'),
+                    decoration: InputDecoration(labelText: ctx.tr('الصندوق')),
                     items: [
                       for (final cb in cbs)
                         DropdownMenuItem(
@@ -2067,7 +2068,7 @@ Future<void> _openQuickExpenseDialog(
                   controller: amtCtrl,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'المبلغ *'),
+                  decoration: InputDecoration(labelText: ctx.tr('المبلغ *')),
                 ),
                 const SizedBox(height: 10),
                 if (currencies.isNotEmpty)
@@ -2080,7 +2081,7 @@ Future<void> _openQuickExpenseDialog(
                                 (c) => c.code.toUpperCase() == cur.toUpperCase())
                             .code
                         : currencies.first.code,
-                    decoration: const InputDecoration(labelText: 'العملة'),
+                    decoration: InputDecoration(labelText: ctx.tr('العملة')),
                     items: [
                       for (final c in currencies)
                         DropdownMenuItem(value: c.code, child: Text(c.name)),
@@ -2127,7 +2128,7 @@ Future<void> _openQuickExpenseDialog(
                 const SizedBox(height: 10),
                 TextField(
                   controller: descCtrl,
-                  decoration: const InputDecoration(labelText: 'البيان *'),
+                  decoration: InputDecoration(labelText: ctx.tr('البيان *')),
                 ),
               ],
             ),
@@ -2135,7 +2136,7 @@ Future<void> _openQuickExpenseDialog(
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء')),
           ),
           FilledButton(
             onPressed: () async {
@@ -2168,7 +2169,7 @@ Future<void> _openQuickExpenseDialog(
                 if (ctx.mounted) showSnack(ctx, '$e', error: true);
               }
             },
-            child: const Text('حفظ المصروف'),
+            child: Text(ctx.tr('حفظ المصروف')),
           ),
         ],
       );
@@ -2253,9 +2254,9 @@ Future<void> _showExpenseDetailsSheet(
                 const Divider(height: 1),
                 const SizedBox(height: 8),
                 if (items.isEmpty)
-                  const Expanded(
+                  Expanded(
                     child: Center(
-                      child: Text('لا توجد عمليات مصروف مفصّلة لهذا البند.'),
+                      child: Text(ctx.tr('لا توجد عمليات مصروف مفصّلة لهذا البند.')),
                     ),
                   )
                 else

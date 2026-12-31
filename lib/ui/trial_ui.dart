@@ -25,6 +25,7 @@ import '../data/update_service.dart';
 import 'onboarding_screen.dart' show OnboardingScreen;
 import 'update_section.dart';
 import 'widgets.dart' show showSnack;
+import '../core/l10n.dart';
 
 /// رقم التواصل المباشر للتفعيل (واتساب المدير/الدعم).
 const String kActivationContact = '+967774190040';
@@ -56,20 +57,18 @@ Future<void> showTrialWelcomeDialog(BuildContext context) async {
                   color: Colors.white, size: 40),
             ),
             const SizedBox(height: 16),
-            const Text(
-              '🎉 تجربتك المجانية بدأت!',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+            Text(
+              ctx.tr('🎉 تجربتك المجانية بدأت!', '🎉 Your Free Trial Has Started!'),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 10),
-            const Text(
-              'استمتع بكافة المزايا المحاسبية والسحابية مجاناً لمدة شهر كامل (30 يوماً) على جهاز واحد ضمن المنشأة:\n'
-              '🏷️ التصنيفات والبحث الشامل والتقارير المتقدمة\n'
-              '🔔 الإشعارات ورسائل التنبيه للعملاء\n'
-              '💾 نسخ احتياطي سحابي آمن واسترجاع مرن\n\n'
-              'ملاحظة: ربط أجهزة إضافية وموظفين متاح عند ترقية الاشتراك.\n'
-              'العدّاد يُحتسب بتوقيت الخادم ويظهر أعلى الشاشة الرئيسية.',
-              style: TextStyle(fontSize: 13.5, height: 1.7),
+            Text(
+              ctx.tr(
+                'استمتع بكافة المزايا المحاسبية والسحابية مجاناً لمدة شهر كامل (30 يوماً) على جهاز واحد ضمن المنشأة:\n🏷️ التصنيفات والبحث الشامل والتقارير المتقدمة\n🔔 الإشعارات ورسائل التنبيه للعملاء\n💾 نسخ احتياطي سحابي آمن واسترجاع مرن\n\nملاحظة: ربط أجهزة إضافية وموظفين متاح عند ترقية الاشتراك.\nالعدّاد يُحتسب بتوقيت الخادم ويظهر أعلى الشاشة الرئيسية.',
+                'Enjoy all accounting and cloud features free for 30 days on 1 device:\n🏷️ Categories, global search & advanced reports\n🔔 Alerts and customer balance reminders\n💾 Secure cloud backup and recovery points\n\nNote: Adding extra devices and staff requires upgrading.\nThe countdown runs on server time at the top of the home screen.',
+              ),
+              style: const TextStyle(fontSize: 13.5, height: 1.7),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 18),
@@ -81,8 +80,8 @@ Future<void> showTrialWelcomeDialog(BuildContext context) async {
                   padding: const EdgeInsets.symmetric(vertical: 13),
                 ),
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('ابدأ الاستخدام',
-                    style: TextStyle(fontWeight: FontWeight.w700)),
+                child: Text(ctx.tr('ابدأ الاستخدام', 'Get Started'),
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
               ),
             ),
           ],
@@ -94,14 +93,19 @@ Future<void> showTrialWelcomeDialog(BuildContext context) async {
 
 /// صياغة الوقت المتبقي: «X يوماً وY ساعة» فوق اليومين، «X ساعة وY دقيقة»
 /// دونهما — للاستخدام الموحد في الشريط وقسم تفاصيل الاشتراك.
-String formatTrialRemaining(Duration rem) {
+String formatTrialRemaining(Duration rem, {bool isEn = false}) {
   if (rem.inHours >= 48) {
     final d = rem.inDays;
     final h = rem.inHours % 24;
+    if (isEn) return h == 0 ? '$d days' : '$d days ${h}h';
     return h == 0 ? '$d أيام' : '$d أيام و$h ساعة';
   }
   final h = rem.inHours;
   final m = rem.inMinutes % 60;
+  if (isEn) {
+    if (h == 0) return '$m min';
+    return '${h}h ${m}m';
+  }
   if (h == 0) return '$m دقيقة';
   return '$h ساعة و$m دقيقة';
 }
@@ -167,8 +171,8 @@ class _TrialCountdownBannerState extends ConsumerState<TrialCountdownBanner> {
             Expanded(
               child: Text(
                 isUnactivated
-                    ? 'الاشتراك غير مفعل — فعّل الترخيص لتشغيل المزامنة السحابية'
-                    : 'انتهت الفترة التجريبية — المزايا السحابية متوقفة',
+                    ? context.tr('الاشتراك غير مفعل — فعّل الترخيص لتشغيل المزامنة السحابية', 'Subscription inactive — activate license to enable cloud sync')
+                    : context.tr('انتهت الفترة التجريبية — المزايا السحابية متوقفة', 'Free trial ended — cloud features paused'),
                 style: const TextStyle(
                     fontSize: 11.5, fontWeight: FontWeight.w700, color: color),
                 maxLines: 1,
@@ -182,8 +186,8 @@ class _TrialCountdownBannerState extends ConsumerState<TrialCountdownBanner> {
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               onPressed: () => showTrialExpiredSheet(context),
-              child: const Text('تفعيل الآن',
-                  style: TextStyle(
+              child: Text(context.tr('تفعيل الآن', 'Activate Now'),
+                  style: const TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w800,
                       color: color)),
@@ -211,8 +215,8 @@ class _TrialCountdownBannerState extends ConsumerState<TrialCountdownBanner> {
           Expanded(
             child: Text(
               urgent
-                  ? '⏳ تنتهي تجربتك خلال ${formatTrialRemaining(rem)} — فعّل اشتراكك الآن'
-                  : 'الفترة التجريبية: متبقٍ ${formatTrialRemaining(rem)}',
+                  ? (context.l10n.isEn ? '⏳ Trial ends in ${formatTrialRemaining(rem, isEn: true)} — activate now' : '⏳ تنتهي تجربتك خلال ${formatTrialRemaining(rem)} — فعّل اشتراكك الآن')
+                  : (context.l10n.isEn ? 'Free Trial: ${formatTrialRemaining(rem, isEn: true)} left' : 'الفترة التجريبية: متبقٍ ${formatTrialRemaining(rem)}'),
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w700,
@@ -229,7 +233,7 @@ class _TrialCountdownBannerState extends ConsumerState<TrialCountdownBanner> {
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             onPressed: () => showTrialExpiredSheet(context, expired: false),
-            child: Text(urgent ? 'تفعيل' : 'ترقية',
+            child: Text(urgent ? context.tr('تفعيل', 'Activate') : context.tr('ترقية', 'Upgrade'),
                 style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w800,
@@ -290,11 +294,11 @@ class _SubscriptionDetailsSectionState
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.verified_user_outlined, color: AppColors.primary),
-            SizedBox(width: 8),
-            Text('حالة الاشتراك والترخيص'),
+            const Icon(Icons.verified_user_outlined, color: AppColors.primary),
+            const SizedBox(width: 8),
+            Text(ctx.tr('حالة الاشتراك والترخيص', 'Subscription & License Status')),
           ],
         ),
         content: Column(
@@ -319,15 +323,15 @@ class _SubscriptionDetailsSectionState
                     ),
                   ],
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.workspace_premium, color: Colors.white, size: 24),
-                    SizedBox(width: 8),
+                    const Icon(Icons.workspace_premium, color: Colors.white, size: 24),
+                    const SizedBox(width: 8),
                     Flexible(
                       child: Text(
-                        'اشتراك مفعّل مدى الحياة — ترخيص دائم',
-                        style: TextStyle(
+                        ctx.tr('اشتراك مفعّل مدى الحياة — ترخيص دائم', 'Lifetime License — Permanently Active'),
+                        style: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w900,
                           fontSize: 13.5,
@@ -351,7 +355,7 @@ class _SubscriptionDetailsSectionState
                     Icon(Icons.verified, color: AppColors.greenOf(ctx), size: 32),
                     const SizedBox(height: 6),
                     Text(
-                      'متبقي على تجديد الاشتراك: $days يوم\n(ينتهي في: $expDate)',
+                      ctx.l10n.isEn ? 'Subscription renewal in: $days days\n(Expires on: $expDate)' : 'متبقي على تجديد الاشتراك: $days يوم\n(ينتهي في: $expDate)',
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
@@ -376,7 +380,7 @@ class _SubscriptionDetailsSectionState
                     const Icon(Icons.workspace_premium, color: Color(0xFF7C3AED), size: 32),
                     const SizedBox(height: 6),
                     Text(
-                      'متبقي من فترتك التجريبية: $days يوم\n(تاريخ الانتهاء: $expDate)',
+                      ctx.l10n.isEn ? 'Trial remaining: $days days\n(Ends on: $expDate)' : 'متبقي من فترتك التجريبية: $days يوم\n(تاريخ الانتهاء: $expDate)',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontWeight: FontWeight.w800,
@@ -396,7 +400,7 @@ class _SubscriptionDetailsSectionState
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: Text(
-                  'انتهت الفترة التجريبية (انتهت في: $expDate)\nجدّد اشتراكك لمتابعة المزامنة.',
+                  ctx.l10n.isEn ? 'Free trial ended (Expired: $expDate)\nRenew your subscription to continue cloud sync.' : 'انتهت الفترة التجريبية (انتهت في: $expDate)\nجدّد اشتراكك لمتابعة المزامنة.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontWeight: FontWeight.w800,
@@ -411,7 +415,7 @@ class _SubscriptionDetailsSectionState
         actions: [
           FilledButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('حسناً'),
+            child: Text(ctx.tr('حسناً', 'OK')),
           ),
         ],
       ),
@@ -429,8 +433,8 @@ class _SubscriptionDetailsSectionState
           leading: const Icon(Icons.workspace_premium_outlined, size: 20),
           title: Text(
             subAsync.isLoading
-                ? 'جارٍ تحميل حالة الاشتراك…'
-                : 'فعّل المزامنة السحابية لبدء الاشتراك',
+                ? context.tr('جارٍ تحميل حالة الاشتراك…', 'Loading subscription status…')
+                : context.tr('فعّل المزامنة السحابية لبدء الاشتراك', 'Enable cloud sync to start subscription'),
             style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
           ),
         ),
@@ -446,22 +450,22 @@ class _SubscriptionDetailsSectionState
 
     final (label, color, icon) = switch ((isLifetime, sub.status, sub.expired)) {
       (true, _, _) => (
-          'اشتراك مفعّل مدى الحياة — ترخيص دائم',
+          context.tr('اشتراك مفعّل مدى الحياة — ترخيص دائم', 'Lifetime License — Permanently Active'),
           const Color(0xFFD97706),
           Icons.workspace_premium,
         ),
       (_, 'active', _) => (
-          'اشتراك مدفوع فعّال (متبقي $days يوم)',
+          context.l10n.isEn ? 'Active Paid Plan ($days days left)' : 'اشتراك مدفوع فعّال (متبقي $days يوم)',
           const Color(0xFF16A34A),
           Icons.verified,
         ),
       (_, 'trial', false) => (
-          'فترة تجريبية مجانية (متبقي $days يوم)',
+          context.l10n.isEn ? 'Free Trial ($days days left)' : 'فترة تجريبية مجانية (متبقي $days يوم)',
           const Color(0xFF7C3AED),
           Icons.workspace_premium,
         ),
       _ => (
-          'انتهت الفترة التجريبية',
+          context.tr('انتهت الفترة التجريبية', 'Free Trial Ended'),
           const Color(0xFFDC2626),
           Icons.lock_clock,
         ),
@@ -507,14 +511,14 @@ class _SubscriptionDetailsSectionState
                   ),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.stars_rounded, color: Colors.white, size: 20),
-                    SizedBox(width: 8),
+                    const Icon(Icons.stars_rounded, color: Colors.white, size: 20),
+                    const SizedBox(width: 8),
                     Text(
-                      'اشتراك مفعّل مدى الحياة — ترخيص دائم',
-                      style: TextStyle(
+                      context.tr('اشتراك مفعّل مدى الحياة — ترخيص دائم', 'Lifetime License Active'),
+                      style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w900,
                         fontSize: 12.5,
@@ -528,7 +532,7 @@ class _SubscriptionDetailsSectionState
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
                   children: [
-                    Text('تاريخ الانتهاء',
+                    Text(context.tr('تاريخ الانتهاء', 'Expiry Date'),
                         style: TextStyle(
                             fontSize: 12.5, color: AppColors.text2Of(context))),
                     const Spacer(),
@@ -544,13 +548,13 @@ class _SubscriptionDetailsSectionState
                   children: [
                     Text(
                       sub.status == 'active'
-                          ? 'متبقي على التجديد'
-                          : 'المتبقي من التجربة',
+                          ? context.tr('متبقي على التجديد', 'Days to Renewal')
+                          : context.tr('المتبقي من التجربة', 'Trial Remaining'),
                       style: TextStyle(
                           fontSize: 12.5, color: AppColors.text2Of(context)),
                     ),
                     const Spacer(),
-                    Text('$days يوم',
+                    Text(context.l10n.isEn ? '$days days' : '$days يوم',
                         style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w800,
@@ -578,9 +582,9 @@ class _SubscriptionDetailsSectionState
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.sync_rounded, size: 18),
-                    label: const Text(
-                      'التحقق من حالة الاشتراك',
-                      style: TextStyle(fontWeight: FontWeight.w800),
+                    label: Text(
+                      context.tr('التحقق من حالة الاشتراك', 'Check Subscription Status'),
+                      style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                   ),
                 ),
@@ -600,7 +604,7 @@ class _SubscriptionDetailsSectionState
                         showTrialExpiredSheet(context, expired: sub.expired),
                     icon: const Icon(Icons.rocket_launch_outlined, size: 18),
                     label: Text(
-                      sub.status == 'active' ? 'إدارة' : 'ترقية',
+                      sub.status == 'active' ? context.tr('إدارة', 'Manage') : context.tr('ترقية', 'Upgrade'),
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                   ),
@@ -618,9 +622,9 @@ class _SubscriptionDetailsSectionState
                 ),
                 onPressed: () => showVoucherRedeemDialog(context),
                 icon: const Icon(Icons.confirmation_number_outlined, size: 18),
-                label: const Text(
-                  'شحن كود تمديد أو ترقية',
-                  style: TextStyle(fontWeight: FontWeight.w800),
+                label: Text(
+                  context.tr('شحن كود تمديد أو ترقية', 'Redeem Extension / Upgrade Code'),
+                  style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
               ),
             ],
@@ -667,10 +671,8 @@ Future<void> showFeatureUpgradeSheet(
           const SizedBox(height: 12),
           Text(
             expired
-                ? 'انتهت فترتك التجريبية — جدّد اشتراكك لاستعادة هذه الميزة. '
-                    'بياناتك المحلية محفوظة كما هي.'
-                : 'الوضع المحلي المجاني يوفّر العمل الأساسي والنسخ الاحتياطي.\n'
-                    'سجّل الدخول بالبريد / Google للحصول تلقائياً على تجربة شهر (30 يوماً) لجهاز واحد بمعظم المزايا، أو فعّل الباقة المدفوعة لربط عدة أجهزة وموظفين.',
+                ? context.tr('انتهت فترتك التجريبية — جدّد اشتراكك لاستعادة هذه الميزة. بياناتك المحلية محفوظة كما هي.', 'Your free trial has ended — renew to restore this feature. Your local data remains intact.')
+                : context.tr('الوضع المحلي المجاني يوفّر العمل الأساسي والنسخ الاحتياطي.\nسجّل الدخول بالبريد / Google للحصول تلقائياً على تجربة شهر (30 يوماً) لجهاز واحد بمعظم المزايا، أو فعّل الباقة المدفوعة لربط عدة أجهزة وموظفين.', 'Free local mode includes core features and backups.\nSign in with Email / Google for an automatic 30-day single-device trial, or upgrade for multi-device team sync.'),
             style: TextStyle(
                 fontSize: 12.5, height: 1.6, color: AppColors.text2Of(ctx)),
             textAlign: TextAlign.center,
@@ -683,11 +685,11 @@ Future<void> showFeatureUpgradeSheet(
             },
             icon: const Icon(Icons.rocket_launch_outlined, size: 18),
             label: Text(
-                expired ? 'تجديد الاشتراك' : 'تفاصيل التجربة والترقية'),
+                expired ? context.tr('تجديد الاشتراك', 'Renew Subscription') : context.tr('تفاصيل التجربة والترقية', 'Trial & Upgrade Details')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('لاحقاً'),
+            child: Text(ctx.tr('لاحقاً', 'Later')),
           ),
         ],
       ),
@@ -742,24 +744,15 @@ Future<void> showTrialExpiredSheet(BuildContext context,
                   : const Color(0xFF7C3AED)),
           const SizedBox(height: 12),
           Text(
-            expired ? 'انتهت الفترة التجريبية' : 'ترقية / تجديد الاشتراك',
+            expired ? context.tr('انتهت الفترة التجريبية', 'Free Trial Ended') : context.tr('ترقية / تجديد الاشتراك', 'Upgrade / Renew Subscription'),
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 8),
           Text(
             expired
-                ? 'بياناتك المحلية بأمان ويمكنك مواصلة العمل عليها، لكن المزايا '
-                    'السحابية توقفت:\n'
-                    '• المزامنة اللحظية بين الأجهزة\n'
-                    '• ربط أجهزة جديدة\n'
-                    '• النسخ الاحتياطي السحابي\n\n'
-                    'فعّل اشتراكك لاستئناف كل شيء فوراً من حيث توقف.'
-                : 'فعّل اشتراكك الدائم قبل انتهاء التجربة لتستمر كل المزايا '
-                    'السحابية دون أي انقطاع:\n'
-                    '• المزامنة اللحظية بين الأجهزة\n'
-                    '• ربط أجهزة الفريق\n'
-                    '• النسخ الاحتياطي السحابي',
+                ? ctx.tr('بياناتك المحلية بأمان ويمكنك مواصلة العمل عليها، لكن المزايا السحابية توقفت:\n• المزامنة اللحظية بين الأجهزة\n• ربط أجهزة جديدة\n• النسخ الاحتياطي السحابي\n\nفعّل اشتراكك لاستئناف كل شيء فوراً من حيث توقف.', 'Your local data is safe, while cloud features are paused:\n• Live device sync\n• Link new devices\n• Cloud backups\n\nActivate your subscription to resume immediately.')
+                : ctx.tr('فعّل اشتراكك الدائم قبل انتهاء التجربة لتستمر كل المزايا السحابية دون أي انقطاع:\n• المزامنة اللحظية بين الأجهزة\n• ربط أجهزة الفريق\n• النسخ الاحتياطي السحابي', 'Activate your subscription before the trial ends to keep all cloud features running:\n• Live device sync\n• Link team devices\n• Cloud backups'),
             style: const TextStyle(fontSize: 13, height: 1.7),
             textAlign: TextAlign.center,
           ),
@@ -775,8 +768,8 @@ Future<void> showTrialExpiredSheet(BuildContext context,
                   builder: (_) => const PurchaseScreen()));
             },
             icon: const Icon(Icons.verified_outlined),
-            label: const Text('طلب الترخيص وتفعيل الحساب',
-                style: TextStyle(fontWeight: FontWeight.w700)),
+            label: Text(ctx.tr('طلب الترخيص وتفعيل الحساب', 'Request License & Activate'),
+                style: const TextStyle(fontWeight: FontWeight.w700)),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
@@ -790,7 +783,7 @@ Future<void> showTrialExpiredSheet(BuildContext context,
               } catch (_) {}
             },
             icon: const Icon(Icons.call_outlined),
-            label: const Text('اتصال مباشر'),
+            label: Text(ctx.tr('اتصال مباشر', 'Direct Call')),
           ),
           const SizedBox(height: 8),
           // شاشة الشراء الكاملة: المزايا + إرسال كود التفعيل + تأكيد الشراء.
@@ -804,13 +797,13 @@ Future<void> showTrialExpiredSheet(BuildContext context,
                   builder: (_) => const PurchaseScreen()));
             },
             icon: const Icon(Icons.workspace_premium),
-            label: const Text('شراء التطبيق — عرض كل المزايا',
-                style: TextStyle(fontWeight: FontWeight.w700)),
+            label: Text(ctx.tr('شراء التطبيق — عرض كل المزايا', 'Buy App — View All Features'),
+                style: const TextStyle(fontWeight: FontWeight.w700)),
           ),
           const SizedBox(height: 6),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text(expired ? 'متابعة بالعمل المحلي فقط' : 'لاحقاً',
+            child: Text(expired ? ctx.tr('متابعة بالعمل المحلي فقط', 'Continue Offline Only') : ctx.tr('لاحقاً', 'Later'),
                 style: TextStyle(color: AppColors.text3Of(ctx))),
           ),
         ],
@@ -1020,9 +1013,9 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
     if (!_formKey.currentState!.validate()) {
       Sfx.warning();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('يرجى إدخال اسم المنشأة والمستخدم ورقم الهاتف للمتابعة'),
-          backgroundColor: Color(0xFFDC2626),
+        SnackBar(
+          content: Text(context.tr('يرجى إدخال اسم المنشأة والمستخدم ورقم الهاتف للمتابعة', 'Please enter workspace name, user name, and phone to continue')),
+          backgroundColor: const Color(0xFFDC2626),
         ),
       );
       return;
@@ -1034,6 +1027,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
 
     try {
       final repo = ref.read(repoProvider);
+      final isEn = context.l10n.isEn;
       final cachedSt = ref.read(settingsProvider).valueOrNull;
       final cachedWsMode = ref.read(workspaceModeProvider).valueOrNull;
       final cachedGoogleLinked =
@@ -1054,12 +1048,12 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
         Sfx.warning();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
+            SnackBar(
               content: Text(
-                'لا يمكن إرسال طلب الاشتراك قبل التسجيل بالبريد الإلكتروني. يرجى إكمال التسجيل بالبريد الإلكتروني أولاً لتظهر منشأتك لدى الإدارة.',
+                context.tr('لا يمكن إرسال طلب الاشتراك قبل التسجيل بالبريد الإلكتروني. يرجى إكمال التسجيل بالبريد الإلكتروني أولاً لتظهر منشأتك لدى الإدارة.', 'Please complete email registration first before submitting a subscription request.'),
               ),
-              backgroundColor: Color(0xFFDC2626),
-              duration: Duration(seconds: 5),
+              backgroundColor: const Color(0xFFDC2626),
+              duration: const Duration(seconds: 5),
             ),
           );
         }
@@ -1114,17 +1108,15 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
       // (Device ID، بصمة التفعيل، معرف المنشأة، البريد، الهاتف) — فكلها
       // مُسجلّة سلفاً في طلب التسجيل الخاطفي ولا حاجة لتكرارها للمستخدم.
       final msg =
-          'السلام عليكم، أود طلب تفعيل اشتراك تطبيق المحاسب (Almohaseb):\n'
-          '🏢 اسم المنشأة: $storeName\n'
-          '👤 الاسم: $clientName\n'
-          '${email.isNotEmpty ? '📧 البريد الإلكتروني: $email\n' : ''}'
-          '⚡ كود التفعيل: $licenseKey';
+          isEn
+              ? 'Hello, I would like to activate my Almohaseb subscription:\n🏢 Workspace: $storeName\n👤 Name: $clientName\n${email.isNotEmpty ? '📧 Email: $email\n' : ''}⚡ Activation Code: $licenseKey'
+              : 'السلام عليكم، أود طلب تفعيل اشتراك تطبيق المحاسب (Almohaseb):\n🏢 اسم المنشأة: $storeName\n👤 الاسم: $clientName\n${email.isNotEmpty ? '📧 البريد الإلكتروني: $email\n' : ''}⚡ كود التفعيل: $licenseKey';
 
       final ok = await launchActivationWhatsApp(msg);
       if (!ok) throw Exception('wa-launch-failed');
     } catch (_) {
       if (mounted) {
-        showSnack(context, 'تعذّر فتح واتساب — تأكد من تثبيته.', error: true);
+        showSnack(context, context.tr('تعذّر فتح واتساب — تأكد من تثبيته.', 'Failed to open WhatsApp — check if installed.'), error: true);
       }
     }
   }
@@ -1143,7 +1135,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
         if (mounted) {
           showSnack(
             context,
-            'يرجى إكمال التسجيل بالبريد الإلكتروني أولاً قبل تفعيل الاشتراك.',
+            context.tr('يرجى إكمال التسجيل بالبريد الإلكتروني أولاً قبل تفعيل الاشتراك.', 'Please complete email sign-up before activating subscription.'),
             error: true,
           );
         }
@@ -1154,7 +1146,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
       if (url.isEmpty) {
         if (mounted) {
           showSnack(context,
-              'فعّل المزامنة السحابية أولاً من الإعدادات ليكتمل التحقق.',
+              context.tr('فعّل المزامنة السحابية أولاً من الإعدادات ليكتمل التحقق.', 'Enable cloud sync in Settings first to verify.'),
               error: true);
         }
         return;
@@ -1164,7 +1156,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
         if (mounted) {
           showSnack(
             context,
-            'يرجى إكمال التسجيل بالبريد الإلكتروني أولاً لإنشاء مساحة عمل المنشأة.',
+            context.tr('يرجى إكمال التسجيل بالبريد الإلكتروني أولاً لإنشاء مساحة عمل المنشأة.', 'Please complete email sign-up first to create a workspace.'),
             error: true,
           );
         }
@@ -1182,17 +1174,16 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
           builder: (ctx) => AlertDialog(
             icon: const Icon(Icons.verified,
                 color: Color(0xFF16A34A), size: 44),
-            title: const Text('🎉 تم تفعيل اشتراكك بنجاح'),
-            content: const Text(
-              'كل المزايا فُتحت فوراً على هذا الجهاز — دون مسح بيانات '
-              'أو إعادة تثبيت. شكراً لثقتك!',
-              style: TextStyle(height: 1.6),
+            title: Text(ctx.tr('🎉 تم تفعيل اشتراكك بنجاح', '🎉 Subscription Activated!')),
+            content: Text(
+              ctx.tr('كل المزايا فُتحت فوراً على هذا الجهاز — دون مسح بيانات أو إعادة تثبيت. شكراً لثقتك!', 'All features are now unlocked on this device without erasing any data. Thank you!'),
+              style: const TextStyle(height: 1.6),
               textAlign: TextAlign.center,
             ),
             actions: [
               FilledButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('ابدأ الاستخدام'),
+                child: Text(ctx.tr('ابدأ الاستخدام', 'Get Started')),
               ),
             ],
           ),
@@ -1202,13 +1193,12 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
         Sfx.warning();
         showSnack(
             context,
-            'لم يُرصد تفعيل بعد. أرسل كود التفعيل عبر واتساب وسيُفعَّل '
-            'اشتراكك خلال دقائق، ثم اضغط هنا مجدداً.',
+            context.tr('لم يُرصد تفعيل بعد. أرسل كود التفعيل عبر واتساب وسيُفعَّل اشتراكك خلال دقائق، ثم اضغط هنا مجدداً.', 'Activation not detected yet. Send the code via WhatsApp and tap here again in a few minutes.'),
             error: true);
       }
     } catch (_) {
       if (mounted) {
-        showSnack(context, 'تعذّر التحقق — تأكد من اتصال الإنترنت.',
+        showSnack(context, context.tr('تعذّر التحقق — تأكد من اتصال الإنترنت.', 'Verification failed — check your internet connection.'),
             error: true);
       }
     } finally {
@@ -1219,7 +1209,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('طلب الترخيص وتفعيل الحساب')),
+      appBar: AppBar(title: Text(context.tr('طلب الترخيص وتفعيل الحساب', 'Request License & Activate Account'))),
       body: Form(
         key: _formKey,
         autovalidateMode: _submitted
@@ -1245,8 +1235,8 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                   const SizedBox(height: 8),
                   Text(
                     widget.lockedFeature == null
-                        ? 'طلب ترخيص وتفعيل الاشتراك'
-                        : '«${widget.lockedFeature}» ميزة مدفوعة',
+                        ? context.tr('طلب ترخيص وتفعيل الاشتراك', 'Request License & Activation')
+                        : (context.l10n.isEn ? '«${context.l10n.text(widget.lockedFeature!)}» is a Paid Feature' : '«${widget.lockedFeature}» ميزة مدفوعة'),
                     style: const TextStyle(
                         color: Colors.white,
                         fontSize: 16.5,
@@ -1254,9 +1244,9 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 4),
-                  const Text(
-                    'أدخل بيانات المنشأة والمسؤول لإصدار رخصة التشغيل وتفعيل كافة القدرات فوراً.',
-                    style: TextStyle(color: Colors.white70, fontSize: 12),
+                  Text(
+                    context.tr('أدخل بيانات المنشأة والمسؤول لإصدار رخصة التشغيل وتفعيل كافة القدرات فوراً.', 'Enter workspace and manager info to issue your license and unlock all features.'),
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
                     textAlign: TextAlign.center,
                   ),
                 ],
@@ -1293,15 +1283,15 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Row(
+                      Row(
                         children: [
-                          Icon(Icons.mark_email_unread_outlined,
+                          const Icon(Icons.mark_email_unread_outlined,
                               color: Color(0xFFDC2626), size: 20),
-                          SizedBox(width: 8),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'يجب التسجيل بالبريد الإلكتروني أولاً قبل طلب الاشتراك',
-                              style: TextStyle(
+                              context.tr('يجب التسجيل بالبريد الإلكتروني أولاً قبل طلب الاشتراك', 'Email sign-up is required before requesting a subscription'),
+                              style: const TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w800,
                                 color: Color(0xFFDC2626),
@@ -1311,9 +1301,9 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                         ],
                       ),
                       const SizedBox(height: 6),
-                      const Text(
-                        'حسابك يعمل حالياً بالوضع المحلي بدون بريد إلكتروني، لذلك لا توجد له مساحة عمل في نظام التراخيص. يرجى ربط بريدك الإلكتروني أولاً لتظهر منشأتك لدى الإدارة ويتم تفعيل اشتراكك فوراً.',
-                        style: TextStyle(
+                      Text(
+                        context.tr('حسابك يعمل حالياً بالوضع المحلي بدون بريد إلكتروني، لذلك لا توجد له مساحة عمل في نظام التراخيص. يرجى ربط بريدك الإلكتروني أولاً لتظهر منشأتك لدى الإدارة ويتم تفعيل اشتراكك فوراً.', 'Your account is currently local-only with no email. Link your email first to appear in the license system and activate your subscription.'),
+                        style: const TextStyle(
                           fontSize: 11.5,
                           height: 1.5,
                           color: Color(0xFF7F1D1D),
@@ -1333,9 +1323,9 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                           );
                         },
                         icon: const Icon(Icons.login_rounded, size: 18),
-                        label: const Text(
-                          'إكمال التسجيل بالبريد الإلكتروني الآن',
-                          style: TextStyle(fontWeight: FontWeight.w800),
+                        label: Text(
+                          context.tr('إكمال التسجيل بالبريد الإلكتروني الآن', 'Complete Email Sign-Up Now'),
+                          style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ),
                     ],
@@ -1371,9 +1361,9 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                               size: 18, color: AppColors.primary),
                         ),
                         const SizedBox(width: 8),
-                        const Text(
-                          'بيانات المشترك والمنشأة (إلزامية)',
-                          style: TextStyle(
+                        Text(
+                          context.tr('بيانات المشترك والمنشأة (إلزامية)', 'Subscriber & Workspace Info (Required)'),
+                          style: const TextStyle(
                               fontSize: 14, fontWeight: FontWeight.w800),
                         ),
                         const Spacer(),
@@ -1385,9 +1375,9 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                                 .withValues(alpha: .10),
                             borderRadius: BorderRadius.circular(20),
                           ),
-                          child: const Text(
-                            'مطلوب *',
-                            style: TextStyle(
+                          child: Text(
+                            context.tr('مطلوب *', 'Required *'),
+                            style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
                               color: Color(0xFFDC2626),
@@ -1398,7 +1388,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'يرجى ملء الحقول التالية لمتابعة طلب الترخيص وإرسال معرف الجهاز:',
+                      context.tr('يرجى ملء الحقول التالية لمتابعة طلب الترخيص وإرسال معرف الجهاز:', 'Fill in the following fields to submit your license request and device ID:'),
                       style: TextStyle(
                           fontSize: 11.5, color: AppColors.text2Of(context)),
                     ),
@@ -1408,8 +1398,8 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                     TextFormField(
                       controller: _clientNameCtrl,
                       decoration: InputDecoration(
-                        labelText: 'اسم العميل / المسؤول *',
-                        hintText: 'مثال: محمد عبدالله',
+                        labelText: context.tr('اسم العميل / المسؤول *', 'Client / Manager Name *'),
+                        hintText: context.tr('مثال: محمد عبدالله', 'e.g. John Doe'),
                         prefixIcon: const Icon(Icons.person_outline, size: 20),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(AppRadius.field),
@@ -1419,12 +1409,12 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                       validator: (val) {
                         final t = val?.trim() ?? '';
                         if (t.isEmpty) {
-                          return 'يرجى إدخال اسم المنشأة والمستخدم ورقم الهاتف للمتابعة';
+                          return context.tr('يرجى إدخال اسم المنشأة والمستخدم ورقم الهاتف للمتابعة', 'Please enter workspace name, user name, and phone to continue');
                         }
                         if (t == 'المدير' ||
                             t == 'المالك' ||
                             t == 'مدير النظام') {
-                          return 'يرجى إدخال اسم المسؤول الفعلي بدلاً من ($t)';
+                          return context.l10n.isEn ? 'Please enter the actual manager name instead of ($t)' : 'يرجى إدخال اسم المسؤول الفعلي بدلاً من ($t)';
                         }
                         return null;
                       },
@@ -1435,8 +1425,8 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                     TextFormField(
                       controller: _storeNameCtrl,
                       decoration: InputDecoration(
-                        labelText: 'اسم المنشأة / المحل *',
-                        hintText: 'مثال: سوبرماركت النور',
+                        labelText: context.tr('اسم المنشأة / المحل *', 'Workspace / Store Name *'),
+                        hintText: context.tr('مثال: سوبرماركت النور', 'e.g. Al-Noor Supermarket'),
                         prefixIcon:
                             const Icon(Icons.storefront_outlined, size: 20),
                         border: OutlineInputBorder(
@@ -1447,10 +1437,10 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                       validator: (val) {
                         final t = val?.trim() ?? '';
                         if (t.isEmpty) {
-                          return 'يرجى إدخال اسم المنشأة والمستخدم ورقم الهاتف للمتابعة';
+                          return context.tr('يرجى إدخال اسم المنشأة والمستخدم ورقم الهاتف للمتابعة', 'Please enter workspace name, user name, and phone to continue');
                         }
                         if (t == 'متجري' || t == 'منشأتي') {
-                          return 'يرجى إدخال الاسم التجاري الفعلي للمنشأة بدلاً من ($t)';
+                          return context.l10n.isEn ? 'Please enter the actual business name instead of ($t)' : 'يرجى إدخال الاسم التجاري الفعلي للمنشأة بدلاً من ($t)';
                         }
                         return null;
                       },
@@ -1462,8 +1452,8 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                       controller: _phoneCtrl,
                       keyboardType: TextInputType.phone,
                       decoration: InputDecoration(
-                        labelText: 'رقم الهاتف / الواتساب *',
-                        hintText: 'مثال: 771234567 أو +967771234567',
+                        labelText: context.tr('رقم الهاتف / الواتساب *', 'Phone / WhatsApp *'),
+                        hintText: context.tr('مثال: 771234567 أو +967771234567', 'e.g. +967771234567'),
                         prefixIcon: const Icon(Icons.phone_outlined, size: 20),
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(AppRadius.field),
@@ -1473,12 +1463,12 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                       validator: (val) {
                         final text = val?.trim() ?? '';
                         if (text.isEmpty) {
-                          return 'يرجى إدخال اسم المنشأة والمستخدم ورقم الهاتف للمتابعة';
+                          return context.tr('يرجى إدخال اسم المنشأة والمستخدم ورقم الهاتف للمتابعة', 'Please enter workspace name, user name, and phone to continue');
                         }
                         final digits =
                             text.replaceAll(RegExp(r'[^0-9]'), '');
                         if (digits.length < 7 || digits.length > 15) {
-                          return 'يرجى إدخال رقم هاتف صحيح للمتابعة';
+                          return context.tr('يرجى إدخال رقم هاتف صحيح للمتابعة', 'Please enter a valid phone number');
                         }
                         return null;
                       },
@@ -1508,13 +1498,13 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                       const Icon(Icons.devices,
                           size: 16, color: AppColors.primary),
                       const SizedBox(width: 6),
-                      const Text('معرف الجهاز (Device ID):',
-                          style: TextStyle(
+                      Text(context.tr('معرف الجهاز (Device ID):', 'Device ID:'),
+                          style: const TextStyle(
                               fontSize: 12, fontWeight: FontWeight.w700)),
                       const Spacer(),
                       if (_deviceId.isNotEmpty)
                         IconButton(
-                          tooltip: 'نسخ معرف الجهاز',
+                          tooltip: context.tr('نسخ معرف الجهاز', 'Copy Device ID'),
                           visualDensity: VisualDensity.compact,
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(
@@ -1522,17 +1512,17 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                           icon: const Icon(Icons.copy, size: 14),
                           onPressed: () {
                             Clipboard.setData(ClipboardData(text: _deviceId));
-                            showSnack(context, 'نُسخ معرف الجهاز ✓');
+                            showSnack(context, context.tr('نُسخ معرف الجهاز ✓', 'Device ID copied ✓'));
                           },
                         ),
                     ],
                   ),
                   Text(
                     _loadingDev
-                        ? 'جارٍ قراءة معرف الجهاز…'
+                        ? context.tr('جارٍ قراءة معرف الجهاز…', 'Reading Device ID…')
                         : (_deviceId.isNotEmpty
                             ? _deviceId
-                            : 'تعذّر تحديد المعرف'),
+                            : context.tr('تعذّر تحديد المعرف', 'Could not determine ID')),
                     textDirection: TextDirection.ltr,
                     style: const TextStyle(
                       fontSize: 12.5,
@@ -1546,13 +1536,13 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                       const Icon(Icons.key,
                           size: 16, color: Color(0xFF7C3AED)),
                       const SizedBox(width: 6),
-                      const Text('كود الترخيص:',
-                          style: TextStyle(
+                      Text(context.tr('كود الترخيص:', 'License Key:'),
+                          style: const TextStyle(
                               fontSize: 12, fontWeight: FontWeight.w700)),
                       const Spacer(),
                       if (_licenseKey.isNotEmpty)
                         IconButton(
-                          tooltip: 'نسخ كود الترخيص',
+                          tooltip: context.tr('نسخ كود الترخيص', 'Copy License Key'),
                           visualDensity: VisualDensity.compact,
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(
@@ -1561,7 +1551,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                           onPressed: () {
                             Clipboard.setData(
                                 ClipboardData(text: _licenseKey));
-                            showSnack(context, 'نُسخ كود الترخيص ✓');
+                            showSnack(context, context.tr('نُسخ كود الترخيص ✓', 'License key copied ✓'));
                           },
                         ),
                     ],
@@ -1591,8 +1581,8 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
               ),
               onPressed: _sendActivationRequest,
               icon: const Icon(Icons.send_rounded),
-              label: const Text('إرسال طلب الترخيص ومعرف الجهاز (واتساب)',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+              label: Text(context.tr('إرسال طلب الترخيص ومعرف الجهاز (واتساب)', 'Send License Request & Device ID (WhatsApp)'),
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
             ),
             const SizedBox(height: 10),
 
@@ -1613,15 +1603,14 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                   : const Icon(Icons.verified_outlined),
               label: Text(
                   _verifying
-                      ? 'جارٍ التحقق من التفعيل…'
-                      : 'اضغط هنا لتأكيد عملية الشراء والتحقق من التفعيل',
+                      ? context.tr('جارٍ التحقق من التفعيل…', 'Checking activation…')
+                      : context.tr('اضغط هنا لتأكيد عملية الشراء والتحقق من التفعيل', 'Tap here to confirm purchase & check activation'),
                   style: const TextStyle(fontWeight: FontWeight.w700)),
             ),
             const SizedBox(height: 8),
             Center(
               child: Text(
-                'بعد إرسال الطلب واعتماده من المدير يُفعَّل اشتراكك سحابياً — '
-                'اضغط زر التأكيد ليسري فوراً دون مسح بيانات.',
+                context.tr('بعد إرسال الطلب واعتماده من المدير يُفعَّل اشتراكك سحابياً — اضغط زر التأكيد ليسري فوراً دون مسح بيانات.', 'Once approved, your cloud subscription activates — tap Confirm to apply immediately without data loss.'),
                 style:
                     TextStyle(fontSize: 11, color: AppColors.text3Of(context)),
                 textAlign: TextAlign.center,
@@ -1650,14 +1639,14 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Row(
+                      Row(
                         children: [
-                          Icon(Icons.confirmation_number_outlined,
+                          const Icon(Icons.confirmation_number_outlined,
                               color: Color(0xFF7C3AED), size: 20),
-                          SizedBox(width: 8),
+                          const SizedBox(width: 8),
                           Text(
-                            'شحن كود تمديد أو ترقية',
-                            style: TextStyle(
+                            context.tr('شحن كود تمديد أو ترقية', 'Redeem Extension / Upgrade Code'),
+                            style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w800,
                               color: Color(0xFF7C3AED),
@@ -1667,7 +1656,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'إذا حصلت على كود مسبق الدفع، اشحنه هنا لتمديد أو ترقية اشتراكك فورياً دون انتظار.',
+                        context.tr('إذا حصلت على كود مسبق الدفع، اشحنه هنا لتمديد أو ترقية اشتراكك فورياً دون انتظار.', 'If you have a prepaid code, redeem it here to extend or upgrade immediately.'),
                         style: TextStyle(
                           fontSize: 11.5,
                           color: AppColors.text2Of(context),
@@ -1681,9 +1670,9 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                         ),
                         onPressed: () => showVoucherRedeemDialog(context),
                         icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                        label: const Text(
-                          'شحن كود تمديد أو ترقية',
-                          style: TextStyle(fontWeight: FontWeight.w800),
+                        label: Text(
+                          context.tr('شحن كود تمديد أو ترقية', 'Redeem Extension / Upgrade Code'),
+                          style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ),
                     ],
@@ -1705,15 +1694,13 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'مقارنة أوضاع الاستخدام:',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                  Text(
+                    context.tr('مقارنة أوضاع الاستخدام:', 'Plan Comparison:'),
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '• الاستخدام المحلي المجاني: تقييد الديون والعمليات اليومية والنسخ/الاستعادة محلياً وعلى Google Drive دون اشتراك.\n'
-                    '• التجربة التلقائية بالبريد (30 يوماً): فتح المزايا المتقدمة والنسخ السحابي لجهاز واحد ضمن المنشأة.\n'
-                    '• الباقات المدفوعة: تعدد الأجهزة، ربط الموظفين بصلاحيات محددة، والمزامنة الفورية المستمرة.',
+                    context.tr('• الاستخدام المحلي المجاني: تقييد الديون والعمليات اليومية والنسخ/الاستعادة محلياً وعلى Google Drive دون اشتراك.\n• التجربة التلقائية بالبريد (30 يوماً): فتح المزايا المتقدمة والنسخ السحابي لجهاز واحد ضمن المنشأة.\n• الباقات المدفوعة: تعدد الأجهزة، ربط الموظفين بصلاحيات محددة، والمزامنة الفورية المستمرة.', '• Free Local Mode: Core accounting & local/Drive backup with no subscription.\n• Email Trial (30 days): Advanced features & cloud backup for 1 device.\n• Paid Plans: Multi-device, staff roles & permissions, and real-time sync.'),
                     style: TextStyle(
                       fontSize: 11.5,
                       height: 1.55,
@@ -1725,26 +1712,26 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
             ),
             const SizedBox(height: 16),
 
-            const Text('✨ المزايا المفتوحة بالاشتراك:',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+            Text(context.tr('✨ المزايا المفتوحة بالاشتراك:', '✨ Features Unlocked with Subscription:'),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
             const SizedBox(height: 8),
-            const _FeatureRow(Icons.category_outlined, 'التصنيفات',
-                'إنشاء واستخدام تصنيفات الحسابات والأصناف بلا حدود.'),
-            const _FeatureRow(Icons.notifications_active_outlined,
-                'الإشعارات والرسائل التلقائية',
-                'رسائل الرصيد للعملاء وتنبيهات تلقائية ذكية.'),
-            const _FeatureRow(Icons.cloud_upload_outlined,
-                'النسخ الاحتياطي السحابي',
-                'نسخة يومية آمنة ومزامنة بياناتك عبر السحابة.'),
-            const _FeatureRow(Icons.settings_backup_restore_outlined,
-                'نقاط الاسترجاع',
-                'استرجاع بياناتك لأي نقطة محددة أو دمج قواعد البيانات.'),
-            const _FeatureRow(Icons.manage_search_outlined,
-                'البحث الشامل المتقدم',
-                'بحث فوري عميق في الحسابات والعمليات والتصنيفات.'),
-            const _FeatureRow(Icons.devices_other_outlined,
-                'تعدد الأجهزة (باقة المؤسسات)',
-                'فريق كامل بأدوار وصلاحيات ومزامنة لحظية وسجل تدقيق.'),
+            _FeatureRow(Icons.category_outlined, context.tr('التصنيفات', 'Categories'),
+                context.tr('إنشاء واستخدام تصنيفات الحسابات والأصناف بلا حدود.', 'Create and use unlimited account & item categories.')),
+            _FeatureRow(Icons.notifications_active_outlined,
+                context.tr('الإشعارات والرسائل التلقائية', 'Alerts & Auto Messages'),
+                context.tr('رسائل الرصيد للعملاء وتنبيهات تلقائية ذكية.', 'Customer balance messages and smart automated alerts.')),
+            _FeatureRow(Icons.cloud_upload_outlined,
+                context.tr('النسخ الاحتياطي السحابي', 'Cloud Backup'),
+                context.tr('نسخة يومية آمنة ومزامنة بياناتك عبر السحابة.', 'Safe daily backups and cloud data sync.')),
+            _FeatureRow(Icons.settings_backup_restore_outlined,
+                context.tr('نقاط الاسترجاع', 'Recovery Points'),
+                context.tr('استرجاع بياناتك لأي نقطة محددة أو دمج قواعد البيانات.', 'Restore data to any snapshot or merge databases.')),
+            _FeatureRow(Icons.manage_search_outlined,
+                context.tr('البحث الشامل المتقدم', 'Advanced Global Search'),
+                context.tr('بحث فوري عميق في الحسابات والعمليات والتصنيفات.', 'Instant deep search across accounts, transactions, and categories.')),
+            _FeatureRow(Icons.devices_other_outlined,
+                context.tr('تعدد الأجهزة (باقة المؤسسات)', 'Multi-Device (Business Plan)'),
+                context.tr('فريق كامل بأدوار وصلاحيات ومزامنة لحظية وسجل تدقيق.', 'Full team with roles, permissions, live sync, and audit log.')),
           ],
         ),
       ),
@@ -1793,27 +1780,24 @@ class FeatureGate extends ConsumerWidget {
         icon: const Icon(Icons.lock_outline,
             color: Color(0xFF7C3AED), size: 42),
         title: Text(isLocal
-            ? '«$featureName» تتطلب تفعيل اشتراك'
-            : '«$featureName» ميزة مدفوعة'),
+            ? (ctx.l10n.isEn ? '«${ctx.l10n.text(featureName)}» requires a subscription' : '«$featureName» تتطلب تفعيل اشتراك')
+            : (ctx.l10n.isEn ? '«${ctx.l10n.text(featureName)}» is a Paid Feature' : '«$featureName» ميزة مدفوعة')),
         content: Text(isLocal
-            ? '$description\n\n'
-                'هذه الميزة تتطلب تفعيل الاشتراك: سجّل حسابك لتفعيل '
-                'التجربة المجانية (30 يوماً)، أو اشترك لفتحها فوراً — '
-                'بياناتك الحالية تبقى كما هي دون أي مسح.'
-            : '$description\n\n'
-                'فعّل اشتراكك لفتحها فوراً — '
-                'بياناتك الحالية تبقى كما هي دون أي مسح.'),
+            ? '${ctx.l10n.text(description)}\n\n'
+                '${ctx.tr('هذه الميزة تتطلب تفعيل الاشتراك: سجّل حسابك لتفعيل التجربة المجانية (30 يوماً)، أو اشترك لفتحها فوراً — بياناتك الحالية تبقى كما هي دون أي مسح.', 'This feature requires a subscription: sign up for your 30-day free trial or subscribe now — your current data stays completely intact.')}'
+            : '${ctx.l10n.text(description)}\n\n'
+                '${ctx.tr('فعّل اشتراكك لفتحها فوراً — بياناتك الحالية تبقى كما هي دون أي مسح.', 'Activate your subscription to unlock it immediately — your current data stays intact.')}'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('لاحقاً'),
+            child: Text(ctx.tr('لاحقاً', 'Later')),
           ),
           FilledButton.icon(
             style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xFF7C3AED)),
             onPressed: () => Navigator.pop(ctx, true),
             icon: const Icon(Icons.workspace_premium, size: 18),
-            label: const Text('شراء التطبيق'),
+            label: Text(ctx.tr('شراء التطبيق', 'Buy App')),
           ),
         ],
       ),
@@ -1867,13 +1851,13 @@ class FeatureGate extends ConsumerWidget {
                     color: const Color(0xFF7C3AED),
                     borderRadius: BorderRadius.circular(20),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.lock, size: 12, color: Colors.white),
-                      SizedBox(width: 4),
-                      Text('مدفوعة',
-                          style: TextStyle(
+                      const Icon(Icons.lock, size: 12, color: Colors.white),
+                      const SizedBox(width: 4),
+                      Text(context.tr('مدفوعة', 'Paid'),
+                          style: const TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w800,
                               color: Colors.white)),
@@ -1903,8 +1887,8 @@ class SeatUsageBadge extends ConsumerWidget {
     final color = full ? const Color(0xFFDC2626) : const Color(0xFF0EA5E9);
     return Tooltip(
       message: full
-          ? 'استُنفدت مقاعد الباقة (المالك والأعضاء) — رقِّ الاشتراك لإضافة أجهزة'
-          : 'إجمالي الأجهزة النشطة في المجموعة (المالك والأعضاء) من الحد الأقصى للباقة',
+          ? context.tr('استُنفدت مقاعد الباقة (المالك والأعضاء) — رقِّ الاشتراك لإضافة أجهزة', 'Plan seats are full (owner & members) — upgrade to add more devices')
+          : context.tr('إجمالي الأجهزة النشطة في المجموعة (المالك والأعضاء) من الحد الأقصى للباقة', 'Active group devices (owner & members) out of plan limit'),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
         decoration: BoxDecoration(
@@ -1919,8 +1903,8 @@ class SeatUsageBadge extends ConsumerWidget {
                 color: color),
             const SizedBox(width: 5),
             Text(
-              '\u2066$connected\u2069 من \u2066$maxSeats\u2069 أجهزة',
-              textDirection: TextDirection.rtl,
+              context.l10n.isEn ? '$connected / $maxSeats devices' : '\u2066$connected\u2069 من \u2066$maxSeats\u2069 أجهزة',
+              textDirection: context.l10n.textDirection,
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
@@ -1967,7 +1951,7 @@ Future<void> showVoucherRedeemDialog(BuildContext context) async {
     if (context.mounted) {
       showSnack(
         context,
-        'اشتراك هذه المنشأة مفعّل مدى الحياة بالفعل ولا يحتاج إلى شحن كود.',
+        context.tr('اشتراك هذه المنشأة مفعّل مدى الحياة بالفعل ولا يحتاج إلى شحن كود.', 'This workspace already has an active lifetime license and does not need a code.'),
       );
     }
     return;
@@ -1980,27 +1964,27 @@ Future<void> showVoucherRedeemDialog(BuildContext context) async {
     builder: (ctx) => StatefulBuilder(
       builder: (context, setState) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.confirmation_number_outlined, color: Color(0xFF7C3AED)),
-            SizedBox(width: 8),
-            Text('شحن كود الترخيص'),
+            const Icon(Icons.confirmation_number_outlined, color: Color(0xFF7C3AED)),
+            const SizedBox(width: 8),
+            Text(ctx.tr('شحن كود الترخيص', 'Redeem License Code')),
           ],
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'أدخل كود الشحن مسبق الدفع لتمديد وتفعيل حسابك فوراً:',
-              style: TextStyle(fontSize: 12.5, height: 1.5),
+            Text(
+              ctx.tr('أدخل كود الشحن مسبق الدفع لتمديد وتفعيل حسابك فوراً:', 'Enter your prepaid code to extend and activate your account immediately:'),
+              style: const TextStyle(fontSize: 12.5, height: 1.5),
             ),
             const SizedBox(height: 14),
             TextField(
               controller: ctrl,
               textCapitalization: TextCapitalization.characters,
               decoration: InputDecoration(
-                labelText: 'كود الشحن والتفعيل',
+                labelText: ctx.tr('كود الشحن والتفعيل', 'Activation / Voucher Code'),
                 hintText: 'VCH-XXXX-XXXX-XXXX',
                 prefixIcon: const Icon(Icons.vpn_key_outlined),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -2011,7 +1995,7 @@ Future<void> showVoucherRedeemDialog(BuildContext context) async {
         actions: [
           TextButton(
             onPressed: submitting ? null : () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء', 'Cancel')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -2062,16 +2046,18 @@ Future<void> showVoucherRedeemDialog(BuildContext context) async {
                           context: context,
                           builder: (c) => AlertDialog(
                             icon: const Icon(Icons.verified, color: Color(0xFF16A34A), size: 48),
-                            title: const Text('🎉 تم التفعيل بنجاح!'),
+                            title: Text(c.tr('🎉 تم التفعيل بنجاح!', '🎉 Activated Successfully!')),
                             content: Text(
-                              'تم شحن الحساب بنجاح لمدة ${voucher.durationLabel}.\nكافة المزايا مفعلة الآن.',
+                              c.l10n.isEn
+                                  ? 'Account extended successfully (${c.l10n.text(voucher.durationLabel)}).\nAll features are now active.'
+                                  : 'تم شحن الحساب بنجاح لمدة ${voucher.durationLabel}.\nكافة المزايا مفعلة الآن.',
                               textAlign: TextAlign.center,
                               style: const TextStyle(height: 1.6),
                             ),
                             actions: [
                               FilledButton(
                                 onPressed: () => Navigator.pop(c),
-                                child: const Text('رائع'),
+                                child: Text(c.tr('رائع', 'Great')),
                               ),
                             ],
                           ),
@@ -2090,7 +2076,7 @@ Future<void> showVoucherRedeemDialog(BuildContext context) async {
                     height: 16,
                     child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                   )
-                : const Text('تفعيل وشحن'),
+                : Text(ctx.tr('تفعيل وشحن', 'Redeem & Activate')),
           ),
         ],
       ),
@@ -2122,19 +2108,19 @@ class FrozenAccountBarrier extends StatelessWidget {
                 child: const Icon(Icons.lock_rounded, size: 50, color: Color(0xFFDC2626)),
               ),
               const SizedBox(height: 22),
-              const Text(
-                'تم تعليق الحساب مؤقتاً',
-                style: TextStyle(
+              Text(
+                context.tr('تم تعليق الحساب مؤقتاً', 'Account Temporarily Suspended'),
+                style: const TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w900,
                   color: Color(0xFFDC2626),
                 ),
               ),
               const SizedBox(height: 12),
-              const Text(
-                'تم إيقاف صلاحيات الوصول لهذا التطبيق عن بُعد بواسطة إدارة النظام.\nيرجى مراجعة الإدارة لتسوية الحساب واستئناف الخدمة.',
+              Text(
+                context.tr('تم إيقاف صلاحيات الوصول لهذا التطبيق عن بُعد بواسطة إدارة النظام.\nيرجى مراجعة الإدارة لتسوية الحساب واستئناف الخدمة.', 'Remote access for this app was paused by administration.\nPlease contact Admin to restore service.'),
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14, height: 1.6, color: Color(0xFF4B5563)),
+                style: const TextStyle(fontSize: 14, height: 1.6, color: Color(0xFF4B5563)),
               ),
               const SizedBox(height: 28),
               FilledButton.icon(
@@ -2146,7 +2132,7 @@ class FrozenAccountBarrier extends StatelessWidget {
                 onPressed: () => launchActivationWhatsApp(
                     'السلام عليكم، تم تعليق حساب المنشأة في تطبيق المحاسب (Almohaseb)، نرجو المساعدة.'),
                 icon: const Icon(Icons.chat_outlined),
-                label: const Text('تواصل مع الإدارة (واتساب)', style: TextStyle(fontWeight: FontWeight.w800)),
+                label: Text(context.tr('تواصل مع الإدارة (واتساب)', 'Contact Admin (WhatsApp)'), style: const TextStyle(fontWeight: FontWeight.w800)),
               ),
               const SizedBox(height: 10),
               OutlinedButton.icon(
@@ -2161,7 +2147,7 @@ class FrozenAccountBarrier extends StatelessWidget {
                   } catch (_) {}
                 },
                 icon: const Icon(Icons.phone),
-                label: const Text('اتصال مباشر بالإدارة'),
+                label: Text(context.tr('اتصال مباشر بالإدارة', 'Call Admin Directly')),
               ),
             ],
           ),
@@ -2209,19 +2195,19 @@ class ForceUpdateBarrier extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 22),
-              const Text(
-                'تحديث إجباري مطلوب',
-                style: TextStyle(
+              Text(
+                context.tr('تحديث إجباري مطلوب', 'Mandatory Update Required'),
+                style: const TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w900,
                   color: Color(0xFF2563EB),
                 ),
               ),
               const SizedBox(height: 12),
-              const Text(
-                'أصبح إصدار التطبيق المثبت قديماً ولم يعد متوافقاً مع المنظومة السحابية.\nيرجى تنزيل الإصدار الأحدث لمتابعة العمل بأمان.',
+              Text(
+                context.tr('أصبح إصدار التطبيق المثبت قديماً ولم يعد متوافقاً مع المنظومة السحابية.\nيرجى تنزيل الإصدار الأحدث لمتابعة العمل بأمان.', 'Your installed version is outdated and incompatible with the cloud.\nPlease download the latest version to continue safely.'),
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: const TextStyle(
                   fontSize: 14,
                   height: 1.6,
                   color: Color(0xFF4B5563),
@@ -2239,9 +2225,9 @@ class ForceUpdateBarrier extends ConsumerWidget {
                 ),
                 onPressed: () => startOneClickUpdate(context, ref, info),
                 icon: const Icon(Icons.download_rounded),
-                label: const Text(
-                  'التنزيل والتثبيت داخل التطبيق',
-                  style: TextStyle(fontWeight: FontWeight.w800),
+                label: Text(
+                  context.tr('التنزيل والتثبيت داخل التطبيق', 'Download & Install In-App'),
+                  style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
               ),
               const SizedBox(height: 12),
@@ -2255,9 +2241,9 @@ class ForceUpdateBarrier extends ConsumerWidget {
                 ),
                 onPressed: () => openUpdateLink(info),
                 icon: const Icon(Icons.open_in_browser),
-                label: const Text(
-                  'التنزيل المباشر عبر المتصفح',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                label: Text(
+                  context.tr('التنزيل المباشر عبر المتصفح', 'Direct Browser Download'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
             ],
@@ -2300,7 +2286,7 @@ class _MaintenanceModeBarrierState
       builder: (ctx, msg, _) {
         final displayMsg = msg.trim().isNotEmpty
             ? msg.trim()
-            : 'الخوادم السحابية قيد الصيانة المؤقتة لتحديث الخدمات وترقية قواعد البيانات.\nنعتذر عن الإزعاج المؤقت، يرجى المحاولة بعد قليل.';
+            : ctx.tr('الخوادم السحابية قيد الصيانة المؤقتة لتحديث الخدمات وترقية قواعد البيانات.\nنعتذر عن الإزعاج المؤقت، يرجى المحاولة بعد قليل.', 'Cloud servers are temporarily under maintenance for upgrades.\nWe apologize for the inconvenience; please try again shortly.');
 
         return Scaffold(
           backgroundColor: Colors.white,
@@ -2321,9 +2307,9 @@ class _MaintenanceModeBarrierState
                         size: 50, color: Color(0xFFD97706)),
                   ),
                   const SizedBox(height: 22),
-                  const Text(
-                    'النظام قيد الصيانة المؤقتة',
-                    style: TextStyle(
+                  Text(
+                    ctx.tr('النظام قيد الصيانة المؤقتة', 'System Under Maintenance'),
+                    style: const TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w900,
                       color: Color(0xFFD97706),
@@ -2357,7 +2343,7 @@ class _MaintenanceModeBarrierState
                           )
                         : const Icon(Icons.refresh_rounded),
                     label: Text(
-                      _checking ? 'جارِ التحقق...' : 'إعادة الفحص الآن',
+                      _checking ? ctx.tr('جارِ التحقق...', 'Checking...') : ctx.tr('إعادة الفحص الآن', 'Check Again Now'),
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                   ),
@@ -2372,7 +2358,7 @@ class _MaintenanceModeBarrierState
                     onPressed: () => launchActivationWhatsApp(
                         'السلام عليكم، أحتاج مساعدة بخصوص وضع صيانة نظام تطبيق المحاسب (Almohaseb).'),
                     icon: const Icon(Icons.chat_outlined),
-                    label: const Text('تواصل مع الدعم الفني'),
+                    label: Text(context.tr('تواصل مع الدعم الفني', 'Contact Technical Support')),
                   ),
                 ],
               ),
@@ -2405,9 +2391,9 @@ Future<void> showCloudAlertsSheet(BuildContext context, WidgetRef ref) async {
                 const Icon(Icons.notifications_active_rounded,
                     color: Color(0xFF7C3AED)),
                 const SizedBox(width: 8),
-                const Text(
-                  'التنبيهات والإشعارات السحابية',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                Text(
+                  context.tr('التنبيهات والإشعارات السحابية', 'Cloud Alerts & Notifications'),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                 ),
                 const Spacer(),
                 IconButton(
@@ -2418,10 +2404,10 @@ Future<void> showCloudAlertsSheet(BuildContext context, WidgetRef ref) async {
             ),
             const SizedBox(height: 12),
             if (alerts.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 30),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 30),
                 child: Center(
-                  child: Text('لا توجد تنبيهات جديدة في الوقت الحالي'),
+                  child: Text(context.tr('لا توجد تنبيهات جديدة في الوقت الحالي', 'No new alerts at this time')),
                 ),
               )
             else

@@ -31,6 +31,7 @@ import 'logout_flow.dart';
 import 'onboarding_screen.dart';
 import 'qr_pair_scanner.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 Future<void> showAccountProfileDialog(BuildContext context, WidgetRef ref) async {
   if (ref.read(repoProvider).isVisitMode) {
@@ -228,7 +229,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
       Sfx.error();
       if (mounted) {
         setState(() => _joinBusy = false);
-        showSnack(context, 'تعذّر التحقق من رمز الدعوة: $e', error: true);
+        showSnack(context, context.l10n.isEn ? 'Failed to verify invite code: $e' : 'تعذّر التحقق من رمز الدعوة: $e', error: true);
       }
       return;
     }
@@ -241,14 +242,17 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.warning_amber_rounded,
             color: Colors.orange, size: 40),
-        title: const Text('تحذير: الانضمام لمنشأة قائمة'),
+        title: Text(ctx.tr('تحذير: الانضمام لمنشأة قائمة', 'Warning: Joining Existing Workspace')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'الانضمام إلى هذه المنشأة سيؤدي إلى استبدال كافة البيانات والعمليات المحلية المسجلة على هذا الهاتف بنسخة المنشأة السحابية. هل ترغب بالاستمرار؟',
-              style: TextStyle(height: 1.7),
+            Text(
+              ctx.tr(
+                'الانضمام إلى هذه المنشأة سيؤدي إلى استبدال كافة البيانات والعمليات المحلية المسجلة على هذا الهاتف بنسخة المنشأة السحابية. هل ترغب بالاستمرار؟',
+                'Joining this workspace will replace all local data and transactions on this device with the cloud workspace snapshot. Continue?',
+              ),
+              style: const TextStyle(height: 1.7),
             ),
             if (pendingCount > 0) ...[
               const SizedBox(height: 12),
@@ -266,7 +270,9 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'تنبيه هام: لديك ($pendingCount) عملية محلية غير متزامنة في طابور المزامنة ستُفقد نهائياً عند المتابعة.',
+                        ctx.l10n.isEn
+                            ? 'Important notice: You have ($pendingCount) unsynced local operations in the queue that will be permanently lost if you continue.'
+                            : 'تنبيه هام: لديك ($pendingCount) عملية محلية غير متزامنة في طابور المزامنة ستُفقد نهائياً عند المتابعة.',
                         style: const TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
@@ -284,12 +290,12 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء', 'Cancel')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.orange),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('أوافق — حذف بياناتي والانضمام'),
+            child: Text(ctx.tr('أوافق — حذف بياناتي والانضمام', 'Agree — Erase My Data & Join')),
           ),
         ],
       ),
@@ -348,7 +354,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
       if (mounted) showSnack(context, e.message, error: true);
     } catch (e) {
       Sfx.error();
-      if (mounted) showSnack(context, 'تعذّر إرسال طلب الانضمام: $e', error: true);
+      if (mounted) showSnack(context, context.l10n.isEn ? 'Failed to send join request: $e' : 'تعذّر إرسال طلب الانضمام: $e', error: true);
     } finally {
       if (mounted) setState(() => _joinBusy = false);
     }
@@ -401,7 +407,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
       Sfx.pop();
       showSnack(context, '✅ تم تحديث الشعار بنجاح');
     } catch (e) {
-      if (mounted) showSnack(context, 'تعذّر رفع الشعار: $e', error: true);
+      if (mounted) showSnack(context, context.l10n.isEn ? 'Failed to upload logo: $e' : 'تعذّر رفع الشعار: $e', error: true);
     } finally {
       if (mounted) setState(() => _logoBusy = false);
     }
@@ -422,7 +428,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
       Sfx.pop();
       showSnack(context, 'تم حذف الشعار');
     } catch (e) {
-      if (mounted) showSnack(context, 'تعذّر حذف الشعار: $e', error: true);
+      if (mounted) showSnack(context, context.l10n.isEn ? 'Failed to delete logo: $e' : 'تعذّر حذف الشعار: $e', error: true);
     } finally {
       if (mounted) setState(() => _logoBusy = false);
     }
@@ -514,7 +520,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
     } catch (e) {
       if (mounted) {
         setState(() => _saving = false);
-        showSnack(context, 'تعذّر حفظ التعديلات: $e', error: true);
+        showSnack(context, context.l10n.isEn ? 'Failed to save changes: $e' : 'تعذّر حفظ التعديلات: $e', error: true);
       }
     }
   }
@@ -577,9 +583,9 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
             icon: const Icon(Icons.close_rounded),
             onPressed: _saving ? null : () => Navigator.pop(context),
           ),
-          title: const Text(
-            'الملف الشخصي والمنشأة',
-            style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+          title: Text(
+            context.tr('الملف الشخصي والمنشأة', 'Profile & Workspace'),
+            style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
           ),
         ),
         body: SafeArea(
@@ -632,8 +638,8 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                             children: [
                               Text(
                                   googleLinked
-                                      ? 'متصل بحساب سحابي معتمد (المزامنة السحابية مفعّلة)'
-                                      : 'الاستخدام المحلي المستقل — التحويل لحساب سحابي',
+                                      ? context.tr('متصل بحساب سحابي معتمد (المزامنة السحابية مفعّلة)', 'Connected to a verified cloud account (Cloud Sync active)')
+                                      : context.tr('الاستخدام المحلي المستقل — التحويل لحساب سحابي', 'Local standalone mode — switch to cloud account'),
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w800,
                                     fontSize: 13,
@@ -645,7 +651,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                                       ? (_linkedEmail.isNotEmpty
                                           ? _linkedEmail
                                           : _emailCtrl.text)
-                                      : 'لا يُستخدم حساب Google داخل الوضع المستقل. للتحويل إلى حساب غير محلي (سحابي)، انتقل إلى صفحة تسجيل الدخول الأساسية أو إنشاء حساب جديد.',
+                                      : context.tr('لا يُستخدم حساب Google داخل الوضع المستقل. للتحويل إلى حساب غير محلي (سحابي)، انتقل إلى صفحة تسجيل الدخول الأساسية أو إنشاء حساب جديد.', 'Google account is not used in standalone mode. To switch to a cloud account, open the main Sign In screen or Create New Account.'),
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: AppColors.text2Of(context),
@@ -673,9 +679,9 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                                 ),
                                 onPressed: _openMainLoginScreen,
                                 icon: const Icon(Icons.login_rounded, size: 18),
-                                label: const Text(
-                                  'صفحة تسجيل الدخول',
-                                  style: TextStyle(
+                                label: Text(
+                                  context.tr('صفحة تسجيل الدخول', 'Sign In Screen'),
+                                  style: const TextStyle(
                                     fontWeight: FontWeight.w800,
                                     fontSize: 12.5,
                                   ),
@@ -696,9 +702,9 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                                 icon: const Icon(
                                     Icons.add_business_rounded,
                                     size: 18),
-                                label: const Text(
-                                  'إنشاء حساب جديد',
-                                  style: TextStyle(
+                                label: Text(
+                                  context.tr('إنشاء حساب جديد', 'Create New Account'),
+                                  style: const TextStyle(
                                     fontWeight: FontWeight.w800,
                                     fontSize: 12.5,
                                   ),
@@ -724,15 +730,15 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                       color: const Color(0xFF059669).withValues(alpha: .35),
                     ),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
-                      Icon(Icons.admin_panel_settings_rounded,
+                      const Icon(Icons.admin_panel_settings_rounded,
                           color: Color(0xFF059669), size: 20),
-                      SizedBox(width: 8),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'هذا الجهاز هو جهاز إدارة المنشأة الرئيسي ويزامن لحظياً.',
-                          style: TextStyle(
+                          context.tr('هذا الجهاز هو جهاز إدارة المنشأة الرئيسي ويزامن لحظياً.', 'This device is the main workspace manager and syncs live.'),
+                          style: const TextStyle(
                               fontSize: 11.5, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -750,15 +756,15 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                       color: const Color(0xFF7C3AED).withValues(alpha: .35),
                     ),
                   ),
-                  child: const Row(
+                  child: Row(
                     children: [
-                      Icon(Icons.groups_rounded,
+                      const Icon(Icons.groups_rounded,
                           color: Color(0xFF7C3AED), size: 20),
-                      SizedBox(width: 8),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'هذا الجهاز مرتبط كعضو فعّال في مجموعة المنشأة ويزامن لحظياً.',
-                          style: TextStyle(
+                          context.tr('هذا الجهاز مرتبط كعضو فعّال في مجموعة المنشأة ويزامن لحظياً.', 'This device is linked as an active group member and syncs live.'),
+                          style: const TextStyle(
                               fontSize: 11.5, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -795,10 +801,10 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                               const Icon(Icons.group_add_rounded,
                                   color: Color(0xFF7C3AED), size: 20),
                               const SizedBox(width: 8),
-                              const Expanded(
+                              Expanded(
                                 child: Text(
-                                  'ربط هذا الجهاز كعضو في مجموعة (رمز أو QR)',
-                                  style: TextStyle(
+                                  context.tr('ربط هذا الجهاز كعضو في مجموعة (رمز أو QR)', 'Link this device as a group member (PIN or QR)'),
+                                  style: const TextStyle(
                                     fontWeight: FontWeight.w800,
                                     fontSize: 12.5,
                                   ),
@@ -816,9 +822,9 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                       ),
                       if (_showJoinInput) ...[
                         const SizedBox(height: 8),
-                        const Text(
-                          'أدخل رمز الدعوة المكون من 6 أرقام من جهاز المدير أو امسح باركود QR:',
-                          style: TextStyle(fontSize: 11.5),
+                        Text(
+                          context.tr('أدخل رمز الدعوة المكون من 6 أرقام من جهاز المدير أو امسح باركود QR:', 'Enter the 6-digit invite code from the manager or scan the QR code:'),
+                          style: const TextStyle(fontSize: 11.5),
                         ),
                         const SizedBox(height: 8),
                         Row(
@@ -836,7 +842,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                                   ),
                                 ],
                                 decoration: InputDecoration(
-                                  hintText: 'رمز 6 أرقام',
+                                  hintText: context.tr('رمز 6 أرقام', '6-digit code'),
                                   counterText: '',
                                   isDense: true,
                                   border: OutlineInputBorder(
@@ -847,7 +853,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                             ),
                             const SizedBox(width: 8),
                             IconButton.filledTonal(
-                              tooltip: 'مسح باركود QR',
+                              tooltip: context.tr('مسح باركود QR', 'Scan QR Code'),
                               onPressed: _joinBusy ? null : _scanQrToJoin,
                               icon: const Icon(Icons.qr_code_scanner_rounded),
                             ),
@@ -865,7 +871,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                                         color: Colors.white,
                                       ),
                                     )
-                                  : const Text('انضمام'),
+                                  : Text(context.tr('انضمام', 'Join')),
                             ),
                           ],
                         ),
@@ -915,7 +921,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                       onPressed: _logoBusy ? null : _pickAndSetLogo,
                       icon: const Icon(Icons.photo_camera_outlined, size: 17),
                       label:
-                          Text(photo.isNotEmpty ? 'تغيير الشعار' : 'رفع الشعار'),
+                          Text(photo.isNotEmpty ? context.tr('تغيير الشعار', 'Change Logo') : context.tr('رفع الشعار', 'Upload Logo')),
                     ),
                     if (photo.isNotEmpty) ...[
                       const SizedBox(width: 8),
@@ -923,18 +929,18 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                         onPressed: _logoBusy ? null : _removeLogo,
                         icon: const Icon(Icons.delete_outline,
                             size: 17, color: Colors.red),
-                        label: const Text('حذف',
-                            style: TextStyle(color: Colors.red)),
+                        label: Text(context.tr('حذف', 'Delete'),
+                            style: const TextStyle(color: Colors.red)),
                       ),
                     ],
                   ],
                 )
               else
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 4),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Text(
-                    'بيانات وشعار المنشأة تُدار من جهاز مدير النظام',
-                    style: TextStyle(fontSize: 11.5, color: Colors.grey),
+                    context.tr('بيانات وشعار المنشأة تُدار من جهاز مدير النظام', 'Workspace details and logo are managed from the system admin device'),
+                    style: const TextStyle(fontSize: 11.5, color: Colors.grey),
                     textAlign: TextAlign.center,
                   ),
                 ),
@@ -942,14 +948,14 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
               // الحقول (تم قفل تعديل البريد الإلكتروني برمجياً — الملاحظة 3)
               _field(
                 controller: _userNameCtrl,
-                label: 'اسم المستخدم / هذا الجهاز',
+                label: context.tr('اسم المستخدم / هذا الجهاز', 'User Name / This Device'),
                 icon: Icons.person_outline,
                 enabled: true,
               ),
               const SizedBox(height: 10),
               _field(
                 controller: _emailCtrl,
-                label: 'البريد الإلكتروني',
+                label: context.tr('البريد الإلكتروني', 'Email'),
                 icon: Icons.alternate_email,
                 keyboard: TextInputType.emailAddress,
                 enabled: isOwner && !googleLinked,
@@ -957,7 +963,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
               const SizedBox(height: 10),
               _field(
                 controller: _phoneCtrl,
-                label: 'رقم الهاتف / واتساب',
+                label: context.tr('رقم الهاتف / واتساب', 'Phone / WhatsApp'),
                 icon: Icons.phone_outlined,
                 keyboard: TextInputType.phone,
                 enabled: isOwner,
@@ -965,14 +971,14 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
               const SizedBox(height: 10),
               _field(
                 controller: _bizNameCtrl,
-                label: 'اسم المنشأة / المتجر',
+                label: context.tr('اسم المنشأة / المتجر', 'Workspace / Store Name'),
                 icon: Icons.business_outlined,
                 enabled: isOwner,
               ),
               const SizedBox(height: 10),
               _field(
                 controller: _bizActivityCtrl,
-                label: 'نشاط المنشأة',
+                label: context.tr('نشاط المنشأة', 'Business Activity'),
                 icon: Icons.storefront_outlined,
                 // نشاط المنشأة يُحدد عند إنشاء الحساب لأول مرة ويُحفظ كما هو —
                 // للعرض فقط وغير قابل للتعديل بعد بدء العمل لتجنب الأخطاء.
@@ -981,7 +987,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
               const SizedBox(height: 10),
               _field(
                 controller: _addressCtrl,
-                label: 'العنوان الجغرافي',
+                label: context.tr('العنوان الجغرافي', 'Address'),
                 icon: Icons.location_on_outlined,
                 maxLines: 2,
                 enabled: isOwner,
@@ -1020,14 +1026,14 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                     size: 18,
                   ),
                   label: Text(
-                    canDirectLogout ? 'تسجيل الخروج' : 'طلب الخروج',
+                    canDirectLogout ? context.tr('تسجيل الخروج', 'Sign Out') : context.tr('طلب الخروج', 'Request Leave'),
                     style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                 ),
                 const Spacer(),
                 TextButton(
                   onPressed: _saving ? null : () => Navigator.pop(context),
-                  child: const Text('إلغاء'),
+                  child: Text(context.tr('إلغاء', 'Cancel')),
                 ),
                 const SizedBox(width: 8),
                 FilledButton.icon(
@@ -1042,9 +1048,9 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                           ),
                         )
                       : const Icon(Icons.check, size: 18),
-                  label: const Text(
-                    'حفظ التعديلات',
-                    style: TextStyle(fontWeight: FontWeight.w800),
+                  label: Text(
+                    context.tr('حفظ التعديلات', 'Save Changes'),
+                    style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                 ),
               ],

@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 
 import 'quick_pos_protocol.dart';
 import '../core/platform_info.dart';
 
 import '../core/theme.dart';
+import '../core/l10n.dart';
 /// لون الهوية الموحّد (المخزون • نقطة البيع • الزر العائم).
 const Color kQuickPosTeal = AppColors.primary;
 
@@ -78,34 +80,59 @@ void runQuickPosOverlay() {
   runApp(const QuickPosOverlayApp());
 }
 
-class QuickPosOverlayApp extends StatelessWidget {
-  const QuickPosOverlayApp({super.key, this.link});
+class QuickPosOverlayApp extends StatefulWidget {
+  const QuickPosOverlayApp({super.key, this.link, this.locale = const Locale('ar')});
 
   /// بديل وهمي للاختبارات فقط.
   final QuickPosLink? link;
+  final Locale locale;
+
+  @override
+  State<QuickPosOverlayApp> createState() => _QuickPosOverlayAppState();
+}
+
+class _QuickPosOverlayAppState extends State<QuickPosOverlayApp> {
+  late Locale _locale = widget.locale;
+
+  void _setLang(String code) {
+    final next = code.toLowerCase().startsWith('en') ? const Locale('en') : const Locale('ar');
+    if (next != _locale && mounted) setState(() => _locale = next);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final isEn = _locale.languageCode.toLowerCase().startsWith('en');
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      locale: const Locale('ar'),
+      locale: _locale,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       theme: ThemeData(
         useMaterial3: true,
         fontFamily: 'AppNaskh',
         colorScheme: ColorScheme.fromSeed(seedColor: kQuickPosTeal),
       ),
       home: Directionality(
-        textDirection: TextDirection.rtl,
-        child: QuickPosOverlayPanel(link: link ?? OverlayQuickPosLink()),
+        textDirection: isEn ? TextDirection.ltr : TextDirection.rtl,
+        child: QuickPosOverlayPanel(
+          link: widget.link ?? OverlayQuickPosLink(),
+          onLocaleHint: _setLang,
+        ),
       ),
     );
   }
 }
 
 class QuickPosOverlayPanel extends StatefulWidget {
-  const QuickPosOverlayPanel({super.key, required this.link});
+  const QuickPosOverlayPanel({super.key, required this.link, this.onLocaleHint});
 
   final QuickPosLink link;
+  final void Function(String lang)? onLocaleHint;
 
   @override
   State<QuickPosOverlayPanel> createState() => _QuickPosOverlayPanelState();
@@ -151,6 +178,8 @@ class _QuickPosOverlayPanelState extends State<QuickPosOverlayPanel> {
     setState(() {
       _linked = res != null && res['ok'] == true;
       _symbol = '${res?['symbol'] ?? ''}';
+      final lang = '${res?['lang'] ?? ''}'.trim();
+      if (lang.isNotEmpty) widget.onLocaleHint?.call(lang);
     });
     if (_linked) _lookup('');
   }
@@ -245,8 +274,8 @@ class _QuickPosOverlayPanelState extends State<QuickPosOverlayPanel> {
       _busy = false;
       _statusOk = ok;
       _status = ok
-          ? 'تم البيع ⚡ فاتورة #${res['ref'] ?? ''}'
-          : 'تعذّر تسجيل البيع: ${res?['error'] ?? 'افتح التطبيق'}';
+          ? context.tr('تم البيع ⚡ فاتورة #${res['ref'] ?? ''}', 'Sold ⚡ Invoice #${res['ref'] ?? ''}')
+          : context.tr('تعذّر تسجيل البيع: ${res?['error'] ?? 'افتح التطبيق'}', 'Sale failed: ${res?['error'] ?? 'Open the app'}');
       if (ok) {
         _selected = null;
         _qty = 1;
@@ -342,10 +371,10 @@ class _QuickPosOverlayPanelState extends State<QuickPosOverlayPanel> {
         children: [
           const Icon(Icons.flash_on_rounded, color: Colors.white, size: 18),
           const SizedBox(width: 6),
-          const Expanded(
+          Expanded(
             child: Text(
-              'استعلام وبيع سريع',
-              style: TextStyle(
+              context.tr('استعلام وبيع سريع'),
+              style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.bold,
                   fontSize: 13),
@@ -356,14 +385,14 @@ class _QuickPosOverlayPanelState extends State<QuickPosOverlayPanel> {
             constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
             icon: const Icon(Icons.remove_circle_outline,
                 color: Colors.white, size: 18),
-            tooltip: 'تصغير',
+            tooltip: context.tr('تصغير'),
             onPressed: _collapse,
           ),
           IconButton(
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
             icon: const Icon(Icons.close, color: Colors.white, size: 18),
-            tooltip: 'إخفاء',
+            tooltip: context.tr('إخفاء'),
             onPressed: _hide,
           ),
         ],
@@ -381,7 +410,7 @@ class _QuickPosOverlayPanelState extends State<QuickPosOverlayPanel> {
           const SizedBox(width: 6),
           Expanded(
             child: Text(
-              _query.isEmpty ? 'أدخل كود/باركود الصنف' : _query,
+              _query.isEmpty ? context.tr('أدخل كود/باركود الصنف') : _query,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textDirection: TextDirection.ltr,
@@ -394,7 +423,7 @@ class _QuickPosOverlayPanelState extends State<QuickPosOverlayPanel> {
             ),
           ),
           if (_items.isNotEmpty)
-            Text('${_items.length} نتيجة',
+            Text(context.tr('${_items.length} نتيجة', '${_items.length} results'),
                 style: const TextStyle(fontSize: 10, color: Colors.black45)),
         ],
       ),
@@ -405,18 +434,18 @@ class _QuickPosOverlayPanelState extends State<QuickPosOverlayPanel> {
     return Container(
       color: const Color(0xFFFFF7ED),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      child: const Text(
-        'افتح التطبيق مرة واحدة لتفعيل الاستعلام المباشر من قاعدة البيانات.',
-        style: TextStyle(fontSize: 10, color: Color(0xFFB45309)),
+      child: Text(
+        context.tr('افتح التطبيق مرة واحدة لتفعيل الاستعلام المباشر من قاعدة البيانات.'),
+        style: const TextStyle(fontSize: 10, color: Color(0xFFB45309)),
       ),
     );
   }
 
   Widget _buildResults() {
     if (_items.isEmpty) {
-      return const Center(
-        child: Text('لا نتائج — جرّب كوداً آخر أو تصفّح القائمة',
-            style: TextStyle(fontSize: 11, color: Colors.black45)),
+      return Center(
+        child: Text(context.tr('لا نتائج — جرّب كوداً آخر أو تصفّح القائمة'),
+            style: const TextStyle(fontSize: 11, color: Colors.black45)),
       );
     }
     return ListView.separated(
@@ -496,7 +525,7 @@ class _QuickPosOverlayPanelState extends State<QuickPosOverlayPanel> {
               _stepper(),
               const Spacer(),
               Text(
-                'الإجمالي: ${_num(total)} ${_symbol.isEmpty ? it.currency : _symbol}',
+                context.tr('الإجمالي: ${_num(total)} ${_symbol.isEmpty ? it.currency : _symbol}', 'Total: ${_num(total)} ${_symbol.isEmpty ? it.currency : _symbol}'),
                 style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
@@ -518,8 +547,8 @@ class _QuickPosOverlayPanelState extends State<QuickPosOverlayPanel> {
                     child: CircularProgressIndicator(
                         strokeWidth: 2, color: Colors.white))
                 : const Icon(Icons.flash_on_rounded, size: 16),
-            label: const Text('بيع سريع ⚡',
-                style: TextStyle(fontWeight: FontWeight.bold)),
+            label: Text(context.tr('بيع سريع ⚡'),
+                style: const TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),

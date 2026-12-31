@@ -111,9 +111,12 @@ Future<void> completeOnboarding(
 String classifyOnboardingAuthError(
   dynamic error, {
   bool isWorkspaceNotFound = false,
+  bool isEn = false,
 }) {
   if (isWorkspaceNotFound) {
-    return AppLocalizations.errAccountOrWorkspaceNotFoundAr;
+    return isEn
+        ? AppLocalizations.byBool(true).errAccountOrWorkspaceNotFound
+        : AppLocalizations.errAccountOrWorkspaceNotFoundAr;
   }
   final raw = (error ?? '').toString().trim();
   final lower = raw.toLowerCase();
@@ -134,7 +137,7 @@ String classifyOnboardingAuthError(
       lower.contains('no address associated with hostname') ||
       raw.contains('لا يوجد اتصال بالإنترنت') ||
       raw.contains('فشل الاتصال بالشبكة')) {
-    return AppLocalizations.errNoInternetAr;
+    return isEn ? AppLocalizations.byBool(true).errNoInternet : AppLocalizations.errNoInternetAr;
   }
 
   if (upper == 'USER_NOT_FOUND' ||
@@ -143,7 +146,7 @@ String classifyOnboardingAuthError(
       upper.contains('EMAIL_NOT_FOUND') ||
       upper.contains('WORKSPACE_NOT_FOUND') ||
       raw.contains('لم يتم العثور على حسابك')) {
-    return AppLocalizations.errAccountOrWorkspaceNotFoundAr;
+    return isEn ? AppLocalizations.byBool(true).errAccountOrWorkspaceNotFound : AppLocalizations.errAccountOrWorkspaceNotFoundAr;
   }
 
   if (upper.contains('INVALID_PASSWORD') ||
@@ -156,18 +159,20 @@ String classifyOnboardingAuthError(
       upper.contains('INVALID-EMAIL') ||
       raw.contains('كلمة المرور غير صحيحة') ||
       raw.contains('بيانات تسجيل الدخول غير صحيحة')) {
-    return AppLocalizations.errInvalidCredentialsAr;
+    return isEn ? AppLocalizations.byBool(true).errInvalidCredentials : AppLocalizations.errInvalidCredentialsAr;
   }
 
   if (upper.contains('TOO_MANY_ATTEMPTS') ||
       upper.contains('TOO-MANY-REQUESTS') ||
       lower.contains('too many attempts')) {
-    return 'تم تجاوز عدد محاولات تسجيل الدخول مؤقتاً. انتظر قليلاً ثم أعد المحاولة أو استعد حسابك.';
+    return isEn
+        ? 'Too many sign-in attempts. Wait a moment and retry or recover your account.'
+        : 'تم تجاوز عدد محاولات تسجيل الدخول مؤقتاً. انتظر قليلاً ثم أعد المحاولة أو استعد حسابك.';
   }
 
-  final mapped = AppErrorMapper.toUserFriendlyMessage(error);
+  final mapped = AppErrorMapper.toUserFriendlyMessage(error, null, isEn);
   if (mapped == AppErrorMapper.networkErrorMessage) {
-    return AppLocalizations.errNoInternetAr;
+    return isEn ? AppLocalizations.byBool(true).errNoInternet : AppLocalizations.errNoInternetAr;
   }
   return mapped;
 }
@@ -211,17 +216,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         showDialog(
           context: context,
           builder: (dctx) => AlertDialog(
-            title: const Row(
+            title: Row(
               children: [
-                Icon(Icons.warning_amber_rounded,
+                const Icon(Icons.warning_amber_rounded,
                     color: Colors.amber, size: 24),
-                SizedBox(width: 8),
-                Text('تنبيه إنهاء الارتباط',
+                const SizedBox(width: 8),
+                Text(dctx.tr('تنبيه إنهاء الارتباط', 'Access Terminated Notice'),
                     style:
-                        TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                        const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
               ],
             ),
-            content: Text(widget.initialNotice!),
+            content: Text(dctx.l10n.text(widget.initialNotice!)),
             actions: [
               FilledButton(
                 // (PR-5) تطهير بقايا الطرد المحلية عند الإقرار بالتنبيه:
@@ -231,7 +236,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   await _purgeLocalEjectionRemnants();
                   nav.pop();
                 },
-                child: const Text('حسناً فهمت'),
+                child: Text(dctx.tr('حسناً فهمت', 'OK, Got It')),
               ),
             ],
           ),
@@ -385,7 +390,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
       if (!ok) {
         if (mounted) {
-          showSnack(context, 'تعذّر فتح المنشأة المحددة', error: true);
+          showSnack(context, context.tr('تعذّر فتح المنشأة المحددة', 'Failed to open selected workspace'), error: true);
         }
         return;
       }
@@ -419,7 +424,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      showSnack(context, 'خطأ أثناء فتح المنشأة: $e', error: true);
+      showSnack(context, context.l10n.isEn ? 'Error opening workspace: $e' : 'خطأ أثناء فتح المنشأة: $e', error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -602,24 +607,24 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       final decision = await showDialog<String>(
         context: context,
         builder: (dctx) => AlertDialog(
-          title: const Text(
-            'البريد الإلكتروني مسجل مسبقاً',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          title: Text(
+            dctx.tr('البريد الإلكتروني مسجل مسبقاً', 'Email Already Registered'),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
           ),
           content: Text(
-            'البريد الإلكتروني (${account.email}) مرتبط بمنشأة مسجلة مسبقاً'
-            '${existingStoreName.isNotEmpty ? ' باسم «$existingStoreName»' : ''}.\n\n'
-            'لا يُسمح بإنشاء أكثر من منشأة بنفس البريد الإلكتروني. هل ترغب بفتح منشأتك الحالية؟',
+            dctx.l10n.isEn
+                ? 'The email (${account.email}) is already linked to a registered workspace${existingStoreName.isNotEmpty ? ' named «$existingStoreName»' : ''}.\n\nOnly one workspace per email is allowed. Would you like to open your existing workspace?'
+                : 'البريد الإلكتروني (${account.email}) مرتبط بمنشأة مسجلة مسبقاً${existingStoreName.isNotEmpty ? ' باسم «$existingStoreName»' : ''}.\n\nلا يُسمح بإنشاء أكثر من منشأة بنفس البريد الإلكتروني. هل ترغب بفتح منشأتك الحالية؟',
             style: const TextStyle(fontSize: 13.5, height: 1.6),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dctx).pop('cancel'),
-              child: const Text('إلغاء'),
+              child: Text(dctx.tr('إلغاء', 'Cancel')),
             ),
             FilledButton(
               onPressed: () => Navigator.of(dctx).pop('restore'),
-              child: const Text('فتح منشأتي السابقة'),
+              child: Text(dctx.tr('فتح منشأتي السابقة', 'Open My Previous Workspace')),
             ),
           ],
         ),
@@ -885,9 +890,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         } else if (AccountWorkspace.lastSwitchAuthDenied) {
           final hasRealEmail = cleanAuthEmail.contains('@') &&
               !AccountWorkspace.isInternalPhoneEmail(cleanAuthEmail);
-          _authError = hasRealEmail
-              ? 'صلاحية هذا الجهاز غير موثّقة في السحابة بعد (401). اضغط «تسجيل الدخول عبر حساب Google» بنفس البريد ($cleanAuthEmail)، أو استخدم «نسيت كلمة المرور؟» (كود الاسترجاع من الإدارة أو رابط البريد) لتفعيل هذا الجهاز واستعادة كافة البيانات.'
-              : 'صلاحية هذا الجهاز غير موثّقة في السحابة بعد (401). استخدم «نسيت كلمة المرور؟ ← كود الاسترجاع من الإدارة» لتفعيل هذا الجهاز واستعادة كافة البيانات.';
+          _authError = context.l10n.isEn
+              ? (hasRealEmail
+                  ? 'This device is not yet authorized in the cloud (401). Tap «Sign in with Google» using ($cleanAuthEmail), or use «Forgot password?» to activate this device and restore all data.'
+                  : 'This device is not yet authorized in the cloud (401). Use «Forgot password? → Admin Recovery Code» to activate this device and restore all data.')
+              : (hasRealEmail
+                  ? 'صلاحية هذا الجهاز غير موثّقة في السحابة بعد (401). اضغط «تسجيل الدخول عبر حساب Google» بنفس البريد ($cleanAuthEmail)، أو استخدم «نسيت كلمة المرور؟» (كود الاسترجاع من الإدارة أو رابط البريد) لتفعيل هذا الجهاز واستعادة كافة البيانات.'
+                  : 'صلاحية هذا الجهاز غير موثّقة في السحابة بعد (401). استخدم «نسيت كلمة المرور؟ ← كود الاسترجاع من الإدارة» لتفعيل هذا الجهاز واستعادة كافة البيانات.');
         } else {
           _authError = AppLocalizations.of(context).errAccountOrWorkspaceNotFound;
         }
@@ -1022,18 +1031,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final digits = rawInput.replaceAll(RegExp(r'[^\d]'), '');
 
     if (!isEmailInput && digits.length < 7) {
-      setState(() => _authError =
-          'أدخل البريد الإلكتروني أو رقم الهاتف المسجل، وكلمة المرور — أو سجل الدخول عبر (حساب Google)');
+      setState(() => _authError = context.tr(
+          'أدخل البريد الإلكتروني أو رقم الهاتف المسجل، وكلمة المرور — أو سجل الدخول عبر (حساب Google)',
+          'Enter your registered email or phone and password — or sign in with Google'));
       Sfx.error();
       return;
     }
     if (isEmailInput && !email.contains('.')) {
-      setState(() => _authError = 'يرجى إدخال بريد إلكتروني صحيح');
+      setState(() => _authError = context.tr('يرجى إدخال بريد إلكتروني صحيح', 'Please enter a valid email address'));
       Sfx.error();
       return;
     }
     if (password.length < 4) {
-      setState(() => _authError = 'يرجى إدخال كلمة المرور (4 أحرف على الأقل)');
+      setState(() => _authError = context.tr('يرجى إدخال كلمة المرور (4 أحرف على الأقل)', 'Please enter password (at least 4 characters)'));
       Sfx.error();
       return;
     }
@@ -1155,7 +1165,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               msg.contains('TOO-MANY-REQUESTS');
           if (!isNotFound && !isCredentialsErr && !isTooMany) {
             if (!mounted) return;
-            setState(() => _authError = classifyOnboardingAuthError(se));
+            setState(() => _authError = classifyOnboardingAuthError(se, isEn: context.l10n.isEn));
             Sfx.error();
             return;
           }
@@ -1169,7 +1179,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           }
         } catch (e) {
           if (!mounted) return;
-          setState(() => _authError = classifyOnboardingAuthError(e));
+          setState(() => _authError = classifyOnboardingAuthError(e, isEn: context.l10n.isEn));
           Sfx.error();
           return;
         }
@@ -1210,7 +1220,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         if (mounted) {
           setState(() {
             _authError =
-                classifyOnboardingAuthError('TOO_MANY_ATTEMPTS_TRY_LATER');
+                classifyOnboardingAuthError('TOO_MANY_ATTEMPTS_TRY_LATER', isEn: context.l10n.isEn);
           });
         }
         Sfx.error();
@@ -1273,11 +1283,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
     final auth = GoogleAuthService(db);
 
+    final timeoutMsg = context.tr('انتهت مهلة استجابة Google — تأكد من الاتصال وأعد المحاولة.', 'Google response timed out — check your connection and retry.');
     try {
       final r = await auth.signIn(forceAccountPicker: true).timeout(
             const Duration(seconds: 45),
-            onTimeout: () => const GoogleAuthResult.fail(
-                'انتهت مهلة استجابة Google — تأكد من الاتصال وأعد المحاولة.'),
+            onTimeout: () => GoogleAuthResult.fail(timeoutMsg),
           );
 
       if (!mounted) return;
@@ -1287,7 +1297,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         Sfx.error();
         if (r.error != 'تم إلغاء تسجيل الدخول') {
           setState(() =>
-              _authError = r.error ?? 'تعذّر تسجيل الدخول بحساب Google');
+              _authError = context.l10n.text(r.error ?? context.tr('تعذّر تسجيل الدخول بحساب Google', 'Failed to sign in with Google')));
         }
         return;
       }
@@ -1519,7 +1529,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             ),
                           ),
                           label: Text(
-                            'تسجيل الدخول / إنشاء منشأة عبر ${l10n.googleAccountBtn}',
+                            l10n.isEn
+                                ? 'Sign in / Create workspace with ${l10n.googleAccountBtn}'
+                                : 'تسجيل الدخول / إنشاء منشأة عبر ${l10n.googleAccountBtn}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -1543,7 +1555,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 padding:
                                     const EdgeInsets.symmetric(horizontal: 10),
                                 child: Text(
-                                  'أو بالبريد الإلكتروني وكلمة المرور',
+                                  l10n.tr('أو بالبريد الإلكتروني وكلمة المرور', 'Or with email and password'),
                                   textAlign: TextAlign.center,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
@@ -1678,8 +1690,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           ),
                         ),
                         child: Text(
-                          '• الاستخدام المحلي: تسجيل الحسابات والنسخ الاحتياطي دون اشتراك.\n'
-                          '• التسجيل بـ Google / البريد: تجربة تلقائية 30 يوماً (جهاز واحد) بمزايا متقدمة — وتعدد الأجهزة متاح بالباقة المدفوعة.',
+                          l10n.tr(
+                            '• الاستخدام المحلي: تسجيل الحسابات والنسخ الاحتياطي دون اشتراك.\n• التسجيل بـ Google / البريد: تجربة تلقائية 30 يوماً (جهاز واحد) بمزايا متقدمة — وتعدد الأجهزة متاح بالباقة المدفوعة.',
+                            '• Local mode: Track accounts and backups with no subscription.\n• Google / Email sign-up: 30-day automatic trial (1 device) — multi-device requires a paid plan.',
+                          ),
                           style: TextStyle(
                             fontSize: 11,
                             height: 1.5,
@@ -1711,7 +1725,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'تطوير: منير الوصابي 774190040',
+                            context.tr('تطوير: منير الوصابي 774190040', 'Developed by: Moneer Al-Wasabi 774190040'),
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
@@ -1807,7 +1821,7 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
       Sfx.error();
       if (mounted) {
         setState(() => _busy = false);
-        showSnack(context, 'تعذّر التحقق من رمز الدعوة: $e', error: true);
+        showSnack(context, context.l10n.isEn ? 'Failed to verify invite code: $e' : 'تعذّر التحقق من رمز الدعوة: $e', error: true);
       }
       return;
     }
@@ -1820,14 +1834,17 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.warning_amber_rounded,
             color: Colors.orange, size: 40),
-        title: const Text('تحذير: الانضمام لمنشأة قائمة'),
+        title: Text(ctx.tr('تحذير: الانضمام لمنشأة قائمة', 'Warning: Joining Existing Workspace')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'الانضمام إلى هذه المنشأة سيؤدي إلى استبدال كافة البيانات والعمليات المحلية المسجلة على هذا الهاتف بنسخة المنشأة السحابية. هل ترغب بالاستمرار؟',
-              style: TextStyle(height: 1.7),
+            Text(
+              ctx.tr(
+                'الانضمام إلى هذه المنشأة سيؤدي إلى استبدال كافة البيانات والعمليات المحلية المسجلة على هذا الهاتف بنسخة المنشأة السحابية. هل ترغب بالاستمرار؟',
+                'Joining this workspace will replace all local data and transactions on this device with the cloud workspace snapshot. Continue?',
+              ),
+              style: const TextStyle(height: 1.7),
             ),
             if (pendingCount > 0) ...[
               const SizedBox(height: 12),
@@ -1845,7 +1862,9 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'تنبيه هام: لديك ($pendingCount) عملية محلية غير متزامنة في طابور المزامنة ستُفقد نهائياً عند المتابعة.',
+                        ctx.l10n.isEn
+                            ? 'Important notice: You have ($pendingCount) unsynced local operations in the queue that will be permanently lost if you continue.'
+                            : 'تنبيه هام: لديك ($pendingCount) عملية محلية غير متزامنة في طابور المزامنة ستُفقد نهائياً عند المتابعة.',
                         style: const TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w700,
@@ -1863,12 +1882,12 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء', 'Cancel')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.orange),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('أوافق — استبدال البيانات والانضمام'),
+            child: Text(ctx.tr('أوافق — استبدال البيانات والانضمام', 'Agree — Replace Data & Join')),
           ),
         ],
       ),
@@ -1912,7 +1931,7 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
     } catch (e) {
       Sfx.error();
       if (mounted) {
-        showSnack(context, 'تعذّر إرسال طلب الانضمام: $e', error: true);
+        showSnack(context, context.l10n.isEn ? 'Failed to send join request: $e' : 'تعذّر إرسال طلب الانضمام: $e', error: true);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1955,11 +1974,11 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
                         color: color, size: 26),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'الانضمام لمنشأة قائمة',
+                      context.tr('الانضمام لمنشأة قائمة', 'Join Existing Workspace'),
                       style:
-                          TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                          const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                     ),
                   ),
                   IconButton(
@@ -1970,7 +1989,10 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
               ),
               const SizedBox(height: 12),
               Text(
-                'أدخل اسمك الوظيفي أو اسم هذا الجهاز، ثم أدخل رمز الدعوة المكون من 6 أرقام الصادر من جهاز مدير المنشأة أو امسح باركود QR:',
+                context.tr(
+                  'أدخل اسمك الوظيفي أو اسم هذا الجهاز، ثم أدخل رمز الدعوة المكون من 6 أرقام الصادر من جهاز مدير المنشأة أو امسح باركود QR:',
+                  'Enter your name or device name, then enter the 6-digit invite code from the workspace manager or scan QR:',
+                ),
                 style: TextStyle(
                   fontSize: 13,
                   height: 1.55,
@@ -1981,11 +2003,11 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
               TextField(
                 controller: _deviceNameCtrl,
                 enabled: !_busy,
-                decoration: const InputDecoration(
-                  labelText: 'اسم العضو *',
-                  hintText: 'مثال: محمد حمود',
-                  prefixIcon: Icon(Icons.badge_outlined),
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: context.tr('اسم العضو *', 'Member Name *'),
+                  hintText: context.tr('مثال: محمد حمود', 'e.g. John Doe'),
+                  prefixIcon: const Icon(Icons.badge_outlined),
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 14),
@@ -2000,12 +2022,12 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
                     RegExp(r'[0-9\u0660-\u0669\u06F0-\u06F9A-Za-z\-\s]'),
                   ),
                 ],
-                decoration: const InputDecoration(
-                  labelText: 'رمز الدعوة (6 أرقام)',
+                decoration: InputDecoration(
+                  labelText: context.tr('رمز الدعوة (6 أرقام)', 'Invite Code (6 digits)'),
                   hintText: '123456',
                   counterText: '',
-                  prefixIcon: Icon(Icons.pin_outlined),
-                  border: OutlineInputBorder(),
+                  prefixIcon: const Icon(Icons.pin_outlined),
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 16),
@@ -2022,9 +2044,9 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
                               strokeWidth: 2, color: Colors.white),
                         )
                       : const Icon(Icons.login_rounded),
-                  label: const Text(
-                    'إرسال طلب الانضمام للمنشأة',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                  label: Text(
+                    context.tr('إرسال طلب الانضمام للمنشأة', 'Send Join Request'),
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
                   ),
                 ),
               ),
@@ -2034,7 +2056,7 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
                 child: OutlinedButton.icon(
                   onPressed: _busy ? null : _scanQr,
                   icon: const Icon(Icons.qr_code_scanner_rounded),
-                  label: const Text('مسح باركود الدعوة (QR)'),
+                  label: Text(context.tr('مسح باركود الدعوة (QR)', 'Scan Invite QR Code')),
                 ),
               ),
             ],
@@ -2117,11 +2139,11 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
                         color: color, size: 26),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'إعداد الاستخدام المحلي المستقل',
+                      context.tr('إعداد الاستخدام المحلي المستقل', 'Local Standalone Setup'),
                       style:
-                          TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                          const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                     ),
                   ),
                   IconButton(
@@ -2132,7 +2154,10 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
               ),
               const SizedBox(height: 12),
               Text(
-                'سيتم حفظ بياناتك محلياً على هذا الجهاز فقط. يمكنك لاحقاً ربط حساب Google وتفعيل المزامنة السحابية في أي وقت من الملف الشخصي.',
+                context.tr(
+                  'سيتم حفظ بياناتك محلياً على هذا الجهاز فقط. يمكنك لاحقاً ربط حساب Google وتفعيل المزامنة السحابية في أي وقت من الملف الشخصي.',
+                  'Your data will be saved locally on this device only. You can link Google and enable cloud sync anytime from Profile.',
+                ),
                 style: TextStyle(
                   fontSize: 13,
                   height: 1.55,
@@ -2143,17 +2168,17 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
               TextField(
                 controller: _nameCtrl,
                 enabled: !_busy,
-                decoration: const InputDecoration(
-                  labelText: 'اسم المتجر / النشاط',
-                  hintText: 'مثال: متجر الأمانة',
-                  prefixIcon: Icon(Icons.store_outlined),
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  labelText: context.tr('اسم المتجر / النشاط', 'Store / Business Name'),
+                  hintText: context.tr('مثال: متجر الأمانة', 'e.g. Al-Amana Store'),
+                  prefixIcon: const Icon(Icons.store_outlined),
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 14),
-              const Text(
-                'نوع النشاط',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              Text(
+                context.tr('نوع النشاط', 'Business Activity'),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
               Wrap(
@@ -2162,16 +2187,16 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
                 children: [
                   for (final (label, _) in _activityOptions)
                     ChoiceChip(
-                      label: Text(label),
+                      label: Text(context.tr(label)),
                       selected: _activity == label,
                       onSelected: _busy ? null : (_) => setState(() => _activity = label),
                     ),
                 ],
               ),
               const SizedBox(height: 14),
-              const Text(
-                'العملة الأساسية',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              Text(
+                context.tr('العملة الأساسية', 'Base Currency'),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
               Wrap(
@@ -2205,9 +2230,9 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
                           );
                         },
                   icon: const Icon(Icons.arrow_forward_rounded),
-                  label: const Text(
-                    'ابدأ نظيفاً مباشرة',
-                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                  label: Text(
+                    context.tr('ابدأ نظيفاً مباشرة', 'Start Clean Now'),
+                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
                   ),
                 ),
               ),
@@ -2230,9 +2255,9 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
                           );
                         },
                   icon: const Icon(Icons.science_outlined, size: 18),
-                  label: const Text(
-                    'استكشف ببيانات تجريبية',
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                  label: Text(
+                    context.tr('استكشف ببيانات تجريبية', 'Explore with Demo Data'),
+                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
                   ),
                 ),
               ),
@@ -2351,8 +2376,9 @@ class _ForgotPasswordRecoveryScreenState
 
     if (digits.length < 7 && (rawEmail.isEmpty || !rawEmail.contains('@'))) {
       setState(() {
-        _errorMsg =
-            'يرجى إدخال رقم الهاتف المسجل للمنشأة (أو البريد الإلكتروني) لإصدار كود التحقق للإدارة';
+        _errorMsg = context.tr(
+            'يرجى إدخال رقم الهاتف المسجل للمنشأة (أو البريد الإلكتروني) لإصدار كود التحقق للإدارة',
+            'Enter the registered business phone (or email) to generate an admin verification code');
         _successMsg = null;
       });
       Sfx.error();
@@ -2455,21 +2481,23 @@ class _ForgotPasswordRecoveryScreenState
       if (!mounted) return;
       Sfx.success();
       final buffer = StringBuffer();
+      final isEn = context.l10n.isEn;
       if (launched) {
-        buffer.write('أُرسل طلب استعادة موقّع إلى الدعم عبر الواتساب.\n');
+        buffer.write(isEn ? 'Signed recovery request sent to support via WhatsApp.\n' : 'أُرسل طلب استعادة موقّع إلى الدعم عبر الواتساب.\n');
       } else {
-        buffer.write(
-            'تعذّر فتح واتساب تلقائيًا — انسخ الحزمة أدناه وأرسلها إلى الدعم: 967774190040\n');
+        buffer.write(isEn
+            ? 'Could not open WhatsApp automatically — copy the packet below and send to support: 967774190040\n'
+            : 'تعذّر فتح واتساب تلقائيًا — انسخ الحزمة أدناه وأرسلها إلى الدعم: 967774190040\n');
       }
       if (outcome != null && outcome.fullyDelivered) {
-        buffer.write('وسُجّل الطلب رسميًا في السحابة برقم تذكرة ${outcome.ticketId}.\n');
+        buffer.write(isEn ? 'Ticket registered in cloud #${outcome.ticketId}.\n' : 'وسُجّل الطلب رسميًا في السحابة برقم تذكرة ${outcome.ticketId}.\n');
       } else if (outcome != null && outcome.deliveredRemotely) {
-        buffer.write('وسُجّل الطلب جزئيًا في السحابة (${outcome.ticketId}).\n');
+        buffer.write(isEn ? 'Partially registered in cloud (${outcome.ticketId}).\n' : 'وسُجّل الطلب جزئيًا في السحابة (${outcome.ticketId}).\n');
       } else {
-        buffer.write('لم يُسجَّل الطلب في السحابة — يكفي إرسال الحزمة عبر الواتساب.\n');
+        buffer.write(isEn ? 'Not saved in cloud — sending the packet via WhatsApp is sufficient.\n' : 'لم يُسجَّل الطلب في السحابة — يكفي إرسال الحزمة عبر الواتساب.\n');
       }
       if (outcome != null && outcome.errors.isNotEmpty) {
-        buffer.write('ملاحظات: ${outcome.errors.join(' · ')}');
+        buffer.write('${isEn ? 'Notes' : 'ملاحظات'}: ${outcome.errors.join(' · ')}');
       }
       setState(() {
         _busy = false;
@@ -2480,7 +2508,7 @@ class _ForgotPasswordRecoveryScreenState
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _errorMsg = AppErrorMapper.toUserFriendlyMessage(e);
+        _errorMsg = AppErrorMapper.toUserFriendlyMessage(e, null, context.l10n.isEn);
       });
       Sfx.error();
     }
@@ -2492,7 +2520,7 @@ class _ForgotPasswordRecoveryScreenState
     final email = _emailCtrl.text.trim().toLowerCase();
     if (email.isEmpty || !email.contains('@') || !email.contains('.')) {
       setState(() {
-        _errorMsg = 'يرجى إدخال البريد الإلكتروني المسجل بشكل صحيح';
+        _errorMsg = context.tr('يرجى إدخال البريد الإلكتروني المسجل بشكل صحيح', 'Please enter a valid registered email');
         _successMsg = null;
       });
       Sfx.error();
@@ -2511,18 +2539,20 @@ class _ForgotPasswordRecoveryScreenState
       Sfx.success();
       setState(() {
         _busy = false;
-        _successMsg =
-            'تم إرسال رابط إعادة تعيين كلمة السر الرسمي إلى بريدك الإلكتروني ($email).\nافتح الرسالة الواردة في بريدك لتعيين كلمة السر الجديدة ثم عد لتسجيل الدخول.';
+        _successMsg = context.l10n.isEn
+            ? 'Official password reset link sent to ($email).\nOpen the email to set a new password, then return to sign in.'
+            : 'تم إرسال رابط إعادة تعيين كلمة السر الرسمي إلى بريدك الإلكتروني ($email).\nافتح الرسالة الواردة في بريدك لتعيين كلمة السر الجديدة ثم عد لتسجيل الدخول.';
       });
     } on StateError catch (se) {
       if (!mounted) return;
       setState(() {
         _busy = false;
         if (se.message.contains('EMAIL_NOT_FOUND')) {
-          _errorMsg =
-              'هذا البريد الإلكتروني غير مسجل بكلمة مرور في السحابة.\nيمكنك طلب رمز وكلمة مرور جديدة من الإدارة عبر خيار «طلب الرمز الجديد من الإدارة (واتساب)» بالأعلى.';
+          _errorMsg = context.tr(
+              'هذا البريد الإلكتروني غير مسجل بكلمة مرور في السحابة.\nيمكنك طلب رمز وكلمة مرور جديدة من الإدارة عبر خيار «طلب الرمز الجديد من الإدارة (واتساب)» بالأعلى.',
+              'This email is not registered with a cloud password.\nYou can request a new code & password from Admin via «Request Code from Admin (WhatsApp)» above.');
         } else {
-          _errorMsg = 'يرجى التحقق من صحة البريد الإلكتروني المدخل.';
+          _errorMsg = context.tr('يرجى التحقق من صحة البريد الإلكتروني المدخل.', 'Please check the entered email address.');
         }
       });
       Sfx.error();
@@ -2530,7 +2560,7 @@ class _ForgotPasswordRecoveryScreenState
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _errorMsg = AppErrorMapper.toUserFriendlyMessage(e);
+        _errorMsg = AppErrorMapper.toUserFriendlyMessage(e, null, context.l10n.isEn);
       });
       Sfx.error();
     }
@@ -2545,7 +2575,7 @@ class _ForgotPasswordRecoveryScreenState
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('استعادة كلمة السر وحماية المنشأة'),
+        title: Text(context.tr('استعادة كلمة السر وحماية المنشأة', 'Password Recovery & Security')),
       ),
       body: SafeArea(
         child: Center(
@@ -2568,10 +2598,10 @@ class _ForgotPasswordRecoveryScreenState
                         children: [
                           Icon(Icons.shield_rounded, color: primary, size: 26),
                           const SizedBox(width: 10),
-                          const Expanded(
+                          Expanded(
                             child: Text(
-                              'نظام التحقق الأمني الصارم لاستعادة الحساب',
-                              style: TextStyle(
+                              context.tr('نظام التحقق الأمني الصارم لاستعادة الحساب', 'Strict Account Recovery Verification'),
+                              style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 15,
                               ),
@@ -2581,8 +2611,10 @@ class _ForgotPasswordRecoveryScreenState
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'لحماية بيانات منشأتك المالية من أي وصول غير مصرح به، لا يُسمح بتغيير كلمة السر محلياً بدون تحقق. '
-                        'يتم إصدار الرمز وكلمة السر الجديدة حصرياً من الإدارة ومساعد الذكاء الاصطناعي بعد مطابقة رقم الهاتف وبصمة الجهاز، أو عبر رابط التحقق الرسمي في بريدك الإلكتروني.',
+                        context.tr(
+                          'لحماية بيانات منشأتك المالية من أي وصول غير مصرح به، لا يُسمح بتغيير كلمة السر محلياً بدون تحقق. يتم إصدار الرمز وكلمة السر الجديدة حصرياً من الإدارة ومساعد الذكاء الاصطناعي بعد مطابقة رقم الهاتف وبصمة الجهاز، أو عبر رابط التحقق الرسمي في بريدك الإلكتروني.',
+                          'To protect your financial data, password changes require verification. Reset codes are issued exclusively by Admin/Smart Support after matching your phone & device fingerprint, or via your registered email link.',
+                        ),
                         style: TextStyle(
                           fontSize: 12.5,
                           height: 1.55,
@@ -2634,7 +2666,7 @@ class _ForgotPasswordRecoveryScreenState
                                 ),
                                 const SizedBox(width: 6),
                                 Text(
-                                  'طلب الرمز من الإدارة (واتساب)',
+                                  context.tr('طلب الرمز من الإدارة (واتساب)', 'Admin Code (WhatsApp)'),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,
@@ -2679,7 +2711,7 @@ class _ForgotPasswordRecoveryScreenState
                                 ),
                                 const SizedBox(width: 6),
                                 Text(
-                                  'رابط البريد الإلكتروني',
+                                  context.tr('رابط البريد الإلكتروني', 'Email Reset Link'),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w800,
@@ -2752,16 +2784,19 @@ class _ForgotPasswordRecoveryScreenState
                       ? Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Text(
-                              'إرسال كود التحقق المشفر لاستلام كلمة السر من الإدارة',
-                              style: TextStyle(
+                            Text(
+                              context.tr('إرسال كود التحقق المشفر لاستلام كلمة السر من الإدارة', 'Send Encrypted Verification Code to Admin'),
+                              style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 14.5,
                               ),
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'أدخل رقم الهاتف المسجل لمنشأتك (أو بريدك الإلكتروني). سيقوم التطبيق بتوليد حزمة برمجية مشفرة تتضمن بصمة جهازك وإرسالها لمحادثة الدعم الذكي في الواتساب للتحقق وإرسال الرمز الجديد إليك:',
+                              context.tr(
+                                'أدخل رقم الهاتف المسجل لمنشأتك (أو بريدك الإلكتروني). سيقوم التطبيق بتوليد حزمة برمجية مشفرة تتضمن بصمة جهازك وإرسالها لمحادثة الدعم الذكي في الواتساب للتحقق وإرسال الرمز الجديد إليك:',
+                                'Enter your registered workspace phone (or email). The app will generate an encrypted packet with your device fingerprint to send to Smart Support via WhatsApp:',
+                              ),
                               style: TextStyle(
                                 fontSize: 12.5,
                                 height: 1.5,
@@ -2791,7 +2826,7 @@ class _ForgotPasswordRecoveryScreenState
                                           alignment:
                                               AlignmentDirectional.centerStart,
                                           child: Text(
-                                            c.$2,
+                                            ctx.tr(c.$2),
                                             style: TextStyle(
                                               fontFamily: uiFontFamily,
                                               fontSize: 12,
@@ -2802,10 +2837,10 @@ class _ForgotPasswordRecoveryScreenState
                                           ),
                                         ),
                                     ],
-                                    decoration: const InputDecoration(
-                                      labelText: 'مفتاح الدولة',
-                                      border: OutlineInputBorder(),
-                                      contentPadding: EdgeInsets.symmetric(
+                                    decoration: InputDecoration(
+                                      labelText: context.tr('مفتاح الدولة', 'Country Code'),
+                                      border: const OutlineInputBorder(),
+                                      contentPadding: const EdgeInsets.symmetric(
                                           horizontal: 10, vertical: 14),
                                     ),
                                     items: [
@@ -2813,7 +2848,7 @@ class _ForgotPasswordRecoveryScreenState
                                         DropdownMenuItem(
                                           value: c.$1,
                                           child: Text(
-                                            c.$2,
+                                            context.tr(c.$2),
                                             style: TextStyle(
                                               fontFamily: uiFontFamily,
                                               fontSize: 12,
@@ -2841,12 +2876,12 @@ class _ForgotPasswordRecoveryScreenState
                                     enabled: !_busy,
                                     keyboardType: TextInputType.phone,
                                     textDirection: TextDirection.ltr,
-                                    decoration: const InputDecoration(
-                                      labelText: 'رقم الهاتف المسجل للمنشأة *',
+                                    decoration: InputDecoration(
+                                      labelText: context.tr('رقم الهاتف المسجل للمنشأة *', 'Registered Workspace Phone *'),
                                       hintText: '77xxxxxxx',
                                       prefixIcon:
-                                          Icon(Icons.phone_iphone_rounded),
-                                      border: OutlineInputBorder(),
+                                          const Icon(Icons.phone_iphone_rounded),
+                                      border: const OutlineInputBorder(),
                                     ),
                                   ),
                                 ),
@@ -2858,11 +2893,11 @@ class _ForgotPasswordRecoveryScreenState
                               enabled: !_busy,
                               keyboardType: TextInputType.emailAddress,
                               textDirection: TextDirection.ltr,
-                              decoration: const InputDecoration(
-                                labelText: 'البريد الإلكتروني للمنشأة (اختياري)',
+                              decoration: InputDecoration(
+                                labelText: context.tr('البريد الإلكتروني للمنشأة (اختياري)', 'Workspace Email (Optional)'),
                                 hintText: 'name@example.com',
-                                prefixIcon: Icon(Icons.email_outlined),
-                                border: OutlineInputBorder(),
+                                prefixIcon: const Icon(Icons.email_outlined),
+                                border: const OutlineInputBorder(),
                               ),
                             ),
                             if (_generatedAiPacket != null) ...[
@@ -2883,17 +2918,17 @@ class _ForgotPasswordRecoveryScreenState
                                         const Icon(Icons.code_rounded,
                                             size: 16, color: waGreen),
                                         const SizedBox(width: 6),
-                                        const Expanded(
+                                        Expanded(
                                           child: Text(
-                                            'حزمة التحقق البرمجية المشفرة (NEXORA_AI_CORE_RPC)',
-                                            style: TextStyle(
+                                            context.tr('حزمة التحقق البرمجية المشفرة (NEXORA_AI_CORE_RPC)', 'Encrypted Verification Packet (NEXORA_AI_CORE_RPC)'),
+                                            style: const TextStyle(
                                               fontSize: 11.5,
                                               fontWeight: FontWeight.w800,
                                             ),
                                           ),
                                         ),
                                         IconButton(
-                                          tooltip: 'نسخ الكود المشفر',
+                                          tooltip: context.tr('نسخ الكود المشفر', 'Copy Encrypted Code'),
                                           visualDensity: VisualDensity.compact,
                                           icon: const Icon(Icons.copy_rounded,
                                               size: 16),
@@ -2902,9 +2937,9 @@ class _ForgotPasswordRecoveryScreenState
                                                 text: _generatedAiPacket!));
                                             ScaffoldMessenger.of(context)
                                                 .showSnackBar(
-                                              const SnackBar(
+                                              SnackBar(
                                                 content: Text(
-                                                    'تم نسخ كود التحقق المشفر ✓'),
+                                                    context.tr('تم نسخ كود التحقق المشفر ✓', 'Encrypted verification code copied ✓')),
                                               ),
                                             );
                                           },
@@ -2944,9 +2979,9 @@ class _ForgotPasswordRecoveryScreenState
                                         ),
                                       )
                                       : const Icon(Icons.send_to_mobile_rounded),
-                                label: const Text(
-                                  'إرسال كود التحقق المشفر للإدارة عبر الواتساب',
-                                  style: TextStyle(
+                                label: Text(
+                                  context.tr('إرسال كود التحقق المشفر للإدارة عبر الواتساب', 'Send Encrypted Code to Admin via WhatsApp'),
+                                  style: const TextStyle(
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w800,
                                   ),
@@ -2958,16 +2993,16 @@ class _ForgotPasswordRecoveryScreenState
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const Text(
-                              'إرسال رابط إعادة تعيين كلمة السر للبريد الإلكتروني',
-                              style: TextStyle(
+                            Text(
+                              context.tr('إرسال رابط إعادة تعيين كلمة السر للبريد الإلكتروني', 'Send Password Reset Link to Email'),
+                              style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 14.5,
                               ),
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              'أدخل البريد الإلكتروني المسجل لمنشأتك ليصلك رابط رسمي آمن لإعادة تعيين كلمة السر:',
+                              context.tr('أدخل البريد الإلكتروني المسجل لمنشأتك ليصلك رابط رسمي آمن لإعادة تعيين كلمة السر:', 'Enter your workspace registered email to receive an official password reset link:'),
                               style: TextStyle(
                                 fontSize: 12.5,
                                 height: 1.5,
@@ -2980,11 +3015,11 @@ class _ForgotPasswordRecoveryScreenState
                               enabled: !_busy,
                               keyboardType: TextInputType.emailAddress,
                               textDirection: TextDirection.ltr,
-                              decoration: const InputDecoration(
-                                labelText: 'البريد الإلكتروني المسجل *',
+                              decoration: InputDecoration(
+                                labelText: context.tr('البريد الإلكتروني المسجل *', 'Registered Email *'),
                                 hintText: 'name@example.com',
-                                prefixIcon: Icon(Icons.email_outlined),
-                                border: OutlineInputBorder(),
+                                prefixIcon: const Icon(Icons.email_outlined),
+                                border: const OutlineInputBorder(),
                               ),
                             ),
                             const SizedBox(height: 18),
@@ -3003,9 +3038,9 @@ class _ForgotPasswordRecoveryScreenState
                                         ),
                                       )
                                     : const Icon(Icons.mark_email_read_rounded),
-                                label: const Text(
-                                  'إرسال رابط إعادة تعيين كلمة السر للبريد',
-                                  style: TextStyle(
+                                label: Text(
+                                  context.tr('إرسال رابط إعادة تعيين كلمة السر للبريد', 'Send Reset Link to Email'),
+                                  style: const TextStyle(
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w800,
                                   ),

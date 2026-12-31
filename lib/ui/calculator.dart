@@ -3,6 +3,7 @@ import 'package:math_expressions/math_expressions.dart';
 
 import '../core/format.dart';
 import '../core/theme.dart';
+import '../core/l10n.dart';
 
 /// آلة حاسبة سريعة — تعيد الإجمالي عند الضغط على «موافق».
 ///
@@ -104,7 +105,7 @@ class _CalculatorState extends State<_Calculator> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  'آلة حاسبة سريعة',
+                  context.tr('آلة حاسبة سريعة', 'Quick Calculator'),
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const Spacer(),
@@ -210,7 +211,7 @@ class _CalculatorState extends State<_Calculator> {
                   Navigator.pop(context, v);
                 },
                 icon: const Icon(Icons.check),
-                label: const Text('موافق — نقل المبلغ'),
+                label: Text(context.tr('موافق — نقل المبلغ', 'OK — Apply Amount')),
               ),
             ),
           ],

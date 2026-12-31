@@ -10,6 +10,7 @@ import '../data/providers.dart';
 import 'account_detail.dart';
 import 'desktop_widgets.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 /// فتح نموذج إضافة أو تعديل تذكير يدوي (مرتبط بحساب أو عام).
 Future<bool> openReminderForm(
@@ -102,10 +103,10 @@ Future<bool> openReminderForm(
                   TextField(
                     controller: titleCtrl,
                     autofocus: existing == null,
-                    decoration: const InputDecoration(
-                      labelText: 'عنوان التذكير *',
-                      hintText: 'مثال: تحصيل دفعة / مراجعة بضاعة / سداد مورد',
-                      prefixIcon: Icon(Icons.notifications_active_outlined),
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('عنوان التذكير *'),
+                      hintText: ctx.tr('مثال: تحصيل دفعة / مراجعة بضاعة / سداد مورد'),
+                      prefixIcon: const Icon(Icons.notifications_active_outlined),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -113,14 +114,14 @@ Future<bool> openReminderForm(
                     initialValue: accounts.any((a) => a.id == selectedAccountId)
                         ? selectedAccountId
                         : null,
-                    decoration: const InputDecoration(
-                      labelText: 'الحساب المرتبط (اختياري)',
-                      prefixIcon: Icon(Icons.person_outline),
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('الحساب المرتبط (اختياري)'),
+                      prefixIcon: const Icon(Icons.person_outline),
                     ),
                     items: [
-                      const DropdownMenuItem<int?>(
+                      DropdownMenuItem<int?>(
                         value: null,
-                        child: Text('تذكير عام (غير مرتبط بحساب)'),
+                        child: Text(ctx.tr('تذكير عام (غير مرتبط بحساب)')),
                       ),
                       for (final acc in accounts)
                         if (acc.id != null)
@@ -194,18 +195,18 @@ Future<bool> openReminderForm(
                   TextField(
                     controller: noteCtrl,
                     maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'ملاحظات إضافية (اختياري)',
-                      prefixIcon: Icon(Icons.notes_outlined),
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('ملاحظات إضافية (اختياري)'),
+                      prefixIcon: const Icon(Icons.notes_outlined),
                     ),
                   ),
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
                     value: notifyLocally,
                     onChanged: (v) => setModalState(() => notifyLocally = v),
-                    title: const Text(
-                      'إصدار إشعار داخلي عند حلول الموعد',
-                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                    title: Text(
+                      context.tr('إصدار إشعار داخلي عند حلول الموعد'),
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -324,9 +325,9 @@ class _AccountRemindersSheet extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'تنبيهات وتذكيرات الحساب',
-                          style: TextStyle(
+                        Text(
+                          ctx.tr('تنبيهات وتذكيرات الحساب'),
+                          style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
                           ),
@@ -349,7 +350,7 @@ class _AccountRemindersSheet extends ConsumerWidget {
                         presetAccountId: accId,
                       ),
                       icon: const Icon(Icons.add_alarm_rounded, size: 18),
-                      label: const Text('تذكير جديد'),
+                      label: Text(context.tr('تذكير جديد')),
                     ),
                 ],
               ),
@@ -521,7 +522,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                         FilledButton.icon(
                           onPressed: () => openReminderForm(context, ref),
                           icon: const Icon(Icons.add_alarm_rounded, size: 18),
-                          label: const Text('تذكير جديد'),
+                          label: Text(context.tr('تذكير جديد')),
                         ),
                     ],
                   ),
@@ -559,7 +560,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                             onChanged: (v) => setState(() => _query = v),
                             decoration: InputDecoration(
                               isDense: true,
-                              hintText: 'ابحث بالعنوان أو الملاحظة أو اسم الحساب...',
+                              hintText: context.tr('ابحث بالعنوان أو الملاحظة أو اسم الحساب...'),
                               prefixIcon: const Icon(Icons.search, size: 18),
                               suffixIcon: _query.isNotEmpty
                                   ? IconButton(
@@ -723,7 +724,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                                             ),
                                           )
                                         : Text(
-                                            'عام',
+                                            context.tr('عام'),
                                             style: TextStyle(
                                               fontSize: 12,
                                               color: AppColors.text3Of(context),
@@ -760,7 +761,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                                       children: [
                                         if (canEdit)
                                           IconButton(
-                                            tooltip: 'تعديل',
+                                            tooltip: context.tr('تعديل'),
                                             icon: const Icon(
                                               Icons.edit_outlined,
                                               size: 18,
@@ -773,7 +774,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                                           ),
                                         if (canDelete && r.id != null)
                                           IconButton(
-                                            tooltip: 'حذف',
+                                            tooltip: context.tr('حذف'),
                                             icon: Icon(
                                               Icons.delete_outline,
                                               size: 18,
@@ -871,7 +872,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                           FilledButton.icon(
                             onPressed: () => openReminderForm(context, ref),
                             icon: const Icon(Icons.add_alarm_rounded, size: 18),
-                            label: const Text('تذكير جديد'),
+                            label: Text(context.tr('تذكير جديد')),
                           ),
                         ],
                       ],
@@ -883,7 +884,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                   controller: _searchCtrl,
                   onChanged: (v) => setState(() => _query = v),
                   decoration: InputDecoration(
-                    hintText: 'ابحث بالعنوان أو الملاحظة أو اسم الحساب...',
+                    hintText: context.tr('ابحث بالعنوان أو الملاحظة أو اسم الحساب...'),
                     prefixIcon: const Icon(Icons.search),
                     suffixIcon: _query.isNotEmpty
                         ? IconButton(
@@ -1174,15 +1175,15 @@ class _ReminderCard extends StatelessWidget {
                 },
                 itemBuilder: (_) => [
                   if (onEdit != null)
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'edit',
-                      child: Text('تعديل'),
+                      child: Text(context.tr('تعديل')),
                     ),
                   if (onDelete != null)
                     PopupMenuItem(
                       value: 'delete',
                       child: Text(
-                        'حذف',
+                        context.tr('حذف'),
                         style: TextStyle(color: AppColors.dangerOf(context)),
                       ),
                     ),

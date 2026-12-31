@@ -9,6 +9,7 @@ import '../../data/services/onboarding_demo_service.dart';
 import '../home_shell.dart' show AppScreen;
 import '../widgets.dart' show showSnack;
 import 'first_visit_tip.dart';
+import '../../core/l10n.dart';
 
 /// حالة خطوات «بدايتك السريعة» المقروءة حياً من المزوّدات التفاعلية.
 class QuickStartProgress {
@@ -86,7 +87,7 @@ class _QuickStartCardState extends ConsumerState<QuickStartCard> {
       final count = await OnboardingDemoService.clearDemoData(repo);
       bump(ref);
       if (mounted) {
-        showSnack(context, 'تم حذف البيانات التجريبية بأمان ($count سجل)');
+        showSnack(context, context.tr('تم حذف البيانات التجريبية بأمان ($count سجل)', 'Demo data safely deleted ($count records)'));
       }
     } catch (e, st) {
       DiagnosticLogger.instance.recordError(
@@ -95,7 +96,7 @@ class _QuickStartCardState extends ConsumerState<QuickStartCard> {
         stackTrace: st,
       );
       if (mounted) {
-        showSnack(context, 'تعذّر مسح البيانات التجريبية', error: true);
+        showSnack(context, context.tr('تعذّر مسح البيانات التجريبية', 'Failed to clear demo data'), error: true);
       }
     } finally {
       if (mounted) setState(() => _clearingDemo = false);
@@ -148,10 +149,10 @@ class _QuickStartCardState extends ConsumerState<QuickStartCard> {
     final doneCount = p.completedCount;
 
     final steps = <(String, bool, AppScreen, bool)>[
-      ('إضافة أول عميل أو مورد', p.hasAccount, AppScreen.accounts, false),
-      ('إضافة أول صنف للمخزون', p.hasItem, AppScreen.inventory, false),
-      ('تسجيل أول عملية أو فاتورة', p.hasTransaction, AppScreen.transactions, false),
-      ('تفعيل النسخ الاحتياطي أو ربط جهاز', p.hasBackupOrGroup, AppScreen.backup, true),
+      (context.tr('إضافة أول عميل أو مورد', 'Add first customer or supplier'), p.hasAccount, AppScreen.accounts, false),
+      (context.tr('إضافة أول صنف للمخزون', 'Add first inventory item'), p.hasItem, AppScreen.inventory, false),
+      (context.tr('تسجيل أول عملية أو فاتورة', 'Record first transaction or invoice'), p.hasTransaction, AppScreen.transactions, false),
+      (context.tr('تفعيل النسخ الاحتياطي أو ربط جهاز', 'Enable backup or link a device'), p.hasBackupOrGroup, AppScreen.backup, true),
     ];
 
     return Container(
@@ -169,10 +170,10 @@ class _QuickStartCardState extends ConsumerState<QuickStartCard> {
             children: [
               Icon(Icons.rocket_launch_outlined, size: 18, color: primary),
               const SizedBox(width: 8),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'بدايتك السريعة',
-                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                  context.tr('بدايتك السريعة', 'Quick Start'),
+                  style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
                 ),
               ),
               Text(
@@ -185,7 +186,7 @@ class _QuickStartCardState extends ConsumerState<QuickStartCard> {
               ),
               const SizedBox(width: 4),
               IconButton(
-                tooltip: 'إخفاء البطاقة',
+                tooltip: context.tr('إخفاء البطاقة', 'Hide Card'),
                 visualDensity: VisualDensity.compact,
                 iconSize: 18,
                 icon: Icon(Icons.close_rounded, color: AppColors.text3Of(context)),
@@ -227,7 +228,7 @@ class _QuickStartCardState extends ConsumerState<QuickStartCard> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        s.$4 ? '${s.$1} (اختياري)' : s.$1,
+                        s.$4 ? '${s.$1} ${context.tr('(اختياري)', '(Optional)')}' : s.$1,
                         style: TextStyle(
                           fontSize: 13,
                           decoration: s.$2 ? TextDecoration.lineThrough : null,
@@ -259,7 +260,7 @@ class _QuickStartCardState extends ConsumerState<QuickStartCard> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'أنت تتصفح بيانات تجريبية',
+                    context.tr('أنت تتصفح بيانات تجريبية', 'You are browsing demo data'),
                     style: TextStyle(
                       fontSize: 12,
                       color: AppColors.text2Of(context),
@@ -275,9 +276,9 @@ class _QuickStartCardState extends ConsumerState<QuickStartCard> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.delete_outline_rounded, size: 16),
-                  label: const Text(
-                    'مسح التجريبي',
-                    style: TextStyle(fontSize: 12),
+                  label: Text(
+                    context.tr('مسح التجريبي', 'Clear Demo'),
+                    style: const TextStyle(fontSize: 12),
                   ),
                 ),
               ],

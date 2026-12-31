@@ -27,6 +27,7 @@ import 'dialogs/cashbox_recovery_dialog.dart';
 import 'dialogs/inventory_reconcile_dialog.dart';
 import 'dialogs/sync_resolution_dialog.dart';
 import 'widgets.dart' show showSnack;
+import '../core/l10n.dart';
 
 /// شاشة فحص صحة البيانات (قراءة فقط 100% للفحص — متاحة للمالك/المدير فقط).
 class DataHealthScreen extends ConsumerStatefulWidget {
@@ -255,9 +256,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
         await showDialog<void>(
           context: context,
           builder: (ctx) => Directionality(
-            textDirection: TextDirection.rtl,
+            textDirection: ctx.l10n.textDirection,
             child: AlertDialog(
-              title: const Text('تعذّر بدء التأسيس'),
+              title: Text(context.tr('تعذّر بدء التأسيس')),
               content: Text(
                 'يتطلب تأسيس قيود الرصيد الافتتاحي وجود مخزن رئيسي واحد فقط '
                 '(الحالي: ${preview.defaultWarehousesCount}). وحّد المخزن الرئيسي أولاً.',
@@ -265,7 +266,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('إغلاق'),
+                  child: Text(context.tr('إغلاق')),
                 ),
               ],
             ),
@@ -285,7 +286,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: ctx.l10n.textDirection,
           child: AlertDialog(
             title: Text(
               'معاينة تأسيس القيود الافتتاحية (${preview.candidates.length} صنف)',
@@ -356,12 +357,12 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('إلغاء'),
+                child: Text(context.tr('إلغاء')),
               ),
               FilledButton.icon(
                 onPressed: () => Navigator.of(ctx).pop(true),
                 icon: const Icon(Icons.playlist_add_check_rounded, size: 18),
-                label: const Text('تأكيد وإنشاء القيود دون تغيير الرصيد'),
+                label: Text(context.tr('تأكيد وإنشاء القيود دون تغيير الرصيد')),
               ),
             ],
           ),
@@ -419,9 +420,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: ctx.l10n.textDirection,
           child: AlertDialog(
-            title: const Text('إصلاح دفتر المخزون بأمان'),
+            title: Text(context.tr('إصلاح دفتر المخزون بأمان')),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -455,12 +456,12 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('إلغاء'),
+                child: Text(context.tr('إلغاء')),
               ),
               FilledButton.icon(
                 onPressed: () => Navigator.of(ctx).pop(true),
                 icon: const Icon(Icons.cleaning_services_rounded, size: 18),
-                label: const Text('تأكيد الإصلاح دون تغيير الأرصدة'),
+                label: Text(context.tr('تأكيد الإصلاح دون تغيير الأرصدة')),
               ),
             ],
           ),
@@ -510,9 +511,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: ctx.l10n.textDirection,
         child: AlertDialog(
-          title: const Text('أرشفة الحركات اليتيمة'),
+          title: Text(ctx.tr('أرشفة الحركات اليتيمة')),
           content: Text(
             'سيتم أخذ لقطة أمان مسبقة ثم تنفيذ حذف ناعم (deleted_at) لعدد '
             '$totalMoves حركة تتبع ${orphanItemIds.length} صنفاً محذوفاً/مفقوداً '
@@ -522,12 +523,12 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('إلغاء'),
+              child: Text(ctx.tr('إلغاء')),
             ),
             FilledButton.icon(
               onPressed: () => Navigator.of(ctx).pop(true),
               icon: const Icon(Icons.archive_outlined, size: 18),
-              label: const Text('تأكيد الأرشفة'),
+              label: Text(ctx.tr('تأكيد الأرشفة')),
             ),
           ],
         ),
@@ -570,9 +571,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: ctx.l10n.textDirection,
         child: AlertDialog(
-          title: const Text('اعتماد الرصيد الحالي كحقيقة'),
+          title: Text(context.tr('اعتماد الرصيد الحالي كحقيقة')),
           content: const Text(
             'سيتم أخذ لقطة أمان مسبقة ثم توثيق أرصدة الأصناف الحالية كخط أساس رسمي '
             'في دفتر الحركات دون تعديل الكميات الظاهرة.',
@@ -581,12 +582,12 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('إلغاء'),
+              child: Text(context.tr('إلغاء')),
             ),
             FilledButton.icon(
               onPressed: () => Navigator.of(ctx).pop(true),
               icon: const Icon(Icons.verified_outlined, size: 18),
-              label: const Text('اعتماد'),
+              label: Text(context.tr('اعتماد')),
             ),
           ],
         ),
@@ -685,7 +686,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
       isScrollControlled: true,
       showDragHandle: true,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: ctx.l10n.textDirection,
         child: SafeArea(
           child: ConstrainedBox(
             constraints: BoxConstraints(
@@ -726,10 +727,10 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                 ),
                 const Divider(height: 1),
                 if (moves.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
+                  Padding(
+                    padding: const EdgeInsets.all(24),
                     child: Center(
-                      child: Text('لا توجد حركات مسجلة لهذا الصنف في الدفتر.'),
+                      child: Text(ctx.tr('لا توجد حركات مسجلة لهذا الصنف في الدفتر.')),
                     ),
                   )
                 else
@@ -794,11 +795,11 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('فحص صحة البيانات'),
+        title: Text(context.tr('فحص صحة البيانات')),
         actions: [
           if (!roleResolving && canView)
             IconButton(
-              tooltip: 'تحديث الفحص',
+              tooltip: context.tr('تحديث الفحص'),
               icon: _loading
                   ? const SizedBox(
                       width: 18,
@@ -888,7 +889,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                 FilledButton.icon(
                   onPressed: _load,
                   icon: const Icon(Icons.refresh_rounded, size: 18),
-                  label: const Text('إعادة المحاولة'),
+                  label: Text(context.tr('إعادة المحاولة')),
                 ),
               ],
             ),
@@ -1305,9 +1306,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                                   ),
                                 )
                               : const Icon(Icons.archive_outlined, size: 17),
-                          label: const Text(
-                            'حذف ناعم/أرشفة الحركات اليتيمة',
-                            style: TextStyle(fontSize: 12),
+                          label: Text(
+                            context.tr('حذف ناعم/أرشفة الحركات اليتيمة'),
+                            style: const TextStyle(fontSize: 12),
                           ),
                         ),
                       ),
@@ -1376,17 +1377,17 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                                 ? null
                                 : () => _runBaselineTruthDialog(context),
                             icon: const Icon(Icons.verified_outlined, size: 17),
-                            label: const Text(
-                              'اعتماد الرصيد الحالي كحقيقة',
-                              style: TextStyle(fontSize: 12),
+                            label: Text(
+                              context.tr('اعتماد الرصيد الحالي كحقيقة'),
+                              style: const TextStyle(fontSize: 12),
                             ),
                           ),
                           OutlinedButton.icon(
                             onPressed: () => _runReconcileDialog(context),
                             icon: const Icon(Icons.tune_rounded, size: 17),
-                            label: const Text(
-                              'تصحيح / جرد',
-                              style: TextStyle(fontSize: 12),
+                            label: Text(
+                              context.tr('تصحيح / جرد'),
+                              style: const TextStyle(fontSize: 12),
                             ),
                           ),
                           if (baselinePairs.isNotEmpty)
@@ -1399,9 +1400,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                                 Icons.playlist_add_check_rounded,
                                 size: 17,
                               ),
-                              label: const Text(
-                                'تأسيس الافتتاحي المفقود',
-                                style: TextStyle(fontSize: 12),
+                              label: Text(
+                                context.tr('تأسيس الافتتاحي المفقود'),
+                                style: const TextStyle(fontSize: 12),
                               ),
                             ),
                         ],
@@ -1714,7 +1715,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                           }
                         },
                   icon: const Icon(Icons.fact_check_outlined, size: 18),
-                  label: const Text('معاينة وإعادة بناء دفتر الصندوق بأمان'),
+                  label: Text(context.tr('معاينة وإعادة بناء دفتر الصندوق بأمان')),
                 ),
               ),
             ],
@@ -2001,7 +2002,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                           Icons.build_circle_outlined,
                           size: 18,
                         ),
-                        label: const Text('مراجعة ومعالجة الحجر الصحي والمزامنة'),
+                        label: Text(context.tr('مراجعة ومعالجة الحجر الصحي والمزامنة')),
                       ),
                     ),
                   ],
@@ -2014,7 +2015,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                 child: OutlinedButton.icon(
                   onPressed: _openSyncResolution,
                   icon: const Icon(Icons.sync_problem_outlined, size: 18),
-                  label: const Text('مراجعة العمليات المعلّقة'),
+                  label: Text(context.tr('مراجعة العمليات المعلّقة')),
                 ),
               ),
             ],

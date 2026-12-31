@@ -9,6 +9,7 @@ import '../data/providers.dart';
 import '../data/repository.dart';
 import '../data/sync/account_workspace.dart';
 import 'onboarding_screen.dart';
+import '../core/l10n.dart';
 
 /// بوابة القفل — تعترض التطبيق قبل عرضه إن كانت البصمة مفعّلة.
 ///
@@ -183,6 +184,7 @@ class _LockGateState extends ConsumerState<LockGate>
 
   Future<void> _unlockWithPassword() async {
     if (!mounted) return;
+    final isEn = context.l10n.isEn;
     final prefs = await SharedPreferences.getInstance();
     var failed = prefs.getInt(_kFailedAttemptsPref) ?? 0;
     var cooldownUntil = prefs.getInt(_kCooldownUntilPref) ?? 0;
@@ -191,7 +193,7 @@ class _LockGateState extends ConsumerState<LockGate>
     final nowInit = DateTime.now().millisecondsSinceEpoch;
     if (cooldownUntil > nowInit) {
       final secs = ((cooldownUntil - nowInit) / 1000).ceil();
-      errorText = 'محاولات خاطئة متكررة — انتظر $secs ثانية';
+      errorText = isEn ? 'Too many failed attempts — wait $secs s' : 'محاولات خاطئة متكررة — انتظر $secs ثانية';
     }
     if (!mounted) {
       ctrl.dispose();
@@ -201,7 +203,7 @@ class _LockGateState extends ConsumerState<LockGate>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(
-          title: const Text('فتح القفل بالرمز / كلمة المرور'),
+          title: Text(ctx.tr('فتح القفل بالرمز / كلمة المرور', 'Unlock with PIN / Password')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -210,7 +212,7 @@ class _LockGateState extends ConsumerState<LockGate>
                 obscureText: true,
                 autofocus: true,
                 decoration: InputDecoration(
-                  labelText: 'رمز PIN المحلي أو كلمة مرور الحساب',
+                  labelText: ctx.tr('رمز PIN المحلي أو كلمة مرور الحساب', 'Local PIN or account password'),
                   errorText: errorText.isEmpty ? null : errorText,
                   border: const OutlineInputBorder(),
                 ),
@@ -220,7 +222,7 @@ class _LockGateState extends ConsumerState<LockGate>
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء'),
+              child: Text(ctx.tr('إلغاء', 'Cancel')),
             ),
             FilledButton(
               onPressed: () async {
@@ -228,7 +230,7 @@ class _LockGateState extends ConsumerState<LockGate>
                 if (cooldownUntil > now) {
                   final secs = ((cooldownUntil - now) / 1000).ceil();
                   setDlgState(
-                    () => errorText = 'انتظر $secs ثانية قبل المحاولة التالية',
+                    () => errorText = ctx.l10n.isEn ? 'Wait $secs s before retrying' : 'انتظر $secs ثانية قبل المحاولة التالية',
                   );
                   return;
                 }
@@ -250,19 +252,21 @@ class _LockGateState extends ConsumerState<LockGate>
                         waitSec * 1000;
                     await prefs.setInt(_kCooldownUntilPref, cooldownUntil);
                     setDlgState(
-                      () => errorText =
-                          'تم القفل المؤقت ($waitSec ثانية) بعد $failed محاولات خاطئة',
+                      () => errorText = ctx.l10n.isEn
+                          ? 'Temporarily locked ($waitSec s) after $failed failed attempts'
+                          : 'تم القفل المؤقت ($waitSec ثانية) بعد $failed محاولات خاطئة',
                     );
                   } else {
                     final left = _kMaxFreeAttempts - failed;
                     setDlgState(
-                      () => errorText =
-                          'الرمز أو كلمة المرور غير صحيحة (متبقٍ $left محاولات)',
+                      () => errorText = ctx.l10n.isEn
+                          ? 'Incorrect PIN or password ($left attempts left)'
+                          : 'الرمز أو كلمة المرور غير صحيحة (متبقٍ $left محاولات)',
                     );
                   }
                 }
               },
-              child: const Text('تحقق'),
+              child: Text(ctx.tr('تحقق', 'Verify')),
             ),
           ],
         ),
@@ -281,19 +285,21 @@ class _LockGateState extends ConsumerState<LockGate>
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('تعطيل قفل البصمة؟'),
-        content: const Text(
-          'لا تتوفر بصمة مفعّلة على الجهاز ولم يتم ضبط رمز احتياطي. '
-          'يمكنك تعطيل قفل البصمة الآن لمتابعة العمل، ويُنصح بعدها بضبط رمز PIN احتياطي من الإعدادات.',
+        title: Text(ctx.tr('تعطيل قفل البصمة؟', 'Disable biometric lock?')),
+        content: Text(
+          ctx.tr(
+            'لا تتوفر بصمة مفعّلة على الجهاز ولم يتم ضبط رمز احتياطي. يمكنك تعطيل قفل البصمة الآن لمتابعة العمل، ويُنصح بعدها بضبط رمز PIN احتياطي من الإعدادات.',
+            'Biometrics are unavailable on this device and no backup PIN is set. You can disable biometric lock now to continue, and set a backup PIN later in Settings.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء', 'Cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('تعطيل والمتابعة'),
+            child: Text(ctx.tr('تعطيل والمتابعة', 'Disable & Continue')),
           ),
         ],
       ),
@@ -342,8 +348,10 @@ class _LockGateState extends ConsumerState<LockGate>
         await _unlockWithPassword();
       } else if (mounted) {
         setState(() {
-          _statusNote =
-              'البصمة غير متاحة حالياً — استخدم كلمة المرور أو أعد تسجيل الدخول';
+          _statusNote = context.tr(
+            'البصمة غير متاحة حالياً — استخدم كلمة المرور أو أعد تسجيل الدخول',
+            'Biometrics currently unavailable — use password or sign in again',
+          );
         });
       }
     } finally {
@@ -367,10 +375,10 @@ class _LockGateState extends ConsumerState<LockGate>
               children: [
                 const Icon(Icons.block, size: 56, color: Colors.redAccent),
                 const SizedBox(height: 16),
-                const Text(
-                  'تم إلغاء الوصول / ارتباطك ملغى من قِبل المنشأة',
+                Text(
+                  context.tr('تم إلغاء الوصول / ارتباطك ملغى من قِبل المنشأة', 'Access revoked / your link was cancelled by the workspace'),
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 20),
                 FilledButton.icon(
@@ -386,7 +394,7 @@ class _LockGateState extends ConsumerState<LockGate>
                     );
                   },
                   icon: const Icon(Icons.exit_to_app),
-                  label: const Text('العودة لشاشة البداية'),
+                  label: Text(context.tr('العودة لشاشة البداية', 'Back to Welcome Screen')),
                 ),
               ],
             ),
@@ -423,7 +431,7 @@ class _LockGateState extends ConsumerState<LockGate>
               ),
               const SizedBox(height: 12),
               Text(
-                'المحاسب',
+                context.tr('المحاسب', 'Almohaseb'),
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w800,
@@ -434,8 +442,8 @@ class _LockGateState extends ConsumerState<LockGate>
               Text(
                 _statusNote ??
                     (_bioAvailable
-                        ? 'التطبيق مقفل — أكّد هويتك بالبصمة للمتابعة'
-                        : 'التطبيق مقفل — أكّد هويتك للمتابعة'),
+                        ? context.tr('التطبيق مقفل — أكّد هويتك بالبصمة للمتابعة', 'App is locked — verify with biometrics to continue')
+                        : context.tr('التطبيق مقفل — أكّد هويتك للمتابعة', 'App is locked — verify your identity to continue')),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13.5,
@@ -447,13 +455,13 @@ class _LockGateState extends ConsumerState<LockGate>
                 FilledButton.icon(
                   onPressed: _unlock,
                   icon: const Icon(Icons.lock_open_outlined),
-                  label: const Text('فتح القفل'),
+                  label: Text(context.tr('فتح القفل', 'Unlock')),
                 ),
               if (!_bioAvailable && !_hasPasswordFallback) ...[
                 OutlinedButton.icon(
                   onPressed: _recoverFromUnavailableBiometric,
                   icon: const Icon(Icons.lock_open_rounded),
-                  label: const Text('تعطيل قفل البصمة والمتابعة'),
+                  label: Text(context.tr('تعطيل قفل البصمة والمتابعة', 'Disable Biometric Lock & Continue')),
                 ),
               ],
               if (_hasPasswordFallback) ...[
@@ -461,7 +469,7 @@ class _LockGateState extends ConsumerState<LockGate>
                 FilledButton.tonalIcon(
                   onPressed: _unlockWithPassword,
                   icon: const Icon(Icons.password_outlined),
-                  label: const Text('فتح بكلمة المرور'),
+                  label: Text(context.tr('فتح بكلمة المرور', 'Unlock with Password')),
                 ),
               ],
               if (!_bioAvailable && !_hasPasswordFallback) ...[
@@ -476,7 +484,7 @@ class _LockGateState extends ConsumerState<LockGate>
                     );
                   },
                   icon: const Icon(Icons.login_outlined),
-                  label: const Text('إعادة تسجيل الدخول'),
+                  label: Text(context.tr('إعادة تسجيل الدخول', 'Sign In Again')),
                 ),
               ],
             ],

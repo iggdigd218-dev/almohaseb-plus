@@ -21,7 +21,9 @@ class Fmt {
   static final _dateTime = DateFormat('yyyy/MM/dd  hh:mm a', 'en_US');
   static final _clock = DateFormat('hh:mm a', 'en_US');
   static final _month = DateFormat('MMMM yyyy', 'ar');
+  static final _monthEn = DateFormat('MMMM yyyy', 'en_US');
   static final _day = DateFormat('EEEE d MMMM', 'ar');
+  static final _dayEn = DateFormat('EEEE, d MMMM', 'en_US');
 
   /// مبلغ بعدد المنازل العشرية المناسب للعملة (0..6).
   static String money(double v, [int decimals = 0]) {
@@ -117,8 +119,10 @@ class Fmt {
   /// (دفعة 58 — متطلب 10) وقت التنفيذ فقط HH:MM — يظهر بجانب التاريخ
   /// في بطاقات العمليات.
   static String clock(DateTime d) => _clock.format(d);
-  static String month(DateTime d) => _month.format(d);
-  static String day(DateTime d) => _day.format(d);
+  static String month(DateTime d, {bool isEn = false}) =>
+      (isEn ? _monthEn : _month).format(d);
+  static String day(DateTime d, {bool isEn = false}) =>
+      (isEn ? _dayEn : _day).format(d);
 
   /// تحويل الأرقام العربية إلى إنجليزية ثم التحليل.
   ///
@@ -160,9 +164,23 @@ class Fmt {
   /// أرقام الهاتف: تُترك الأرقام فقط مع علامة + البادئة.
 
   /// وقت نسبي بالعربية — يعالج أيضاً التواريخ المستقبلية الناتجة عن انحراف ساعة الجهاز.
-  static String relative(DateTime d) {
+  static String relative(DateTime d, {bool isEn = false}) {
     final diff = DateTime.now().difference(d);
     final s = diff.inSeconds;
+    if (isEn) {
+      if (s < 0) {
+        final futureSec = -s;
+        if (futureSec < 60) return 'Just now';
+        if (futureSec < 3600) return 'in ${(-diff.inMinutes)}m';
+        if (futureSec < 86400) return 'in ${(-diff.inHours)}h';
+        return date(d);
+      }
+      if (s < 60) return 'Just now';
+      if (s < 3600) return '${diff.inMinutes}m ago';
+      if (s < 86400) return '${diff.inHours}h ago';
+      if (s < 2592000) return '${diff.inDays}d ago';
+      return date(d);
+    }
     if (s < 0) {
       final futureSec = -s;
       if (futureSec < 60) return 'الآن';

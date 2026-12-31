@@ -173,27 +173,27 @@ class CurrenciesScreen extends ConsumerWidget {
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, setS) => AlertDialog(
-          title: const Text('إضافة عملة'),
+          title: Text(context.tr('إضافة عملة')),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(
                   controller: code,
-                  decoration: const InputDecoration(
-                    labelText: 'الرمز الدولي (مثل EUR)',
+                  decoration: InputDecoration(
+                    labelText: context.tr('الرمز الدولي (مثل EUR)'),
                   ),
                   textCapitalization: TextCapitalization.characters,
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: name,
-                  decoration: const InputDecoration(labelText: 'الاسم'),
+                  decoration: InputDecoration(labelText: context.tr('الاسم')),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: symbol,
-                  decoration: const InputDecoration(labelText: 'العلامة'),
+                  decoration: InputDecoration(labelText: context.tr('العلامة')),
                 ),
                 const SizedBox(height: 10),
                 TextField(
@@ -201,20 +201,20 @@ class CurrenciesScreen extends ConsumerWidget {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: const InputDecoration(
-                    labelText: 'سعر الصرف مقابل الأساس',
+                  decoration: InputDecoration(
+                    labelText: context.tr('سعر الصرف مقابل الأساس'),
                   ),
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<int>(
                   initialValue: decimal,
-                  decoration: const InputDecoration(
-                    labelText: 'المنازل العشرية',
+                  decoration: InputDecoration(
+                    labelText: context.tr('المنازل العشرية'),
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 0, child: Text('0 — بدون كسور (ر.ي)')),
-                    DropdownMenuItem(value: 2, child: Text('2 — منزلتان (USD / SAR)')),
-                    DropdownMenuItem(value: 3, child: Text('3 — 3 منازل (KWD / BHD / OMR)')),
+                  items: [
+                    DropdownMenuItem(value: 0, child: Text(context.tr('0 — بدون كسور (ر.ي)'))),
+                    DropdownMenuItem(value: 2, child: Text(context.tr('2 — منزلتان (USD / SAR)'))),
+                    DropdownMenuItem(value: 3, child: Text(context.tr('3 — 3 منازل (KWD / BHD / OMR)'))),
                   ],
                   onChanged: (v) {
                     if (v != null) setS(() => decimal = v);
@@ -226,11 +226,11 @@ class CurrenciesScreen extends ConsumerWidget {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(c, false),
-              child: const Text('إلغاء'),
+              child: Text(context.tr('إلغاء')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(c, true),
-              child: const Text('حفظ'),
+              child: Text(context.tr('حفظ')),
             ),
           ],
         ),
@@ -410,8 +410,8 @@ class _CurrencyCardState extends ConsumerState<_CurrencyCard> {
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
-                      decoration: const InputDecoration(
-                        labelText: 'سعر الصرف مقابل العملة الأساسية',
+                      decoration: InputDecoration(
+                        labelText: context.tr('سعر الصرف مقابل العملة الأساسية'),
                         isDense: true,
                       ),
                       onSubmitted: (v) => _saveRate(v),
@@ -466,8 +466,8 @@ class _CurrencyCardState extends ConsumerState<_CurrencyCard> {
               children: [
                 DropdownButtonFormField<CurrencyDef>(
                   isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'اختيار سريع من العملات المتاحة (اختياري)',
+                  decoration: InputDecoration(
+                    labelText: context.tr('اختيار سريع من العملات المتاحة (اختياري)'),
                   ),
                   items: kPresetCurrencies
                       .map(
@@ -488,27 +488,27 @@ class _CurrencyCardState extends ConsumerState<_CurrencyCard> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'اسم العملة (مثل: محلي، الريال اليمني، ...)',
+                  decoration: InputDecoration(
+                    labelText: context.tr('اسم العملة (مثل: محلي، الريال اليمني، ...)'),
                   ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: symbolCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'رمز العملة (مثل: محلي، ر.ي، ر.س، ...)',
+                  decoration: InputDecoration(
+                    labelText: context.tr('رمز العملة (مثل: محلي، ر.ي، ر.س، ...)'),
                   ),
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<int>(
                   initialValue: decimal,
-                  decoration: const InputDecoration(
-                    labelText: 'المنازل العشرية',
+                  decoration: InputDecoration(
+                    labelText: context.tr('المنازل العشرية'),
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 0, child: Text('0 — بدون كسور (ر.ي)')),
-                    DropdownMenuItem(value: 2, child: Text('2 — منزلتان (USD / SAR)')),
-                    DropdownMenuItem(value: 3, child: Text('3 — 3 منازل (KWD / BHD / OMR)')),
+                  items: [
+                    DropdownMenuItem(value: 0, child: Text(context.tr('0 — بدون كسور (ر.ي)'))),
+                    DropdownMenuItem(value: 2, child: Text(context.tr('2 — منزلتان (USD / SAR)'))),
+                    DropdownMenuItem(value: 3, child: Text(context.tr('3 — 3 منازل (KWD / BHD / OMR)'))),
                   ],
                   onChanged: (v) {
                     if (v != null) setS(() => decimal = v);
@@ -520,11 +520,11 @@ class _CurrencyCardState extends ConsumerState<_CurrencyCard> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء'),
+              child: Text(context.tr('إلغاء')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('حفظ'),
+              child: Text(context.tr('حفظ')),
             ),
           ],
         ),
@@ -660,7 +660,7 @@ class _ConverterState extends ConsumerState<_Converter> {
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
-              decoration: const InputDecoration(labelText: 'المبلغ'),
+              decoration: InputDecoration(labelText: context.tr('المبلغ')),
               onChanged: (_) => setState(() {}),
             ),
             AmountWords(controller: _amount, decimals: 2),
@@ -671,7 +671,7 @@ class _ConverterState extends ConsumerState<_Converter> {
                   child: DropdownButtonFormField<String>(
                     initialValue: _from,
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'من'),
+                    decoration: InputDecoration(labelText: context.tr('من')),
                     items: widget.currencies
                         .map(
                           (c) => DropdownMenuItem(
@@ -691,7 +691,7 @@ class _ConverterState extends ConsumerState<_Converter> {
                   child: DropdownButtonFormField<String>(
                     initialValue: _to,
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'إلى'),
+                    decoration: InputDecoration(labelText: context.tr('إلى')),
                     items: widget.currencies
                         .map(
                           (c) => DropdownMenuItem(

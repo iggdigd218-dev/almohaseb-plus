@@ -25,6 +25,7 @@ import '../core/theme.dart';
 import '../data/providers.dart';
 import '../data/sync/sync_activity.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 class GroupChatScreen extends ConsumerStatefulWidget {
   final bool embedded;
@@ -123,9 +124,9 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
-                      'الإشارة إلى عملية أو حساب أو صنف',
-                      style: TextStyle(
+                    Text(
+                      ctx.tr('الإشارة إلى عملية أو حساب أو صنف'),
+                      style: const TextStyle(
                         fontSize: 15.5,
                         fontWeight: FontWeight.w800,
                       ),
@@ -134,7 +135,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                     TextField(
                       autofocus: true,
                       decoration: InputDecoration(
-                        hintText: 'ابحث باسم عميل، صنف، وصف عملية، أو رقم...',
+                        hintText: ctx.tr('ابحث باسم عميل، صنف، وصف عملية، أو رقم...'),
                         prefixIcon: const Icon(Icons.search, size: 20),
                         isDense: true,
                         suffixIcon: loading
@@ -163,8 +164,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                     const SizedBox(height: 8),
                     Expanded(
                       child: results.isEmpty
-                          ? const Center(
-                              child: Text('لا توجد نتائج مطابقة'),
+                          ? Center(
+                              child: Text(ctx.tr('لا توجد نتائج مطابقة')),
                             )
                           : ListView.separated(
                               itemCount: results.length,
@@ -257,19 +258,19 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
             ListTile(
               leading: Icon(Icons.image_outlined,
                   color: AppColors.greenOf(context)),
-              title: const Text('صورة'),
+              title: Text(context.tr('صورة')),
               onTap: () => Navigator.pop(context, 'image'),
             ),
             ListTile(
               leading: Icon(Icons.videocam_outlined,
                   color: AppColors.violetOf(context)),
-              title: const Text('فيديو'),
+              title: Text(context.tr('فيديو')),
               onTap: () => Navigator.pop(context, 'video'),
             ),
             ListTile(
               leading:
                   Icon(Icons.attach_file, color: AppColors.infoOf(context)),
-              title: const Text('ملف'),
+              title: Text(context.tr('ملف')),
               onTap: () => Navigator.pop(context, 'file'),
             ),
             const SizedBox(height: 8),
@@ -354,11 +355,11 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
       appBar: widget.embedded
           ? null
           : AppBar(
-              title: const Column(
+              title: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('دردشة المجموعة', style: TextStyle(fontSize: 16)),
-                  Text(
+                  Text(context.tr('دردشة المجموعة'), style: const TextStyle(fontSize: 16)),
+                  const Text(
                     'للتواصل بين أجهزة المجموعة فقط',
                     style: TextStyle(fontSize: 11, color: Colors.grey),
                   ),
@@ -510,7 +511,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                   Row(
                     children: [
                       IconButton(
-                        tooltip: 'الإشارة إلى عملية أو حساب أو صنف',
+                        tooltip: context.tr('الإشارة إلى عملية أو حساب أو صنف'),
                         onPressed: _sending ? null : _pickEntityReference,
                         icon: Icon(
                           Icons.alternate_email_rounded,
@@ -538,8 +539,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                       Expanded(
                         child: TextField(
                           controller: _input,
-                          decoration: const InputDecoration(
-                            hintText: 'اكتب رسالة أو أشر لسجل عبر @ ...',
+                          decoration: InputDecoration(
+                            hintText: context.tr('اكتب رسالة أو أشر لسجل عبر @ ...'),
                             isDense: true,
                           ),
                           onSubmitted: (_) => _send(),
@@ -547,7 +548,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                       ),
                       const SizedBox(width: 8),
                       IconButton.filled(
-                        tooltip: 'إرسال',
+                        tooltip: context.tr('إرسال'),
                         onPressed: _sending ? null : _send,
                         icon: _sending
                             ? const SizedBox(
@@ -931,8 +932,8 @@ class AttachmentViewState extends State<AttachmentView> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('رسالة صوتية 🎙️',
-                      style: TextStyle(
+                  Text(context.tr('رسالة صوتية 🎙️'),
+                      style: const TextStyle(
                           fontSize: 12.5, fontWeight: FontWeight.w700)),
                   Text(
                     exists ? _sizeLabel(size) : 'الملف غير متاح',

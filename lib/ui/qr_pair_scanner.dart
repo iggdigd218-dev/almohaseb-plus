@@ -8,6 +8,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../core/keep_alive_service.dart';
 import '../data/sync/cloud_join.dart';
 import '../core/platform_info.dart';
+import '../core/l10n.dart';
 
 class PairingData {
   final String ws;
@@ -37,9 +38,9 @@ class PairingData {
 Future<PairingData?> scanQrPair(BuildContext context) async {
   if (!PlatformInfo.isMobile) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      const SnackBar(
+      SnackBar(
         content: Text(
-          'مسح QR متاح على الهاتف فقط. يمكنك إدخال البيانات يدوياً',
+          context.tr('مسح QR متاح على الهاتف فقط. يمكنك إدخال البيانات يدوياً', 'QR scanning is only available on mobile. You can enter data manually'),
         ),
       ),
     );
@@ -106,7 +107,7 @@ class _QrPairScannerState extends State<_QrPairScanner> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('مسح QR للاقتران'),
+        title: Text(context.tr('مسح QR للاقتران', 'Scan QR to Pair')),
         actions: [
           IconButton(
             icon: const Icon(Icons.flash_on),
@@ -131,14 +132,14 @@ class _QrPairScannerState extends State<_QrPairScanner> {
               ),
             ),
           ),
-          const Positioned(
+          Positioned(
             bottom: 80,
             left: 0,
             right: 0,
             child: Center(
               child: Text(
-                'وجّه الكاميرا إلى QR الظاهر على الجهاز الرئيسي',
-                style: TextStyle(color: Colors.white, fontSize: 14),
+                context.tr('وجّه الكاميرا إلى QR الظاهر على الجهاز الرئيسي', 'Point the camera at the QR code shown on the primary device'),
+                style: const TextStyle(color: Colors.white, fontSize: 14),
                 textAlign: TextAlign.center,
               ),
             ),

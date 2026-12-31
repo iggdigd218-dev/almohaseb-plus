@@ -23,6 +23,7 @@ import '../data/sync/hydration_progress.dart';
 import 'workspace_hydration_dialog.dart';
 import 'home_shell.dart';
 import 'qr_pair_scanner.dart' show scanQrPair;
+import '../core/l10n.dart';
 
 /// نقطة الدخول: تفتح معالج الانضمام التفاعلي كاملاً.
 Future<void> startJoinApprovalFlow(BuildContext context, WidgetRef ref) async {
@@ -192,7 +193,7 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.warning_amber_rounded,
             color: Colors.orange, size: 40),
-        title: const Text('تحذير: الانضمام للمجموعة'),
+        title: Text(ctx.tr('تحذير: الانضمام للمجموعة')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -235,12 +236,12 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.orange),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('أوافق — انضم'),
+            child: Text(ctx.tr('أوافق — انضم')),
           ),
         ],
       ),
@@ -686,7 +687,7 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
     return PopScope(
       canPop: false,
       child: Scaffold(
-        appBar: AppBar(title: const Text('الانضمام إلى مجموعة')),
+        appBar: AppBar(title: Text(context.tr('الانضمام إلى مجموعة'))),
         body: SafeArea(
           child: Center(
             child: ConstrainedBox(
@@ -750,10 +751,10 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
           TextField(
             controller: _nameCtrl,
             textInputAction: TextInputAction.done,
-            decoration: const InputDecoration(
-              labelText: 'اسم العضو *',
-              prefixIcon: Icon(Icons.badge_outlined),
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              labelText: context.tr('اسم العضو *'),
+              prefixIcon: const Icon(Icons.badge_outlined),
+              border: const OutlineInputBorder(),
             ),
             onSubmitted: (_) => _toMethod(),
           ),
@@ -761,7 +762,7 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
           FilledButton.icon(
             onPressed: _toMethod,
             icon: const Icon(Icons.arrow_back_ios_new, size: 15),
-            label: const Text('متابعة'),
+            label: Text(context.tr('متابعة')),
           ),
         ],
       );
@@ -805,7 +806,7 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
           FilledButton.icon(
             onPressed: _busy ? null : _scanQr,
             icon: const Icon(Icons.qr_code_scanner),
-            label: const Text('مسح رمز QR'),
+            label: Text(context.tr('مسح رمز QR')),
           ),
           const SizedBox(height: 12),
           const Row(children: [
@@ -834,11 +835,11 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
                   textDirection: TextDirection.ltr,
                   keyboardType: TextInputType.number,
                   maxLength: 14,
-                  decoration: const InputDecoration(
-                    labelText: 'رمز الاقتران (6 أرقام أو رمز الدعوة)',
+                  decoration: InputDecoration(
+                    labelText: context.tr('رمز الاقتران (6 أرقام أو رمز الدعوة)'),
                     counterText: '',
                     isDense: true,
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -925,13 +926,13 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
                 });
               },
               icon: const Icon(Icons.close, size: 18),
-              label: const Text('إلغاء الطلب'),
+              label: Text(context.tr('إلغاء الطلب')),
             ),
             const SizedBox(width: 12),
             FilledButton.icon(
               onPressed: _busy ? null : _pollOnce,
               icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('تحديث الآن'),
+              label: Text(context.tr('تحديث الآن')),
             ),
           ],
         ),
@@ -973,7 +974,7 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
         FilledButton.icon(
           onPressed: _busy ? null : _retryNow,
           icon: const Icon(Icons.refresh, size: 18),
-          label: const Text('إعادة المحاولة'),
+          label: Text(context.tr('إعادة المحاولة')),
         ),
         const SizedBox(height: 10),
         OutlinedButton.icon(
@@ -984,7 +985,7 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
             _sentOnce = false;
           }),
           icon: const Icon(Icons.qr_code, size: 18),
-          label: const Text('إدخال رمز جديد'),
+          label: Text(context.tr('إدخال رمز جديد')),
         ),
       ],
     );

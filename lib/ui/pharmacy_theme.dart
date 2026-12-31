@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/l10n.dart';
 
 /// نظام ألوان وأنماط قالب إدارة الصيدليات الكلاسيكي (Onyx Pro ERP).
 /// يستخدم الخط الافتراضي النشط للتطبيق دون فرض خط غير مضمّن.
@@ -785,7 +786,7 @@ class PharmacyUtilityShell extends StatelessWidget {
     return PharmacyTheme.wrapLight(
       context,
       Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: context.l10n.textDirection,
         child: Scaffold(
           backgroundColor: PharmacyTheme.bgCanvas,
           body: Column(

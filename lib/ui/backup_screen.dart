@@ -24,6 +24,7 @@ import '../data/sync/sync_engine.dart';
 import 'desktop_widgets.dart';
 import 'trial_ui.dart' show ensureFeatureUnlocked;
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 /// النسخ الاحتياطي والاستعادة وسلة المهملات — محرك النسخ المحمي (.nexora).
 class BackupScreen extends ConsumerStatefulWidget {
@@ -213,7 +214,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
-          title: const Text('كلمة مرور النسخ التلقائي'),
+          title: Text(ctx.tr('كلمة مرور النسخ التلقائي')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -227,7 +228,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 controller: ctrl,
                 obscureText: obscure,
                 decoration: InputDecoration(
-                  labelText: 'كلمة المرور',
+                  labelText: ctx.tr('كلمة المرور'),
                   prefixIcon: const Icon(Icons.lock_outline_rounded),
                   suffixIcon: IconButton(
                     icon: Icon(
@@ -244,7 +245,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 controller: confirmCtrl,
                 obscureText: obscure,
                 decoration: InputDecoration(
-                  labelText: 'تأكيد كلمة المرور',
+                  labelText: ctx.tr('تأكيد كلمة المرور'),
                   errorText: err,
                 ),
               ),
@@ -253,7 +254,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('إلغاء'),
+              child: Text(ctx.tr('إلغاء')),
             ),
             FilledButton(
               onPressed: () {
@@ -269,7 +270,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 }
                 Navigator.of(ctx).pop(p1);
               },
-              child: const Text('حفظ التشفير'),
+              child: Text(ctx.tr('حفظ التشفير')),
             ),
           ],
         ),
@@ -292,7 +293,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
-          title: const Text('تشفير النسخة الاحتياطية (اختياري)'),
+          title: Text(ctx.tr('تشفير النسخة الاحتياطية (اختياري)')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -306,7 +307,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 controller: ctrl,
                 obscureText: obscure,
                 decoration: InputDecoration(
-                  labelText: 'كلمة مرور النسخة (اختياري)',
+                  labelText: ctx.tr('كلمة مرور النسخة (اختياري)'),
                   prefixIcon: const Icon(Icons.lock_outline_rounded),
                   suffixIcon: IconButton(
                     icon: Icon(
@@ -323,18 +324,18 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop((cancelled: true, password: null)),
-              child: const Text('إلغاء'),
+              child: Text(ctx.tr('إلغاء')),
             ),
             TextButton(
               onPressed: () => Navigator.of(ctx).pop((cancelled: false, password: null)),
-              child: const Text('بدون تشفير'),
+              child: Text(ctx.tr('بدون تشفير')),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop((
                 cancelled: false,
                 password: ctrl.text.trim().isEmpty ? null : ctrl.text.trim(),
               )),
-              child: const Text('إنشاء'),
+              child: Text(ctx.tr('إنشاء')),
             ),
           ],
         ),
@@ -351,7 +352,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
-          title: const Text('فك تشفير النسخة الاحتياطية'),
+          title: Text(ctx.tr('فك تشفير النسخة الاحتياطية')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -371,7 +372,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 obscureText: obscure,
                 autofocus: true,
                 decoration: InputDecoration(
-                  labelText: 'كلمة المرور',
+                  labelText: ctx.tr('كلمة المرور'),
                   prefixIcon: const Icon(Icons.key_rounded),
                   suffixIcon: IconButton(
                     icon: Icon(
@@ -388,11 +389,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(null),
-              child: const Text('إلغاء'),
+              child: Text(ctx.tr('إلغاء')),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-              child: const Text('فتح النسخة'),
+              child: Text(ctx.tr('فتح النسخة')),
             ),
           ],
         ),
@@ -942,7 +943,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       );
       if (widget.embedded) return restrictedBody;
       return Scaffold(
-        appBar: AppBar(title: const Text('النسخ الاحتياطي وإدارة البيانات')),
+        appBar: AppBar(title: Text(context.tr('النسخ الاحتياطي وإدارة البيانات'))),
         body: restrictedBody,
       );
     }
@@ -971,7 +972,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               FilledButton.icon(
                 onPressed: _busy ? null : _backup,
                 icon: const Icon(Icons.backup_outlined, size: 18),
-                label: const Text('إنشاء نسخة'),
+                label: Text(context.tr('إنشاء نسخة')),
               ),
             ],
           ),
@@ -1018,7 +1019,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       child: FilledButton.icon(
                         onPressed: _busy ? null : _backup,
                         icon: const Icon(Icons.backup_outlined),
-                        label: const Text('إنشاء نسخة'),
+                        label: Text(context.tr('إنشاء نسخة')),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -1027,13 +1028,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                         onPressed: (_busy || restoreDisabledBySync)
                             ? null
                             : () => _openLocalRestoreSheet(),
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(Icons.restore_outlined, size: 18),
-                            SizedBox(width: 8),
-                            Text('استعادة'),
+                            const Icon(Icons.restore_outlined, size: 18),
+                            const SizedBox(width: 8),
+                            Text(context.tr('استعادة')),
                           ],
                         ),
                       ),
@@ -1138,7 +1139,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                   browseOnly: restoreDisabledBySync,
                                 ),
                         icon: const Icon(Icons.folder_open_rounded, size: 17),
-                        label: const Text('استعراض'),
+                        label: Text(context.tr('استعراض')),
                       ),
                     ],
                   ),
@@ -1148,13 +1149,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   contentPadding: EdgeInsets.zero,
                   dense: true,
                   value: _localAutoEnabled,
-                  title: const Text(
-                    'نسخ محلي تلقائي يومي',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  title: Text(
+                    context.tr('نسخ محلي تلقائي يومي'),
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                   ),
-                  subtitle: const Text(
-                    'يحتفظ تلقائياً بآخر 5 نسخ على جهازك في الوضع المحلي',
-                    style: TextStyle(fontSize: 11.5),
+                  subtitle: Text(
+                    context.tr('يحتفظ تلقائياً بآخر 5 نسخ على جهازك في الوضع المحلي'),
+                    style: const TextStyle(fontSize: 11.5),
                   ),
                   onChanged: _busy
                       ? null
@@ -1171,14 +1172,14 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     contentPadding: EdgeInsets.zero,
                     dense: true,
                     value: _localAutoEncrypted,
-                    title: const Text(
-                      'تشفير النسخ التلقائية بكلمة مرور',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    title: Text(
+                      context.tr('تشفير النسخ التلقائية بكلمة مرور'),
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                     subtitle: Text(
                       _localAutoEncrypted
-                          ? 'مفعّل — تُحمى النسخ اليومية تلقائياً بكلمة مرورك'
-                          : 'اختياري — يحمي النسخ التلقائية على وحدة التخزين',
+                          ? context.tr('مفعّل — تُحمى النسخ اليومية تلقائياً بكلمة مرورك')
+                          : context.tr('اختياري — يحمي النسخ التلقائية على وحدة التخزين'),
                       style: const TextStyle(fontSize: 11.5),
                     ),
                     onChanged: _busy ? null : _configureAutoBackupPassword,
@@ -1188,7 +1189,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   child: TextButton.icon(
                     onPressed: _busy ? null : _compactDatabase,
                     icon: const Icon(Icons.cleaning_services_outlined, size: 17),
-                    label: const Text('فحص وضغط قاعدة البيانات'),
+                    label: Text(context.tr('فحص وضغط قاعدة البيانات')),
                   ),
                 ),
               ],
@@ -1204,21 +1205,21 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (_cloudLoading)
-                  const ListTile(
+                  ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: SizedBox(
+                    leading: const SizedBox(
                       width: 24,
                       height: 24,
                       child: Icon(Icons.cloud_sync_outlined, size: 22),
                     ),
-                    title: Text('جارٍ التحقق من حساب Google…'),
+                    title: Text(context.tr('جارٍ التحقق من حساب Google…')),
                   )
                 else if (_accountEmail == null) ...[
-                  const ListTile(
+                  ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.add_to_drive_rounded),
-                    title: Text('اختيار حساب Google للنسخ الاحتياطي على Drive'),
-                    subtitle: Text(
+                    leading: const Icon(Icons.add_to_drive_rounded),
+                    title: Text(context.tr('اختيار حساب Google للنسخ الاحتياطي على Drive')),
+                    subtitle: const Text(
                       'اختر حساب Google خاصاً بالنسخ الاحتياطي على Drive (منفصل تماماً عن بريد المنشأة أو العمل المحلي).',
                     ),
                   ),
@@ -1227,7 +1228,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     child: FilledButton.icon(
                       onPressed: _busy ? null : _selectDriveGoogleAccount,
                       icon: const Icon(Icons.account_circle_outlined),
-                      label: const Text('اختيار حساب Google للنسخ الاحتياطي'),
+                      label: Text(context.tr('اختيار حساب Google للنسخ الاحتياطي')),
                     ),
                   ),
                 ] else ...[
@@ -1239,9 +1240,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                             .toUpperCase(),
                       ),
                     ),
-                    title: const Text(
-                      'حساب Google Drive للنسخ الاحتياطي',
-                      style: TextStyle(fontWeight: FontWeight.w700),
+                    title: Text(
+                      context.tr('حساب Google Drive للنسخ الاحتياطي'),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     subtitle: Text(
                       '${_accountEmail!}\nمخصص للنسخ الاحتياطي فقط — لا يسجّل دخولك للتطبيق.',
@@ -1251,12 +1252,12 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       spacing: 2,
                       children: [
                         IconButton(
-                          tooltip: 'تغيير الحساب',
+                          tooltip: context.tr('تغيير الحساب'),
                           onPressed: _busy ? null : _selectDriveGoogleAccount,
                           icon: const Icon(Icons.swap_horiz_rounded, size: 19),
                         ),
                         IconButton(
-                          tooltip: 'فصل حساب Drive',
+                          tooltip: context.tr('فصل حساب Drive'),
                           onPressed: _busy ? null : _disconnectDriveBackupAccount,
                           icon: const Icon(Icons.link_off_rounded, size: 19),
                         ),
@@ -1304,7 +1305,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                                   }
                                 },
                           icon: const Icon(Icons.cloud_upload_outlined),
-                          label: const Text('رفع / تحديث'),
+                          label: Text(context.tr('رفع / تحديث')),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -1338,7 +1339,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   child: OutlinedButton.icon(
                     onPressed: _busy ? null : _shareToDriveDirectly,
                     icon: const Icon(Icons.drive_folder_upload_outlined),
-                    label: const Text('رفع / حفظ في تطبيق Google Drive 📤'),
+                    label: Text(context.tr('رفع / حفظ في تطبيق Google Drive 📤')),
                   ),
                 ),
                 if (_busy) ...[
@@ -1442,7 +1443,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                           }
                         }
                       },
-                      child: const Text('استرجاع'),
+                      child: Text(context.tr('استرجاع')),
                     ),
                   ),
                 );
@@ -1529,7 +1530,7 @@ class _LocalBackupsSheetState extends State<_LocalBackupsSheet> {
                   ),
                   if (widget.restoreAllowed)
                     IconButton(
-                      tooltip: 'استيراد ملف خارجي (+)',
+                      tooltip: context.tr('استيراد ملف خارجي (+)'),
                       onPressed: _picking ? null : _pickExternal,
                       icon: _picking
                           ? const SizedBox(
@@ -1596,7 +1597,7 @@ class _LocalBackupsSheetState extends State<_LocalBackupsSheet> {
                         FilledButton.icon(
                           onPressed: _picking ? null : _pickExternal,
                           icon: const Icon(Icons.add_rounded),
-                          label: const Text('اختيار ملف من الجهاز'),
+                          label: Text(context.tr('اختيار ملف من الجهاز')),
                         ),
                       ],
                     ],
@@ -1709,7 +1710,7 @@ class _LocalBackupsSheetState extends State<_LocalBackupsSheet> {
                                 ),
                               ),
                               IconButton(
-                                tooltip: 'مشاركة',
+                                tooltip: ctx.tr('مشاركة'),
                                 onPressed: () => Share.shareXFiles([
                                   XFile(entry.file.path),
                                 ], subject: entry.name),
@@ -1951,7 +1952,7 @@ class _DriveBackupPickerDialogState extends State<DriveBackupPickerDialog> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'تحديث القائمة',
+                    tooltip: context.tr('تحديث القائمة'),
                     onPressed: _loading ? null : _loadBackups,
                     icon: const Icon(Icons.refresh_rounded, size: 20),
                   ),
@@ -1963,7 +1964,7 @@ class _DriveBackupPickerDialogState extends State<DriveBackupPickerDialog> {
                 controller: _searchCtrl,
                 onChanged: (v) => setState(() => _query = v),
                 decoration: InputDecoration(
-                  hintText: 'ابحث في النسخ بالاسم أو التاريخ…',
+                  hintText: context.tr('ابحث في النسخ بالاسم أو التاريخ…'),
                   prefixIcon: const Icon(Icons.search_rounded, size: 20),
                   suffixIcon: _query.isNotEmpty
                       ? IconButton(
@@ -2135,7 +2136,7 @@ class _DriveBackupPickerDialogState extends State<DriveBackupPickerDialog> {
                                           ),
                                         ),
                                         IconButton(
-                                          tooltip: 'مشاركة الملف',
+                                          tooltip: ctx.tr('مشاركة الملف'),
                                           onPressed: isSharing
                                               ? null
                                               : () => _shareBackup(item),
@@ -2167,7 +2168,7 @@ class _DriveBackupPickerDialogState extends State<DriveBackupPickerDialog> {
                 children: [
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(null),
-                    child: const Text('إلغاء'),
+                    child: Text(context.tr('إلغاء')),
                   ),
                 ],
               ),
@@ -2240,7 +2241,7 @@ class _OlderBackupConflictDialogState extends State<OlderBackupConflictDialog> {
         size: 44,
       ),
       title: Text(
-        'تحذير مالي حرج',
+        context.tr('تحذير مالي حرج'),
         style: TextStyle(
           color: isDark ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B),
           fontWeight: FontWeight.w900,
@@ -2306,7 +2307,7 @@ class _OlderBackupConflictDialogState extends State<OlderBackupConflictDialog> {
               controller: _confirmCtrl,
               onChanged: (v) => setState(() => _typed = v),
               decoration: InputDecoration(
-                hintText: 'اكتب: استعادة',
+                hintText: context.tr('اكتب: استعادة'),
                 filled: true,
                 fillColor: AppColors.surface2Of(context),
                 isDense: true,
@@ -2321,7 +2322,7 @@ class _OlderBackupConflictDialogState extends State<OlderBackupConflictDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(null),
-          child: const Text('إلغاء'),
+          child: Text(context.tr('إلغاء')),
         ),
         FilledButton(
           style: FilledButton.styleFrom(
@@ -2330,7 +2331,7 @@ class _OlderBackupConflictDialogState extends State<OlderBackupConflictDialog> {
           onPressed: _isConfirmed
               ? () => Navigator.of(context).pop(_typed.trim())
               : null,
-          child: const Text('تأكيد الاستعادة'),
+          child: Text(context.tr('تأكيد الاستعادة')),
         ),
       ],
     );
@@ -2383,7 +2384,7 @@ class ActivityScreen extends ConsumerWidget {
                         color: AppColors.dangerOf(context),
                       ),
                       label: Text(
-                        'مسح السجل',
+                        context.tr('مسح السجل'),
                         style: TextStyle(color: AppColors.dangerOf(context)),
                       ),
                     ),
@@ -2471,6 +2472,7 @@ class ActivityScreen extends ConsumerWidget {
                                         (a['created_at'] ?? '') as String,
                                       ) ??
                                       DateTime.now(),
+                                  isEn: context.l10n.isEn,
                                 ),
                                 style: TextStyle(
                                   fontSize: 12,
@@ -2564,6 +2566,7 @@ class ActivityScreen extends ConsumerWidget {
                                       (a['created_at'] ?? '') as String,
                                     ) ??
                                     DateTime.now(),
+                                isEn: context.l10n.isEn,
                               ),
                               style: TextStyle(
                                 fontSize: 10.5,
@@ -2670,7 +2673,7 @@ Future<void> showActivityDetails(
     context: context,
     builder: (ctx) => AlertDialog(
       icon: Icon(Icons.history, color: AppColors.primaryOf(ctx)),
-      title: const Text('تفاصيل النشاط', style: TextStyle(fontSize: 17)),
+      title: Text(ctx.tr('تفاصيل النشاط'), style: const TextStyle(fontSize: 17)),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2720,7 +2723,7 @@ Future<void> showActivityDetails(
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx),
-          child: const Text('إغلاق'),
+          child: Text(ctx.tr('إغلاق')),
         ),
       ],
     ),

@@ -6,6 +6,7 @@ import '../core/theme.dart';
 import '../data/providers.dart';
 import '../data/repository.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 /// شريط تنبيه واضح (Banner) يظهر عند وجود تعارض أصناف أو باركود غير محلول بعد المزامنة.
 class ItemConflictBanner extends ConsumerWidget {
@@ -66,9 +67,9 @@ class ItemConflictBanner extends ConsumerWidget {
                       conflictKey: c.key,
                     ),
                     icon: const Icon(Icons.build_circle_outlined, size: 17),
-                    label: const Text(
-                      'معالجة التعارض',
-                      style: TextStyle(
+                    label: Text(
+                      context.tr('معالجة التعارض'),
+                      style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
@@ -156,10 +157,10 @@ Future<void> showAllPendingItemConflictsSheet(
             final list =
                 conflictsAsync.valueOrNull ?? const <OfflineItemConflict>[];
             if (list.isEmpty) {
-              return const Center(
+              return Center(
                 child: Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text('لا توجد تعارضات معلّقة حالياً.'),
+                  padding: const EdgeInsets.all(24),
+                  child: Text(ctx.tr('لا توجد تعارضات معلّقة حالياً.')),
                 ),
               );
             }
@@ -225,7 +226,7 @@ Future<void> showAllPendingItemConflictsSheet(
                                 conflictKey: item.key,
                               );
                             },
-                            child: const Text('معالجة'),
+                            child: Text(ctx.tr('معالجة')),
                           ),
                         ),
                       );
@@ -558,8 +559,8 @@ class _ItemConflictResolutionDialogState
                     DropdownButtonFormField<int>(
                       initialValue: _selectedItemForBarcode,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'الصنف المراد تغيير باركوده',
+                      decoration: InputDecoration(
+                        labelText: context.tr('الصنف المراد تغيير باركوده'),
                         isDense: true,
                       ),
                       items: [
@@ -594,16 +595,16 @@ class _ItemConflictResolutionDialogState
                             key: const ValueKey('conflict_new_barcode_field'),
                             controller: _barcodeCtrl,
                             enabled: !actionsDisabled,
-                            decoration: const InputDecoration(
-                              labelText:
-                                  'الباركود الجديد (اتركه فارغاً للتوليد التلقائي)',
+                            decoration: InputDecoration(
+                              labelText: context.tr(
+                                  'الباركود الجديد (اتركه فارغاً للتوليد التلقائي)'),
                               isDense: true,
                             ),
                           ),
                         ),
                         const SizedBox(width: 6),
                         IconButton(
-                          tooltip: 'توليد باركود تلقائي',
+                          tooltip: context.tr('توليد باركود تلقائي'),
                           onPressed:
                               actionsDisabled ? null : _generatePreviewBarcode,
                           icon: const Icon(Icons.autorenew_rounded),
@@ -615,7 +616,7 @@ class _ItemConflictResolutionDialogState
                       key: const ValueKey('conflict_action_change_barcode'),
                       onPressed: actionsDisabled ? null : _handleChangeBarcode,
                       icon: const Icon(Icons.qr_code_rounded, size: 18),
-                      label: const Text('توليد/تعديل الباركود'),
+                      label: Text(context.tr('توليد/تعديل الباركود')),
                     ),
                   ],
                 ),
@@ -635,8 +636,8 @@ class _ItemConflictResolutionDialogState
                     DropdownButtonFormField<bool>(
                       initialValue: _keepItem1OnMerge,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'بطاقة الصنف المعتمدة بعد الدمج',
+                      decoration: InputDecoration(
+                        labelText: context.tr('بطاقة الصنف المعتمدة بعد الدمج'),
                         isDense: true,
                       ),
                       items: [
@@ -672,7 +673,7 @@ class _ItemConflictResolutionDialogState
                         foregroundColor: isDark ? AppColors.dBg : Colors.white,
                       ),
                       icon: const Icon(Icons.merge_rounded, size: 18),
-                      label: const Text('دمج الصنفين في صنف واحد'),
+                      label: Text(context.tr('دمج الصنفين في صنف واحد')),
                     ),
                   ],
                 ),
@@ -690,7 +691,7 @@ class _ItemConflictResolutionDialogState
                   key: const ValueKey('conflict_action_keep_separate'),
                   onPressed: actionsDisabled ? null : _handleKeepSeparate,
                   icon: const Icon(Icons.call_split_rounded, size: 18),
-                  label: const Text('اعتماد الفصل'),
+                  label: Text(context.tr('اعتماد الفصل')),
                 ),
               ),
             ],
@@ -700,7 +701,7 @@ class _ItemConflictResolutionDialogState
       actions: [
         TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(false),
-          child: const Text('إغلاق مؤقتاً'),
+          child: Text(context.tr('إغلاق مؤقتاً')),
         ),
       ],
     );
