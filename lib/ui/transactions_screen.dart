@@ -1838,7 +1838,7 @@ class _TxCard extends ConsumerWidget {
     }
     if (state.tooltip != null && state.tooltip!.isNotEmpty) {
       return Tooltip(
-        message: state.tooltip!,
+        message: context.tr(state.tooltip!),
         child: pill,
       );
     }

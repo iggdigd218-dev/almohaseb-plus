@@ -3364,7 +3364,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                     ),
                     onPressed: _clearCart,
                     icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                    label: const Text('إفراغ', style: TextStyle(fontSize: 12)),
+                    label: Text(context.tr('إفراغ'), style: const TextStyle(fontSize: 12)),
                   ),
                 ],
               ),
@@ -3555,7 +3555,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                         FilledButton.icon(
                           onPressed: _openCheckoutSheet,
                           icon: const Icon(Icons.payments_outlined, size: 17),
-                          label: const Text('إتمام البيع'),
+                          label: Text(context.tr('إتمام البيع')),
                         ),
                       ],
                     ),
@@ -3702,7 +3702,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                  tooltip: 'القائمة الجانبية',
+                  tooltip: ctx.tr('القائمة الجانبية'),
                   icon: Icon(Icons.menu, color: onPrimary, size: 22),
                   onPressed: () => _openMainDrawer(context),
                 ),
@@ -3712,7 +3712,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                  tooltip: 'المرتجعات وسجل فواتير المبيعات',
+                  tooltip: ctx.tr('المرتجعات وسجل فواتير المبيعات'),
                   icon: Icon(Icons.assignment_return_outlined,
                       color: onPrimary, size: 20),
                   onPressed: () => setState(() => _tabController.animateTo(1)),
@@ -3805,7 +3805,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                     padding: EdgeInsets.zero,
                     constraints:
                         const BoxConstraints(minWidth: 34, minHeight: 34),
-                    tooltip: 'إقفال اليومية السريع',
+                    tooltip: ctx.tr('إقفال اليومية السريع'),
                     icon: Icon(Icons.event_available_rounded,
                         color: onPrimary, size: 21),
                     onPressed: () {
@@ -4028,14 +4028,14 @@ class _PosScreenState extends ConsumerState<PosScreen>
                               title: Text(ctx.tr('قائمة النواقص (حفظ كصورة / PDF)')),
                             ),
                           ),
-                          const PopupMenuItem<String>(
+                          PopupMenuItem<String>(
                             value: 'shortages_screen',
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.warning_amber_rounded),
-                              title: Text(
-                                  'قسم النواقص (الأصناف تحت حد التنبيه)'),
+                              leading: const Icon(Icons.warning_amber_rounded),
+                              title: Text(ctx.tr(
+                                  'قسم النواقص (الأصناف تحت حد التنبيه)')),
                             ),
                           ),
                         ],
@@ -4401,7 +4401,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
         decoration: InputDecoration(
           filled: true,
           fillColor: dark ? const Color(0xFF1E293B) : Colors.white,
-          hintText: 'ابحث عن صنف ...',
+          hintText: context.tr('ابحث عن صنف ...'),
           hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
           contentPadding: const EdgeInsets.symmetric(horizontal: 14),
           prefixIcon: const Icon(
@@ -4422,7 +4422,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
             mainAxisSize: MainAxisSize.min,
             children: [
               IconButton(
-                tooltip: 'مسح الباركود',
+                tooltip: context.tr('مسح الباركود'),
                 icon: const Icon(
                   Icons.barcode_reader,
                   size: 19,
@@ -5547,8 +5547,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                         Icons.lock_open_rounded,
                                         size: 16,
                                       ),
-                                      label: const Text(
-                                        'إعادة تفعيل الآجل',
+                                      label: Text(
+                                        context.tr('إعادة تفعيل الآجل'),
                                         style: TextStyle(fontSize: 11.5),
                                       ),
                                     ),
@@ -7402,8 +7402,8 @@ class _PosHistoryTabState extends ConsumerState<_PosHistoryTab> {
                                   Icons.assignment_return_rounded,
                                   size: 17,
                                 ),
-                                label: const Text(
-                                  'إرجاع صنف / الفاتورة',
+                                label: Text(
+                                  context.tr('إرجاع صنف / الفاتورة'),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w900,
@@ -7813,8 +7813,8 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
                     });
                   },
                   icon: const Icon(Icons.select_all_rounded, size: 17),
-                  label: const Text(
-                    'إرجاع الفاتورة بالكامل',
+                  label: Text(
+                    context.tr('إرجاع الفاتورة بالكامل'),
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
                   ),
                 ),
@@ -7831,8 +7831,8 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
                     });
                   },
                   icon: const Icon(Icons.deselect_outlined, size: 17),
-                  label: const Text(
-                    'تصفير الكميات',
+                  label: Text(
+                    context.tr('تصفير الكميات'),
                     style: TextStyle(fontSize: 12),
                   ),
                 ),
@@ -8098,8 +8098,8 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
                             ),
                           )
                         : const Icon(Icons.assignment_return_rounded, size: 19),
-                    label: const Text(
-                      'تأكيد المرتجع وإعادة الأصناف',
+                    label: Text(
+                      context.tr('تأكيد المرتجع وإعادة الأصناف'),
                       style: TextStyle(
                         fontWeight: FontWeight.w900,
                         fontSize: 13.5,

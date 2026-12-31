@@ -682,7 +682,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                   ),
                   onPressed: () => Navigator.of(dctx).pop(true),
                   icon: const Icon(Icons.restore_rounded, size: 18),
-                  label: const Text('فتح المنشأة واستعادة البيانات'),
+                  label: Text(dctx.tr('فتح المنشأة واستعادة البيانات')),
                 ),
               ],
             ),
@@ -1407,7 +1407,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                 child: OutlinedButton.icon(
                   onPressed: _busy ? null : _goBackStep,
                   icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                  label: const Text('السابق'),
+                  label: Text(context.tr('السابق')),
                 ),
               ),
             ),

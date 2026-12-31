@@ -553,9 +553,9 @@ class _SwitchTargetCard extends StatelessWidget {
                 key: ValueKey('switch_close_shift_${target.id ?? target.name}'),
                 onPressed: isVisitMode ? null : onCloseShiftAndSwitch,
                 icon: const Icon(Icons.task_alt_rounded, size: 18),
-                label: const Text(
-                  'تسليم وإغلاق الوردية والانتقال',
-                  style: TextStyle(fontWeight: FontWeight.w800),
+                label: Text(
+                  context.tr('تسليم وإغلاق الوردية والانتقال'),
+                  style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
               ),
             ),
@@ -909,9 +909,9 @@ class _ActiveShiftCard extends ConsumerWidget {
                     key: const ValueKey('close_current_shift_btn'),
                     onPressed: () => _closeCurrentShiftDialog(ctx, ref, cur),
                     icon: const Icon(Icons.task_alt_rounded, size: 18),
-                    label: const Text(
-                      'إغلاق الوردية الحالية وإصدار الملخص',
-                      style: TextStyle(fontWeight: FontWeight.w800),
+                    label: Text(
+                      ctx.tr('إغلاق الوردية الحالية وإصدار الملخص'),
+                      style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                   ),
                 ),

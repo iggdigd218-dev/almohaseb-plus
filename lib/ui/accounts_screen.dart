@@ -2471,17 +2471,17 @@ Future<void> _openManageAccountCategoriesDialog(
                                                 initialValue: moveTarget,
                                                 isExpanded: true,
                                                 decoration:
-                                                    const InputDecoration(
-                                                  labelText:
-                                                      'إجراء مع الحسابات المرتبطة',
+                                                    InputDecoration(
+                                                  labelText: dCtx.tr(
+                                                      'إجراء مع الحسابات المرتبطة'),
                                                   isDense: true,
                                                 ),
                                                 items: [
-                                                  const DropdownMenuItem<
+                                                  DropdownMenuItem<
                                                       String?>(
                                                     value: null,
-                                                    child: Text(
-                                                        'فك ارتباط الحسابات فقط'),
+                                                    child: Text(dCtx.tr(
+                                                        'فك ارتباط الحسابات فقط')),
                                                   ),
                                                   for (final o in others)
                                                     DropdownMenuItem<String?>(

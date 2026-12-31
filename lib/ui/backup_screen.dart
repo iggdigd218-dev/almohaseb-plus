@@ -1149,13 +1149,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                   contentPadding: EdgeInsets.zero,
                   dense: true,
                   value: _localAutoEnabled,
-                  title: const Text(
-                    'نسخ محلي تلقائي يومي',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  title: Text(
+                    context.tr('نسخ محلي تلقائي يومي'),
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                   ),
-                  subtitle: const Text(
-                    'يحتفظ تلقائياً بآخر 5 نسخ على جهازك في الوضع المحلي',
-                    style: TextStyle(fontSize: 11.5),
+                  subtitle: Text(
+                    context.tr('يحتفظ تلقائياً بآخر 5 نسخ على جهازك في الوضع المحلي'),
+                    style: const TextStyle(fontSize: 11.5),
                   ),
                   onChanged: _busy
                       ? null
@@ -1172,14 +1172,14 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     contentPadding: EdgeInsets.zero,
                     dense: true,
                     value: _localAutoEncrypted,
-                    title: const Text(
-                      'تشفير النسخ التلقائية بكلمة مرور',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    title: Text(
+                      context.tr('تشفير النسخ التلقائية بكلمة مرور'),
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                     subtitle: Text(
                       _localAutoEncrypted
-                          ? 'مفعّل — تُحمى النسخ اليومية تلقائياً بكلمة مرورك'
-                          : 'اختياري — يحمي النسخ التلقائية على وحدة التخزين',
+                          ? context.tr('مفعّل — تُحمى النسخ اليومية تلقائياً بكلمة مرورك')
+                          : context.tr('اختياري — يحمي النسخ التلقائية على وحدة التخزين'),
                       style: const TextStyle(fontSize: 11.5),
                     ),
                     onChanged: _busy ? null : _configureAutoBackupPassword,
@@ -1240,9 +1240,9 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                             .toUpperCase(),
                       ),
                     ),
-                    title: const Text(
-                      'حساب Google Drive للنسخ الاحتياطي',
-                      style: TextStyle(fontWeight: FontWeight.w700),
+                    title: Text(
+                      context.tr('حساب Google Drive للنسخ الاحتياطي'),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     subtitle: Text(
                       '${_accountEmail!}\nمخصص للنسخ الاحتياطي فقط — لا يسجّل دخولك للتطبيق.',
@@ -2241,7 +2241,7 @@ class _OlderBackupConflictDialogState extends State<OlderBackupConflictDialog> {
         size: 44,
       ),
       title: Text(
-        'تحذير مالي حرج',
+        context.tr('تحذير مالي حرج'),
         style: TextStyle(
           color: isDark ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B),
           fontWeight: FontWeight.w900,

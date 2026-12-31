@@ -164,6 +164,7 @@ class AppErrorMapper {
         lower.contains('handshakeexception') ||
         lower.contains('xmlhttprequest error') ||
         upper.contains('NETWORK_ERROR') ||
+        lower.contains('network error') ||
         lower.contains('no address associated with hostname')) {
       return pick(
         networkErrorMessage,

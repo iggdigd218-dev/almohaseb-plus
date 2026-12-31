@@ -1710,9 +1710,9 @@ Future<void> _openTransferDialog(
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
-                    title: const Text(
-                      'تحويل تلقائي حسب جدول العملات',
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    title: Text(
+                      context.tr('تحويل تلقائي حسب جدول العملات'),
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                     ),
                     value: autoRate,
                     onChanged: (v) => setS(() => autoRate = v),
@@ -1726,8 +1726,8 @@ Future<void> _openTransferDialog(
                       decoration: InputDecoration(
                         labelText:
                             'سعر التحويل المباشر (${fromCb.currency} ← ${toCb.currency})',
-                        helperText:
-                            'مثال: إدخال 1 يرحّل المبلغ بنسبة 1:1 مباشرة',
+                        helperText: context.tr(
+                            'مثال: إدخال 1 يرحّل المبلغ بنسبة 1:1 مباشرة'),
                       ),
                       onChanged: (_) => setS(() {}),
                     ),

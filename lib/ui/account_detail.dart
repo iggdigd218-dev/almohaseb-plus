@@ -1664,9 +1664,9 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                     color: Colors.redAccent,
                   ),
                 ),
-                title: const Text(
-                  'مشاركة كشف الحساب كملف PDF',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                title: Text(
+                  ctx.tr('مشاركة كشف الحساب كملف PDF'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 onTap: () => Navigator.pop(ctx, 'pdf_share'),
               ),
@@ -1678,9 +1678,9 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                     color: Colors.green,
                   ),
                 ),
-                title: const Text(
-                  'إرسال سجل العمليات نصياً عبر واتساب',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                title: Text(
+                  ctx.tr('إرسال سجل العمليات نصياً عبر واتساب'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 onTap: () => Navigator.pop(ctx, 'wa_text'),
               ),
@@ -1693,9 +1693,9 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                     color: AppColors.primaryOf(ctx),
                   ),
                 ),
-                title: const Text(
-                  'طباعة / معاينة / حفظ PDF',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                title: Text(
+                  ctx.tr('طباعة / معاينة / حفظ PDF'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 onTap: () => Navigator.pop(ctx, 'pdf_print'),
               ),

@@ -1306,9 +1306,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                                   ),
                                 )
                               : const Icon(Icons.archive_outlined, size: 17),
-                          label: const Text(
-                            'حذف ناعم/أرشفة الحركات اليتيمة',
-                            style: TextStyle(fontSize: 12),
+                          label: Text(
+                            context.tr('حذف ناعم/أرشفة الحركات اليتيمة'),
+                            style: const TextStyle(fontSize: 12),
                           ),
                         ),
                       ),
@@ -1385,9 +1385,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                           OutlinedButton.icon(
                             onPressed: () => _runReconcileDialog(context),
                             icon: const Icon(Icons.tune_rounded, size: 17),
-                            label: const Text(
-                              'تصحيح / جرد',
-                              style: TextStyle(fontSize: 12),
+                            label: Text(
+                              context.tr('تصحيح / جرد'),
+                              style: const TextStyle(fontSize: 12),
                             ),
                           ),
                           if (baselinePairs.isNotEmpty)
@@ -1400,9 +1400,9 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                                 Icons.playlist_add_check_rounded,
                                 size: 17,
                               ),
-                              label: const Text(
-                                'تأسيس الافتتاحي المفقود',
-                                style: TextStyle(fontSize: 12),
+                              label: Text(
+                                context.tr('تأسيس الافتتاحي المفقود'),
+                                style: const TextStyle(fontSize: 12),
                               ),
                             ),
                         ],

@@ -67,9 +67,9 @@ class ItemConflictBanner extends ConsumerWidget {
                       conflictKey: c.key,
                     ),
                     icon: const Icon(Icons.build_circle_outlined, size: 17),
-                    label: const Text(
-                      'معالجة التعارض',
-                      style: TextStyle(
+                    label: Text(
+                      context.tr('معالجة التعارض'),
+                      style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
@@ -595,9 +595,9 @@ class _ItemConflictResolutionDialogState
                             key: const ValueKey('conflict_new_barcode_field'),
                             controller: _barcodeCtrl,
                             enabled: !actionsDisabled,
-                            decoration: const InputDecoration(
-                              labelText:
-                                  'الباركود الجديد (اتركه فارغاً للتوليد التلقائي)',
+                            decoration: InputDecoration(
+                              labelText: context.tr(
+                                  'الباركود الجديد (اتركه فارغاً للتوليد التلقائي)'),
                               isDense: true,
                             ),
                           ),

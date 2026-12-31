@@ -643,7 +643,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                               color: AppColors.dangerOf(ctx),
                             ),
                             label: Text(
-                              'تفريغ المسودة',
+                              ctx.tr('تفريغ المسودة'),
                               style: TextStyle(
                                 color: AppColors.dangerOf(ctx),
                                 fontSize: 12,
@@ -1136,8 +1136,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                       key: const ValueKey('purchase_new_item_btn'),
                       onPressed: _addNewDraftItem,
                       icon: const Icon(Icons.add_box_outlined, size: 17),
-                      label: const Text(
-                        'صنف جديد',
+                      label: Text(
+                        context.tr('صنف جديد'),
                         style: TextStyle(
                             fontSize: 12.5, fontWeight: FontWeight.w800),
                       ),
@@ -1289,7 +1289,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                         icon: Icon(Icons.delete_sweep_outlined,
                             size: 16, color: AppColors.dangerOf(context)),
                         label: Text(
-                          'تفريغ',
+                          context.tr('تفريغ'),
                           style: TextStyle(
                             fontSize: 12,
                             color: AppColors.dangerOf(context),
@@ -1344,7 +1344,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                     ),
                     const SizedBox(width: 6),
                     IconButton.filledTonal(
-                      tooltip: 'إضافة مورد جديد',
+                      tooltip: context.tr('إضافة مورد جديد'),
                       visualDensity: VisualDensity.compact,
                       onPressed: () => openAccountForm(
                         context,
@@ -1355,7 +1355,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                     ),
                     const SizedBox(width: 4),
                     IconButton(
-                      tooltip: 'خيارات إضافية',
+                      tooltip: context.tr('خيارات إضافية'),
                       visualDensity: VisualDensity.compact,
                       onPressed: () => setState(
                         () => _showExtraHeaderFields = !_showExtraHeaderFields,
@@ -1377,10 +1377,10 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                         style: const ButtonStyle(
                           visualDensity: VisualDensity.compact,
                         ),
-                        segments: const [
-                          ButtonSegment(value: 'cash', label: Text('نقداً')),
-                          ButtonSegment(value: 'credit', label: Text('آجل')),
-                          ButtonSegment(value: 'partial', label: Text('جزئي')),
+                        segments: [
+                          ButtonSegment(value: 'cash', label: Text(context.tr('نقداً'))),
+                          ButtonSegment(value: 'credit', label: Text(context.tr('آجل'))),
+                          ButtonSegment(value: 'partial', label: Text(context.tr('جزئي'))),
                         ],
                         selected: {draft.paymentMode},
                         onSelectionChanged: (s) =>
@@ -1425,8 +1425,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                             if (picked != null) draftCtl.setDate(picked);
                           },
                           child: InputDecorator(
-                            decoration: const InputDecoration(
-                              labelText: 'التاريخ',
+                            decoration: InputDecoration(
+                              labelText: context.tr('التاريخ'),
                               isDense: true,
                               contentPadding: EdgeInsets.symmetric(
                                   horizontal: 8, vertical: 6),
@@ -1445,8 +1445,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                                   ? effectiveCurCode
                                   : curs.first.code,
                           isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'العملة',
+                          decoration: InputDecoration(
+                            labelText: context.tr('العملة'),
                             isDense: true,
                             contentPadding: EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 6),
@@ -1488,8 +1488,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                         child: TextField(
                           controller: _notesCtrl,
                           style: const TextStyle(fontSize: 12),
-                          decoration: const InputDecoration(
-                            labelText: 'ملاحظات',
+                          decoration: InputDecoration(
+                            labelText: context.tr('ملاحظات'),
                             isDense: true,
                             contentPadding: EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 6),
@@ -1507,15 +1507,15 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                         visualDensity: VisualDensity.compact,
                         selected: draft.updateCost,
                         onSelected: draftCtl.setUpdateCost,
-                        label: const Text('تحديث التكلفة',
-                            style: TextStyle(fontSize: 11)),
+                        label: Text(context.tr('تحديث التكلفة'),
+                            style: const TextStyle(fontSize: 11)),
                       ),
                       FilterChip(
                         visualDensity: VisualDensity.compact,
                         selected: draft.updateSell,
                         onSelected: draftCtl.setUpdateSell,
-                        label: const Text('تحديث البيع',
-                            style: TextStyle(fontSize: 11)),
+                        label: Text(context.tr('تحديث البيع'),
+                            style: const TextStyle(fontSize: 11)),
                       ),
                     ],
                   ),
@@ -1966,7 +1966,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                   ),
                   const SizedBox(width: 6),
                   IconButton.filledTonal(
-                    tooltip: 'إضافة مورد جديد',
+                    tooltip: context.tr('إضافة مورد جديد'),
                     visualDensity: VisualDensity.compact,
                     onPressed: () async {
                       await openAccountForm(
@@ -2003,10 +2003,10 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                       style: const ButtonStyle(
                         visualDensity: VisualDensity.compact,
                       ),
-                      segments: const [
-                        ButtonSegment(value: 'cash', label: Text('نقداً')),
-                        ButtonSegment(value: 'credit', label: Text('آجل')),
-                        ButtonSegment(value: 'partial', label: Text('جزئي')),
+                      segments: [
+                        ButtonSegment(value: 'cash', label: Text(context.tr('نقداً'))),
+                        ButtonSegment(value: 'credit', label: Text(context.tr('آجل'))),
+                        ButtonSegment(value: 'partial', label: Text(context.tr('جزئي'))),
                       ],
                       selected: {draft.paymentMode},
                       onSelectionChanged: (s) =>
@@ -2051,8 +2051,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                           if (picked != null) draftCtl.setDate(picked);
                         },
                         child: InputDecorator(
-                          decoration: const InputDecoration(
-                            labelText: 'التاريخ',
+                          decoration: InputDecoration(
+                            labelText: context.tr('التاريخ'),
                             isDense: true,
                             contentPadding: EdgeInsets.symmetric(
                                 horizontal: 10, vertical: 8),
@@ -2112,8 +2112,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                     Expanded(
                       child: TextField(
                         controller: _notesCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'ملاحظات',
+                        decoration: InputDecoration(
+                          labelText: context.tr('ملاحظات'),
                           isDense: true,
                           contentPadding: EdgeInsets.symmetric(
                               horizontal: 10, vertical: 8),
@@ -2131,15 +2131,15 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                       visualDensity: VisualDensity.compact,
                       selected: draft.updateCost,
                       onSelected: draftCtl.setUpdateCost,
-                      label: const Text('تحديث تكلفة الشراء',
-                          style: TextStyle(fontSize: 11)),
+                      label: Text(context.tr('تحديث تكلفة الشراء'),
+                          style: const TextStyle(fontSize: 11)),
                     ),
                     FilterChip(
                       visualDensity: VisualDensity.compact,
                       selected: draft.updateSell,
                       onSelected: draftCtl.setUpdateSell,
-                      label: const Text('تحديث سعر البيع',
-                          style: TextStyle(fontSize: 11)),
+                      label: Text(context.tr('تحديث سعر البيع'),
+                          style: const TextStyle(fontSize: 11)),
                     ),
                   ],
                 ),
@@ -2219,8 +2219,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                 ),
                 onPressed: _addNewDraftItem,
                 icon: const Icon(Icons.add_box_outlined, size: 17),
-                label: const Text(
-                  'صنف جديد',
+                label: Text(
+                  context.tr('صنف جديد'),
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
                 ),
               ),
@@ -2468,7 +2468,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                   key: const ValueKey('purchase_preview_invoice_btn'),
                   onPressed: _openInvoicePreviewSheet,
                   icon: const Icon(Icons.receipt_long_rounded, size: 18),
-                  label: const Text('عرض فاتورة المشتريات'),
+                  label: Text(context.tr('عرض فاتورة المشتريات')),
                 ),
               ],
             ),
@@ -2542,9 +2542,9 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
               height: 38,
               child: TextField(
                 style: TextStyle(fontSize: 13, color: AppColors.textOf(context)),
-                decoration: const InputDecoration(
-                  hintText: 'ابحث برقم الفاتورة أو اسم المورد…',
-                  prefixIcon: Icon(Icons.search, size: 18),
+                decoration: InputDecoration(
+                  hintText: context.tr('ابحث برقم الفاتورة أو اسم المورد…'),
+                  prefixIcon: const Icon(Icons.search, size: 18),
                   isDense: true,
                 ),
                 onChanged: (v) => setState(() => _historyQuery = v.trim()),
@@ -2554,7 +2554,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
               OutlinedButton.icon(
                 onPressed: () => openPurchaseReturnDialog(context, ref),
                 icon: const Icon(Icons.assignment_return_outlined, size: 17),
-                label: const Text('مرتجع مشتريات حر'),
+                label: Text(context.tr('مرتجع مشتريات حر')),
               ),
             ],
           )
@@ -2565,9 +2565,9 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
               children: [
                 Expanded(
                   child: TextField(
-                    decoration: const InputDecoration(
-                      hintText: 'ابحث برقم الفاتورة أو اسم المورد...',
-                      prefixIcon: Icon(Icons.search, size: 19),
+                    decoration: InputDecoration(
+                      hintText: context.tr('ابحث برقم الفاتورة أو اسم المورد...'),
+                      prefixIcon: const Icon(Icons.search, size: 19),
                       isDense: true,
                     ),
                     onChanged: (v) => setState(() => _historyQuery = v.trim()),
@@ -2575,7 +2575,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                 ),
                 const SizedBox(width: 8),
                 IconButton.filledTonal(
-                  tooltip: 'مرتجع مشتريات حر',
+                  tooltip: context.tr('مرتجع مشتريات حر'),
                   icon: const Icon(Icons.assignment_return_outlined, size: 20),
                   onPressed: () => openPurchaseReturnDialog(context, ref),
                 ),

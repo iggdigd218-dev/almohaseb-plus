@@ -229,19 +229,19 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
             ListTile(
               leading: Icon(Icons.image_outlined,
                   color: AppColors.greenOf(context)),
-              title: const Text('صورة'),
+              title: Text(context.tr('صورة')),
               onTap: () => Navigator.pop(context, 'image'),
             ),
             ListTile(
               leading: Icon(Icons.videocam_outlined,
                   color: AppColors.violetOf(context)),
-              title: const Text('فيديو'),
+              title: Text(context.tr('فيديو')),
               onTap: () => Navigator.pop(context, 'video'),
             ),
             ListTile(
               leading:
                   Icon(Icons.attach_file, color: AppColors.infoOf(context)),
-              title: const Text('ملف (جميع الأنواع)'),
+              title: Text(context.tr('ملف (جميع الأنواع)')),
               onTap: () => Navigator.pop(context, 'file'),
             ),
             const SizedBox(height: 8),

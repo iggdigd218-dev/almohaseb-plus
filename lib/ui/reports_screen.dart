@@ -531,9 +531,9 @@ class _ScopeBar extends ConsumerWidget {
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.badge_outlined),
-                      title: const Text(
-                        'الكاشير / الموظف',
-                        style: TextStyle(fontWeight: FontWeight.w700),
+                      title: Text(
+                        context.tr('الكاشير / الموظف'),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       subtitle: Text(
                         scope.cashier == null

@@ -1842,9 +1842,9 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                           contentPadding: EdgeInsets.zero,
                           activeColor: PharmacyTheme.primary,
                           value: coldChain,
-                          title: const Text(
-                            'سلسلة التبريد (2-8°م)',
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: PharmacyTheme.textDark),
+                          title: Text(
+                            context.tr('سلسلة التبريد (2-8°م)'),
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: PharmacyTheme.textDark),
                           ),
                           onChanged: (v) => setDlg(() => coldChain = v ?? false),
                         ),

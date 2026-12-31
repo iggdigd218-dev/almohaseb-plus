@@ -784,8 +784,8 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                                           Icons.cleaning_services_outlined,
                                           size: 16,
                                         ),
-                                        label: const Text(
-                                          'إغلاق سجلات الحجر الصحي بعد المراجعة',
+                                        label: Text(
+                                          context.tr('إغلاق سجلات الحجر الصحي بعد المراجعة'),
                                         ),
                                       ),
                                     ),
@@ -958,8 +958,8 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                         onPressed: isVisit ? null : _handleWipeAndImportCloud,
                         icon:
                             const Icon(Icons.cloud_download_outlined, size: 18),
-                        label: const Text(
-                          'مسح البيانات المحلية واستيراد نسخة السحابة كلياً',
+                        label: Text(
+                          context.tr('مسح البيانات المحلية واستيراد نسخة السحابة كلياً'),
                         ),
                         style: OutlinedButton.styleFrom(
                           elevation: 0,

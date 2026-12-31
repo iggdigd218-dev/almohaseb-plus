@@ -204,9 +204,9 @@ Future<bool> openReminderForm(
                     contentPadding: EdgeInsets.zero,
                     value: notifyLocally,
                     onChanged: (v) => setModalState(() => notifyLocally = v),
-                    title: const Text(
-                      'إصدار إشعار داخلي عند حلول الموعد',
-                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                    title: Text(
+                      context.tr('إصدار إشعار داخلي عند حلول الموعد'),
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
                     ),
                   ),
                   const SizedBox(height: 8),

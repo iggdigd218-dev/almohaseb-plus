@@ -252,9 +252,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   Icons.data_object_rounded,
                   color: AppColors.primaryOf(ctx),
                 ),
-                title: const Text(
-                  'ملف كتالوج شامل (JSON)',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                title: Text(
+                  ctx.tr('ملف كتالوج شامل (JSON)'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 onTap: () => Navigator.pop(ctx, CatalogExportFormat.json),
               ),
@@ -268,9 +268,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   Icons.table_chart_outlined,
                   color: AppColors.greenOf(ctx),
                 ),
-                title: const Text(
-                  'جدول بيانات (CSV / Excel)',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                title: Text(
+                  ctx.tr('جدول بيانات (CSV / Excel)'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 onTap: () => Navigator.pop(ctx, CatalogExportFormat.csv),
               ),
@@ -284,9 +284,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   Icons.picture_as_pdf_outlined,
                   color: AppColors.dangerOf(ctx),
                 ),
-                title: const Text(
-                  'تقرير كتالوج منسق (PDF)',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                title: Text(
+                  ctx.tr('تقرير كتالوج منسق (PDF)'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 onTap: () => Navigator.pop(ctx, CatalogExportFormat.pdf),
               ),
@@ -449,9 +449,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   value: updateExisting,
                   onChanged: (v) =>
                       setModalState(() => updateExisting = v ?? false),
-                  title: const Text(
-                    'تحديث الأصناف الموجودة بنفس الباركود أو الاسم',
-                    style: TextStyle(fontSize: 13),
+                  title: Text(
+                    ctx.tr('تحديث الأصناف الموجودة بنفس الباركود أو الاسم'),
+                    style: const TextStyle(fontSize: 13),
                   ),
                 ),
               ],
@@ -2370,9 +2370,9 @@ class _DesktopInventoryToolbarState
             FilledButton.icon(
               onPressed: widget.onAddItem,
               icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text(
-                'إضافة صنف',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+              label: Text(
+                context.tr('إضافة صنف'),
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
               ),
             ),
           ],
@@ -3436,9 +3436,9 @@ class _HierarchyFilterBar extends StatelessWidget {
                           size: 14,
                           color: AppColors.primaryOf(context),
                         ),
-                        label: const Text(
-                          'فرع جديد',
-                          style: TextStyle(fontSize: 11.5),
+                        label: Text(
+                          context.tr('فرع جديد'),
+                          style: const TextStyle(fontSize: 11.5),
                         ),
                         onPressed: () => onAddSubcategory(
                           (activeCat ?? drillParent)?.id,
@@ -7211,9 +7211,9 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                           ),
                           onPressed: _addUnitRow,
                           icon: const Icon(Icons.add_rounded, size: 16),
-                          label: const Text(
-                            '+ إضافة وحدة تعبئة',
-                            style: TextStyle(
+                          label: Text(
+                            context.tr('+ إضافة وحدة تعبئة'),
+                            style: const TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w800,
                             ),
@@ -7829,9 +7829,9 @@ Future<void> openShortagesListSheet(
     MaterialPageRoute(
       builder: (_) => Scaffold(
         appBar: AppBar(
-          title: const Text(
-            'قائمة النواقص وطلب البضاعة',
-            style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
+          title: Text(
+            context.tr('قائمة النواقص وطلب البضاعة'),
+            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
           ),
           centerTitle: true,
           leading: IconButton(
@@ -8794,9 +8794,9 @@ class _ShortagesListSheetState extends ConsumerState<_ShortagesListSheet> {
                           ),
                         )
                       : const Icon(Icons.image_outlined, size: 20),
-                  label: const Text(
-                    'حفظ كصورة (PNG)',
-                    style: TextStyle(
+                  label: Text(
+                    context.tr('حفظ كصورة (PNG)'),
+                    style: const TextStyle(
                         fontWeight: FontWeight.w900, fontSize: 13),
                   ),
                 ),
@@ -8822,9 +8822,9 @@ class _ShortagesListSheetState extends ConsumerState<_ShortagesListSheet> {
                           ),
                         )
                       : const Icon(Icons.picture_as_pdf_outlined, size: 20),
-                  label: const Text(
-                    'حفظ كملف PDF',
-                    style: TextStyle(
+                  label: Text(
+                    context.tr('حفظ كملف PDF'),
+                    style: const TextStyle(
                         fontWeight: FontWeight.w900, fontSize: 13),
                   ),
                 ),

@@ -2055,7 +2055,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                   cursorColor: PharmacyTheme.primary,
                   onChanged: _onSearchChanged,
                   onSubmitted: _onSearchSubmitted,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     isDense: true,
                     filled: false,
                     fillColor: Colors.transparent,
@@ -2066,8 +2066,8 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                     errorBorder: InputBorder.none,
                     focusedErrorBorder: InputBorder.none,
                     contentPadding: EdgeInsets.zero,
-                    hintText: 'امسح الباركود أو ابحث بالاسم التجاري / المادة الفعالة / رقم الصنف / التشغيلة ثم Enter...',
-                    hintStyle: TextStyle(fontSize: 11, color: Color(0xFF6B849B)),
+                    hintText: context.tr('امسح الباركود أو ابحث بالاسم التجاري / المادة الفعالة / رقم الصنف / التشغيلة ثم Enter...'),
+                    hintStyle: const TextStyle(fontSize: 11, color: Color(0xFF6B849B)),
                   ),
                 ),
               ),

@@ -114,7 +114,7 @@ class TrashScreen extends ConsumerWidget {
                         color: AppColors.dangerOf(context),
                       ),
                       label: Text(
-                        'تفريغ السلة',
+                        context.tr('تفريغ السلة'),
                         style: TextStyle(color: AppColors.dangerOf(context)),
                       ),
                     ),
