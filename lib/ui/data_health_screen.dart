@@ -728,7 +728,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                 const Divider(height: 1),
                 if (moves.isEmpty)
                   Padding(
-                    padding: EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(24),
                     child: Center(
                       child: Text(ctx.tr('لا توجد حركات مسجلة لهذا الصنف في الدفتر.')),
                     ),
@@ -1379,7 +1379,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                             icon: const Icon(Icons.verified_outlined, size: 17),
                             label: Text(
                               context.tr('اعتماد الرصيد الحالي كحقيقة'),
-                              style: TextStyle(fontSize: 12),
+                              style: const TextStyle(fontSize: 12),
                             ),
                           ),
                           OutlinedButton.icon(

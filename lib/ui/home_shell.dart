@@ -1594,7 +1594,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
               },
               child: Text(
                 context.tr('عرض التفاصيل والحلول'),
-                style: TextStyle(
+                style: const TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 11.5,
                 ),
@@ -2162,13 +2162,13 @@ class _HomeShellState extends ConsumerState<HomeShell>
               const SizedBox(width: 12),
               Text(
                 context.tr('الخروج من التطبيق'),
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
             ],
           ),
           content: Text(
             context.tr('هل تريد الخروج من التطبيق؟'),
-            style: TextStyle(fontSize: 15),
+            style: const TextStyle(fontSize: 15),
           ),
           actionsPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           actions: [
@@ -2176,7 +2176,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
               onPressed: () => Navigator.of(ctx).pop(false),
               child: Text(
                 ctx.tr('لا'),
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
             ),
             ElevatedButton(
@@ -2191,7 +2191,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
               onPressed: () => Navigator.of(ctx).pop(true),
               child: Text(
                 ctx.tr('نعم'),
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
             ),
           ],
@@ -3057,7 +3057,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                       icon: const Icon(Icons.add_rounded, size: 17),
                       label: Text(
                         context.tr('عملية'),
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w800,
                         ),
@@ -3271,12 +3271,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.switch_account_outlined,
                             size: 19,
-                            color: Color(0xFF0284C7),
+                            color: const Color(0xFF0284C7),
                           ),
-                          SizedBox(width: 10),
+                          const SizedBox(width: 10),
                           Flexible(
                             child: Text(
                               context.tr('المستخدمون والورديات'),
@@ -3323,8 +3323,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.person_outline_rounded, size: 19),
-                          SizedBox(width: 10),
+                          const Icon(Icons.person_outline_rounded, size: 19),
+                          const SizedBox(width: 10),
                           Text(context.tr('الملف الشخصي والمنشأة')),
                         ],
                       ),
@@ -3334,12 +3334,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.refresh_rounded,
                             size: 19,
-                            color: Color(0xFF16A34A),
+                            color: const Color(0xFF16A34A),
                           ),
-                          SizedBox(width: 10),
+                          const SizedBox(width: 10),
                           Flexible(
                             child: Text(
                               context.tr('تحديث والتحقق من الإصدار'),
@@ -3963,12 +3963,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
+                            const Icon(
                               Icons.switch_account_outlined,
                               size: 19,
-                              color: Color(0xFF0284C7),
+                              color: const Color(0xFF0284C7),
                             ),
-                            SizedBox(width: 10),
+                            const SizedBox(width: 10),
                             Flexible(
                               child: Text(
                                 context.tr('المستخدمون والورديات'),
@@ -4015,8 +4015,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.refresh_rounded, size: 19, color: Color(0xFF16A34A)),
-                            SizedBox(width: 10),
+                            const Icon(Icons.refresh_rounded, size: 19, color: const Color(0xFF16A34A)),
+                            const SizedBox(width: 10),
                             Flexible(
                               child: Text(
                                 context.tr('تحديث والتحقق من الإصدار'),
@@ -4203,7 +4203,7 @@ class _VisitModeBanner extends ConsumerWidget {
               ),
               child: Text(
                 context.tr('إنهاء الزيارة'),
-                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
               ),
             ),
           ],
@@ -5243,20 +5243,20 @@ class _Drawer extends ConsumerWidget {
                                           child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              Icon(
+                                              const Icon(
                                                 Icons.visibility_outlined,
                                                 size: 11.5,
-                                                color: Color(0xFFFEF3C7),
+                                                color: const Color(0xFFFEF3C7),
                                               ),
-                                              SizedBox(width: 4),
+                                              const SizedBox(width: 4),
                                               Flexible(
                                                 child: Text(
                                                   context.tr('وضع الزيارة (للعرض فقط)'),
                                                   maxLines: 1,
                                                   overflow:
                                                       TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    color: Color(0xFFFEF3C7),
+                                                  style: const TextStyle(
+                                                    color: const Color(0xFFFEF3C7),
                                                     fontSize: 10.5,
                                                     fontWeight: FontWeight.w800,
                                                   ),
@@ -6033,8 +6033,8 @@ class _GlobalSearchDialogState extends State<_GlobalSearchDialog> {
       key: const ValueKey('home_global_search_dialog'),
       title: Row(
         children: [
-          Icon(Icons.search_rounded, size: 22),
-          SizedBox(width: 8),
+          const Icon(Icons.search_rounded, size: 22),
+          const SizedBox(width: 8),
           Text(context.tr('بحث سريع')),
         ],
       ),

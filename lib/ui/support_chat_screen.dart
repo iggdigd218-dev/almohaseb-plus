@@ -123,8 +123,8 @@ class _SupportChatScreenState extends ConsumerState<SupportChatScreen> {
       appBar: AppBar(
         title: Row(
           children: [
-            Icon(Icons.support_agent_rounded, size: 24),
-            SizedBox(width: 8),
+            const Icon(Icons.support_agent_rounded, size: 24),
+            const SizedBox(width: 8),
             Text(context.tr('الدعم الفني وخدمة العملاء', 'Technical Support & Customer Care')),
           ],
         ),
@@ -169,7 +169,7 @@ class _SupportChatScreenState extends ConsumerState<SupportChatScreen> {
                             const SizedBox(height: 12),
                             Text(
                               context.tr('لا توجد رسائل سابقة', 'No previous messages'),
-                              style: TextStyle(
+                              style: const TextStyle(
                                   fontSize: 14, fontWeight: FontWeight.w800),
                             ),
                             const SizedBox(height: 6),

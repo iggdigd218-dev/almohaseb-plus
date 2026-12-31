@@ -1177,9 +1177,9 @@ class _LogoutRequestsSheetState extends State<LogoutRequestsSheet> {
                 final list = snap.data ?? const [];
                 if (list.isEmpty) {
                   return Padding(
-                    padding: EdgeInsets.all(18),
+                    padding: const EdgeInsets.all(18),
                     child: Text(context.tr('لا توجد طلبات معلقة.', 'No pending requests.'),
-                        style: TextStyle(fontSize: 13)),
+                        style: const TextStyle(fontSize: 13)),
                   );
                 }
                 return Flexible(

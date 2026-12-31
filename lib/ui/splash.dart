@@ -191,8 +191,8 @@ class _SplashScreenState extends State<SplashScreen>
                 opacity: _fade,
                 child: Text(
                   context.tr('المحاسب بلاس', 'Almohaseb Plus'),
-                  style: TextStyle(
-                    color: Color(0xFF0F172A),
+                  style: const TextStyle(
+                    color: const Color(0xFF0F172A),
                     fontSize: 24,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 0.2,
@@ -204,8 +204,8 @@ class _SplashScreenState extends State<SplashScreen>
                 opacity: _fade,
                 child: Text(
                   context.tr('نظام محاسبي متكامل', 'Integrated Accounting System'),
-                  style: TextStyle(
-                    color: Color(0xFF0369A1),
+                  style: const TextStyle(
+                    color: const Color(0xFF0369A1),
                     fontSize: 14.5,
                     fontWeight: FontWeight.w700,
                   ),

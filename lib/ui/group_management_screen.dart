@@ -1162,7 +1162,7 @@ Future<void> showJoinApprovalSheet(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(ctx.tr('طلب انضمام جهاز جديد'),
-                              style: TextStyle(
+                              style: const TextStyle(
                                   fontSize: 15.5, fontWeight: FontWeight.w800)),
                           Text(
                             deviceName,
@@ -1186,7 +1186,7 @@ Future<void> showJoinApprovalSheet(
                   initialValue: role,
                   decoration: InputDecoration(
                     labelText: ctx.tr('الدور والصلاحيات'),
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
                     isDense: true,
                   ),
                   items: [

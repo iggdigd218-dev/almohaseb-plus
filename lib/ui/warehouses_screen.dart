@@ -82,12 +82,12 @@ class _WarehousesScreenState extends ConsumerState<WarehousesScreen>
                 segments: [
                   ButtonSegment(
                     value: 0,
-                    icon: Icon(Icons.warehouse_outlined, size: 16),
+                    icon: const Icon(Icons.warehouse_outlined, size: 16),
                     label: Text(context.tr('المخازن وأرصدتها')),
                   ),
                   ButtonSegment(
                     value: 1,
-                    icon: Icon(Icons.compare_arrows_rounded, size: 16),
+                    icon: const Icon(Icons.compare_arrows_rounded, size: 16),
                     label: Text(context.tr('التحويلات المخزنية')),
                   ),
                 ],
@@ -387,7 +387,7 @@ class _WarehousesTab extends ConsumerWidget {
                                           Icons.inventory_2_outlined,
                                           size: 15),
                                       label: Text(context.tr('جرد'),
-                                          style: TextStyle(fontSize: 11.5)),
+                                          style: const TextStyle(fontSize: 11.5)),
                                     ),
                                     if (w.id != null && w.id != defId)
                                       IconButton(
@@ -844,7 +844,7 @@ class _TransfersTab extends ConsumerWidget {
                                           visualDensity: VisualDensity.compact,
                                         ),
                                         icon: const Icon(Icons.undo_rounded, size: 14),
-                                        label: Text(context.tr('عكس'), style: TextStyle(fontSize: 11.5)),
+                                        label: Text(context.tr('عكس'), style: const TextStyle(fontSize: 11.5)),
                                         onPressed: () => _confirmReverseTransfer(context, ref, tr),
                                       ),
                                   ],
@@ -971,7 +971,7 @@ class _TransfersTab extends ConsumerWidget {
                                 visualDensity: VisualDensity.compact,
                               ),
                               icon: const Icon(Icons.undo_rounded, size: 15),
-                              label: Text(context.tr('عكس السند وإرجاع الأصناف'), style: TextStyle(fontSize: 11.5)),
+                              label: Text(context.tr('عكس السند وإرجاع الأصناف'), style: const TextStyle(fontSize: 11.5)),
                               onPressed: () => _confirmReverseTransfer(context, ref, tr),
                             ),
                           ),
@@ -1530,7 +1530,7 @@ Future<void> _openCreateTransferDialog(
                 if (lines.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Text(ctx.tr('الأصناف المجهزة للتحويل:'),
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 4),
                   for (var i = 0; i < lines.length; i++) ...[
                     Builder(

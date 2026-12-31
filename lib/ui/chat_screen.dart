@@ -53,7 +53,7 @@ class ChatScreen extends ConsumerWidget {
         ),
         title: Text(
           context.tr('دردشة المجموعة'),
-          style: TextStyle(fontWeight: FontWeight.w800),
+          style: const TextStyle(fontWeight: FontWeight.w800),
         ),
         subtitle: Text(
           'بين أجهزة المجموعة فقط · $online من ${peers.length} متصل',

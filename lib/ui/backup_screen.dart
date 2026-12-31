@@ -1032,8 +1032,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                           mainAxisSize: MainAxisSize.min,
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(Icons.restore_outlined, size: 18),
-                            SizedBox(width: 8),
+                            const Icon(Icons.restore_outlined, size: 18),
+                            const SizedBox(width: 8),
                             Text(context.tr('استعادة')),
                           ],
                         ),
@@ -1207,19 +1207,19 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 if (_cloudLoading)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: SizedBox(
+                    leading: const SizedBox(
                       width: 24,
                       height: 24,
-                      child: Icon(Icons.cloud_sync_outlined, size: 22),
+                      child: const Icon(Icons.cloud_sync_outlined, size: 22),
                     ),
                     title: Text(context.tr('جارٍ التحقق من حساب Google…')),
                   )
                 else if (_accountEmail == null) ...[
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.add_to_drive_rounded),
+                    leading: const Icon(Icons.add_to_drive_rounded),
                     title: Text(context.tr('اختيار حساب Google للنسخ الاحتياطي على Drive')),
-                    subtitle: Text(
+                    subtitle: const Text(
                       'اختر حساب Google خاصاً بالنسخ الاحتياطي على Drive (منفصل تماماً عن بريد المنشأة أو العمل المحلي).',
                     ),
                   ),
@@ -2673,7 +2673,7 @@ Future<void> showActivityDetails(
     context: context,
     builder: (ctx) => AlertDialog(
       icon: Icon(Icons.history, color: AppColors.primaryOf(ctx)),
-      title: Text(ctx.tr('تفاصيل النشاط'), style: TextStyle(fontSize: 17)),
+      title: Text(ctx.tr('تفاصيل النشاط'), style: const TextStyle(fontSize: 17)),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,

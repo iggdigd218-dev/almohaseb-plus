@@ -139,7 +139,7 @@ class _QrPairScannerState extends State<_QrPairScanner> {
             child: Center(
               child: Text(
                 context.tr('وجّه الكاميرا إلى QR الظاهر على الجهاز الرئيسي', 'Point the camera at the QR code shown on the primary device'),
-                style: TextStyle(color: Colors.white, fontSize: 14),
+                style: const TextStyle(color: Colors.white, fontSize: 14),
                 textAlign: TextAlign.center,
               ),
             ),

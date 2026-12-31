@@ -365,7 +365,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               Text(
                 ctx.tr('إضافة بطاقة إلى الشاشة الرئيسية', 'Add card to home screen'),
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 4),
               Text(
@@ -385,7 +385,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       Text(
                         ctx.tr('تمت إضافة جميع البطاقات المتاحة لصلاحياتك.', 'All cards available for your permissions have been added.'),
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontWeight: FontWeight.w700),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 10),
                       OutlinedButton.icon(
@@ -699,7 +699,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               Expanded(
                 child: Text(
                   context.tr('اسحب البطاقات لتغيير مواقعها أو اضغط × للإزالة', 'Drag cards to reorder or tap × to remove'),
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),

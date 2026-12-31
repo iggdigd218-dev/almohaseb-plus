@@ -159,7 +159,7 @@ Future<void> showAllPendingItemConflictsSheet(
             if (list.isEmpty) {
               return Center(
                 child: Padding(
-                  padding: EdgeInsets.all(24),
+                  padding: const EdgeInsets.all(24),
                   child: Text(ctx.tr('لا توجد تعارضات معلّقة حالياً.')),
                 ),
               );

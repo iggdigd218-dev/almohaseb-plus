@@ -973,7 +973,7 @@ class _GeminiAssistantSheetState extends ConsumerState<_GeminiAssistantSheet> {
                     icon: const Icon(Icons.send_rounded, size: 18),
                     label: Text(
                       context.tr('إرسال'),
-                      style: TextStyle(fontWeight: FontWeight.w800),
+                      style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                   ),
                 ],

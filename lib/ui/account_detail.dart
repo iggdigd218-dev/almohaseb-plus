@@ -312,8 +312,8 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                       value: 'purchase_return',
                       child: Row(
                         children: [
-                          Icon(Icons.assignment_return_outlined, size: 19),
-                          SizedBox(width: 10),
+                          const Icon(Icons.assignment_return_outlined, size: 19),
+                          const SizedBox(width: 10),
                           Text(context.tr('مرتجع مشتريات للمورد')),
                         ],
                       ),
@@ -322,8 +322,8 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                     value: 'reminders',
                     child: Row(
                       children: [
-                        Icon(Icons.notifications_active_outlined, size: 19),
-                        SizedBox(width: 10),
+                        const Icon(Icons.notifications_active_outlined, size: 19),
+                        const SizedBox(width: 10),
                         Text(context.tr('تنبيهات وتذكيرات الحساب')),
                       ],
                     ),
@@ -333,8 +333,8 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                       value: 'debt_reminder',
                       child: Row(
                         children: [
-                          Icon(Icons.mark_chat_unread_outlined, size: 19),
-                          SizedBox(width: 10),
+                          const Icon(Icons.mark_chat_unread_outlined, size: 19),
+                          const SizedBox(width: 10),
                           Text(context.tr('تذكير بالسداد')),
                         ],
                       ),
@@ -343,8 +343,8 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                     value: 'share',
                     child: Row(
                       children: [
-                        Icon(Icons.share_outlined, size: 19),
-                        SizedBox(width: 10),
+                        const Icon(Icons.share_outlined, size: 19),
+                        const SizedBox(width: 10),
                         Text(context.tr('مشاركة كشف الحساب (PDF / واتساب)')),
                       ],
                     ),
@@ -383,8 +383,8 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                     value: 'print_save',
                     child: Row(
                       children: [
-                        Icon(Icons.print_outlined, size: 19),
-                        SizedBox(width: 10),
+                        const Icon(Icons.print_outlined, size: 19),
+                        const SizedBox(width: 10),
                         Text(context.tr('الطباعة والمعاينة وحفظ PDF')),
                       ],
                     ),
@@ -408,8 +408,8 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                       value: 'edit',
                       child: Row(
                         children: [
-                          Icon(Icons.edit_outlined, size: 19),
-                          SizedBox(width: 10),
+                          const Icon(Icons.edit_outlined, size: 19),
+                          const SizedBox(width: 10),
                           Text(context.tr('تعديل بيانات الحساب')),
                         ],
                       ),
@@ -444,8 +444,8 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                       value: 'request_reactivate',
                       child: Row(
                         children: [
-                          Icon(Icons.mark_email_read_outlined, size: 19),
-                          SizedBox(width: 10),
+                          const Icon(Icons.mark_email_read_outlined, size: 19),
+                          const SizedBox(width: 10),
                           Text(context.tr('طلب تفعيل البيع الآجل')),
                         ],
                       ),

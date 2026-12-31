@@ -87,12 +87,12 @@ class _CashboxesScreenState extends ConsumerState<CashboxesScreen>
                 segments: [
                   ButtonSegment(
                     value: 0,
-                    icon: Icon(Icons.account_balance_wallet_outlined, size: 16),
+                    icon: const Icon(Icons.account_balance_wallet_outlined, size: 16),
                     label: Text(context.tr('الصناديق والخزائن')),
                   ),
                   ButtonSegment(
                     value: 1,
-                    icon: Icon(Icons.receipt_long_outlined, size: 16),
+                    icon: const Icon(Icons.receipt_long_outlined, size: 16),
                     label: Text(context.tr('المصروفات التشغيلية')),
                   ),
                 ],
@@ -469,7 +469,7 @@ class _CashboxesTab extends ConsumerWidget {
                                             Icons.arrow_downward_rounded,
                                             size: 15),
                                         label: Text(context.tr('إيداع'),
-                                            style: TextStyle(fontSize: 11.5)),
+                                            style: const TextStyle(fontSize: 11.5)),
                                       ),
                                       TextButton.icon(
                                         style: TextButton.styleFrom(
@@ -484,7 +484,7 @@ class _CashboxesTab extends ConsumerWidget {
                                             Icons.arrow_upward_rounded,
                                             size: 15),
                                         label: Text(context.tr('سحب'),
-                                            style: TextStyle(fontSize: 11.5)),
+                                            style: const TextStyle(fontSize: 11.5)),
                                       ),
                                       if (canEdit)
                                         IconButton(
@@ -1202,7 +1202,7 @@ class _OperatingExpensesTab extends ConsumerWidget {
             if (rows.isEmpty) {
               return Card(
                 child: Padding(
-                  padding: EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(16),
                   child: Text(context.tr('لا توجد مصروفات مسجلة خلال الشهر الحالي.')),
                 ),
               );
@@ -1219,7 +1219,7 @@ class _OperatingExpensesTab extends ConsumerWidget {
                       children: [
                         Text(
                           context.tr('إجمالي مصروفات الشهر'),
-                          style: TextStyle(fontWeight: FontWeight.w800),
+                          style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                         Text(
                           '${Fmt.money(totalAll, defCur.decimal)} ${defCur.symbol}',

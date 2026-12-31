@@ -2615,7 +2615,7 @@ Future<void> showTxDetails(
                                       flex: 4,
                                       child: Text(
                                         ctx.tr('الصنف'),
-                                        style: TextStyle(
+                                        style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w800,
                                         ),
@@ -2626,7 +2626,7 @@ Future<void> showTxDetails(
                                       child: Text(
                                         ctx.tr('الكمية'),
                                         textAlign: TextAlign.center,
-                                        style: TextStyle(
+                                        style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w800,
                                         ),
@@ -2637,7 +2637,7 @@ Future<void> showTxDetails(
                                       child: Text(
                                         ctx.tr('السعر'),
                                         textAlign: TextAlign.center,
-                                        style: TextStyle(
+                                        style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w800,
                                         ),
@@ -2648,7 +2648,7 @@ Future<void> showTxDetails(
                                       child: Text(
                                         ctx.tr('الإجمالي'),
                                         textAlign: TextAlign.end,
-                                        style: TextStyle(
+                                        style: const TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w800,
                                         ),
@@ -2937,7 +2937,7 @@ CompactTxSyncBadgeState computeCompactTxSyncBadgeState({
 
   if (!isOwner || rosterDeviceCount <= 1) {
     if (isFailed) {
-      return CompactTxSyncBadgeState(
+      return const CompactTxSyncBadgeState(
         text: 'فشل الرفع',
         isComplete: false,
         isFailed: true,
@@ -2945,14 +2945,14 @@ CompactTxSyncBadgeState computeCompactTxSyncBadgeState({
       );
     }
     if (isSynced) {
-      return CompactTxSyncBadgeState(
+      return const CompactTxSyncBadgeState(
         text: 'مرفوع للسحابة',
         isComplete: false,
         isUploadedOnly: true,
         tooltip: 'تم الرفع للسحابة فقط — لا يوجد تأكيد استلام من جهاز المدير بعد',
       );
     }
-    return CompactTxSyncBadgeState(
+    return const CompactTxSyncBadgeState(
       text: 'بانتظار الرفع',
       isComplete: false,
       tooltip: 'العملية محفوظة محلياً وبانتظار الرفع إلى السحابة',

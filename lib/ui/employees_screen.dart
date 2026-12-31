@@ -139,7 +139,7 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                         fontSize: 13, color: AppColors.textOf(context)),
                     decoration: InputDecoration(
                       hintText: context.tr('بحث عن موظف بالاسم أو الوظيفة أو القسم…'),
-                      prefixIcon: Icon(Icons.search_rounded, size: 18),
+                      prefixIcon: const Icon(Icons.search_rounded, size: 18),
                       isDense: true,
                     ),
                     onChanged: (v) => setState(() => _query = v),
@@ -149,7 +149,7 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                   FilterChip(
                     selected: _showInactive,
                     label: Text(context.tr('إظهار غير النشطين'),
-                        style: TextStyle(fontSize: 12)),
+                        style: const TextStyle(fontSize: 12)),
                     onSelected: (v) => setState(() => _showInactive = v),
                   ),
                 ],
@@ -297,7 +297,7 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                                             Icons.payments_outlined,
                                             size: 15),
                                         label: Text(context.tr('صرف راتب'),
-                                            style: TextStyle(fontSize: 11.5)),
+                                            style: const TextStyle(fontSize: 11.5)),
                                       ),
                                       TextButton.icon(
                                         style: TextButton.styleFrom(
@@ -311,7 +311,7 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                                             Icons.request_quote_outlined,
                                             size: 15),
                                         label: Text(context.tr('سلفة/خصم'),
-                                            style: TextStyle(fontSize: 11.5)),
+                                            style: const TextStyle(fontSize: 11.5)),
                                       ),
                                       IconButton(
                                         tooltip: context.tr('تعديل'),
@@ -400,7 +400,7 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                   child: TextField(
                     decoration: InputDecoration(
                       hintText: context.tr('بحث عن موظف بالاسم أو الوظيفة أو القسم...'),
-                      prefixIcon: Icon(Icons.search_rounded),
+                      prefixIcon: const Icon(Icons.search_rounded),
                       isDense: true,
                     ),
                     onChanged: (v) => setState(() => _query = v),

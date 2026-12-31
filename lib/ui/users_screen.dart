@@ -700,7 +700,7 @@ class _UsersTab extends ConsumerWidget {
                           key: const ValueKey('users_add_inline_btn'),
                           onPressed: onAddSecondUser,
                           icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
-                          label: Text(context.tr('إضافة'), style: TextStyle(fontSize: 12)),
+                          label: Text(context.tr('إضافة'), style: const TextStyle(fontSize: 12)),
                         ),
                       ],
                     ],
@@ -1170,7 +1170,7 @@ class _ShiftsHistoryTab extends ConsumerWidget {
                   onChanged: (v) => notes = v.trim(),
                   decoration: InputDecoration(
                     labelText: ctx.tr('ملاحظات الإغلاق (اختياري)'),
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
                     isDense: true,
                   ),
                 ),
@@ -1871,7 +1871,7 @@ Future<bool> _performUserSwitchFlow(
                 decoration: InputDecoration(
                   labelText: ctx.tr('ملاحظات التسليم (اختياري)'),
                   isDense: true,
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
               ),
             ],
@@ -2013,7 +2013,7 @@ Future<void> _closeCurrentShiftDialog(
                 onChanged: (v) => notes = v.trim(),
                 decoration: InputDecoration(
                   labelText: ctx.tr('ملاحظات الإغلاق (اختياري)'),
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
               ),
@@ -2154,7 +2154,7 @@ class _ShiftZReportReconciliationBox extends StatelessWidget {
               decoration: InputDecoration(
                 labelText: context.tr('الصندوق / الدرج (اختياري)'),
                 isDense: true,
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
               items: [
                 DropdownMenuItem<int?>(
@@ -2178,7 +2178,7 @@ class _ShiftZReportReconciliationBox extends StatelessWidget {
               labelText: context.tr('النقد الفعلي المعدود (اختياري)'),
               hintText: context.tr('يُطابق المتوقع عند تركه فارغاً'),
               isDense: true,
-              border: OutlineInputBorder(),
+              border: const OutlineInputBorder(),
             ),
             onChanged: (_) => onActualChanged(),
           ),
@@ -2289,8 +2289,8 @@ Future<void> _openUserEditor(
                 onChanged: (v) => name = v,
                 decoration: InputDecoration(
                   labelText: ctx.tr('الاسم *'),
-                  prefixIcon: Icon(Icons.person_outline),
-                  border: OutlineInputBorder(),
+                  prefixIcon: const Icon(Icons.person_outline),
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 10),
@@ -2323,8 +2323,8 @@ Future<void> _openUserEditor(
               InputDecorator(
                 decoration: InputDecoration(
                   labelText: ctx.tr('الجهاز المخصص (عزل الأجهزة)'),
-                  prefixIcon: Icon(Icons.devices_outlined),
-                  border: OutlineInputBorder(),
+                  prefixIcon: const Icon(Icons.devices_outlined),
+                  border: const OutlineInputBorder(),
                 ),
                 child: Text(
                   (deviceId.isEmpty ||
@@ -2620,7 +2620,7 @@ Future<void> _openAllUsersManagerSheet(
                                     ),
                                     child: Text(
                                       c.tr('معطّل'),
-                                      style: TextStyle(
+                                      style: const TextStyle(
                                         color: Colors.red,
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w800,

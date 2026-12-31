@@ -58,7 +58,7 @@ class ProfileCompletionNudge {
         ),
         title: Text(
           ctx.tr('أكمل بيانات حسابك', 'Complete Your Profile'),
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
         ),
         content: Text(
           ctx.tr('ينقصنا $missing. إضافته تحمي وصولك إلى حسابك عند تغيير الجهاز.', 'Missing $missing. Adding it protects account recovery when changing devices.'),

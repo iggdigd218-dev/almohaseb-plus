@@ -334,13 +334,13 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               builder: (dctx) => AlertDialog(
                 title: Text(dctx.tr('منشأة سابقة معتمدة', 'Verified Existing Workspace'),
                     style:
-                        TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                        const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                 content: Text(
                   dctx.tr(
                     'تم العثور على منشأة سابقة مرتبطة بهذا الحساب.\n\nهل ترغب بفتحها واستعادة بياناتها بدلاً من إنشاء منشأة جديدة؟',
                     'A previous workspace linked to this account was found.\n\nWould you like to open it and restore its data instead of creating a new one?',
                   ),
-                  style: TextStyle(fontSize: 13.5, height: 1.6),
+                  style: const TextStyle(fontSize: 13.5, height: 1.6),
                 ),
                 actions: [
                   TextButton(
@@ -448,6 +448,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           : 'email:${AccountWorkspace.emailToKey(email)}';
 
       FirebaseAccount? authedAccount;
+      final isEn = ref.read(appLocaleProvider).languageCode.toLowerCase().startsWith('en');
       bool authRejected = false;
       String authRejectedReason = '';
       if (widget.ownerUid.trim().isEmpty) {
@@ -478,15 +479,15 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                 if (sm.contains('TOO_MANY_ATTEMPTS') ||
                     sm.contains('TOO-MANY-REQUESTS')) {
                   authRejected = true;
-                  authRejectedReason =
-                      context.tr('تم تجاوز عدد محاولات التحقق مؤقتاً. انتظر قليلاً ثم أعد المحاولة.', 'Too many verification attempts. Wait a moment and retry.');
+                  authRejectedReason = AppLocalizations.byBool(isEn)
+                      .text('تم تجاوز عدد محاولات التحقق مؤقتاً. انتظر قليلاً ثم أعد المحاولة.', 'Too many verification attempts. Wait a moment and retry.');
                   break;
                 } else if (sm.contains('INVALID_PASSWORD') ||
                     sm.contains('WRONG_PASSWORD') ||
                     sm.contains('INVALID_LOGIN_CREDENTIALS')) {
                   authRejected = true;
-                  authRejectedReason =
-                      context.tr('هذا الحساب مسجل مسبقاً وكلمة المرور المدخلة غير صحيحة. يرجى إدخال كلمة المرور الصحيحة أو استعادة الحساب.', 'This account is already registered and the password is incorrect. Enter the correct password or recover your account.');
+                  authRejectedReason = AppLocalizations.byBool(isEn)
+                      .text('هذا الحساب مسجل مسبقاً وكلمة المرور المدخلة غير صحيحة. يرجى إدخال كلمة المرور الصحيحة أو استعادة الحساب.', 'This account is already registered and the password is incorrect. Enter the correct password or recover your account.');
                 } else if (msg.contains('EMAIL_EXISTS') &&
                     authRejectedReason.isEmpty) {
                   authRejectedReason = signInErr.message;
@@ -946,8 +947,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           decoration: InputDecoration(
             labelText: context.tr('البريد الإلكتروني أو رقم الهاتف *', 'Email or Phone *'),
             hintText: context.tr('name@example.com أو 77xxxxxxx', 'name@example.com or 77xxxxxxx'),
-            prefixIcon: Icon(Icons.alternate_email),
-            border: OutlineInputBorder(),
+            prefixIcon: const Icon(Icons.alternate_email),
+            border: const OutlineInputBorder(),
           ),
           validator: (v) {
             final s = (v ?? '').trim();
@@ -1055,8 +1056,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           decoration: InputDecoration(
             labelText: context.tr('اسم المنشأة التجاري *', 'Business / Store Name *'),
             hintText: context.tr('مثال: مؤسسة النور للتجارة والتوكيلات', 'e.g. Al-Noor Trading Co.'),
-            prefixIcon: Icon(Icons.storefront_rounded),
-            border: OutlineInputBorder(),
+            prefixIcon: const Icon(Icons.storefront_rounded),
+            border: const OutlineInputBorder(),
           ),
           validator: (v) {
             final s = (v ?? '').trim();
@@ -1172,7 +1173,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                   icon: const Icon(Icons.arrow_forward_rounded),
                   label: Text(
                     context.tr('التالي: التواصل والعملة', 'Next: Contact & Currency'),
-                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
                   ),
                 ),
               ),
@@ -1241,9 +1242,9 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                 ],
                 decoration: InputDecoration(
                   labelText: context.tr('مفتاح الدولة *', 'Country Code *'),
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                   contentPadding:
-                      EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
                 ),
                 items: [
                   for (final c in _dialCodes)
@@ -1281,8 +1282,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                 decoration: InputDecoration(
                   labelText: context.tr('رقم هاتف المالك *', 'Owner Phone *'),
                   hintText: '77xxxxxxx',
-                  prefixIcon: Icon(Icons.phone_iphone_rounded),
-                  border: OutlineInputBorder(),
+                  prefixIcon: const Icon(Icons.phone_iphone_rounded),
+                  border: const OutlineInputBorder(),
                 ),
                 validator: (v) {
                   final digits =
@@ -1327,8 +1328,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           ],
           decoration: InputDecoration(
             labelText: context.tr('العملة الافتراضية للمنشأة *', 'Default Workspace Currency *'),
-            prefixIcon: Icon(Icons.currency_exchange_rounded),
-            border: OutlineInputBorder(),
+            prefixIcon: const Icon(Icons.currency_exchange_rounded),
+            border: const OutlineInputBorder(),
           ),
           items: [
             for (final c in kDefaultCurrencies)
@@ -1359,8 +1360,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           decoration: InputDecoration(
             labelText: context.tr('عنوان المنشأة (اختياري)', 'Workspace Address (Optional)'),
             hintText: context.tr('المدينة - الشارع', 'City - Street'),
-            prefixIcon: Icon(Icons.location_on_outlined),
-            border: OutlineInputBorder(),
+            prefixIcon: const Icon(Icons.location_on_outlined),
+            border: const OutlineInputBorder(),
           ),
         ),
         if (_skipAccountStep && !widget.isAdditionalWorkspace) ...[
@@ -1467,7 +1468,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                   size: 18, color: Colors.redAccent),
               label: Text(
                 context.tr('تسجيل الخروج', 'Sign Out'),
-                style: TextStyle(color: Colors.redAccent, fontSize: 12.5),
+                style: const TextStyle(color: Colors.redAccent, fontSize: 12.5),
               ),
             ),
         ],
@@ -1685,7 +1686,7 @@ class _WorkspaceManagerDialogState
           Expanded(
             child: Text(
               context.tr('إدارة المنشآت', 'Manage Workspaces'),
-              style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+              style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
             ),
           ),
         ],
@@ -1805,7 +1806,7 @@ class _WorkspaceManagerDialogState
                                         onPressed: () => _switchTo(ws),
                                         child: Text(
                                           ctx.tr('تبديل', 'Switch'),
-                                          style: TextStyle(fontSize: 12),
+                                          style: const TextStyle(fontSize: 12),
                                         ),
                                       ),
                                     ],

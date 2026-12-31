@@ -476,8 +476,8 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
                       value: 'download_windows',
                       child: Row(
                         children: [
-                          Icon(Icons.desktop_windows_outlined, size: 19),
-                          SizedBox(width: 10),
+                          const Icon(Icons.desktop_windows_outlined, size: 19),
+                          const SizedBox(width: 10),
                           Text(ctx.tr('تنزيل نسخة الويندوز (.exe)', 'Download Windows (.exe)')),
                         ],
                       ),
@@ -486,8 +486,8 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
                       value: 'copy_android',
                       child: Row(
                         children: [
-                          Icon(Icons.phone_android_rounded, size: 19),
-                          SizedBox(width: 10),
+                          const Icon(Icons.phone_android_rounded, size: 19),
+                          const SizedBox(width: 10),
                           Text(ctx.tr('نسخ رابط الأندرويد', 'Copy Android Link')),
                         ],
                       ),
@@ -496,19 +496,19 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
                       value: 'copy_windows',
                       child: Row(
                         children: [
-                          Icon(Icons.copy_rounded, size: 19),
-                          SizedBox(width: 10),
+                          const Icon(Icons.copy_rounded, size: 19),
+                          const SizedBox(width: 10),
                           Text(ctx.tr('نسخ رابط الويندوز', 'Copy Windows Link')),
                         ],
                       ),
                     ),
-                    PopupMenuDivider(),
+                    const PopupMenuDivider(),
                     PopupMenuItem(
                       value: 'share_all',
                       child: Row(
                         children: [
-                          Icon(Icons.share_outlined, size: 19),
-                          SizedBox(width: 10),
+                          const Icon(Icons.share_outlined, size: 19),
+                          const SizedBox(width: 10),
                           Text(ctx.tr('مشاركة روابط التطبيق', 'Share App Links')),
                         ],
                       ),
@@ -684,7 +684,7 @@ Future<void> showUpdateDialog(
               const SizedBox(height: 8),
               Text(
                 ctx.tr('هذا التحديث إلزامي لمواصلة استخدام التطبيق بأمان.', 'This update is mandatory to keep using the app safely.'),
-                style: TextStyle(fontWeight: FontWeight.w600),
+                style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             ],
           ],

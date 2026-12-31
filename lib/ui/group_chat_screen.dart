@@ -126,7 +126,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                   children: [
                     Text(
                       ctx.tr('الإشارة إلى عملية أو حساب أو صنف'),
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 15.5,
                         fontWeight: FontWeight.w800,
                       ),
@@ -358,10 +358,10 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
               title: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(context.tr('دردشة المجموعة'), style: TextStyle(fontSize: 16)),
-                  Text(
+                  Text(context.tr('دردشة المجموعة'), style: const TextStyle(fontSize: 16)),
+                  const Text(
                     'للتواصل بين أجهزة المجموعة فقط',
-                    style: TextStyle(fontSize: 11, color: Colors.grey),
+                    style: const TextStyle(fontSize: 11, color: Colors.grey),
                   ),
                 ],
               ),
@@ -933,7 +933,7 @@ class AttachmentViewState extends State<AttachmentView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(context.tr('رسالة صوتية 🎙️'),
-                      style: TextStyle(
+                      style: const TextStyle(
                           fontSize: 12.5, fontWeight: FontWeight.w700)),
                   Text(
                     exists ? _sizeLabel(size) : 'الملف غير متاح',

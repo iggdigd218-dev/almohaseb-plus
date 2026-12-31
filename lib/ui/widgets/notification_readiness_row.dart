@@ -117,7 +117,7 @@ class NotificationReadinessRow extends StatelessWidget {
                     Expanded(
                       child: Text(
                         ctx.tr('جاهزية الإشعارات في الخلفية', 'Background Notification Readiness'),
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w800,
                         ),
@@ -168,7 +168,7 @@ class NotificationReadinessRow extends StatelessWidget {
                         if (items[i].granted)
                           Text(
                             ctx.tr('مفعّل', 'Enabled'),
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: okColor,

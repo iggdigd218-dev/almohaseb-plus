@@ -324,12 +324,12 @@ class _State extends ConsumerState<AccountFormScreen> {
           decoration: InputDecoration(
             labelText: context.tr('إشعار السندات تلقائياً'),
             isDense: true,
-            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-            suffixIcon: Icon(Icons.lock_outline, size: 17),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            suffixIcon: const Icon(Icons.lock_outline, size: 17),
           ),
-          child: Text(
+          child: const Text(
             'بدون مشاركة',
-            style: TextStyle(fontSize: 13),
+            style: const TextStyle(fontSize: 13),
           ),
         ),
       );
@@ -342,7 +342,7 @@ class _State extends ConsumerState<AccountFormScreen> {
       decoration: InputDecoration(
         labelText: context.tr('إشعار السندات تلقائياً'),
         isDense: true,
-        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
       ),
       items: [
         for (final opt in _shareOptions)
@@ -386,7 +386,7 @@ class _State extends ConsumerState<AccountFormScreen> {
                     decoration: InputDecoration(
                       labelText: context.tr('اسم الحساب *'),
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
+                      contentPadding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 10,
                       ),
@@ -426,7 +426,7 @@ class _State extends ConsumerState<AccountFormScreen> {
                     decoration: InputDecoration(
                       labelText: context.tr('النوع'),
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
+                      contentPadding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 9,
                       ),
@@ -467,7 +467,7 @@ class _State extends ConsumerState<AccountFormScreen> {
                       labelText: context.tr('الرصيد الافتتاحي'),
                       hintText: '0.00',
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
+                      contentPadding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 10,
                       ),
@@ -535,7 +535,7 @@ class _State extends ConsumerState<AccountFormScreen> {
                       labelText: context.tr('رقم الجوال'),
                       hintText: '7xxxxxxxx',
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
+                      contentPadding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 10,
                       ),
@@ -551,7 +551,7 @@ class _State extends ConsumerState<AccountFormScreen> {
                       labelText: context.tr('حد ائتماني'),
                       hintText: '0.00',
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(
+                      contentPadding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 10,
                       ),
@@ -578,7 +578,7 @@ class _State extends ConsumerState<AccountFormScreen> {
                         labelText: ctx.tr('تصنيف الحساب (اختياري)'),
                         hintText: ctx.tr('مثال: كبار العملاء، موزعون…'),
                         isDense: true,
-                        contentPadding: EdgeInsets.symmetric(
+                        contentPadding: const EdgeInsets.symmetric(
                           horizontal: 10,
                           vertical: 10,
                         ),

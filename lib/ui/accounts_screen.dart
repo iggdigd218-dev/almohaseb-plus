@@ -1704,7 +1704,7 @@ class _AccountsHeaderControlsState
                     child: ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.search_rounded),
+                      leading: const Icon(Icons.search_rounded),
                       title: Text(context.tr('بحث')),
                     ),
                   ),
@@ -1756,7 +1756,7 @@ class _AccountsHeaderControlsState
                     child: ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.drive_file_rename_outline),
+                      leading: const Icon(Icons.drive_file_rename_outline),
                       title: Text(context.tr('إدارة التصنيفات')),
                     ),
                   ),
@@ -1765,7 +1765,7 @@ class _AccountsHeaderControlsState
                     child: ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.person_add_alt_1_outlined),
+                      leading: const Icon(Icons.person_add_alt_1_outlined),
                       title: Text(context.tr('إضافة حساب جديد')),
                     ),
                   ),

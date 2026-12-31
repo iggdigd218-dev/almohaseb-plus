@@ -368,7 +368,7 @@ class _QuickPosOverlayPanelState extends State<QuickPosOverlayPanel> {
           Expanded(
             child: Text(
               context.tr('استعلام وبيع سريع'),
-              style: TextStyle(
+              style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.bold,
                   fontSize: 13),
@@ -430,7 +430,7 @@ class _QuickPosOverlayPanelState extends State<QuickPosOverlayPanel> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       child: Text(
         context.tr('افتح التطبيق مرة واحدة لتفعيل الاستعلام المباشر من قاعدة البيانات.'),
-        style: TextStyle(fontSize: 10, color: Color(0xFFB45309)),
+        style: const TextStyle(fontSize: 10, color: const Color(0xFFB45309)),
       ),
     );
   }
@@ -439,7 +439,7 @@ class _QuickPosOverlayPanelState extends State<QuickPosOverlayPanel> {
     if (_items.isEmpty) {
       return Center(
         child: Text(context.tr('لا نتائج — جرّب كوداً آخر أو تصفّح القائمة'),
-            style: TextStyle(fontSize: 11, color: Colors.black45)),
+            style: const TextStyle(fontSize: 11, color: Colors.black45)),
       );
     }
     return ListView.separated(
@@ -542,7 +542,7 @@ class _QuickPosOverlayPanelState extends State<QuickPosOverlayPanel> {
                         strokeWidth: 2, color: Colors.white))
                 : const Icon(Icons.flash_on_rounded, size: 16),
             label: Text(context.tr('بيع سريع ⚡'),
-                style: TextStyle(fontWeight: FontWeight.bold)),
+                style: const TextStyle(fontWeight: FontWeight.bold)),
           ),
         ],
       ),

@@ -218,12 +218,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           builder: (dctx) => AlertDialog(
             title: Row(
               children: [
-                Icon(Icons.warning_amber_rounded,
+                const Icon(Icons.warning_amber_rounded,
                     color: Colors.amber, size: 24),
-                SizedBox(width: 8),
+                const SizedBox(width: 8),
                 Text(dctx.tr('تنبيه إنهاء الارتباط', 'Access Terminated Notice'),
                     style:
-                        TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                        const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
               ],
             ),
             content: Text(dctx.l10n.text(widget.initialNotice!)),
@@ -609,7 +609,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         builder: (dctx) => AlertDialog(
           title: Text(
             dctx.tr('البريد الإلكتروني مسجل مسبقاً', 'Email Already Registered'),
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
           ),
           content: Text(
             dctx.l10n.isEn
@@ -1283,11 +1283,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
     final auth = GoogleAuthService(db);
 
+    final timeoutMsg = context.tr('انتهت مهلة استجابة Google — تأكد من الاتصال وأعد المحاولة.', 'Google response timed out — check your connection and retry.');
     try {
       final r = await auth.signIn(forceAccountPicker: true).timeout(
             const Duration(seconds: 45),
-            onTimeout: () => GoogleAuthResult.fail(
-                context.tr('انتهت مهلة استجابة Google — تأكد من الاتصال وأعد المحاولة.', 'Google response timed out — check your connection and retry.')),
+            onTimeout: () => GoogleAuthResult.fail(timeoutMsg),
           );
 
       if (!mounted) return;

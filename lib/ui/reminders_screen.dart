@@ -106,7 +106,7 @@ Future<bool> openReminderForm(
                     decoration: InputDecoration(
                       labelText: ctx.tr('عنوان التذكير *'),
                       hintText: ctx.tr('مثال: تحصيل دفعة / مراجعة بضاعة / سداد مورد'),
-                      prefixIcon: Icon(Icons.notifications_active_outlined),
+                      prefixIcon: const Icon(Icons.notifications_active_outlined),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -116,7 +116,7 @@ Future<bool> openReminderForm(
                         : null,
                     decoration: InputDecoration(
                       labelText: ctx.tr('الحساب المرتبط (اختياري)'),
-                      prefixIcon: Icon(Icons.person_outline),
+                      prefixIcon: const Icon(Icons.person_outline),
                     ),
                     items: [
                       DropdownMenuItem<int?>(
@@ -197,7 +197,7 @@ Future<bool> openReminderForm(
                     maxLines: 2,
                     decoration: InputDecoration(
                       labelText: ctx.tr('ملاحظات إضافية (اختياري)'),
-                      prefixIcon: Icon(Icons.notes_outlined),
+                      prefixIcon: const Icon(Icons.notes_outlined),
                     ),
                   ),
                   SwitchListTile.adaptive(
@@ -327,7 +327,7 @@ class _AccountRemindersSheet extends ConsumerWidget {
                       children: [
                         Text(
                           ctx.tr('تنبيهات وتذكيرات الحساب'),
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
                           ),

@@ -174,14 +174,14 @@ class _NotificationsSheet extends ConsumerWidget {
                   ),
                 ),
                 Padding(
-                  padding: EdgeInsets.fromLTRB(18, 14, 18, 8),
+                  padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
                   child: Row(
                     children: [
-                      GoldenBellIcon(size: 24),
-                      SizedBox(width: 8),
+                      const GoldenBellIcon(size: 24),
+                      const SizedBox(width: 8),
                       Text(
                         context.tr('الإشعارات', 'Notifications'),
-                        style: TextStyle(
+                        style: const TextStyle(
                             fontSize: 17, fontWeight: FontWeight.w800),
                       ),
                     ],
@@ -204,7 +204,7 @@ class _NotificationsSheet extends ConsumerWidget {
                         return ListView(
                           controller: scrollController,
                           children: [
-                            SizedBox(height: 60),
+                            const SizedBox(height: 60),
                             EmptyState(
                               icon: Icons.notifications_off_outlined,
                               title: context.tr('لا توجد إشعارات', 'No notifications'),
@@ -257,7 +257,7 @@ class _NotificationsSheet extends ConsumerWidget {
                                     ),
                                     child: Text(
                                       context.tr('إشعار إداري', 'Admin Notice'),
-                                      style: TextStyle(
+                                      style: const TextStyle(
                                         color: Colors.white,
                                         fontSize: 10,
                                         fontWeight: FontWeight.w700,

@@ -253,7 +253,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
               decoration: InputDecoration(
                 labelText: ctx.tr('رمز PIN'),
                 counterText: '',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
             ),
           ],
@@ -895,8 +895,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
       builder: (dlgCtx) => AlertDialog(
         title: Row(
           children: [
-            Icon(Icons.pause_circle_outline_rounded, color: AppColors.primary),
-            SizedBox(width: 8),
+            const Icon(Icons.pause_circle_outline_rounded, color: AppColors.primary),
+            const SizedBox(width: 8),
             Text(dlgCtx.tr('تعليق الفاتورة الحالية')),
           ],
         ),
@@ -914,7 +914,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
               autofocus: true,
               decoration: InputDecoration(
                 labelText: dlgCtx.tr('تسمية الفاتورة المعلقة'),
-                prefixIcon: Icon(Icons.label_outline_rounded),
+                prefixIcon: const Icon(Icons.label_outline_rounded),
               ),
               onSubmitted: (_) => Navigator.of(dlgCtx).pop(true),
             ),
@@ -2139,7 +2139,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                       icon: const Icon(Icons.schedule_outlined, size: 15),
                       label: FittedBox(
                         fit: BoxFit.scaleDown,
-                        child: Text(context.tr('آجل (F2)'), style: TextStyle(fontSize: 11.5)),
+                        child: Text(context.tr('آجل (F2)'), style: const TextStyle(fontSize: 11.5)),
                       ),
                     ),
                   ),
@@ -2171,7 +2171,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                 label: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(context.tr('خيارات الدفع الكاملة (خصم/جزئي)'),
-                      style: TextStyle(fontSize: 11)),
+                      style: const TextStyle(fontSize: 11)),
                 ),
               ),
             ],
@@ -2388,7 +2388,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                         decoration: InputDecoration(
                           labelText: ctx.tr('ملاحظة خاصة للمطبخ أو الباريستا'),
                           hintText: ctx.tr('مثال: بدون ثوم، تسوية جيدة...'),
-                          border: OutlineInputBorder(),
+                          border: const OutlineInputBorder(),
                         ),
                         onChanged: (_) => setDlgState(() {}),
                       ),
@@ -2658,7 +2658,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                       labelText: context.tr('الصندوق / الحساب'),
                       isDense: true,
                       contentPadding:
-                          EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                          const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     ),
                     items: [
                       DropdownMenuItem<int?>(
@@ -3982,7 +3982,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.bookmark_add_outlined),
+                              leading: const Icon(Icons.bookmark_add_outlined),
                               title: Text(ctx.tr('تعليق الفاتورة باسم...')),
                             ),
                           ),
@@ -4004,7 +4004,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.tune_rounded),
+                              leading: const Icon(Icons.tune_rounded),
                               title: Text(ctx.tr('ترتيب وتصفية الأصناف')),
                             ),
                           ),
@@ -4014,7 +4014,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.grid_view_rounded),
+                              leading: const Icon(Icons.grid_view_rounded),
                               title: Text(ctx.tr('تصفح شبكة الأقسام')),
                             ),
                           ),
@@ -4024,7 +4024,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.assignment_late_outlined),
+                              leading: const Icon(Icons.assignment_late_outlined),
                               title: Text(ctx.tr('قائمة النواقص (حفظ كصورة / PDF)')),
                             ),
                           ),
@@ -4065,9 +4065,9 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(
+                              leading: const Icon(
                                 Icons.switch_account_outlined,
-                                color: Color(0xFF0284C7),
+                                color: const Color(0xFF0284C7),
                               ),
                               title: Text(ctx.tr('المستخدمون والورديات')),
                             ),
@@ -4079,7 +4079,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.groups_outlined),
+                              leading: const Icon(Icons.groups_outlined),
                               title: Text(ctx.tr('إدارة الأجهزة')),
                             ),
                           ),
@@ -4089,7 +4089,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.backup_outlined),
+                              leading: const Icon(Icons.backup_outlined),
                               title: Text(ctx.tr('النسخ الاحتياطي')),
                             ),
                           ),
@@ -4099,7 +4099,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.delete_outline),
+                              leading: const Icon(Icons.delete_outline),
                               title: Text(ctx.tr('سلة المهملات')),
                             ),
                           ),
@@ -4109,7 +4109,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.history),
+                              leading: const Icon(Icons.history),
                               title: Text(ctx.tr('سجل النشاط')),
                             ),
                           ),
@@ -4119,7 +4119,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.settings_outlined),
+                              leading: const Icon(Icons.settings_outlined),
                               title: Text(ctx.tr('الإعدادات')),
                             ),
                           ),
@@ -4130,7 +4130,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.home_outlined),
+                              leading: const Icon(Icons.home_outlined),
                               title: Text(ctx.tr('الرئيسية')),
                             ),
                           ),
@@ -4139,7 +4139,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.help_outline_rounded),
+                              leading: const Icon(Icons.help_outline_rounded),
                               title: Text(ctx.tr('التعليمات')),
                             ),
                           ),
@@ -4148,7 +4148,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                             child: ListTile(
                               dense: true,
                               contentPadding: EdgeInsets.zero,
-                              leading: Icon(Icons.support_agent_rounded),
+                              leading: const Icon(Icons.support_agent_rounded),
                               title: Text(ctx.tr('الدعم الفني')),
                             ),
                           ),
@@ -5417,7 +5417,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                               decoration: InputDecoration(
                                 isDense: true,
                                 labelText: context.tr('العميل'),
-                                prefixIcon: Icon(Icons.person_outline),
+                                prefixIcon: const Icon(Icons.person_outline),
                               ),
                               items: [
                                 DropdownMenuItem<int?>(
@@ -5523,7 +5523,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                       ),
                                       label: Text(
                                         context.tr('طلب تفعيل من المدير'),
-                                        style: TextStyle(fontSize: 11.5),
+                                        style: const TextStyle(fontSize: 11.5),
                                       ),
                                     ),
                                   )
@@ -5728,7 +5728,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                               ),
                               segments: [
                                 ButtonSegment(value: false, label: Text(context.tr('مبلغ'))),
-                                ButtonSegment(value: true, label: Text('٪')),
+                                const ButtonSegment(value: true, label: const Text('٪')),
                               ],
                               selected: {_draft.discountIsPercent},
                               onSelectionChanged: (set) {
@@ -5761,7 +5761,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(context.tr('المجموع الفرعي:'),
-                          style: TextStyle(fontSize: 12.5)),
+                          style: const TextStyle(fontSize: 12.5)),
                       Text('${Fmt.money(_subtotal)} ${cur.symbol}',
                           style: const TextStyle(fontSize: 12.5)),
                     ],
@@ -6622,8 +6622,8 @@ class _PosScreenState extends ConsumerState<PosScreen>
           builder: (ctx, setDialogState) => AlertDialog(
             title: Row(
               children: [
-                Icon(Icons.check_circle, color: AppColors.green),
-                SizedBox(width: 8),
+                const Icon(Icons.check_circle, color: AppColors.green),
+                const SizedBox(width: 8),
                 Text(ctx.tr('تمت العملية بنجاح ✅')),
               ],
             ),
@@ -7356,7 +7356,7 @@ class _PosHistoryTabState extends ConsumerState<_PosHistoryTab> {
                                     Icons.visibility_outlined, size: 16),
                                 label: Text(
                                   context.tr('التفاصيل'),
-                                  style: TextStyle(fontSize: 12),
+                                  style: const TextStyle(fontSize: 12),
                                 ),
                               ),
                               const SizedBox(width: 4),
@@ -7385,7 +7385,7 @@ class _PosHistoryTabState extends ConsumerState<_PosHistoryTab> {
                                     const Icon(Icons.share_outlined, size: 16),
                                 label: Text(
                                   context.tr('مشاركة'),
-                                  style: TextStyle(fontSize: 12),
+                                  style: const TextStyle(fontSize: 12),
                                 ),
                               ),
                               const SizedBox(width: 6),
@@ -7987,7 +7987,7 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
                       segments: [
                         ButtonSegment<bool>(
                           value: false,
-                          icon: Icon(Icons.account_balance_wallet_outlined, size: 17),
+                          icon: const Icon(Icons.account_balance_wallet_outlined, size: 17),
                           label: Text(context.tr('خصم من حساب العميل (له)')),
                         ),
                         ButtonSegment<bool>(

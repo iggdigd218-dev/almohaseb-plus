@@ -227,7 +227,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             'أنت منشئ هذه المساحة — سجلك محفوظ في السحابة بشكل دائم.\n\nسيتم التحقق من سجل المنشئ سحابياً ثم تستعيد الملكية فوراً: تصبح أنت المدير، ويتحول المالك الحالي إلى عضو، ويُبثّ التغيير لكل الأجهزة.\n\nهل تريد الاسترداد الآن؟',
             'You are the creator of this workspace — your record is permanently stored in the cloud.\n\nYour creator record will be verified, you will become admin again, the current owner becomes a member, and all devices will be updated.\n\nRecover ownership now?',
           ),
-          style: TextStyle(height: 1.6),
+          style: const TextStyle(height: 1.6),
         ),
         actions: [
           TextButton(
@@ -283,7 +283,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             'ستستعيد إدارة المنشأة والأجهزة وتصبح المدير من جديد، ويتحول الجهاز الذي سلّمته الإدارة إلى عضو.\n\nاستخدم هذا فقط إذا تعذّر تفعيل الإدارة على الجهاز الجديد.\n\nهل تريد المتابعة؟',
             'You will reclaim admin control of the workspace and devices, and the previously handed-over device will become a member.\n\nUse this only if admin activation failed on the new device.\n\nContinue?',
           ),
-          style: TextStyle(height: 1.6),
+          style: const TextStyle(height: 1.6),
         ),
         actions: [
           TextButton(
@@ -335,7 +335,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             'سيُرسل طلبك إلى مدير المجموعة. بعد موافقته تُحذف بيانات المجموعة من جهازك نهائياً ويعود جهازك مستقلاً.\n\nهل أنت متأكد؟',
             'Your request will be sent to the group admin. Once approved, group data will be permanently removed from this device and it will become standalone.\n\nAre you sure?',
           ),
-          style: TextStyle(height: 1.6),
+          style: const TextStyle(height: 1.6),
         ),
         actions: [
           TextButton(
@@ -481,12 +481,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return settings.when(
       loading: () => Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
+          padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 12),
+              const CircularProgressIndicator(),
+              const SizedBox(height: 12),
               Text(context.tr('جارٍ تحميل الإعدادات…')),
             ],
           ),
@@ -555,7 +555,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           Expanded(
                             child: Text(
                               context.tr('لديك تعديلات غير محفوظة'),
-                              style: TextStyle(
+                              style: const TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -1287,14 +1287,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               ),
                               title: Text(
                                 context.tr('تسجيل الخروج'),
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontWeight: FontWeight.w700,
                                   color: Colors.redAccent,
                                 ),
                               ),
                               subtitle: Text(
                                 context.tr('إنهاء الجلسة الحالية وإغلاق قاعدة البيانات والعودة لشاشة البداية'),
-                                style: TextStyle(fontSize: 12),
+                                style: const TextStyle(fontSize: 12),
                               ),
                               trailing: const Icon(Icons.chevron_left,
                                   color: Colors.redAccent),
@@ -1321,7 +1321,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                     color: Color(0xFFB45309)),
                                 title: Text(
                                   context.tr('إرجاع إدارة مساحة العمل للمالك السابق'),
-                                  style: TextStyle(fontWeight: FontWeight.w800),
+                                  style: const TextStyle(fontWeight: FontWeight.w800),
                                 ),
                                 subtitle: Text(
                                   context.tr('أنت المدير الحالي بعد تسليم سابق. بنقرة واحدة تعود الإدارة إلى «$prevName» ويصله إشعار فوري.', 'You are the current admin after a previous handover. Return admin to "$prevName" in one tap with an instant notification.'),
@@ -1451,7 +1451,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   ),
                                   title: Text(
                                     context.tr('الدردشة المباشرة'),
-                                    style: TextStyle(
+                                    style: const TextStyle(
                                       fontWeight: FontWeight.w800,
                                       fontSize: 13.5,
                                     ),
@@ -1590,7 +1590,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   ),
                                   title: Text(
                                     context.tr('ترقية المنشأة إلى السحابة'),
-                                    style: TextStyle(fontWeight: FontWeight.w700),
+                                    style: const TextStyle(fontWeight: FontWeight.w700),
                                   ),
                                   trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
                                   onTap: isVisit
@@ -2754,7 +2754,7 @@ class _FactoryResetTileState extends ConsumerState<_FactoryResetTile> {
             'هل أنت متأكد من رغبتك في تصفير البرنامج وحذف قاعدة البيانات المحلية؟\n\nسيُحذف ملف قاعدة البيانات نهائياً من هذا الكمبيوتر (الحسابات، العمليات، الأصناف، الإعدادات، بيانات الاقتران) ويبدأ التطبيق من شاشة الترحيب كأنه مثبت للتو.\n\nهذا الإجراء لا يمكن التراجع عنه.',
             'Are you sure you want to reset the app and delete the local database?\n\nThe database file will be permanently deleted from this computer (accounts, transactions, items, settings, pairing data) and the app will start fresh from onboarding.\n\nThis action cannot be undone.',
           ),
-          style: TextStyle(height: 1.6),
+          style: const TextStyle(height: 1.6),
         ),
         actions: [
           TextButton(
@@ -2823,7 +2823,7 @@ class _FactoryResetTileState extends ConsumerState<_FactoryResetTile> {
             : const Icon(Icons.restart_alt, color: Colors.red),
         title: Text(
           context.tr('مسح كافة البيانات وإعادة ضبط المصنع (نسخة الكمبيوتر)'),
-          style: TextStyle(
+          style: const TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w800,
             color: Colors.red,
@@ -2831,7 +2831,7 @@ class _FactoryResetTileState extends ConsumerState<_FactoryResetTile> {
         ),
         subtitle: Text(
           context.tr('يحذف ملف قاعدة البيانات المحلية نهائياً من هذا الجهاز ويعيد البرنامج إلى شاشة الترحيب — يُستخدم عند تعذّر تنظيف البيانات القديمة يدوياً.', 'Permanently deletes the local database file on this device and resets to onboarding.'),
-          style: TextStyle(fontSize: 11.5, height: 1.5),
+          style: const TextStyle(fontSize: 11.5, height: 1.5),
         ),
         onTap: (_busy || isVisit) ? null : _reset,
       ),
@@ -2969,7 +2969,7 @@ class _DissolveGroupTileState extends ConsumerState<_DissolveGroupTile> {
             : const Icon(Icons.group_off, color: Colors.red),
         title: Text(
           context.tr('حذف المجموعة وإلغاء كل الارتباطات'),
-          style: TextStyle(
+          style: const TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w800,
             color: Colors.red,
@@ -2977,7 +2977,7 @@ class _DissolveGroupTileState extends ConsumerState<_DissolveGroupTile> {
         ),
         subtitle: Text(
           context.tr('يفك ارتباط جميع الأجهزة فوراً (تعود مستقلة وتُمسح بيانات المجموعة منها)، يحذف المجموعة من السحابة، ويعيد جهازك مستقلاً مع الاحتفاظ بدفاترك — لإعادة الربط من الصفر.', 'Immediately unlinks all devices, deletes the group from cloud, and returns your device to standalone while keeping your ledgers.'),
-          style: TextStyle(fontSize: 11.5, height: 1.5),
+          style: const TextStyle(fontSize: 11.5, height: 1.5),
         ),
         onTap: (_busy || isVisit) ? null : _dissolve,
       ),
@@ -3014,7 +3014,7 @@ class _DeleteAccountTileState extends ConsumerState<_DeleteAccountTile> {
             'سيُحذف كل شيء يخص حسابك:\n\n• كل البيانات المحلية: الحسابات، العمليات، السندات، الأصناف، الإعدادات، الدردشات.\n• كل بياناتك من قاعدة البيانات السحابية: المساحة، النسخ، السجل، الدعوات.\n\nيُستثنى من الحذف: بصمة الجهاز والاشتراك المدفوع فقط.\n\nبعدها يعود التطبيق لشاشة الترحيب كأنه مثبت للتو.\nهذا الإجراء لا يمكن التراجع عنه.',
             'Everything associated with your account will be permanently deleted:\n\n• All local data: accounts, transactions, vouchers, items, settings, chats.\n• All cloud data: workspace, backups, logs, invites.\n\nExcluded: device fingerprint and paid subscription only.\n\nThe app will return to onboarding as freshly installed.\nThis action cannot be undone.',
           ),
-          style: TextStyle(height: 1.6),
+          style: const TextStyle(height: 1.6),
         ),
         actions: [
           TextButton(
@@ -3113,10 +3113,10 @@ class _DeleteAccountTileState extends ConsumerState<_DeleteAccountTile> {
               )
             : const Icon(Icons.person_remove_alt_1_outlined, color: Colors.red),
         title: Text(context.tr('حذف الحساب نهائياً'),
-            style: TextStyle(fontWeight: FontWeight.w800, color: Colors.red)),
+            style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.red)),
         subtitle: Text(
           context.tr('يحذف كل بياناتك محلياً ومن قاعدة البيانات — عدا بصمة الجهاز والاشتراك المدفوع.', 'Deletes all your local and cloud data except device fingerprint and paid subscription.'),
-          style: TextStyle(fontSize: 11.5, height: 1.5),
+          style: const TextStyle(fontSize: 11.5, height: 1.5),
         ),
         trailing: Icon(Directionality.of(context) == TextDirection.ltr ? Icons.chevron_right : Icons.chevron_left),
         onTap: (_busy || isVisit) ? null : _delete,
@@ -3248,10 +3248,10 @@ class _AutoBackupControlsState extends ConsumerState<_AutoBackupControls> {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(context.tr('Google Drive — مجاني ودائم'),
-              style: TextStyle(fontSize: 13)),
+              style: const TextStyle(fontSize: 13)),
           subtitle: Text(
             context.tr('حفظ تلقائي في حساب Drive للنسخ فقط دون تسجيل دخول أو مزامنة المنشأة.'),
-            style: TextStyle(fontSize: 11),
+            style: const TextStyle(fontSize: 11),
           ),
           value: _drive,
           onChanged: isVisit
@@ -3566,12 +3566,12 @@ class _LeavePendingDialogState extends State<_LeavePendingDialog> {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          CircularProgressIndicator(),
-          SizedBox(height: 16),
+          const CircularProgressIndicator(),
+          const SizedBox(height: 16),
           Text(
             context.tr('تم إرسال طلب المغادرة إلى مدير المجموعة.\nفور موافقة المدير، سيتم فك ارتباط الجهاز تلقائياً، وحذف بيانات المجموعة، والعودة إلى شاشة البداية لاختيار نوع الحساب.', 'Leave request sent to group admin.\nOnce approved, this device will automatically unlink, group data will be cleared, and you will return to the start screen.'),
             textAlign: TextAlign.center,
-            style: TextStyle(height: 1.5, fontSize: 13),
+            style: const TextStyle(height: 1.5, fontSize: 13),
           ),
         ],
       ),

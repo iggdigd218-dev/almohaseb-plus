@@ -261,7 +261,7 @@ class InvoiceSettingsSections extends ConsumerWidget {
               secondary: const Icon(Icons.event_repeat_rounded, size: 20),
               title: Text(
                 context.tr('إعادة الترقيم سنوياً', 'Reset Numbering Yearly'),
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
               value: cfg.invoiceYearlyReset,
               onChanged: !enabled
@@ -287,7 +287,7 @@ class InvoiceSettingsSections extends ConsumerWidget {
               secondary: const Icon(Icons.percent_rounded, size: 20),
               title: Text(
                 context.tr('تفعيل احتساب الضريبة افتراضياً', 'Enable Tax Calculation by Default'),
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
               value: cfg.taxEnabled,
               onChanged: !enabled
@@ -386,7 +386,7 @@ class InvoiceSettingsSections extends ConsumerWidget {
               secondary: const Icon(Icons.flash_on_outlined, size: 20),
               title: Text(
                 context.tr('الطباعة التلقائية بعد البيع', 'Auto-Print After Sale'),
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               ),
               value: cfg.printAutoAfterSale,
               onChanged: !enabled

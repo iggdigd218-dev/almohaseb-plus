@@ -99,7 +99,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                   labelText: context.tr('المخزن'),
                   isDense: true,
                   contentPadding:
-                      EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 ),
                 items: [
                   for (final w in _warehouses)
@@ -126,7 +126,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                   labelText: context.tr('الصندوق / الخزينة'),
                   isDense: true,
                   contentPadding:
-                      EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 ),
                 items: [
                   const DropdownMenuItem<int?>(
@@ -896,12 +896,12 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                 segments: [
                   ButtonSegment(
                     value: 0,
-                    icon: Icon(Icons.add_shopping_cart_rounded, size: 16),
+                    icon: const Icon(Icons.add_shopping_cart_rounded, size: 16),
                     label: Text(context.tr('فاتورة مشتريات جديدة')),
                   ),
                   ButtonSegment(
                     value: 1,
-                    icon: Icon(Icons.receipt_long_outlined, size: 16),
+                    icon: const Icon(Icons.receipt_long_outlined, size: 16),
                     label: Text(context.tr('سجل المشتريات')),
                   ),
                 ],
@@ -1312,7 +1312,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                           labelText: context.tr('المورد / التاجر'),
                           isDense: true,
                           contentPadding:
-                              EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                         ),
                         items: [
                           DropdownMenuItem<int?>(
@@ -1477,7 +1477,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                           decoration: InputDecoration(
                             labelText: context.tr('رقم فاتورة المورد'),
                             isDense: true,
-                            contentPadding: EdgeInsets.symmetric(
+                            contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 6),
                           ),
                           onChanged: draftCtl.setRefText,
@@ -1930,7 +1930,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                       decoration: InputDecoration(
                         labelText: context.tr('المورد / التاجر'),
                         isDense: true,
-                        contentPadding: EdgeInsets.symmetric(
+                        contentPadding: const EdgeInsets.symmetric(
                             horizontal: 10, vertical: 8),
                       ),
                       items: [
@@ -2102,7 +2102,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                         decoration: InputDecoration(
                           labelText: context.tr('رقم فاتورة المورد'),
                           isDense: true,
-                          contentPadding: EdgeInsets.symmetric(
+                          contentPadding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 8),
                         ),
                         onChanged: draftCtl.setRefText,
@@ -2891,7 +2891,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(ctx.tr('إجمالي الفاتورة:'),
-                    style: TextStyle(fontWeight: FontWeight.w800)),
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
                 Text(
                   '${Fmt.moneyFor(p.tx.amount, cur)} ${cur.symbol}',
                   style: TextStyle(

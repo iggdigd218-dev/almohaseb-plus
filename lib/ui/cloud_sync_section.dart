@@ -92,8 +92,8 @@ Future<void> showCloudInviteDialog(BuildContext context, WidgetRef ref) async {
       return AlertDialog(
         content: Row(
           children: [
-            CircularProgressIndicator(),
-            SizedBox(width: 16),
+            const CircularProgressIndicator(),
+            const SizedBox(width: 16),
             Expanded(
               child: Text(
                 dialogCtx.tr('جارٍ إنشاء رمز الدعوة وتهيئة الاتصال السحابي...', 'Creating invite code and preparing cloud connection...'),
@@ -404,7 +404,7 @@ class _CloudInviteDialogState extends ConsumerState<_CloudInviteDialog> {
                 child: Column(
                   children: [
                     Text(context.tr('أو أدخل هذا الرمز على الجهاز الجديد:', 'Or enter this code on the new device:'),
-                        style: TextStyle(fontSize: 12)),
+                        style: const TextStyle(fontSize: 12)),
                     const SizedBox(height: 6),
                     Directionality(
                       textDirection: TextDirection.ltr,
@@ -557,7 +557,7 @@ Future<void> showCloudJoinDialog(
             decoration: InputDecoration(
               labelText: ctx.tr('رابط قاعدة البيانات (https://...)', 'Database Link (https://...)'),
               isDense: true,
-              border: OutlineInputBorder(),
+              border: const OutlineInputBorder(),
             ),
           ),
           const SizedBox(height: 10),
@@ -568,7 +568,7 @@ Future<void> showCloudJoinDialog(
             decoration: InputDecoration(
               labelText: ctx.tr('رمز الدعوة', 'Invite Code'),
               isDense: true,
-              border: OutlineInputBorder(),
+              border: const OutlineInputBorder(),
             ),
           ),
         ],

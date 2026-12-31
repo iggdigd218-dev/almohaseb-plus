@@ -31,7 +31,7 @@ Future<String?> scanBarcode(BuildContext context) async {
           content: Text(
             context.tr('يلزم منح صلاحية الكاميرا من إعدادات الهاتف لمسح الباركود.', 'Camera permission is required from phone settings to scan barcodes.'),
           ),
-          duration: Duration(seconds: 4),
+          duration: const Duration(seconds: 4),
         ),
       );
       return null;
@@ -85,11 +85,11 @@ class _BarcodeScannerState extends State<_BarcodeScanner> {
           elevation: 0,
           title: Row(
             children: [
-              Icon(Icons.qr_code_scanner, size: 19, color: Colors.white),
-              SizedBox(width: 8),
+              const Icon(Icons.qr_code_scanner, size: 19, color: Colors.white),
+              const SizedBox(width: 8),
               Text(
                 context.tr('مسح الباركود', 'Scan Barcode'),
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
               ),
             ],
           ),
@@ -174,7 +174,7 @@ class _BarcodeScannerState extends State<_BarcodeScanner> {
                 ),
                 child: Text(
                   context.tr('وجّه الكاميرا نحو الباركود', 'Point the camera at the barcode'),
-                  style: TextStyle(color: Colors.white, fontSize: 12.5),
+                  style: const TextStyle(color: Colors.white, fontSize: 12.5),
                 ),
               ),
             ),

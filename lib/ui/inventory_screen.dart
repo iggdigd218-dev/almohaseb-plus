@@ -1381,7 +1381,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                           },
                           child: Text(
                             context.tr('الكل'),
-                            style: TextStyle(fontSize: 11.5),
+                            style: const TextStyle(fontSize: 11.5),
                           ),
                         ),
                         const Spacer(),
@@ -1421,7 +1421,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                           ),
                           label: Text(
                             context.tr('نقل'),
-                            style: TextStyle(fontSize: 11.5),
+                            style: const TextStyle(fontSize: 11.5),
                           ),
                         ),
                         const SizedBox(width: 2),
@@ -2490,12 +2490,12 @@ class _DesktopInventoryToolbarState
               segments: [
                 ButtonSegment(
                   value: 'list',
-                  icon: Icon(Icons.table_rows_outlined, size: 16),
+                  icon: const Icon(Icons.table_rows_outlined, size: 16),
                   label: Text(context.tr('جدول')),
                 ),
                 ButtonSegment(
                   value: 'grid',
-                  icon: Icon(Icons.grid_view_rounded, size: 16),
+                  icon: const Icon(Icons.grid_view_rounded, size: 16),
                   label: Text(context.tr('شبكة')),
                 ),
               ],
@@ -4378,13 +4378,13 @@ Future<void> openMoveCategorySheet(
                   segments: [
                     ButtonSegment<bool>(
                       value: false,
-                      icon: Icon(Icons.folder_outlined, size: 17),
+                      icon: const Icon(Icons.folder_outlined, size: 17),
                       label: Text(ctx.tr('فئة رئيسية في قسم')),
                     ),
                     if (availableParents.isNotEmpty)
                       ButtonSegment<bool>(
                         value: true,
-                        icon: Icon(
+                        icon: const Icon(
                           Icons.subdirectory_arrow_left_rounded,
                           size: 17,
                         ),
@@ -4412,7 +4412,7 @@ Future<void> openMoveCategorySheet(
                     isExpanded: true,
                     decoration: InputDecoration(
                       labelText: ctx.tr('القسم الهدف'),
-                      prefixIcon: Icon(Icons.storefront_outlined),
+                      prefixIcon: const Icon(Icons.storefront_outlined),
                     ),
                     items: [
                       DropdownMenuItem<int?>(
@@ -4438,7 +4438,7 @@ Future<void> openMoveCategorySheet(
                     isExpanded: true,
                     decoration: InputDecoration(
                       labelText: ctx.tr('الفئة الأب'),
-                      prefixIcon: Icon(Icons.category_outlined),
+                      prefixIcon: const Icon(Icons.category_outlined),
                     ),
                     items: [
                       for (final entry in availableParents)
@@ -4625,7 +4625,7 @@ Future<bool?> openMoveItemsSheet(
                     isExpanded: true,
                     decoration: InputDecoration(
                       labelText: ctx.tr('2. الفئة الرئيسية'),
-                      prefixIcon: Icon(Icons.folder_outlined, size: 19),
+                      prefixIcon: const Icon(Icons.folder_outlined, size: 19),
                       isDense: true,
                     ),
                     items: [
@@ -4651,7 +4651,7 @@ Future<bool?> openMoveItemsSheet(
                       isExpanded: true,
                       decoration: InputDecoration(
                         labelText: ctx.tr('3. الفئة الفرعية (اختياري)'),
-                        prefixIcon: Icon(
+                        prefixIcon: const Icon(
                           Icons.subdirectory_arrow_left_rounded,
                           size: 19,
                         ),
@@ -5851,7 +5851,7 @@ class _ItemCategoryFormState extends ConsumerState<_ItemCategoryForm> {
                     decoration: InputDecoration(
                       labelText: ctx.tr('القسم'),
                       hintText: ctx.tr('عام (بدون قسم)'),
-                      prefixIcon: Icon(Icons.storefront_outlined),
+                      prefixIcon: const Icon(Icons.storefront_outlined),
                       isDense: true,
                     ),
                     items: [
@@ -5894,7 +5894,7 @@ class _ItemCategoryFormState extends ConsumerState<_ItemCategoryForm> {
                     decoration: InputDecoration(
                       labelText: ctx.tr('الفئة الأب'),
                       hintText: ctx.tr('فئة رئيسية (بدون أب)'),
-                      prefixIcon: Icon(Icons.account_tree_outlined),
+                      prefixIcon: const Icon(Icons.account_tree_outlined),
                       isDense: true,
                     ),
                     items: [
@@ -6673,7 +6673,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                               decoration: InputDecoration(
                                 labelText: ctx.tr('القسم'),
                                 isDense: true,
-                                contentPadding: EdgeInsets.symmetric(
+                                contentPadding: const EdgeInsets.symmetric(
                                   horizontal: 10,
                                   vertical: 9,
                                 ),
@@ -6683,7 +6683,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                                   value: null,
                                   child: Text(
                                     ctx.tr('عام'),
-                                    style: TextStyle(fontSize: 12.5),
+                                    style: const TextStyle(fontSize: 12.5),
                                   ),
                                 ),
                                 for (final sec in secs)
@@ -6741,7 +6741,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                                 value: null,
                                 child: Text(
                                   context.tr('عام'),
-                                  style: TextStyle(fontSize: 12.5),
+                                  style: const TextStyle(fontSize: 12.5),
                                 ),
                               ),
                               ...sortCategoriesHierarchically(scopedCats).map(
@@ -7090,7 +7090,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                 decoration: InputDecoration(
                   labelText: context.tr('ملاحظات'),
                   isDense: true,
-                  contentPadding: EdgeInsets.symmetric(
+                  contentPadding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 10,
                   ),
@@ -7162,7 +7162,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                       decoration: InputDecoration(
                         labelText: context.tr('ملاحظات'),
                         isDense: true,
-                        contentPadding: EdgeInsets.symmetric(
+                        contentPadding: const EdgeInsets.symmetric(
                           horizontal: 10,
                           vertical: 10,
                         ),
@@ -7266,7 +7266,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                                       decoration: InputDecoration(
                                         labelText: context.tr('اسم الوحدة (باكت/كرتون)'),
                                         isDense: true,
-                                        contentPadding: EdgeInsets.symmetric(
+                                        contentPadding: const EdgeInsets.symmetric(
                                           horizontal: 8,
                                           vertical: 9,
                                         ),
@@ -7324,7 +7324,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                                       decoration: InputDecoration(
                                         labelText: context.tr('سعر بيع الوحدة'),
                                         isDense: true,
-                                        contentPadding: EdgeInsets.symmetric(
+                                        contentPadding: const EdgeInsets.symmetric(
                                           horizontal: 8,
                                           vertical: 9,
                                         ),

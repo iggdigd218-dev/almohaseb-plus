@@ -275,7 +275,7 @@ class _InventoryReconcileDialogState extends State<InventoryReconcileDialog> {
                     onPressed: selectedCount == 0 ? null : _clearSelection,
                     child: Text(
                       context.tr('إلغاء التحديد'),
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
                     ),
                   ),
                   OutlinedButton(

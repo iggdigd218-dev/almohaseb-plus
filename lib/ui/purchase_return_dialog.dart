@@ -210,13 +210,13 @@ Future<int?> openPurchaseReturnDialog(
                     segments: [
                       ButtonSegment<bool>(
                         value: false,
-                        icon: Icon(Icons.account_balance_wallet_outlined, size: 16),
-                        label: Text(ctx.tr('خصم من الذمة'), style: TextStyle(fontSize: 12)),
+                        icon: const Icon(Icons.account_balance_wallet_outlined, size: 16),
+                        label: Text(ctx.tr('خصم من الذمة'), style: const TextStyle(fontSize: 12)),
                       ),
                       ButtonSegment<bool>(
                         value: true,
-                        icon: Icon(Icons.payments_outlined, size: 16),
-                        label: Text(ctx.tr('استرداد نقدي'), style: TextStyle(fontSize: 12)),
+                        icon: const Icon(Icons.payments_outlined, size: 16),
+                        label: Text(ctx.tr('استرداد نقدي'), style: const TextStyle(fontSize: 12)),
                       ),
                     ],
                     selected: {refundCash},

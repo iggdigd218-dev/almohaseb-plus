@@ -173,7 +173,7 @@ class _QuickStartCardState extends ConsumerState<QuickStartCard> {
               Expanded(
                 child: Text(
                   context.tr('بدايتك السريعة', 'Quick Start'),
-                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                  style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
                 ),
               ),
               Text(
@@ -278,7 +278,7 @@ class _QuickStartCardState extends ConsumerState<QuickStartCard> {
                       : const Icon(Icons.delete_outline_rounded, size: 16),
                   label: Text(
                     context.tr('مسح التجريبي', 'Clear Demo'),
-                    style: TextStyle(fontSize: 12),
+                    style: const TextStyle(fontSize: 12),
                   ),
                 ),
               ],

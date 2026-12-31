@@ -184,13 +184,13 @@ class _LockGateState extends ConsumerState<LockGate>
 
   Future<void> _unlockWithPassword() async {
     if (!mounted) return;
+    final isEn = context.l10n.isEn;
     final prefs = await SharedPreferences.getInstance();
     var failed = prefs.getInt(_kFailedAttemptsPref) ?? 0;
     var cooldownUntil = prefs.getInt(_kCooldownUntilPref) ?? 0;
     final ctrl = TextEditingController();
     var errorText = '';
     final nowInit = DateTime.now().millisecondsSinceEpoch;
-    final isEn = context.l10n.isEn;
     if (cooldownUntil > nowInit) {
       final secs = ((cooldownUntil - nowInit) / 1000).ceil();
       errorText = isEn ? 'Too many failed attempts — wait $secs s' : 'محاولات خاطئة متكررة — انتظر $secs ثانية';

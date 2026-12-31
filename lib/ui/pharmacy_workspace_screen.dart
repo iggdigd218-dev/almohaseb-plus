@@ -843,7 +843,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                   decoration: InputDecoration(
                     isDense: true,
                     labelText: ctx.tr('رقم الهاتف / واتساب'),
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -862,7 +862,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                   decoration: InputDecoration(
                     isDense: true,
                     labelText: ctx.tr('ملاحظات (اختياري)'),
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
                   ),
                 ),
               ],
@@ -1614,7 +1614,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
               style: TextStyle(fontSize: 11.5, color: Color(0xFF451A1A)),
             ),
             const SizedBox(height: 10),
-            Text(ctx.tr('سبب الإتلاف'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: PharmacyTheme.textLabel)),
+            Text(ctx.tr('سبب الإتلاف'), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: PharmacyTheme.textLabel)),
             const SizedBox(height: 4),
             TextField(
               controller: reasonCtrl,
@@ -1697,7 +1697,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                 Expanded(
                   child: Text(
                     ctx.tr('إضافة صنف جديد'),
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
                   ),
                 ),
                 InkWell(
@@ -1719,13 +1719,13 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                       segments: [
                         ButtonSegment<bool>(
                           value: false,
-                          icon: Icon(Icons.medication_outlined, size: 15),
-                          label: Text(ctx.tr('دواء'), style: TextStyle(fontSize: 11.5)),
+                          icon: const Icon(Icons.medication_outlined, size: 15),
+                          label: Text(ctx.tr('دواء'), style: const TextStyle(fontSize: 11.5)),
                         ),
                         ButtonSegment<bool>(
                           value: true,
-                          icon: Icon(Icons.medical_services_outlined, size: 15),
-                          label: Text(ctx.tr('مستلزم / غير دوائي'), style: TextStyle(fontSize: 11.5)),
+                          icon: const Icon(Icons.medical_services_outlined, size: 15),
+                          label: Text(ctx.tr('مستلزم / غير دوائي'), style: const TextStyle(fontSize: 11.5)),
                         ),
                       ],
                       selected: <bool>{isMedicalSupply},
@@ -2297,7 +2297,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               child: Text(
                 ctx.tr('تسجيل فاتورة شراء / بونص'),
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
               ),
             ),
             content: SizedBox(

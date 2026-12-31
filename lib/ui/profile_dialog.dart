@@ -252,7 +252,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                 'الانضمام إلى هذه المنشأة سيؤدي إلى استبدال كافة البيانات والعمليات المحلية المسجلة على هذا الهاتف بنسخة المنشأة السحابية. هل ترغب بالاستمرار؟',
                 'Joining this workspace will replace all local data and transactions on this device with the cloud workspace snapshot. Continue?',
               ),
-              style: TextStyle(height: 1.7),
+              style: const TextStyle(height: 1.7),
             ),
             if (pendingCount > 0) ...[
               const SizedBox(height: 12),
@@ -585,7 +585,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
           ),
           title: Text(
             context.tr('الملف الشخصي والمنشأة', 'Profile & Workspace'),
-            style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+            style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
           ),
         ),
         body: SafeArea(
@@ -681,7 +681,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                                 icon: const Icon(Icons.login_rounded, size: 18),
                                 label: Text(
                                   context.tr('صفحة تسجيل الدخول', 'Sign In Screen'),
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     fontWeight: FontWeight.w800,
                                     fontSize: 12.5,
                                   ),
@@ -704,7 +704,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                                     size: 18),
                                 label: Text(
                                   context.tr('إنشاء حساب جديد', 'Create New Account'),
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     fontWeight: FontWeight.w800,
                                     fontSize: 12.5,
                                   ),
@@ -732,13 +732,13 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.admin_panel_settings_rounded,
-                          color: Color(0xFF059669), size: 20),
-                      SizedBox(width: 8),
+                      const Icon(Icons.admin_panel_settings_rounded,
+                          color: const Color(0xFF059669), size: 20),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           context.tr('هذا الجهاز هو جهاز إدارة المنشأة الرئيسي ويزامن لحظياً.', 'This device is the main workspace manager and syncs live.'),
-                          style: TextStyle(
+                          style: const TextStyle(
                               fontSize: 11.5, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -758,13 +758,13 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.groups_rounded,
-                          color: Color(0xFF7C3AED), size: 20),
-                      SizedBox(width: 8),
+                      const Icon(Icons.groups_rounded,
+                          color: const Color(0xFF7C3AED), size: 20),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           context.tr('هذا الجهاز مرتبط كعضو فعّال في مجموعة المنشأة ويزامن لحظياً.', 'This device is linked as an active group member and syncs live.'),
-                          style: TextStyle(
+                          style: const TextStyle(
                               fontSize: 11.5, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -804,7 +804,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                               Expanded(
                                 child: Text(
                                   context.tr('ربط هذا الجهاز كعضو في مجموعة (رمز أو QR)', 'Link this device as a group member (PIN or QR)'),
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     fontWeight: FontWeight.w800,
                                     fontSize: 12.5,
                                   ),
@@ -824,7 +824,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                         const SizedBox(height: 8),
                         Text(
                           context.tr('أدخل رمز الدعوة المكون من 6 أرقام من جهاز المدير أو امسح باركود QR:', 'Enter the 6-digit invite code from the manager or scan the QR code:'),
-                          style: TextStyle(fontSize: 11.5),
+                          style: const TextStyle(fontSize: 11.5),
                         ),
                         const SizedBox(height: 8),
                         Row(
@@ -930,17 +930,17 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                         icon: const Icon(Icons.delete_outline,
                             size: 17, color: Colors.red),
                         label: Text(context.tr('حذف', 'Delete'),
-                            style: TextStyle(color: Colors.red)),
+                            style: const TextStyle(color: Colors.red)),
                       ),
                     ],
                   ],
                 )
               else
                 Padding(
-                  padding: EdgeInsets.symmetric(vertical: 4),
+                  padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Text(
                     context.tr('بيانات وشعار المنشأة تُدار من جهاز مدير النظام', 'Workspace details and logo are managed from the system admin device'),
-                    style: TextStyle(fontSize: 11.5, color: Colors.grey),
+                    style: const TextStyle(fontSize: 11.5, color: Colors.grey),
                     textAlign: TextAlign.center,
                   ),
                 ),
@@ -1050,7 +1050,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                       : const Icon(Icons.check, size: 18),
                   label: Text(
                     context.tr('حفظ التعديلات', 'Save Changes'),
-                    style: TextStyle(fontWeight: FontWeight.w800),
+                    style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                 ),
               ],

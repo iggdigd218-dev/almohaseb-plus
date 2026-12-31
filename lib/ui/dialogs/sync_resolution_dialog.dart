@@ -877,19 +877,19 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                 children: [
                   if (_actionInProgress)
                     Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Center(
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            SizedBox(
+                            const SizedBox(
                               width: 18,
                               height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              child: const CircularProgressIndicator(strokeWidth: 2),
                             ),
-                            SizedBox(width: 10),
+                            const SizedBox(width: 10),
                             Text(context.tr('جارٍ المعالجة وتطبيق الحل...'),
-                                style: TextStyle(fontSize: 12.5)),
+                                style: const TextStyle(fontSize: 12.5)),
                           ],
                         ),
                       ),
