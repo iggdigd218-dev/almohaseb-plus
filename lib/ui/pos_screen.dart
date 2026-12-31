@@ -3702,7 +3702,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                  tooltip: ctx.tr('القائمة الجانبية'),
+                  tooltip: context.tr('القائمة الجانبية'),
                   icon: Icon(Icons.menu, color: onPrimary, size: 22),
                   onPressed: () => _openMainDrawer(context),
                 ),
@@ -3712,7 +3712,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                  tooltip: ctx.tr('المرتجعات وسجل فواتير المبيعات'),
+                  tooltip: context.tr('المرتجعات وسجل فواتير المبيعات'),
                   icon: Icon(Icons.assignment_return_outlined,
                       color: onPrimary, size: 20),
                   onPressed: () => setState(() => _tabController.animateTo(1)),
@@ -3805,7 +3805,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                     padding: EdgeInsets.zero,
                     constraints:
                         const BoxConstraints(minWidth: 34, minHeight: 34),
-                    tooltip: ctx.tr('إقفال اليومية السريع'),
+                    tooltip: context.tr('إقفال اليومية السريع'),
                     icon: Icon(Icons.event_available_rounded,
                         color: onPrimary, size: 21),
                     onPressed: () {
@@ -5549,7 +5549,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                                       ),
                                       label: Text(
                                         context.tr('إعادة تفعيل الآجل'),
-                                        style: TextStyle(fontSize: 11.5),
+                                        style: const TextStyle(fontSize: 11.5),
                                       ),
                                     ),
                                   ),
@@ -7404,7 +7404,7 @@ class _PosHistoryTabState extends ConsumerState<_PosHistoryTab> {
                                 ),
                                 label: Text(
                                   context.tr('إرجاع صنف / الفاتورة'),
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w900,
                                   ),
@@ -7815,7 +7815,7 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
                   icon: const Icon(Icons.select_all_rounded, size: 17),
                   label: Text(
                     context.tr('إرجاع الفاتورة بالكامل'),
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -7833,7 +7833,7 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
                   icon: const Icon(Icons.deselect_outlined, size: 17),
                   label: Text(
                     context.tr('تصفير الكميات'),
-                    style: TextStyle(fontSize: 12),
+                    style: const TextStyle(fontSize: 12),
                   ),
                 ),
               ],
@@ -8100,7 +8100,7 @@ class _SalesReturnSheetState extends ConsumerState<_SalesReturnSheet> {
                         : const Icon(Icons.assignment_return_rounded, size: 19),
                     label: Text(
                       context.tr('تأكيد المرتجع وإعادة الأصناف'),
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontWeight: FontWeight.w900,
                         fontSize: 13.5,
                       ),

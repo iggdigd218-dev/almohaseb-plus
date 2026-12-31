@@ -1157,7 +1157,7 @@ class _TxFormState extends ConsumerState<TxForm> {
                   decoration: InputDecoration(
                     labelText: context.tr('التاريخ'),
                     isDense: true,
-                    contentPadding: EdgeInsets.symmetric(
+                    contentPadding: const EdgeInsets.symmetric(
                       horizontal: 8,
                       vertical: 9,
                     ),
@@ -1197,7 +1197,7 @@ class _TxFormState extends ConsumerState<TxForm> {
             decoration: InputDecoration(
               labelText: context.tr('إلى حساب'),
               isDense: true,
-              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
             ),
             items: _accounts
                 .where((a) => a.id != _accountId)
@@ -1287,7 +1287,7 @@ class _TxFormState extends ConsumerState<TxForm> {
             decoration: InputDecoration(
               labelText: context.tr('العملة'),
               isDense: true,
-              contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
             ),
             items: _currencies
                 .map(
@@ -1337,7 +1337,7 @@ class _TxFormState extends ConsumerState<TxForm> {
               decoration: InputDecoration(
                 labelText: context.tr('الصرف'),
                 isDense: true,
-                contentPadding: EdgeInsets.symmetric(
+                contentPadding: const EdgeInsets.symmetric(
                   horizontal: 8,
                   vertical: 10,
                 ),
@@ -1727,14 +1727,14 @@ class _TxFormState extends ConsumerState<TxForm> {
             decoration: InputDecoration(
               labelText: context.tr('الصندوق / الخزينة'),
               isDense: true,
-              contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
             ),
             items: [
               DropdownMenuItem<int?>(
                 value: null,
                 child: Text(context.tr('تلقائي (الصندوق الافتراضي)'),
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12)),
+                    style: const TextStyle(fontSize: 12)),
               ),
               for (final c in _cashboxes)
                 DropdownMenuItem<int?>(
@@ -1762,14 +1762,14 @@ class _TxFormState extends ConsumerState<TxForm> {
                 labelText: context.tr('بند المصروف'),
                 isDense: true,
                 contentPadding:
-                    EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
               ),
               items: [
                 DropdownMenuItem<int?>(
                   value: null,
                   child: Text(context.tr('عام'),
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12)),
+                      style: const TextStyle(fontSize: 12)),
                 ),
                 for (final cat in _expenseCategories)
                   DropdownMenuItem<int?>(
@@ -1803,9 +1803,9 @@ class _TxFormState extends ConsumerState<TxForm> {
       isExpanded: true,
       decoration: InputDecoration(
         labelText: context.tr('المخزن'),
-        prefixIcon: Icon(Icons.warehouse_outlined, size: 18),
+        prefixIcon: const Icon(Icons.warehouse_outlined, size: 18),
         isDense: true,
-        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
       ),
       items: [
         const DropdownMenuItem<int?>(

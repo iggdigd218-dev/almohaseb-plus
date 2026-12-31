@@ -1138,7 +1138,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                       icon: const Icon(Icons.add_box_outlined, size: 17),
                       label: Text(
                         context.tr('صنف جديد'),
-                        style: TextStyle(
+                        style: const TextStyle(
                             fontSize: 12.5, fontWeight: FontWeight.w800),
                       ),
                     ),
@@ -1428,7 +1428,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                             decoration: InputDecoration(
                               labelText: context.tr('التاريخ'),
                               isDense: true,
-                              contentPadding: EdgeInsets.symmetric(
+                              contentPadding: const EdgeInsets.symmetric(
                                   horizontal: 8, vertical: 6),
                             ),
                             child: Text(Fmt.date(draft.date),
@@ -1448,7 +1448,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                           decoration: InputDecoration(
                             labelText: context.tr('العملة'),
                             isDense: true,
-                            contentPadding: EdgeInsets.symmetric(
+                            contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 6),
                           ),
                           items: curs
@@ -1491,7 +1491,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                           decoration: InputDecoration(
                             labelText: context.tr('ملاحظات'),
                             isDense: true,
-                            contentPadding: EdgeInsets.symmetric(
+                            contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 6),
                           ),
                           onChanged: draftCtl.setNotesText,
@@ -2054,7 +2054,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                           decoration: InputDecoration(
                             labelText: context.tr('التاريخ'),
                             isDense: true,
-                            contentPadding: EdgeInsets.symmetric(
+                            contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 10, vertical: 8),
                           ),
                           child: Text(Fmt.date(draft.date)),
@@ -2115,7 +2115,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                         decoration: InputDecoration(
                           labelText: context.tr('ملاحظات'),
                           isDense: true,
-                          contentPadding: EdgeInsets.symmetric(
+                          contentPadding: const EdgeInsets.symmetric(
                               horizontal: 10, vertical: 8),
                         ),
                         onChanged: draftCtl.setNotesText,
@@ -2221,7 +2221,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                 icon: const Icon(Icons.add_box_outlined, size: 17),
                 label: Text(
                   context.tr('صنف جديد'),
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
                 ),
               ),
             ],
