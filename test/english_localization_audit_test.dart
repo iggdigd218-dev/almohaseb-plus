@@ -99,7 +99,7 @@ void main() {
       );
       expect(
         Fmt.relative(DateTime.now().subtract(const Duration(minutes: 5))),
-        contains('منذ'),
+        contains('قبل'),
       );
 
       expect(numberToWordsEn(125).toLowerCase(), contains('hundred'));

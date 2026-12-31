@@ -24,8 +24,7 @@ class AppLocalizations {
   static AppLocalizations of(BuildContext context) {
     final loc = Localizations.of<AppLocalizations>(context, AppLocalizations);
     if (loc != null) return loc;
-    final maybeLocale = Localizations.maybeLocaleOf(context);
-    return AppLocalizations(maybeLocale ?? const Locale('ar'));
+    return const AppLocalizations(Locale('ar'));
   }
 
   static const LocalizationsDelegate<AppLocalizations> delegate =
