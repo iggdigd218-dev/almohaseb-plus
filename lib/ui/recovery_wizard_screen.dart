@@ -20,6 +20,7 @@ import '../data/sync/account_workspace.dart';
 import '../data/sync/firebase_auth_service.dart';
 import '../data/sync/recovery_wizard_logic.dart';
 import 'onboarding_screen.dart' show ForgotPasswordRecoveryScreen;
+import '../core/l10n.dart';
 
 class RecoveryWizardScreen extends ConsumerStatefulWidget {
   const RecoveryWizardScreen({
@@ -421,7 +422,7 @@ class _RecoveryWizardScreenState extends ConsumerState<RecoveryWizardScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('استعادة الحساب'),
+        title: Text(context.tr('استعادة الحساب')),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () {

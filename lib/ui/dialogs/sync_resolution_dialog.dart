@@ -12,6 +12,7 @@ import '../../data/sync/sync_diagnostics.dart';
 import '../../data/sync/quarantine_presenter.dart';
 import '../../data/sync/sync_quarantine.dart';
 import '../widgets.dart' show confirmDialog, showSnack;
+import '../../core/l10n.dart';
 
 /// نافذة معالجة تنبيهات وعمليات المزامنة بالتفصيل (Sync Resolution Dialog / Sheet).
 ///
@@ -328,7 +329,7 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
 
     final sheetBg = isDark ? const Color(0xFF1E293B) : Colors.white;
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: context.l10n.textDirection,
       child: Material(
         color: sheetBg,
         clipBehavior: Clip.antiAlias,
@@ -875,7 +876,7 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (_actionInProgress)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.symmetric(vertical: 8),
                       child: Center(
                         child: Row(
@@ -887,7 +888,7 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             ),
                             SizedBox(width: 10),
-                            Text('جارٍ المعالجة وتطبيق الحل...',
+                            Text(context.tr('جارٍ المعالجة وتطبيق الحل...'),
                                 style: TextStyle(fontSize: 12.5)),
                           ],
                         ),
@@ -929,7 +930,7 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                       child: FilledButton.tonalIcon(
                         onPressed: isVisit ? null : _handleDeleteConflicting,
                         icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-                        label: const Text('حذف العمليات المتعارضة وفك التعليق'),
+                        label: Text(context.tr('حذف العمليات المتعارضة وفك التعليق')),
                         style: FilledButton.styleFrom(
                           elevation: 0,
                           minimumSize: const Size.fromHeight(46),
@@ -987,7 +988,7 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                       child: FilledButton.icon(
                         onPressed: _handleRetryNow,
                         icon: const Icon(Icons.sync, size: 18),
-                        label: const Text('إعادة المحاولة والمزامنة فوراً'),
+                        label: Text(context.tr('إعادة المحاولة والمزامنة فوراً')),
                         style: FilledButton.styleFrom(
                           elevation: 0,
                           minimumSize: const Size.fromHeight(46),

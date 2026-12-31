@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../core/sfx.dart';
 import '../core/theme.dart';
+import '../core/l10n.dart';
 
 /// نوع الإشعار يحدد لون الحلقة والأيقونة.
 enum AppNoticeKind { info, success, warning, error }
@@ -16,7 +17,7 @@ Future<void> showAppNotice(
   required String message,
   String title = '',
   AppNoticeKind kind = AppNoticeKind.info,
-  String buttonLabel = 'موافق',
+  String? buttonLabel,
   bool playSound = true,
 }) async {
   if (playSound) Sfx.notify();
@@ -79,7 +80,7 @@ Future<void> showAppNotice(
                   Navigator.of(ctx).pop();
                 },
                 child: Text(
-                  buttonLabel,
+                  buttonLabel ?? ctx.tr('موافق', 'OK'),
                   style: const TextStyle(
                       fontSize: 15.5, fontWeight: FontWeight.w700),
                 ),

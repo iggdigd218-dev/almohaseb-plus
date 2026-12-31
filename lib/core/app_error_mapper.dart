@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
+
 import '../data/sync/error_localization_mapper.dart';
+import 'l10n.dart';
 
 /// المترجم الموحّد للأخطاء (Global Arabic Error Mapper):
 /// يحوّل كافة الاستثناءات التقنية وأكواد HTTP و Firebase و SQLite والشبكة
@@ -80,51 +83,76 @@ class AppErrorMapper {
 
   /// رسالة السحابة، مع ذكر كود الحالة إن وُجد ليُميّز 401 (هوية منتهية) عن
   /// 403 (قواعد RTDB ترفض الكتابة) — بلا كشف أي تفاصيل تقنية أخرى.
-  static String _cloudAuthFailureMessage(String raw) {
+  static String _cloudAuthFailureMessage(String raw, {bool isEn = false}) {
     final m = RegExp(r'\b(401|403)\b').firstMatch(raw);
-    if (m == null) return cloudAuthRejectedMessage;
+    if (m == null) {
+      return isEn
+          ? 'Cloud operation failed: server rejected the request (HTTP 401/403). '
+              'Sign in with Google from Settings -> Workspace Account, check internet connection, and retry.'
+          : cloudAuthRejectedMessage;
+    }
     final code = m.group(1)!;
     if (code == '403') {
-      return 'رفضت السحابة الكتابة (HTTP 403) رغم أنك مالك المنشأة — '
-          'السبب غالباً أن قواعد Firebase Realtime Database لم تُنشر بعد على '
-          'المشروع، أو أن الهوية السحابية لهذا الجهاز تغيّرت. '
-          'تأكد من نشر ملف firebase/database.rules.json، ثم أعد المحاولة.';
+      return isEn
+          ? 'Cloud rejected write access (HTTP 403) even though you are the workspace owner — '
+              'Firebase Realtime Database rules may not be deployed yet, or this device cloud identity changed.'
+          : 'رفضت السحابة الكتابة (HTTP 403) رغم أنك مالك المنشأة — '
+              'السبب غالباً أن قواعد Firebase Realtime Database لم تُنشر بعد على '
+              'المشروع، أو أن الهوية السحابية لهذا الجهاز تغيّرت. '
+              'تأكد من نشر ملف firebase/database.rules.json، ثم أعد المحاولة.';
     }
-    return 'انتهت صلاحية هوية هذا الجهاز على السحابة (HTTP 401). '
-        'سجّل الدخول بحساب Google من الإعدادات ← حساب المؤسسة ثم أعد المحاولة.';
+    return isEn
+        ? 'This device cloud session expired (HTTP 401). Sign in with Google from Settings -> Workspace Account and retry.'
+        : 'انتهت صلاحية هوية هذا الجهاز على السحابة (HTTP 401). '
+            'سجّل الدخول بحساب Google من الإعدادات ← حساب المؤسسة ثم أعد المحاولة.';
   }
 
-  /// تحويل أي خطأ أو استثناء إلى رسالة عربية واضحة وخالية من الأكواد الخام.
-  static String toUserFriendlyMessage(dynamic error, [String? fallback]) {
+  /// تحويل أي خطأ أو استثناء إلى رسالة واضحة وخالية من الأكواد الخام.
+  static String toUserFriendlyMessage(
+    dynamic error, [
+    String? fallback,
+    bool isEn = false,
+  ]) {
+    String pick(String ar, String en) => isEn ? en : ar;
+    final defaultGeneric = pick(
+      genericErrorMessage,
+      'Could not complete the operation right now. Please try again.',
+    );
     if (error == null) {
-      return fallback ?? genericErrorMessage;
+      return fallback ?? defaultGeneric;
     }
 
     final raw = error.toString().trim();
     if (raw.isEmpty) {
-      return fallback ?? genericErrorMessage;
+      return fallback ?? defaultGeneric;
     }
 
     final lower = raw.toLowerCase();
 
-    // 0. خطأ عدم تطابق ساعة الهاتف مع التوقيت العالمي (Clock Skew / Handshake)
+    // 0. Clock Skew / Handshake
     if (lower.contains('certificate is not yet valid') ||
         lower.contains('certificate has expired') ||
         lower.contains('cert_date_invalid') ||
         lower.contains('handshake.cc')) {
-      return 'تاريخ أو وقت الهاتف غير مضبوط بدقة: يرجى تفعيل «ضبط الوقت والتاريخ تلقائياً» من إعدادات الهاتف لتخطي خطأ التشفير والاتصال بأمان.';
+      return pick(
+        'تاريخ أو وقت الهاتف غير مضبوط بدقة: يرجى تفعيل «ضبط الوقت والتاريخ تلقائياً» من إعدادات الهاتف لتخطي خطأ التشفير والاتصال بأمان.',
+        'Device date or time is inaccurate. Enable "Set time and date automatically" in device settings to connect securely.',
+      );
     }
 
     if (error is SocketException ||
         error is TimeoutException ||
         error is HandshakeException ||
         error is TlsException) {
-      return networkErrorMessage;
+      return pick(
+        networkErrorMessage,
+        'Network connection failed. Check your internet connection and try again.',
+      );
     }
 
     final upper = raw.toUpperCase();
 
-    // 1. أخطاء الشبكة والاتصال والمهلة
+    // 1. Network / Timeout
     if (lower.contains('socketexception') ||
         lower.contains('timeoutexception') ||
         lower.contains('failed host lookup') ||
@@ -137,44 +165,71 @@ class AppErrorMapper {
         lower.contains('xmlhttprequest error') ||
         upper.contains('NETWORK_ERROR') ||
         lower.contains('no address associated with hostname')) {
-      return networkErrorMessage;
+      return pick(
+        networkErrorMessage,
+        'Network connection failed. Check your internet connection and try again.',
+      );
     }
 
-    // 2. أخطاء مصادقة Firebase (FirebaseAuthException / REST Auth Codes)
+    // 2. Firebase Auth Errors
     if (upper.contains('USER-NOT-FOUND') ||
         upper.contains('USER_NOT_FOUND') ||
         upper.contains('EMAIL_NOT_FOUND')) {
-      return 'لا يوجد حساب مسجل بهذا البريد الإلكتروني.';
+      return pick(
+        'لا يوجد حساب مسجل بهذا البريد الإلكتروني.',
+        'No account is registered with this email address.',
+      );
     }
     if (upper.contains('WRONG-PASSWORD') ||
         upper.contains('WRONG_PASSWORD') ||
         upper.contains('INVALID_PASSWORD')) {
-      return 'كلمة المرور غير صحيحة، يرجى التأكد وإعادة المحاولة.';
+      return pick(
+        'كلمة المرور غير صحيحة، يرجى التأكد وإعادة المحاولة.',
+        'Incorrect password. Please check and try again.',
+      );
     }
     if (upper.contains('INVALID-CREDENTIAL') ||
         upper.contains('INVALID_LOGIN_CREDENTIALS') ||
         upper.contains('INVALID_CREDENTIALS_OR_NOT_FOUND')) {
-      return 'بيانات تسجيل الدخول غير صحيحة، يرجى التحقق من البريد الإلكتروني وكلمة المرور.';
+      return pick(
+        'بيانات تسجيل الدخول غير صحيحة، يرجى التحقق من البريد الإلكتروني وكلمة المرور.',
+        'Invalid sign-in credentials. Check your email and password.',
+      );
     }
     if (upper.contains('TOO-MANY-REQUESTS') ||
         upper.contains('TOO_MANY_ATTEMPTS_TRY_LATER')) {
-      return 'تم حظر المحاولات مؤقتاً لكثرة الطلبات، يرجى الانتظار قليلاً ثم المحاولة.';
+      return pick(
+        'تم حظر المحاولات مؤقتاً لكثرة الطلبات، يرجى الانتظار قليلاً ثم المحاولة.',
+        'Too many attempts. Please wait a moment and try again.',
+      );
     }
     if (upper.contains('EMAIL-ALREADY-IN-USE') ||
         upper.contains('EMAIL_EXISTS')) {
-      return 'هذا البريد الإلكتروني مسجل مسبقاً، يمكنك تسجيل الدخول به مباشرة.';
+      return pick(
+        'هذا البريد الإلكتروني مسجل مسبقاً، يمكنك تسجيل الدخول به مباشرة.',
+        'This email is already registered. You can sign in directly.',
+      );
     }
     if (upper.contains('INVALID-EMAIL') || upper.contains('INVALID_EMAIL')) {
-      return 'صيغة البريد الإلكتروني غير صحيحة.';
+      return pick(
+        'صيغة البريد الإلكتروني غير صحيحة.',
+        'Invalid email format.',
+      );
     }
     if (upper.contains('WEAK-PASSWORD') || upper.contains('WEAK_PASSWORD')) {
-      return 'كلمة المرور ضعيفة، يرجى اختيار كلمة مرور مكونة من 6 أحرف على الأقل.';
+      return pick(
+        'كلمة المرور ضعيفة، يرجى اختيار كلمة مرور مكونة من 6 أحرف على الأقل.',
+        'Weak password. Please choose at least 6 characters.',
+      );
     }
     if (upper.contains('USER-DISABLED') || upper.contains('USER_DISABLED')) {
-      return 'تم إيقاف هذا الحساب من قِبل الإدارة، يرجى التواصل مع الدعم الفني.';
+      return pick(
+        'تم إيقاف هذا الحساب من قِبل الإدارة، يرجى التواصل مع الدعم الفني.',
+        'This account has been disabled by administration. Please contact support.',
+      );
     }
 
-    // 2.5 أخطاء خدمة Google Drive والنسخ السحابي
+    // 2.5 Google Drive Errors
     if (lower.contains('googledriveexception') ||
         lower.contains('drive') ||
         raw.contains('Google Drive') ||
@@ -189,14 +244,14 @@ class AppErrorMapper {
           lower.contains('scope') ||
           lower.contains('insufficient') ||
           RegExp(r'\b(401|403)\b').hasMatch(raw)) {
-        return 'لم يتم منح إذن الوصول إلى مساحة Google Drive: يرجى الموافقة على منح إذن Drive عند ظهوره، أو استخدام خيار «رفع / حفظ في تطبيق Google Drive» في الأسفل.';
+        return pick(
+          'لم يتم منح إذن الوصول إلى مساحة Google Drive: يرجى الموافقة على منح إذن Drive عند ظهوره، أو استخدام خيار «رفع / حفظ في تطبيق Google Drive» في الأسفل.',
+          'Google Drive access permission was not granted. Please approve the Drive prompt or use "Upload / Save in Google Drive App" below.',
+        );
       }
     }
 
-    // 3. أخطاء الصلاحيات والوصول (HTTP 401 / 403 / PermissionDenied)
-    //
-    // (3.98.58) الحفاظ الكامل على رسائل التشخيص السحابية المصاغة في CloudJoin
-    // (تتضمّن العقدة المتأثرة وتمييز 401 عن 403) قبل أي تصنيف عام.
+    // 3. Permissions & Cloud Auth
     if (_isPreformattedCloudDiagnostic(raw, lower)) {
       return raw
           .replaceFirst(
@@ -208,12 +263,8 @@ class AppErrorMapper {
           )
           .trim();
     }
-    // (3.98.56) تمييز حاسم: رفض السحابة (RTDB) لطلب صادر من جهاز المالك
-    // نفسه لا يعني «نقص صلاحية» داخلية. كان `HTTP 403` يُترجم دائماً إلى
-    // «راجع مدير النظام» حتى على جهاز المالك، فيبحث عن صلاحية لا وجود لها
-    // بينما السبب الحقيقي: هوية Firebase غير فعّالة أو قواعد RTDB لا تسمح.
     if (_isCloudAuthFailure(raw, lower, upper)) {
-      return _cloudAuthFailureMessage(raw);
+      return _cloudAuthFailureMessage(raw, isEn: isEn);
     }
     if (upper.contains('PERMISSION_DENIED') ||
         upper.contains('PERMISSION-DENIED') ||
@@ -221,18 +272,24 @@ class AppErrorMapper {
         lower.contains('unauthorized') ||
         lower.contains('forbidden') ||
         RegExp(r'\b(401|403)\b').hasMatch(raw)) {
-      return permissionDeniedMessage;
+      return pick(
+        permissionDeniedMessage,
+        'You do not have permission to perform this action. Please contact the administrator.',
+      );
     }
 
-    // 4. أخطاء عدم العثور على البيانات (HTTP 404 / NotFound)
+    // 4. Not Found (404)
     if (upper.contains('NOT_FOUND') ||
         upper.contains('NOT-FOUND') ||
         lower.contains('not found') ||
         RegExp(r'\b404\b').hasMatch(raw)) {
-      return notFoundMessage;
+      return pick(
+        notFoundMessage,
+        'Requested data was not found. It may have been deleted or moved.',
+      );
     }
 
-    // 5. أخطاء الخادم (HTTP 500 / 502 / 503 / 504 / ServerError)
+    // 5. Server Errors (5xx)
     if (upper.contains('INTERNAL_SERVER_ERROR') ||
         upper.contains('SERVER_ERROR') ||
         lower.contains('internal server error') ||
@@ -240,11 +297,13 @@ class AppErrorMapper {
         lower.contains('service unavailable') ||
         lower.contains('gateway timeout') ||
         RegExp(r'\b(500|502|503|504)\b').hasMatch(raw)) {
-      return serverErrorMessage;
+      return pick(
+        serverErrorMessage,
+        'Unexpected server error occurred. Please try again shortly.',
+      );
     }
 
-    // 6. أخطاء قواعد البيانات — تصنيف صريح بدل الرسالة المبهمة الواحدة
-    //    (3.98.39 / D7): كل سبب يظهر للمستخدم بلغته الحقيقية.
+    // 6. Database Errors
     final missingCol = RegExp(r'no column named ([A-Za-z0-9_]+)')
         .firstMatch(raw)
         ?.group(1);
@@ -253,55 +312,90 @@ class AppErrorMapper {
         lower.contains('no such table') ||
         lower.contains('has no column named')) {
       return missingCol != null
-          ? 'تعذّر إتمام العملية لأن بنية قاعدة البيانات أقدم من التطبيق '
+          ? pick(
+              'تعذّر إتمام العملية لأن بنية قاعدة البيانات أقدم من التطبيق '
               '(الحقل الناقص: $missingCol). حدّث التطبيق أو أعد تشغيله '
-              'لتحديث قاعدة البيانات تلقائياً، ثم أعد المحاولة.'
-          : 'تعذّر إتمام العملية لأن بنية قاعدة البيانات تحتاج تحديثاً. '
-              'أعد تشغيل التطبيق لتحديث قاعدة البيانات تلقائياً ثم أعد المحاولة.';
+              'لتحديث قاعدة البيانات تلقائياً، ثم أعد المحاولة.',
+              'Operation failed because the database schema is older than the app '
+              '(missing column: $missingCol). Update or restart the app to migrate automatically.',
+            )
+          : pick(
+              'تعذّر إتمام العملية لأن بنية قاعدة البيانات تحتاج تحديثاً. '
+              'أعد تشغيل التطبيق لتحديث قاعدة البيانات تلقائياً ثم أعد المحاولة.',
+              'Operation failed because the database schema needs an update. Restart the app and retry.',
+            );
     }
     if (lower.contains('database is locked') ||
         lower.contains('database is busy')) {
-      return 'قاعدة البيانات مشغولة بعملية أخرى الآن. انتظر ثانيتين وأعد المحاولة.';
+      return pick(
+        'قاعدة البيانات مشغولة بعملية أخرى الآن. انتظر ثانيتين وأعد المحاولة.',
+        'Database is busy with another operation. Wait a couple of seconds and try again.',
+      );
     }
     if (lower.contains('unique constraint')) {
-      if (lower.contains('items.sku') || lower.contains('items.sku')) {
-        return 'الباركود مستخدم مسبقاً لصنف آخر. استخدم باركوداً مختلفاً.';
+      if (lower.contains('items.sku')) {
+        return pick(
+          'الباركود مستخدم مسبقاً لصنف آخر. استخدم باركوداً مختلفاً.',
+          'This barcode is already used by another item. Please use a different barcode.',
+        );
       }
       if (lower.contains('item_categories')) {
-        return 'توجد فئة بهذا الاسم مسبقاً في نفس المستوى. اختر اسماً آخر.';
+        return pick(
+          'توجد فئة بهذا الاسم مسبقاً في نفس المستوى. اختر اسماً آخر.',
+          'A category with this name already exists at this level. Choose another name.',
+        );
       }
-      return 'هذه القيمة مسجّلة مسبقاً ولا يمكن تكرارها. عدّل القيمة ثم أعد المحاولة.';
+      return pick(
+        'هذه القيمة مسجّلة مسبقاً ولا يمكن تكرارها. عدّل القيمة ثم أعد المحاولة.',
+        'This value is already registered and cannot be duplicated. Modify it and try again.',
+      );
     }
     if (lower.contains('foreign key constraint')) {
-      return 'تعذّر الحفظ لأن أحد العناصر المرتبطة (القسم أو الفئة أو الحساب) '
-          'لم يعد موجوداً. أعد اختياره ثم احفظ.';
+      return pick(
+        'تعذّر الحفظ لأن أحد العناصر المرتبطة (القسم أو الفئة أو الحساب) '
+        'لم يعد موجوداً. أعد اختياره ثم احفظ.',
+        'Could not save because a linked item (category, section, or account) no longer exists. Reselect it and save.',
+      );
     }
     if (lower.contains('not null constraint') ||
         lower.contains('check constraint')) {
-      return 'حقل إلزامي تُرك فارغاً أو قيمته غير صالحة. أكمل الحقول الإجبارية ثم احفظ.';
+      return pick(
+        'حقل إلزامي تُرك فارغاً أو قيمته غير صالحة. أكمل الحقول الإجبارية ثم احفظ.',
+        'A required field was left empty or has an invalid value. Fill in required fields and save.',
+      );
     }
     if (lower.contains('constraint failed')) {
-      return 'تعذّر الحفظ بسبب قاعدة تحقق في البيانات (قيمة غير مسموحة). '
-          'راجع القيم المدخلة ثم أعد المحاولة.';
+      return pick(
+        'تعذّر الحفظ بسبب قاعدة تحقق في البيانات (قيمة غير مسموحة). '
+        'راجع القيم المدخلة ثم أعد المحاولة.',
+        'Save failed due to a data validation rule. Review the entered values and try again.',
+      );
     }
     if (lower.contains('disk') && lower.contains('full')) {
-      return 'مساحة التخزين على الجهاز ممتلئة. فرّغ مساحة ثم أعد المحاولة.';
+      return pick(
+        'مساحة التخزين على الجهاز ممتلئة. فرّغ مساحة ثم أعد المحاولة.',
+        'Device storage is full. Free up some space and try again.',
+      );
     }
     if (lower.contains('sqliteexception') ||
         lower.contains('databaseexception')) {
-      // خطأ قاعدة بيانات غير مصنّف: رسالة صريحة وقابلة للتنفيذ بدل «تعارض بيانات».
-      return 'تعذّر تنفيذ العملية على قاعدة البيانات. أعد المحاولة، وإن تكرّر '
-          'أعد تشغيل التطبيق وأبلغ الدعم الفني مع وقت حدوث المشكلة.';
+      return pick(
+        'تعذّر تنفيذ العملية على قاعدة البيانات. أعد المحاولة، وإن تكرّر '
+        'أعد تشغيل التطبيق وأبلغ الدعم الفني مع وقت حدوث المشكلة.',
+        'Database operation failed. Retry, and if it persists restart the app and contact support.',
+      );
     }
 
-    // 7. تمرير لمحرّك ترجمة أخطاء المزامنة إن كانت رسالة تقنية معروفة
+    // 7. Sync Error Mapper
     final mappedBySync = ErrorLocalizationMapper.map(error).arabicExplanation;
     if (mappedBySync !=
         'حدث خطأ غير متوقع أثناء معالجة البيانات، يرجى تكرار المحاولة أو إبلاغ الدعم الفني.') {
-      return mappedBySync;
+      return isEn
+          ? AppLocalizations(const Locale('en')).text(mappedBySync)
+          : mappedBySync;
     }
 
-    // 8. تنظيف البادئات البرمجية وإزالة أي StackTrace أو أكواد إنجليزية خام
+    // 8. Strip technical prefixes and stack traces
     var cleaned = raw
         .replaceFirst(
           RegExp(
@@ -314,7 +408,6 @@ class AppErrorMapper {
         .first
         .trim();
 
-    // إذا كانت الرسالة تحتوي على نص عربي واضح وخالية من آثار الـ StackTrace أو الاستثناءات الإنجليزية
     final hasArabic = RegExp(r'[\u0600-\u06FF]').hasMatch(cleaned);
     final hasRawTech = RegExp(
       r'(Exception|StackTrace|#0\s|http://|https://|statusCode|status\s*code|errno\s*=|\b404\b|\b500\b|\b502\b|\b403\b|\b401\b)',
@@ -322,26 +415,29 @@ class AppErrorMapper {
     ).hasMatch(cleaned);
 
     if (!hasRawTech && cleaned.isNotEmpty) {
-      return cleaned;
+      return isEn && hasArabic
+          ? AppLocalizations(const Locale('en')).text(cleaned)
+          : cleaned;
     }
 
-    // في حال وجود بادئة عربية متبوعة باستثناء إنجليزي (مثل: "حدث خطأ أثناء الاتصال: SocketException...")
     if (hasArabic && hasRawTech) {
       final colonIdx = cleaned.indexOf(':');
       if (colonIdx > 0) {
         final prefix = cleaned.substring(0, colonIdx).trim();
         final tail = cleaned.substring(colonIdx + 1).trim();
-        final tailMapped = toUserFriendlyMessage(tail, '');
-        if (tailMapped.isNotEmpty && tailMapped != genericErrorMessage) {
+        final tailMapped = toUserFriendlyMessage(tail, '', isEn);
+        if (tailMapped.isNotEmpty && tailMapped != defaultGeneric) {
           return tailMapped;
         }
         if (RegExp(r'[\u0600-\u06FF]').hasMatch(prefix) &&
             !RegExp(r'[A-Za-z]{4,}').hasMatch(prefix)) {
-          return '$prefix — يرجى المحاولة مرة أخرى.';
+          return isEn
+              ? '${AppLocalizations(const Locale('en')).text(prefix)} — Please try again.'
+              : '$prefix — يرجى المحاولة مرة أخرى.';
         }
       }
     }
 
-    return fallback ?? genericErrorMessage;
+    return fallback ?? defaultGeneric;
   }
 }

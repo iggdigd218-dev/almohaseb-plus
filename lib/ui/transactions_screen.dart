@@ -682,43 +682,43 @@ class _TxFilterBarState extends ConsumerState<_TxFilterBar> {
               ),
               ListTile(
                 leading: const Icon(Icons.today_rounded),
-                title: const Text('اليوم فقط'),
+                title: Text(ctx.tr('اليوم فقط')),
                 selected: _activePreset == TxPeriodPreset.today,
                 onTap: () => Navigator.pop(ctx, TxPeriodPreset.today),
               ),
               ListTile(
                 leading: const Icon(Icons.history_rounded),
-                title: const Text('يوم أمس'),
+                title: Text(ctx.tr('يوم أمس')),
                 selected: _activePreset == TxPeriodPreset.yesterday,
                 onTap: () => Navigator.pop(ctx, TxPeriodPreset.yesterday),
               ),
               ListTile(
                 leading: const Icon(Icons.view_week_rounded),
-                title: const Text('أسبوعي (آخر 7 أيام)'),
+                title: Text(ctx.tr('أسبوعي (آخر 7 أيام)')),
                 selected: _activePreset == TxPeriodPreset.weekly,
                 onTap: () => Navigator.pop(ctx, TxPeriodPreset.weekly),
               ),
               ListTile(
                 leading: const Icon(Icons.calendar_view_month_rounded),
-                title: const Text('شهري (الشهر الحالي)'),
+                title: Text(ctx.tr('شهري (الشهر الحالي)')),
                 selected: _activePreset == TxPeriodPreset.monthly,
                 onTap: () => Navigator.pop(ctx, TxPeriodPreset.monthly),
               ),
               ListTile(
                 leading: const Icon(Icons.calendar_today_rounded),
-                title: const Text('سنوي (السنة الحالية)'),
+                title: Text(ctx.tr('سنوي (السنة الحالية)')),
                 selected: _activePreset == TxPeriodPreset.yearly,
                 onTap: () => Navigator.pop(ctx, TxPeriodPreset.yearly),
               ),
               ListTile(
                 leading: const Icon(Icons.date_range_rounded),
-                title: const Text('فترة مخصصة…'),
+                title: Text(ctx.tr('فترة مخصصة…')),
                 selected: _activePreset == TxPeriodPreset.custom,
                 onTap: () => Navigator.pop(ctx, TxPeriodPreset.custom),
               ),
               ListTile(
                 leading: const Icon(Icons.clear_all_rounded),
-                title: const Text('كل الفترات'),
+                title: Text(ctx.tr('كل الفترات')),
                 selected: _activePreset == TxPeriodPreset.all,
                 onTap: () => Navigator.pop(ctx, TxPeriodPreset.all),
               ),
@@ -884,7 +884,7 @@ class _TxFilterBarState extends ConsumerState<_TxFilterBar> {
                   color: AppColors.dangerOf(sheetCtx),
                 ),
                 title: Text(
-                  'مسح كل الفلاتر',
+                  sheetCtx.tr('مسح كل الفلاتر'),
                   style: TextStyle(
                     color: AppColors.dangerOf(sheetCtx),
                     fontWeight: FontWeight.w700,
@@ -2609,12 +2609,12 @@ Future<void> showTxDetails(
                                     top: Radius.circular(11),
                                   ),
                                 ),
-                                child: const Row(
+                                child: Row(
                                   children: [
                                     Expanded(
                                       flex: 4,
                                       child: Text(
-                                        'الصنف',
+                                        ctx.tr('الصنف'),
                                         style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w800,
@@ -2624,7 +2624,7 @@ Future<void> showTxDetails(
                                     Expanded(
                                       flex: 2,
                                       child: Text(
-                                        'الكمية',
+                                        ctx.tr('الكمية'),
                                         textAlign: TextAlign.center,
                                         style: TextStyle(
                                           fontSize: 12,
@@ -2635,7 +2635,7 @@ Future<void> showTxDetails(
                                     Expanded(
                                       flex: 2,
                                       child: Text(
-                                        'السعر',
+                                        ctx.tr('السعر'),
                                         textAlign: TextAlign.center,
                                         style: TextStyle(
                                           fontSize: 12,
@@ -2646,7 +2646,7 @@ Future<void> showTxDetails(
                                     Expanded(
                                       flex: 2,
                                       child: Text(
-                                        'الإجمالي',
+                                        ctx.tr('الإجمالي'),
                                         textAlign: TextAlign.end,
                                         style: TextStyle(
                                           fontSize: 12,
@@ -2761,7 +2761,7 @@ Future<void> showTxDetails(
                       await printInvoice();
                     },
                     icon: const Icon(Icons.print_outlined, size: 17),
-                    label: const Text('طباعة الفاتورة'),
+                    label: Text(ctx.tr('طباعة الفاتورة')),
                   ),
                   OutlinedButton.icon(
                     onPressed: () async {
@@ -2775,7 +2775,7 @@ Future<void> showTxDetails(
                     },
                     icon: Icon(Icons.chat_outlined,
                         size: 17, color: AppColors.greenOf(context)),
-                    label: const Text('مشاركة واتساب'),
+                    label: Text(ctx.tr('مشاركة واتساب')),
                   ),
                   OutlinedButton.icon(
                     onPressed: () async {
@@ -2798,7 +2798,7 @@ Future<void> showTxDetails(
                 children: [
                   TextButton(
                     onPressed: () => Navigator.pop(ctx),
-                    child: const Text('إغلاق'),
+                    child: Text(ctx.tr('إغلاق')),
                   ),
                   if (!isRestrictedWorkspaceMember(
                         workspaceMode:
@@ -2827,7 +2827,7 @@ Future<void> showTxDetails(
                         await openTxForm(context, ref, existing: tx);
                       },
                       icon: const Icon(Icons.edit_outlined, size: 16),
-                      label: const Text('تعديل'),
+                      label: Text(ctx.tr('تعديل')),
                     ),
                   ],
                 ],
@@ -2937,25 +2937,25 @@ CompactTxSyncBadgeState computeCompactTxSyncBadgeState({
 
   if (!isOwner || rosterDeviceCount <= 1) {
     if (isFailed) {
-      return const CompactTxSyncBadgeState(
+      return CompactTxSyncBadgeState(
         text: 'فشل الرفع',
         isComplete: false,
         isFailed: true,
-        tooltip: 'تعذّر رفع العملية للسحابة',
+        tooltip: context.tr('تعذّر رفع العملية للسحابة'),
       );
     }
     if (isSynced) {
-      return const CompactTxSyncBadgeState(
+      return CompactTxSyncBadgeState(
         text: 'مرفوع للسحابة',
         isComplete: false,
         isUploadedOnly: true,
-        tooltip: 'تم الرفع للسحابة فقط — لا يوجد تأكيد استلام من جهاز المدير بعد',
+        tooltip: context.tr('تم الرفع للسحابة فقط — لا يوجد تأكيد استلام من جهاز المدير بعد'),
       );
     }
-    return const CompactTxSyncBadgeState(
+    return CompactTxSyncBadgeState(
       text: 'بانتظار الرفع',
       isComplete: false,
-      tooltip: 'العملية محفوظة محلياً وبانتظار الرفع إلى السحابة',
+      tooltip: context.tr('العملية محفوظة محلياً وبانتظار الرفع إلى السحابة'),
     );
   }
 

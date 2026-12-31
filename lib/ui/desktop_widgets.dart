@@ -138,7 +138,7 @@ class DesktopStatusBadge extends StatelessWidget {
             const SizedBox(width: 5),
           ],
           Text(
-            label,
+            context.tr(label),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -237,7 +237,7 @@ class DesktopHeroStatCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      title,
+                      context.tr(title),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -266,8 +266,8 @@ class DesktopHeroStatCard extends StatelessWidget {
                       const SizedBox(height: 1),
                       Text(
                         [
-                          if ((currencyLabel ?? '').isNotEmpty) currencyLabel!,
-                          if ((caption ?? '').isNotEmpty) caption!,
+                          if ((currencyLabel ?? '').isNotEmpty) context.tr(currencyLabel!),
+                          if ((caption ?? '').isNotEmpty) context.tr(caption!),
                         ].join(' • '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -369,7 +369,7 @@ class DesktopDataTable extends StatelessWidget {
                 child: Align(
                   alignment: col.alignment,
                   child: Text(
-                    col.label,
+                    context.tr(col.label),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -427,7 +427,7 @@ class DesktopDataTable extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(vertical: 32),
                     child: Center(
                       child: Text(
-                        'لا توجد بيانات مطابقة',
+                        context.tr('لا توجد بيانات مطابقة', 'No matching data'),
                         style: TextStyle(
                           fontSize: 13,
                           color: AppColors.text3Of(context),

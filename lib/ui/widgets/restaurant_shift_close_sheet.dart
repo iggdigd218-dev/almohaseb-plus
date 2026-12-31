@@ -8,6 +8,7 @@ import '../../core/models.dart';
 import '../../core/restaurant_ops.dart';
 import '../../core/theme.dart';
 import '../../data/providers.dart';
+import '../../core/l10n.dart';
 
 /// فتح نافذة/شريحة إقفال اليومية السريع للمطعم بضغطة واحدة.
 Future<void> showRestaurantShiftCloseSheet(
@@ -104,7 +105,7 @@ class _RestaurantShiftCloseSheetState
       );
       if (!mounted) return;
       setState(() {
-        _error = 'تعذر تحميل بيانات اليومية';
+        _error = mounted ? context.tr('تعذر تحميل بيانات اليومية', 'Failed to load daily shift data') : 'تعذر تحميل بيانات اليومية';
         _loading = false;
       });
     }
@@ -209,7 +210,7 @@ class _RestaurantShiftCloseSheetState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'إقفال اليومية السريع للمطعم',
+                        context.tr('إقفال اليومية السريع للمطعم', 'Quick Restaurant Daily Close'),
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w900,
@@ -217,7 +218,7 @@ class _RestaurantShiftCloseSheetState
                         ),
                       ),
                       Text(
-                        'التاريخ: ${formatDailyOrderKey(_selectedDay)} • العملة: ${cur.name}',
+                        '${context.tr('التاريخ:', 'Date:')} ${formatDailyOrderKey(_selectedDay)} • ${context.tr('العملة:', 'Currency:')} ${context.tr(cur.name)}',
                         style: TextStyle(
                           fontSize: 12,
                           color: text2Color,
@@ -227,12 +228,12 @@ class _RestaurantShiftCloseSheetState
                   ),
                 ),
                 IconButton(
-                  tooltip: 'تحديث',
+                  tooltip: context.tr('تحديث', 'Refresh'),
                   onPressed: _loading ? null : _loadDay,
                   icon: const Icon(Icons.refresh_rounded),
                 ),
                 IconButton(
-                  tooltip: 'إغلاق',
+                  tooltip: context.tr('إغلاق', 'Close'),
                   onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.close_rounded),
                 ),
@@ -244,7 +245,7 @@ class _RestaurantShiftCloseSheetState
             child: Row(
               children: [
                 ChoiceChip(
-                  label: const Text('اليوم'),
+                  label: Text(context.tr('اليوم', 'Today')),
                   selected: isToday,
                   onSelected: (_) {
                     if (!isToday) {
@@ -255,7 +256,7 @@ class _RestaurantShiftCloseSheetState
                 ),
                 const SizedBox(width: 8),
                 ChoiceChip(
-                  label: const Text('أمس'),
+                  label: Text(context.tr('أمس', 'Yesterday')),
                   selected: isYesterday,
                   onSelected: (_) {
                     if (!isYesterday) {
@@ -293,7 +294,7 @@ class _RestaurantShiftCloseSheetState
                               FilledButton.icon(
                                 onPressed: _loadDay,
                                 icon: const Icon(Icons.refresh_rounded),
-                                label: const Text('إعادة المحاولة'),
+                                label: Text(context.tr('إعادة المحاولة', 'Retry')),
                               ),
                             ],
                           ),
@@ -307,7 +308,7 @@ class _RestaurantShiftCloseSheetState
                             children: [
                               Expanded(
                                 child: _StatTile(
-                                  title: 'إجمالي المبيعات',
+                                  title: context.tr('إجمالي المبيعات', 'Total Sales'),
                                   value: money(summary.grossSales),
                                   accent: primary,
                                   surface: surface2,
@@ -317,7 +318,7 @@ class _RestaurantShiftCloseSheetState
                               const SizedBox(width: 10),
                               Expanded(
                                 child: _StatTile(
-                                  title: 'صافي المبيعات',
+                                  title: context.tr('صافي المبيعات', 'Net Sales'),
                                   value: money(summary.netSales),
                                   accent: green,
                                   surface: surface2,
@@ -331,7 +332,7 @@ class _RestaurantShiftCloseSheetState
                             children: [
                               Expanded(
                                 child: _StatTile(
-                                  title: 'عدد الطلبات',
+                                  title: context.tr('عدد الطلبات', 'Orders Count'),
                                   value: '${summary.totalOrders}',
                                   accent: primary,
                                   surface: surface2,
@@ -341,7 +342,7 @@ class _RestaurantShiftCloseSheetState
                               const SizedBox(width: 10),
                               Expanded(
                                 child: _StatTile(
-                                  title: 'متوسط الطلب',
+                                  title: context.tr('متوسط الطلب', 'Average Order'),
                                   value: money(summary.averageOrder),
                                   accent: AppColors.accent,
                                   surface: surface2,
@@ -354,27 +355,27 @@ class _RestaurantShiftCloseSheetState
 
                           // 2) تفصيل أنواع الطلبات (محلي / سفري / توصيل)
                           _SectionCard(
-                            title: 'تفصيل أنواع الطلبات',
+                            title: context.tr('تفصيل أنواع الطلبات', 'Order Types Breakdown'),
                             icon: Icons.restaurant_menu_rounded,
                             surface: surface2,
                             border: border,
                             accent: primary,
                             children: [
                               _DetailRow(
-                                label: 'محلي',
-                                countText: '${summary.dineInOrders} طلب',
+                                label: context.tr('محلي', 'Dine-In'),
+                                countText: '${summary.dineInOrders} ${context.tr('طلب', 'orders')}',
                                 valueText: money(summary.dineInTotal),
                               ),
                               const Divider(height: 14),
                               _DetailRow(
-                                label: 'سفري',
-                                countText: '${summary.takeawayOrders} طلب',
+                                label: context.tr('سفري', 'Takeaway'),
+                                countText: '${summary.takeawayOrders} ${context.tr('طلب', 'orders')}',
                                 valueText: money(summary.takeawayTotal),
                               ),
                               const Divider(height: 14),
                               _DetailRow(
-                                label: 'توصيل',
-                                countText: '${summary.deliveryOrders} طلب',
+                                label: context.tr('توصيل', 'Delivery'),
+                                countText: '${summary.deliveryOrders} ${context.tr('طلب', 'orders')}',
                                 valueText: money(summary.deliveryTotal),
                               ),
                               if (summary.deliveryFeesTotal > 0) ...[
@@ -382,7 +383,7 @@ class _RestaurantShiftCloseSheetState
                                 Align(
                                   alignment: AlignmentDirectional.centerEnd,
                                   child: Text(
-                                    'منها رسوم توصيل: ${money(summary.deliveryFeesTotal)}',
+                                    context.tr('منها رسوم توصيل: ${money(summary.deliveryFeesTotal)}', 'Includes delivery fees: ${money(summary.deliveryFeesTotal)}'),
                                     style: TextStyle(
                                       fontSize: 11.5,
                                       color: text2Color,
@@ -397,35 +398,35 @@ class _RestaurantShiftCloseSheetState
 
                           // 3) وسائل الدفع والمرتجعات وصافي الصندوق
                           _SectionCard(
-                            title: 'طرق الدفع والصندوق والمرتجعات',
+                            title: context.tr('طرق الدفع والصندوق والمرتجعات', 'Payment Methods, Cashbox & Returns'),
                             icon: Icons.point_of_sale_rounded,
                             surface: surface2,
                             border: border,
                             accent: green,
                             children: [
                               _DetailRow(
-                                label: 'نقدي',
-                                countText: '${summary.cashOrders} طلب',
+                                label: context.tr('نقدي', 'Cash'),
+                                countText: '${summary.cashOrders} ${context.tr('طلب', 'orders')}',
                                 valueText: money(summary.cashTotal),
                                 valueColor: green,
                               ),
                               const Divider(height: 14),
                               _DetailRow(
-                                label: 'إلكتروني / تحويل',
-                                countText: '${summary.electronicOrders} طلب',
+                                label: context.tr('إلكتروني / تحويل', 'Electronic / Transfer'),
+                                countText: '${summary.electronicOrders} ${context.tr('طلب', 'orders')}',
                                 valueText: money(summary.electronicTotal),
                                 valueColor: primary,
                               ),
                               const Divider(height: 14),
                               _DetailRow(
-                                label: 'آجل / جزئي',
-                                countText: '${summary.creditOrders} طلب',
+                                label: context.tr('آجل / جزئي', 'Credit / Partial'),
+                                countText: '${summary.creditOrders} ${context.tr('طلب', 'orders')}',
                                 valueText: money(summary.creditTotal),
                               ),
                               const Divider(height: 14),
                               _DetailRow(
-                                label: 'المرتجعات',
-                                countText: '${summary.returnsCount} عملية',
+                                label: context.tr('المرتجعات', 'Returns'),
+                                countText: '${summary.returnsCount} ${context.tr('عملية', 'ops')}',
                                 valueText: money(summary.returnsTotal),
                                 valueColor: summary.returnsCount > 0
                                     ? danger
@@ -449,7 +450,7 @@ class _RestaurantShiftCloseSheetState
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      'صافي الصندوق المتوقع',
+                                      context.tr('صافي الصندوق المتوقع', 'Expected Net Cashbox'),
                                       style: TextStyle(
                                         fontSize: 13.5,
                                         fontWeight: FontWeight.w900,

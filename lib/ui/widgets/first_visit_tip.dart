@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/diagnostic_logger.dart';
 import '../../core/theme.dart';
+import '../../core/l10n.dart';
 
 /// إدارة حالة تلميحات الزيارة الأولى محلياً في [SharedPreferences].
 ///
@@ -206,7 +207,7 @@ class _FirstVisitTipState extends State<FirstVisitTip> {
               setState(() => _visible = false);
               FirstVisitTips.markSeen(widget.tipId);
             },
-            child: const Text('فهمت', style: TextStyle(fontSize: 12)),
+            child: Text(context.tr('فهمت', 'Got it'), style: const TextStyle(fontSize: 12)),
           ),
           TextButton(
             style: TextButton.styleFrom(
@@ -219,7 +220,7 @@ class _FirstVisitTipState extends State<FirstVisitTip> {
               setState(() => _visible = false);
               FirstVisitTips.skipAll();
             },
-            child: const Text('تخطي الكل', style: TextStyle(fontSize: 11.5)),
+            child: Text(context.tr('تخطي الكل', 'Skip All'), style: const TextStyle(fontSize: 11.5)),
           ),
         ],
       ),
@@ -283,7 +284,7 @@ class _DebitCreditFirstUseNoteState extends State<DebitCreditFirstUseNote> {
         children: [
           Expanded(
             child: Text(
-              '«عليه» = مستحق لنا   •   «له» = مستحق له',
+              context.tr('«عليه» = مستحق لنا   •   «له» = مستحق له', 'Debit = Receivable   •   Credit = Payable'),
               style: TextStyle(
                 fontSize: 11.5,
                 color: AppColors.text2Of(context),

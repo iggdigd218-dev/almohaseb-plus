@@ -61,25 +61,25 @@ class _AccountsScreenState extends ConsumerState<AccountsScreen> {
     final name = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('إضافة تصنيف جديد للحسابات'),
+        title: Text(ctx.tr('إضافة تصنيف جديد للحسابات')),
         content: TextField(
           controller: ctrl,
           autofocus: true,
           maxLength: 32,
-          decoration: const InputDecoration(
-            labelText: 'اسم التصنيف',
-            hintText: 'مثال: كبار العملاء، موزعو الجملة…',
+          decoration: InputDecoration(
+            labelText: ctx.tr('اسم التصنيف'),
+            hintText: ctx.tr('مثال: كبار العملاء، موزعو الجملة…'),
           ),
           onSubmitted: (v) => Navigator.pop(ctx, v),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, ctrl.text),
-            child: const Text('حفظ التصنيف'),
+            child: Text(ctx.tr('حفظ التصنيف')),
           ),
         ],
       ),
@@ -1589,7 +1589,7 @@ class _AccountsHeaderControlsState
                             ? Icons.visibility_outlined
                             : Icons.visibility_off_outlined,
                       ),
-                      title: const Text('إظهار بطاقة الملخص'),
+                      title: Text(ctx.tr('إظهار بطاقة الملخص')),
                       value: summaryVisible,
                       onChanged: (val) async {
                         await rref.read(repoProvider).setSetting(
@@ -1663,7 +1663,7 @@ class _AccountsHeaderControlsState
               // أقصى اليمين (RTL): زر الثلاث نقاط (⋮) بالقائمة المنظمة المطلوبة
               PopupMenuButton<String>(
                 key: const ValueKey('accounts_more_menu_btn'),
-                tooltip: 'خيارات الحسابات',
+                tooltip: context.tr('خيارات الحسابات'),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -1699,13 +1699,13 @@ class _AccountsHeaderControlsState
                   }
                 },
                 itemBuilder: (ctx) => [
-                  const PopupMenuItem<String>(
+                  PopupMenuItem<String>(
                     value: 'search',
                     child: ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.search_rounded),
-                      title: Text('بحث'),
+                      title: Text(context.tr('بحث')),
                     ),
                   ),
                   PopupMenuItem<String>(
@@ -1717,7 +1717,7 @@ class _AccountsHeaderControlsState
                         Icons.tune_rounded,
                         color: hasActiveFilter ? primary : null,
                       ),
-                      title: const Text('العرض والفرز والتصفية'),
+                      title: Text(context.tr('العرض والفرز والتصفية')),
                       subtitle: Text(
                         '${widget.compactView ? 'مدمج' : 'مفصل'} • ${widget.sortMode.label}',
                         style: const TextStyle(fontSize: 11),
@@ -1751,22 +1751,22 @@ class _AccountsHeaderControlsState
                     ),
                   ),
                   const PopupMenuDivider(),
-                  const PopupMenuItem<String>(
+                  PopupMenuItem<String>(
                     value: 'manage_categories',
                     child: ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.drive_file_rename_outline),
-                      title: Text('إدارة التصنيفات'),
+                      title: Text(context.tr('إدارة التصنيفات')),
                     ),
                   ),
-                  const PopupMenuItem<String>(
+                  PopupMenuItem<String>(
                     value: 'new_account',
                     child: ListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.person_add_alt_1_outlined),
-                      title: Text('إضافة حساب جديد'),
+                      title: Text(context.tr('إضافة حساب جديد')),
                     ),
                   ),
                 ],
@@ -2285,29 +2285,29 @@ Future<void> _openManageAccountCategoriesDialog(
               ),
               TextButton.icon(
                 icon: const Icon(Icons.add, size: 17),
-                label: const Text('إضافة'),
+                label: Text(ctx.tr('إضافة')),
                 onPressed: () async {
                   final ctrl = TextEditingController();
                   final val = await showDialog<String>(
                     context: ctx,
                     builder: (dCtx) => AlertDialog(
-                      title: const Text('إضافة تصنيف جديد'),
+                      title: Text(ctx.tr('إضافة تصنيف جديد')),
                       content: TextField(
                         controller: ctrl,
                         autofocus: true,
                         maxLength: 32,
                         decoration:
-                            const InputDecoration(labelText: 'اسم التصنيف'),
+                            InputDecoration(labelText: dCtx.tr('اسم التصنيف')),
                         onSubmitted: (v) => Navigator.pop(dCtx, v),
                       ),
                       actions: [
                         TextButton(
                           onPressed: () => Navigator.pop(dCtx),
-                          child: const Text('إلغاء'),
+                          child: Text(ctx.tr('إلغاء')),
                         ),
                         FilledButton(
                           onPressed: () => Navigator.pop(dCtx, ctrl.text),
-                          child: const Text('حفظ'),
+                          child: Text(ctx.tr('حفظ')),
                         ),
                       ],
                     ),
@@ -2365,12 +2365,12 @@ Future<void> _openManageAccountCategoriesDialog(
                               style:
                                   const TextStyle(fontWeight: FontWeight.w800),
                             ),
-                            subtitle: Text('${countFor(cat)} حساب مرتبط'),
+                            subtitle: Text(context.tr('${countFor(cat)} حساب مرتبط', '${countFor(cat)} linked accounts')),
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 IconButton(
-                                  tooltip: 'إعادة تسمية',
+                                  tooltip: ctx.tr('إعادة تسمية'),
                                   icon:
                                       const Icon(Icons.edit_outlined, size: 19),
                                   onPressed: () async {
@@ -2379,13 +2379,13 @@ Future<void> _openManageAccountCategoriesDialog(
                                     final nextName = await showDialog<String>(
                                       context: ctx,
                                       builder: (dCtx) => AlertDialog(
-                                        title: Text('إعادة تسمية «$cat»'),
+                                        title: Text(context.tr('إعادة تسمية «$cat»', 'Rename "$cat"')),
                                         content: TextField(
                                           controller: ctrl,
                                           autofocus: true,
                                           maxLength: 32,
-                                          decoration: const InputDecoration(
-                                            labelText: 'الاسم الجديد',
+                                          decoration: InputDecoration(
+                                            labelText: ctx.tr('الاسم الجديد'),
                                           ),
                                           onSubmitted: (v) =>
                                               Navigator.pop(dCtx, v),
@@ -2394,12 +2394,12 @@ Future<void> _openManageAccountCategoriesDialog(
                                           TextButton(
                                             onPressed: () =>
                                                 Navigator.pop(dCtx),
-                                            child: const Text('إلغاء'),
+                                            child: Text(ctx.tr('إلغاء')),
                                           ),
                                           FilledButton(
                                             onPressed: () =>
                                                 Navigator.pop(dCtx, ctrl.text),
-                                            child: const Text('تحديث'),
+                                            child: Text(ctx.tr('تحديث')),
                                           ),
                                         ],
                                       ),
@@ -2440,7 +2440,7 @@ Future<void> _openManageAccountCategoriesDialog(
                                   },
                                 ),
                                 IconButton(
-                                  tooltip: 'حذف التصنيف',
+                                  tooltip: ctx.tr('حذف التصنيف'),
                                   icon: Icon(
                                     Icons.delete_outline,
                                     size: 19,
@@ -2455,7 +2455,7 @@ Future<void> _openManageAccountCategoriesDialog(
                                       context: ctx,
                                       builder: (dCtx) => StatefulBuilder(
                                         builder: (dCtx, setD) => AlertDialog(
-                                          title: Text('حذف تصنيف «$cat»'),
+                                          title: Text(context.tr('حذف تصنيف «$cat»', 'Delete category "$cat"')),
                                           content: Column(
                                             mainAxisSize: MainAxisSize.min,
                                             crossAxisAlignment:
@@ -2486,7 +2486,7 @@ Future<void> _openManageAccountCategoriesDialog(
                                                   for (final o in others)
                                                     DropdownMenuItem<String?>(
                                                       value: o,
-                                                      child: Text('نقل إلى: $o'),
+                                                      child: Text(context.tr('نقل إلى: $o', 'Move to: $o')),
                                                     ),
                                                 ],
                                                 onChanged: (v) =>
@@ -2498,7 +2498,7 @@ Future<void> _openManageAccountCategoriesDialog(
                                             TextButton(
                                               onPressed: () =>
                                                   Navigator.pop(dCtx, false),
-                                              child: const Text('إلغاء'),
+                                              child: Text(ctx.tr('إلغاء')),
                                             ),
                                             FilledButton(
                                               style: FilledButton.styleFrom(
@@ -2507,7 +2507,7 @@ Future<void> _openManageAccountCategoriesDialog(
                                               ),
                                               onPressed: () =>
                                                   Navigator.pop(dCtx, true),
-                                              child: const Text('تأكيد الحذف'),
+                                              child: Text(ctx.tr('تأكيد الحذف')),
                                             ),
                                           ],
                                         ),
@@ -2560,7 +2560,7 @@ Future<void> _openManageAccountCategoriesDialog(
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('إغلاق'),
+              child: Text(ctx.tr('إغلاق')),
             ),
           ],
         );

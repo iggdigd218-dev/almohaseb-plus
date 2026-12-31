@@ -603,14 +603,14 @@ class _HomeShellState extends ConsumerState<HomeShell>
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('لاحقاً'),
+                child: Text(ctx.tr('لاحقاً')),
               ),
               FilledButton(
                 onPressed: () async {
                   await repo.setSetting('restaurant.template.confirmed', '1');
                   if (ctx.mounted) Navigator.pop(ctx);
                 },
-                child: const Text('اعتماد وتأكيد'),
+                child: Text(ctx.tr('اعتماد وتأكيد')),
               ),
             ],
           ),
@@ -751,8 +751,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
         if (tx == null) {
           await showAppNotice(
             context,
-            title: 'العملية غير موجودة',
-            message: 'العملية المشار إليها في الإشعار حُذفت أو لم تعد متاحة.',
+            title: context.tr('العملية غير موجودة'),
+            message: context.tr('العملية المشار إليها في الإشعار حُذفت أو لم تعد متاحة.'),
             kind: AppNoticeKind.warning,
             playSound: false,
           );
@@ -856,8 +856,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
     if (mounted) {
       await showAppNotice(
         context,
-        title: 'إشعار عام',
-        message: 'هذا الإشعار لا يقود إلى سجل محدد يمكن فتحه.',
+        title: context.tr('إشعار عام'),
+        message: context.tr('هذا الإشعار لا يقود إلى سجل محدد يمكن فتحه.'),
         kind: AppNoticeKind.info,
         playSound: false,
       );
@@ -1565,10 +1565,10 @@ class _HomeShellState extends ConsumerState<HomeShell>
             },
             child: Text(
               syncing
-                  ? 'جارٍ إعادة المحاولة ودفع العمليات المعلّقة…'
+                  ? context.tr('جارٍ إعادة المحاولة ودفع العمليات المعلّقة…')
                   : (message.isNotEmpty
                       ? message
-                      : 'تنبيه مزامنة: توجد عمليات معلقة لم تكتمل بعد'),
+                      : context.tr('تنبيه مزامنة: توجد عمليات معلقة لم تكتمل بعد')),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
@@ -1582,7 +1582,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
           ),
           actions: [
             IconButton(
-              tooltip: 'مزامنة الآن',
+              tooltip: context.tr('مزامنة الآن'),
               icon: const Icon(Icons.sync_rounded, size: 18),
               onPressed: syncing ? null : () => _dangerRetryNow(messenger),
             ),
@@ -1592,8 +1592,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
                 _dangerShown = false;
                 SyncResolutionDialog.show(context);
               },
-              child: const Text(
-                'عرض التفاصيل والحلول',
+              child: Text(
+                context.tr('عرض التفاصيل والحلول'),
                 style: TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 11.5,
@@ -1601,7 +1601,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
               ),
             ),
             IconButton(
-              tooltip: 'إخفاء',
+              tooltip: context.tr('إخفاء'),
               icon: const Icon(Icons.close, size: 16),
               onPressed: () {
                 _dangerSnoozedUntil = DateTime.now().add(
@@ -1857,9 +1857,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
         EffectivePermissions.none(rawMe?.email ?? '');
     final pharmacistName = (me?.name ?? '').trim().isNotEmpty
         ? me!.name.trim()
-        : 'المستخدم الرئيسي';
+        : context.tr('المستخدم الرئيسي');
     final bizName = (st['businessName'] ?? st['org.name'] ?? '').trim();
-    final effectiveFacility = bizName.isNotEmpty ? bizName : 'المركز الرئيسي - الإدارة العامة';
+    final effectiveFacility = bizName.isNotEmpty ? bizName : context.tr('المركز الرئيسي - الإدارة العامة');
     final devId = repo.deviceId ?? 'local_device';
 
     final isAdmin = !isVisitMode &&
@@ -1916,21 +1916,21 @@ class _HomeShellState extends ConsumerState<HomeShell>
           : null,
       onOpenGroup: allowGroup
           ? () => pushUtilityScreen(
-                'إدارة الأجهزة والمجموعة',
+                context.tr('إدارة الأجهزة والمجموعة'),
                 Icons.devices_outlined,
                 const GroupManagementScreen(embedded: true),
               )
           : null,
       onOpenBackup: allowBackup
           ? () => pushUtilityScreen(
-                'النسخ الاحتياطي',
+                context.tr('النسخ الاحتياطي'),
                 Icons.backup_outlined,
                 const BackupScreen(embedded: true),
               )
           : null,
       onOpenSettings: isAdmin
           ? () => pushUtilityScreen(
-                'الإعدادات',
+                context.tr('الإعدادات'),
                 Icons.settings_outlined,
                 const SettingsScreen(),
               )
@@ -1939,17 +1939,17 @@ class _HomeShellState extends ConsumerState<HomeShell>
           ? () => showWorkspaceManagerDialog(context, ref)
           : null,
       onOpenCustomers: () => pushUtilityScreen(
-        'العملاء والديون',
+        context.tr('العملاء والديون'),
         Icons.people_outline,
         const AccountsScreen(),
       ),
       onOpenSuppliers: () => pushUtilityScreen(
-        'الموردون والموزعون',
+        context.tr('الموردون والموزعون'),
         Icons.local_shipping_outlined,
         const AccountsScreen(suppliersOnly: true),
       ),
       onOpenVouchers: () => pushUtilityScreen(
-        'سندات القبض والصرف',
+        context.tr('سندات القبض والصرف'),
         Icons.receipt_long_outlined,
         const VouchersScreen(),
       ),
@@ -1969,18 +1969,18 @@ class _HomeShellState extends ConsumerState<HomeShell>
         }
         if (!mounted) return;
         pushUtilityScreen(
-          'إدارة المخازن',
+          context.tr('إدارة المخازن'),
           Icons.warehouse_outlined,
           const WarehousesScreen(),
         );
       },
       onOpenCashboxes: () => pushUtilityScreen(
-        'إدارة الصناديق',
+        context.tr('إدارة الصناديق'),
         Icons.account_balance_wallet_outlined,
         const CashboxesScreen(),
       ),
       onOpenReports: () => pushUtilityScreen(
-        'التقارير المالية',
+        context.tr('التقارير المالية'),
         Icons.bar_chart_outlined,
         const ReportsScreen(),
       ),
@@ -2160,22 +2160,22 @@ class _HomeShellState extends ConsumerState<HomeShell>
                 child: const Icon(Icons.exit_to_app, color: Colors.red, size: 24),
               ),
               const SizedBox(width: 12),
-              const Text(
-                'الخروج من التطبيق',
+              Text(
+                context.tr('الخروج من التطبيق'),
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
             ],
           ),
-          content: const Text(
-            'هل تريد الخروج من التطبيق؟',
+          content: Text(
+            context.tr('هل تريد الخروج من التطبيق؟'),
             style: TextStyle(fontSize: 15),
           ),
           actionsPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text(
-                'لا',
+              child: Text(
+                ctx.tr('لا'),
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
             ),
@@ -2189,8 +2189,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
                 elevation: 0,
               ),
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text(
-                'نعم',
+              child: Text(
+                ctx.tr('نعم'),
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
             ),
@@ -2360,7 +2360,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final devName = ref.watch(ownDeviceNameProvider).valueOrNull?.trim();
     final brandLabel = bizName.isNotEmpty
         ? bizName
-        : (devName != null && devName.isNotEmpty ? devName : 'المحاسب بلاس');
+        : (devName != null && devName.isNotEmpty ? devName : context.tr('المحاسب بلاس'));
     final canSwitchWorkspaces = googleLinked && !isLocalStandalone;
     final unreadChat = ref.watch(unreadChatProvider).valueOrNull ?? 0;
     final isMasterAdmin = !isVisitMode &&
@@ -2376,20 +2376,20 @@ class _HomeShellState extends ConsumerState<HomeShell>
             : const Color(0xFF18181B);
 
     String navLabelOf(AppScreen s) => switch (s) {
-          AppScreen.dashboard => 'الرئيسية',
-          AppScreen.pos => 'المبيعات / POS',
-          AppScreen.inventory => isRestaurant ? 'الأصناف' : 'المخزون',
-          AppScreen.accounts => 'الحسابات',
-          AppScreen.suppliers => 'الموردون',
-          AppScreen.purchases => 'المشتريات',
-          AppScreen.transactions => simpleRestaurant ? 'الطلبات والفواتير' : 'العمليات',
-          AppScreen.vouchers => 'السندات',
-          AppScreen.cashboxes => 'الصناديق والمصروفات',
-          AppScreen.warehouses => 'المخازن والتحويلات',
-          AppScreen.employees => 'الموظفون والرواتب',
-          AppScreen.pharmacy => 'منظومة الصيدلية',
-          AppScreen.reports => 'التقارير',
-          AppScreen.settings => 'الإعدادات',
+          AppScreen.dashboard => context.tr('الرئيسية'),
+          AppScreen.pos => context.tr('المبيعات / POS'),
+          AppScreen.inventory => context.tr(isRestaurant ? 'الأصناف' : 'المخزون'),
+          AppScreen.accounts => context.tr('الحسابات'),
+          AppScreen.suppliers => context.tr('الموردون'),
+          AppScreen.purchases => context.tr('المشتريات'),
+          AppScreen.transactions => context.tr(simpleRestaurant ? context.tr('الطلبات والفواتير') : 'العمليات'),
+          AppScreen.vouchers => context.tr('السندات'),
+          AppScreen.cashboxes => context.tr('الصناديق والمصروفات'),
+          AppScreen.warehouses => context.tr('المخازن والتحويلات'),
+          AppScreen.employees => context.tr('الموظفون والرواتب'),
+          AppScreen.pharmacy => context.tr('منظومة الصيدلية'),
+          AppScreen.reports => context.tr('التقارير'),
+          AppScreen.settings => context.tr('الإعدادات'),
           _ => context.tr(s.title),
         };
 
@@ -2583,8 +2583,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
                   ),
                 IconButton(
                   tooltip: _sidebarCollapsed
-                      ? 'توسيع القائمة الجانبية'
-                      : 'طي القائمة الجانبية',
+                      ? context.tr('توسيع القائمة الجانبية')
+                      : context.tr('طي القائمة الجانبية'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () =>
                       setState(() => _sidebarCollapsed = !_sidebarCollapsed),
@@ -2690,7 +2690,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                     ),
                   ),
                 Tooltip(
-                  message: _sidebarCollapsed ? 'الدعم الفني' : '',
+                  message: _sidebarCollapsed ? context.tr('الدعم الفني') : '',
                   child: Material(
                     color: AppColors.surface2Of(context),
                     borderRadius: BorderRadius.circular(10),
@@ -2729,7 +2729,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                                   ),
                                   const SizedBox(width: 8),
                                   Text(
-                                    'الدعم الفني',
+                                    context.tr('الدعم الفني'),
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w800,
@@ -2813,7 +2813,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
         ? me!.name.trim()
         : (ownerName.isNotEmpty
             ? ownerName
-            : (devName.isNotEmpty ? devName : 'المدير'));
+            : (devName.isNotEmpty ? devName : context.tr('المدير')));
     final activeFg = isRestaurant
         ? (isDark ? const Color(0xFFFBBF24) : kRestaurantPrimaryDark)
         : primary;
@@ -2880,7 +2880,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'أهلاً وسهلاً بك',
+                                context.tr('أهلاً وسهلاً بك'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -2947,7 +2947,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                           ),
                           decoration: InputDecoration(
                             hintText:
-                                'البحث في الحسابات والعمليات والمنتجات...',
+                                context.tr('البحث في الحسابات والعمليات والمنتجات...'),
                             hintStyle: TextStyle(
                               fontSize: 12,
                               color: AppColors.text3Of(context),
@@ -2970,7 +2970,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                             ),
                             suffixIcon: _desktopSearchCtrl.text.isNotEmpty
                                 ? IconButton(
-                                    tooltip: 'مسح',
+                                    tooltip: context.tr('مسح'),
                                     icon: const Icon(Icons.close, size: 15),
                                     onPressed: () {
                                       _desktopSearchCtrl.clear();
@@ -3041,7 +3041,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                 ],
                 if (canAddTx && _screen != AppScreen.pos) ...[
                   Tooltip(
-                    message: 'إجراء سريع',
+                    message: context.tr('إجراء سريع'),
                     child: FilledButton.icon(
                       style: FilledButton.styleFrom(
                         visualDensity: VisualDensity.compact,
@@ -3055,8 +3055,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
                       ),
                       onPressed: _quickActionSheet,
                       icon: const Icon(Icons.add_rounded, size: 17),
-                      label: const Text(
-                        'عملية',
+                      label: Text(
+                        context.tr('عملية'),
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w800,
@@ -3068,7 +3068,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                 ],
                 if (isLocalStandalone)
                   _appBarSquircleAction(
-                    tooltip: 'محفوظ محلياً على هذا الجهاز',
+                    tooltip: context.tr('محفوظ محلياً على هذا الجهاز'),
                     bg: isDark
                         ? const Color(0xFF064E3B)
                         : const Color(0xFFECFDF5),
@@ -3090,7 +3090,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                     ),
                     onTap: () => showSnack(
                       context,
-                      '💾 وضع العمل المحلي المستقل — جميع عملياتك محفوظة محلياً بأمان على هذا الجهاز.',
+                      context.tr('💾 وضع العمل المحلي المستقل — جميع عملياتك محفوظة محلياً بأمان على هذا الجهاز.'),
                     ),
                   )
                 else
@@ -3105,7 +3105,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                       builder: (ctx, unreadCloud, _) {
                         final unread = unreadLocal + unreadCloud;
                         return Tooltip(
-                          message: 'الإشعارات',
+                          message: context.tr('الإشعارات'),
                           child: InkResponse(
                             onTap: () => openNotifications(
                               context,
@@ -3145,8 +3145,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
                 ),
                 Tooltip(
                   message: themeMode == ThemeMode.dark
-                      ? 'الوضع الفاتح'
-                      : 'الوضع الداكن',
+                      ? context.tr('الوضع الفاتح')
+                      : context.tr('الوضع الداكن'),
                   child: IconButton(
                     visualDensity: VisualDensity.compact,
                     onPressed: () {
@@ -3165,7 +3165,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                   ),
                 ),
                 PopupMenuButton<String>(
-                  tooltip: 'خيارات إضافية',
+                  tooltip: context.tr('خيارات إضافية'),
                   icon: Container(
                     width: 34,
                     height: 34,
@@ -3228,9 +3228,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
                             color: activeFg,
                           ),
                           const SizedBox(width: 10),
-                          const Flexible(
+                          Flexible(
                             child: Text(
-                              'بحث',
+                              context.tr('بحث'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -3256,8 +3256,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
                             Flexible(
                               child: Text(
                                 accountingMode
-                                    ? 'إخفاء وضع المحاسبة'
-                                    : 'تفعيل وضع المحاسبة',
+                                    ? context.tr('إخفاء وضع المحاسبة')
+                                    : context.tr('تفعيل وضع المحاسبة'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -3266,7 +3266,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                         ),
                       ),
                     if (allowShiftSwitch)
-                    const PopupMenuItem<String>(
+                    PopupMenuItem<String>(
                       value: 'users_switch',
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -3279,7 +3279,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                           SizedBox(width: 10),
                           Flexible(
                             child: Text(
-                              'المستخدمون والورديات',
+                              context.tr('المستخدمون والورديات'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -3318,18 +3318,18 @@ class _HomeShellState extends ConsumerState<HomeShell>
                         ),
                       ),
                     const PopupMenuDivider(),
-                    const PopupMenuItem<String>(
+                    PopupMenuItem<String>(
                       value: 'profile',
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(Icons.person_outline_rounded, size: 19),
                           SizedBox(width: 10),
-                          Text('الملف الشخصي والمنشأة'),
+                          Text(context.tr('الملف الشخصي والمنشأة')),
                         ],
                       ),
                     ),
-                    const PopupMenuItem<String>(
+                    PopupMenuItem<String>(
                       value: 'refresh',
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -3342,7 +3342,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                           SizedBox(width: 10),
                           Flexible(
                             child: Text(
-                              'تحديث والتحقق من الإصدار',
+                              context.tr('تحديث والتحقق من الإصدار'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -3375,11 +3375,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final waitingCount = devs.where((d) => !d.fullySynced).length;
 
     final (statusColor, statusText) = isLocalStandalone
-        ? (AppColors.greenOf(context), 'القاعدة المحلية نشطة وجاهزة للعمل')
+        ? (AppColors.greenOf(context), context.tr('القاعدة المحلية نشطة وجاهزة للعمل'))
         : (waitingCount > 0
             ? (AppColors.accentOf(context),
-                'جارٍ مزامنة التغييرات ($waitingCount جهاز بانتظار المزامنة)')
-            : (AppColors.greenOf(context), 'متصل وجاهز للعمل'));
+                context.tr('جارٍ مزامنة التغييرات ($waitingCount جهاز بانتظار المزامنة)', 'Syncing changes ($waitingCount device(s) waiting)'))
+            : (AppColors.greenOf(context), context.tr('متصل وجاهز للعمل')));
 
     return Container(
       key: const ValueKey('desktop_status_bar'),
@@ -3720,7 +3720,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                 if (isLocalStandalone) {
                   final isDark = Theme.of(ctx).brightness == Brightness.dark;
                   return _appBarSquircleAction(
-                    tooltip: 'محفوظ محلياً على هذا الجهاز',
+                    tooltip: context.tr('محفوظ محلياً على هذا الجهاز'),
                     bg: isDark
                         ? const Color(0xFF064E3B)
                         : const Color(0xFFECFDF5),
@@ -3742,7 +3742,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                     ),
                     onTap: () => showSnack(
                       ctx,
-                      '💾 وضع العمل المحلي المستقل — جميع عملياتك محفوظة محلياً بأمان على هذا الجهاز.',
+                      context.tr('💾 وضع العمل المحلي المستقل — جميع عملياتك محفوظة محلياً بأمان على هذا الجهاز.'),
                     ),
                   );
                 }
@@ -3760,7 +3760,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                   builder: (ctx, unreadCloud, _) {
                     final unread = unreadLocal + unreadCloud;
                     return Tooltip(
-                      message: 'الإشعارات',
+                      message: context.tr('الإشعارات'),
                       child: InkResponse(
                         onTap: () => openNotifications(
                           context,
@@ -3862,7 +3862,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
                   return PopupMenuButton<String>(
                     key: const ValueKey('home_more_menu_btn'),
-                    tooltip: 'خيارات إضافية',
+                    tooltip: context.tr('خيارات إضافية'),
                     icon: Container(
                       width: 38,
                       height: 38,
@@ -3920,9 +3920,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
                               color: AppColors.primaryOf(c),
                             ),
                             const SizedBox(width: 10),
-                            const Flexible(
+                            Flexible(
                               child: Text(
-                                'بحث',
+                                context.tr('بحث'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -3948,8 +3948,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
                               Flexible(
                                 child: Text(
                                   accountingMode
-                                      ? 'إخفاء وضع المحاسبة'
-                                      : 'تفعيل وضع المحاسبة',
+                                      ? context.tr('إخفاء وضع المحاسبة')
+                                      : context.tr('تفعيل وضع المحاسبة'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -3958,7 +3958,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                           ),
                         ),
                       if (allowShiftSwitch)
-                        const PopupMenuItem<String>(
+                        PopupMenuItem<String>(
                           value: 'users_switch',
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -3971,7 +3971,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                             SizedBox(width: 10),
                             Flexible(
                               child: Text(
-                                'المستخدمون والورديات',
+                                context.tr('المستخدمون والورديات'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -4010,7 +4010,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                           ),
                         ),
                       const PopupMenuDivider(),
-                      const PopupMenuItem<String>(
+                      PopupMenuItem<String>(
                         value: 'refresh',
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -4019,7 +4019,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                             SizedBox(width: 10),
                             Flexible(
                               child: Text(
-                                'تحديث والتحقق من الإصدار',
+                                context.tr('تحديث والتحقق من الإصدار'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -4157,7 +4157,7 @@ class _VisitModeBanner extends ConsumerWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'وضع الزيارة (للعرض فقط): ${visitor?.name ?? ''}',
+                    context.tr('وضع الزيارة (للعرض فقط): ${visitor?.name ?? ''}', 'Visit mode (read-only): ${visitor?.name ?? ''}'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -4167,7 +4167,7 @@ class _VisitModeBanner extends ConsumerWidget {
                     ),
                   ),
                   Text(
-                    'وردية «${op?.name ?? 'المشغّل'}» مفتوحة — لا يُسمح بأي تعديل أو حفظ أثناء الزيارة',
+                    context.tr('وردية «${op?.name ?? 'المشغّل'}» مفتوحة — لا يُسمح بأي تعديل أو حفظ أثناء الزيارة', "${op?.name ?? 'Operator'}'s shift is open — editing is disabled during visit"),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -4201,8 +4201,8 @@ class _VisitModeBanner extends ConsumerWidget {
                 visualDensity: VisualDensity.compact,
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               ),
-              child: const Text(
-                'إنهاء الزيارة',
+              child: Text(
+                context.tr('إنهاء الزيارة'),
                 style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
               ),
             ),
@@ -4585,7 +4585,7 @@ class _CenterOperationButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Tooltip(
-      message: 'إجراء سريع',
+      message: context.tr('إجراء سريع'),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () {
@@ -4810,19 +4810,19 @@ class _Drawer extends ConsumerWidget {
           children: [
             ListTile(
               leading: const Icon(Icons.image_outlined),
-              title: const Text('تغيير أيقونة المؤسسة'),
+              title: Text(ctx.tr('تغيير أيقونة المؤسسة')),
               onTap: () => Navigator.pop(ctx, 'change'),
             ),
             if (hasIcon)
               ListTile(
                 leading: Icon(Icons.delete_outline,
                     color: AppColors.dangerOf(ctx)),
-                title: const Text('حذف أيقونة المؤسسة'),
+                title: Text(ctx.tr('حذف أيقونة المؤسسة')),
                 onTap: () => Navigator.pop(ctx, 'delete'),
               ),
             ListTile(
               leading: const Icon(Icons.close_rounded),
-              title: const Text('إلغاء'),
+              title: Text(ctx.tr('إلغاء', 'Cancel')),
               onTap: () => Navigator.pop(ctx),
             ),
           ],
@@ -5092,7 +5092,7 @@ class _Drawer extends ConsumerWidget {
                                 final label = isVisitMode
                                     ? (safeUserName.isNotEmpty
                                         ? safeUserName
-                                        : (devName ?? 'زائر'))
+                                        : (devName ?? context.tr('زائر')))
                                     : isOwnerOrStandalone
                                         ? (isActiveAdmin
                                             ? (ownerName != null && ownerName.isNotEmpty
@@ -5101,15 +5101,15 @@ class _Drawer extends ConsumerWidget {
                                                     ? devName
                                                     : (safeUserName.isNotEmpty
                                                         ? safeUserName
-                                                        : 'المدير')))
+                                                        : context.tr('المدير'))))
                                             : (safeUserName.isNotEmpty
                                                 ? safeUserName
-                                                : (devName ?? 'المستخدم')))
+                                                : (devName ?? context.tr('المستخدم'))))
                                         : (safeUserName.isNotEmpty
                                             ? safeUserName
                                             : (devName != null && devName.isNotEmpty
                                                 ? devName
-                                                : 'المحاسب'));
+                                                : context.tr('المحاسب', 'Almohaseb')));
                                 final subNow = rref.watch(subscriptionProvider).valueOrNull;
                                 final allowShiftSwitch =
                                     (subNow?.isSubscribed == true);
@@ -5240,7 +5240,7 @@ class _Drawer extends ConsumerWidget {
                                               color: const Color(0xFFFCD34D),
                                             ),
                                           ),
-                                          child: const Row(
+                                          child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
                                               Icon(
@@ -5251,7 +5251,7 @@ class _Drawer extends ConsumerWidget {
                                               SizedBox(width: 4),
                                               Flexible(
                                                 child: Text(
-                                                  'وضع الزيارة (للعرض فقط)',
+                                                  context.tr('وضع الزيارة (للعرض فقط)'),
                                                   maxLines: 1,
                                                   overflow:
                                                       TextOverflow.ellipsis,
@@ -5299,10 +5299,10 @@ class _Drawer extends ConsumerWidget {
                                         Flexible(
                                           child: Text(
                                             wsMode == 'member'
-                                                ? 'جهاز عضو مرتبط بالمجموعة'
+                                                ? context.tr('جهاز عضو مرتبط بالمجموعة')
                                                 : (isLocalStandalone
-                                                    ? 'الوضع المحلي المستقل — محفوظ على الجهاز'
-                                                    : 'وضع محلي — اضغط لتسجيل الدخول من الملف الشخصي'),
+                                                    ? context.tr('الوضع المحلي المستقل — محفوظ على الجهاز')
+                                                    : context.tr('وضع محلي — اضغط لتسجيل الدخول من الملف الشخصي')),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
@@ -5515,7 +5515,7 @@ class _Drawer extends ConsumerWidget {
                   if (simpleRestaurant) ...[
                     ..._drawerSection(
                       context,
-                      'المبيعات والأصناف',
+                      context.tr('المبيعات والأصناف'),
                       const [
                         AppScreen.pos,
                         AppScreen.inventory,
@@ -5534,7 +5534,7 @@ class _Drawer extends ConsumerWidget {
                     // وضع المبيعات: نقطة البيع، المشتريات، إدارة المنتجات، وسجل العمليات والتذكيرات
                     ..._drawerSection(
                       context,
-                      'المبيعات والمنتجات',
+                      context.tr('المبيعات والمنتجات'),
                       const [
                         AppScreen.pos,
                         AppScreen.purchases,
@@ -5553,7 +5553,7 @@ class _Drawer extends ConsumerWidget {
                     // وضع المحاسبة: الحسابات، الموردون، المشتريات، السندات، العملات والتذكيرات
                     ..._drawerSection(
                       context,
-                      'الدفاتر والمحاسبة',
+                      context.tr('الدفاتر والمحاسبة'),
                       const [
                         AppScreen.accounts,
                         AppScreen.suppliers,
@@ -5697,7 +5697,7 @@ class _Drawer extends ConsumerWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'تطوير: منير الوصابي 774190040',
+                    context.tr('تطوير: منير الوصابي 774190040', 'Developed by: Moneer Al-Wasabi 774190040'),
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w600,
@@ -5785,7 +5785,7 @@ class _DrawerTile extends StatelessWidget {
                 Expanded(
                   child: Text(
                     context.tr((isRestaurant && screen == AppScreen.inventory)
-                        ? 'إدارة الأصناف'
+                        ? context.tr('إدارة الأصناف')
                         : (simpleRestaurant && screen == AppScreen.transactions)
                             ? 'الطلبات والفواتير'
                             : screen.title),
@@ -6031,11 +6031,11 @@ class _GlobalSearchDialogState extends State<_GlobalSearchDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       key: const ValueKey('home_global_search_dialog'),
-      title: const Row(
+      title: Row(
         children: [
           Icon(Icons.search_rounded, size: 22),
           SizedBox(width: 8),
-          Text('بحث سريع'),
+          Text(ctx.tr('بحث سريع')),
         ],
       ),
       content: TextField(
@@ -6046,11 +6046,11 @@ class _GlobalSearchDialogState extends State<_GlobalSearchDialog> {
         onSubmitted: (v) => Navigator.of(context).pop(v),
         onChanged: (_) => setState(() {}),
         decoration: InputDecoration(
-          hintText: 'البحث في الحسابات والعمليات والمنتجات...',
+          hintText: ctx.tr('البحث في الحسابات والعمليات والمنتجات...'),
           prefixIcon: const Icon(Icons.search_rounded, size: 20),
           suffixIcon: _ctrl.text.isNotEmpty
               ? IconButton(
-                  tooltip: 'مسح',
+                  tooltip: context.tr('مسح'),
                   icon: const Icon(Icons.close_rounded, size: 18),
                   onPressed: () {
                     _ctrl.clear();
@@ -6065,17 +6065,17 @@ class _GlobalSearchDialogState extends State<_GlobalSearchDialog> {
         if (widget.initialQuery.trim().isNotEmpty)
           TextButton(
             onPressed: () => Navigator.of(context).pop(''),
-            child: const Text('مسح البحث'),
+            child: Text(ctx.tr('مسح البحث')),
           ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('إلغاء'),
+          child: Text(ctx.tr('إلغاء', 'Cancel')),
         ),
         FilledButton.icon(
           key: const ValueKey('home_global_search_submit_btn'),
           onPressed: () => Navigator.of(context).pop(_ctrl.text),
           icon: const Icon(Icons.search_rounded, size: 18),
-          label: const Text('بحث'),
+          label: Text(ctx.tr('بحث')),
         ),
       ],
     );

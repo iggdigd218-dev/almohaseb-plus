@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/theme.dart';
+import '../../core/l10n.dart';
 
 /// (3.98.34) إشعار دوري غير مزعج لإكمال بيانات الحساب الناقصة (هاتف/بريد
 /// الاسترداد). يُظهر حواراً عربياً مختصراً بحد أقصى مرة كل يومين على الجهاز،
@@ -42,8 +43,10 @@ class ProfileCompletionNudge {
     if (!context.mounted) return false;
 
     final missing = !hasPhone && !hasEmail
-        ? 'رقم الهاتف وبريد الاسترداد'
-        : (!hasPhone ? 'رقم الهاتف' : 'بريد الاسترداد');
+        ? context.tr('رقم الهاتف وبريد الاسترداد', 'phone number and recovery email')
+        : (!hasPhone
+            ? context.tr('رقم الهاتف', 'phone number')
+            : context.tr('بريد الاسترداد', 'recovery email'));
 
     final go = await showDialog<bool>(
       context: context,
@@ -53,22 +56,22 @@ class ProfileCompletionNudge {
           color: AppColors.primaryOf(ctx),
           size: 26,
         ),
-        title: const Text(
-          'أكمل بيانات حسابك',
+        title: Text(
+          ctx.tr('أكمل بيانات حسابك', 'Complete Your Profile'),
           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
         ),
         content: Text(
-          'ينقصنا $missing. إضافته تحمي وصولك إلى حسابك عند تغيير الجهاز.',
+          ctx.tr('ينقصنا $missing. إضافته تحمي وصولك إلى حسابك عند تغيير الجهاز.', 'Missing $missing. Adding it protects account recovery when changing devices.'),
           style: const TextStyle(fontSize: 12.5, height: 1.55),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('لاحقاً'),
+            child: Text(ctx.tr('لاحقاً', 'Later')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('إكمال الآن'),
+            child: Text(ctx.tr('إكمال الآن', 'Complete Now')),
           ),
         ],
       ),

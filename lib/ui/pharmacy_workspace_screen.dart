@@ -6,6 +6,7 @@ import '../data/pharmacy_repository.dart';
 import 'barcode_scanner.dart';
 import 'pharmacy_pos_screen.dart';
 import 'pharmacy_theme.dart';
+import '../core/l10n.dart';
 
 T? _wsFindFirst<T>(Iterable<T> items, bool Function(T) test) {
   for (final item in items) {
@@ -209,7 +210,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
     return PharmacyTheme.wrapLight(
       context,
       Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: context.l10n.textDirection,
         child: Scaffold(
           backgroundColor: PharmacyTheme.bgCanvas,
           body: SafeArea(
@@ -300,7 +301,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
             const SizedBox(width: 6),
             PopupMenuButton<String>(
               key: const ValueKey('pharmacy_admin_menu'),
-              tooltip: 'الخدمات والإدارة',
+              tooltip: context.tr('الخدمات والإدارة'),
               padding: EdgeInsets.zero,
               position: PopupMenuPosition.under,
               offset: const Offset(0, 3),
@@ -810,7 +811,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
       builder: (ctx) => PharmacyTheme.wrapLight(
         ctx,
         Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: ctx.l10n.textDirection,
           child: AlertDialog(
             backgroundColor: Colors.white,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),
@@ -839,9 +840,9 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                 TextField(
                   controller: phoneCtrl,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     isDense: true,
-                    labelText: 'رقم الهاتف / واتساب',
+                    labelText: ctx.tr('رقم الهاتف / واتساب'),
                     border: OutlineInputBorder(),
                   ),
                 ),
@@ -858,9 +859,9 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                 const SizedBox(height: 8),
                 TextField(
                   controller: notesCtrl,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     isDense: true,
-                    labelText: 'ملاحظات (اختياري)',
+                    labelText: ctx.tr('ملاحظات (اختياري)'),
                     border: OutlineInputBorder(),
                   ),
                 ),
@@ -868,7 +869,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('إلغاء')),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(ctx.tr('إلغاء'))),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
                 backgroundColor: PharmacyTheme.saveGreen,
@@ -898,7 +899,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                   _showToast('تعذّر الحفظ: $e', isError: true);
                 }
               },
-              child: const Text('حفظ'),
+              child: Text(ctx.tr('حفظ')),
             ),
           ],
         ),
@@ -1613,7 +1614,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
               style: TextStyle(fontSize: 11.5, color: Color(0xFF451A1A)),
             ),
             const SizedBox(height: 10),
-            const Text('سبب الإتلاف', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: PharmacyTheme.textLabel)),
+            Text(ctx.tr('سبب الإتلاف'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: PharmacyTheme.textLabel)),
             const SizedBox(height: 4),
             TextField(
               controller: reasonCtrl,
@@ -1693,9 +1694,9 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'إضافة صنف جديد',
+                    ctx.tr('إضافة صنف جديد'),
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
                   ),
                 ),
@@ -1715,16 +1716,16 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: SegmentedButton<bool>(
-                      segments: const [
+                      segments: [
                         ButtonSegment<bool>(
                           value: false,
                           icon: Icon(Icons.medication_outlined, size: 15),
-                          label: Text('دواء', style: TextStyle(fontSize: 11.5)),
+                          label: Text(ctx.tr('دواء'), style: TextStyle(fontSize: 11.5)),
                         ),
                         ButtonSegment<bool>(
                           value: true,
                           icon: Icon(Icons.medical_services_outlined, size: 15),
-                          label: Text('مستلزم / غير دوائي', style: TextStyle(fontSize: 11.5)),
+                          label: Text(ctx.tr('مستلزم / غير دوائي'), style: TextStyle(fontSize: 11.5)),
                         ),
                       ],
                       selected: <bool>{isMedicalSupply},
@@ -1825,10 +1826,10 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                       _dlgDropdown<DrugControlLevel>(
                         label: 'مستوى الصرف',
                         value: controlLevel,
-                        items: const [
-                          DropdownMenuItem(value: DrugControlLevel.otc, child: Text('لا وصفي')),
-                          DropdownMenuItem(value: DrugControlLevel.rx, child: Text('بوصفة طبية')),
-                          DropdownMenuItem(value: DrugControlLevel.controlled, child: Text('دواء مراقب')),
+                        items: [
+                          DropdownMenuItem(value: DrugControlLevel.otc, child: Text(ctx.tr('لا وصفي'))),
+                          DropdownMenuItem(value: DrugControlLevel.rx, child: Text(ctx.tr('بوصفة طبية'))),
+                          DropdownMenuItem(value: DrugControlLevel.controlled, child: Text(ctx.tr('دواء مراقب'))),
                         ],
                         onChanged: (v) {
                           if (v != null) setDlg(() => controlLevel = v);
@@ -2294,8 +2295,8 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
             title: Container(
               color: PharmacyTheme.bgToolbar,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: const Text(
-                'تسجيل فاتورة شراء / بونص',
+              child: Text(
+                ctx.tr('تسجيل فاتورة شراء / بونص'),
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
               ),
             ),

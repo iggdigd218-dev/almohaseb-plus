@@ -8,6 +8,7 @@ import '../data/providers.dart';
 import '../data/repository.dart';
 import 'desktop_widgets.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 /// سلة المهملات — استرجاع أو حذف نهائي لكل ما حُذف (البند ١٦).
 class TrashScreen extends ConsumerWidget {
@@ -201,7 +202,7 @@ class TrashScreen extends ConsumerWidget {
                                   ),
                                   Text(
                                     created != null
-                                        ? Fmt.relative(created)
+                                        ? Fmt.relative(created, isEn: context.l10n.isEn)
                                         : '—',
                                     style: TextStyle(
                                       fontSize: 12,
@@ -220,7 +221,7 @@ class TrashScreen extends ConsumerWidget {
                                           color: AppColors.greenOf(context),
                                         ),
                                         label: Text(
-                                          'استرجاع',
+                                          context.tr('استرجاع'),
                                           style: TextStyle(
                                             fontSize: 12,
                                             color: AppColors.greenOf(context),
@@ -229,7 +230,7 @@ class TrashScreen extends ConsumerWidget {
                                         ),
                                       ),
                                       IconButton(
-                                        tooltip: 'حذف نهائي',
+                                        tooltip: context.tr('حذف نهائي'),
                                         icon: Icon(
                                           Icons.delete_forever_outlined,
                                           size: 18,
@@ -297,7 +298,7 @@ class TrashScreen extends ConsumerWidget {
                       color: AppColors.dangerOf(context),
                     ),
                     label: Text(
-                      'تفريغ',
+                      context.tr('تفريغ'),
                       style: TextStyle(color: AppColors.dangerOf(context)),
                     ),
                   ),
@@ -339,7 +340,7 @@ class TrashScreen extends ConsumerWidget {
                       subtitle: Text(
                         [
                           meta.$1,
-                          if (created != null) Fmt.relative(created),
+                          if (created != null) Fmt.relative(created, isEn: context.l10n.isEn),
                         ].join('  ·  '),
                         style: const TextStyle(fontSize: 11.5),
                       ),
@@ -347,7 +348,7 @@ class TrashScreen extends ConsumerWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            tooltip: 'استرجاع',
+                            tooltip: context.tr('استرجاع'),
                             icon: Icon(
                               Icons.restore,
                               color: AppColors.greenOf(context),
@@ -379,7 +380,7 @@ class TrashScreen extends ConsumerWidget {
                             },
                           ),
                           IconButton(
-                            tooltip: 'حذف نهائي',
+                            tooltip: context.tr('حذف نهائي'),
                             icon: Icon(
                               Icons.delete_forever_outlined,
                               color: AppColors.dangerOf(context),

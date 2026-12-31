@@ -289,7 +289,7 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                 },
               ),
               PopupMenuButton<String>(
-                tooltip: 'خيارات الحساب وكشف الحساب',
+                tooltip: context.tr('خيارات الحساب وكشف الحساب'),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -308,44 +308,44 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                 ),
                 itemBuilder: (menuCtx) => [
                   if (a.kind == AccountKind.supplier)
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'purchase_return',
                       child: Row(
                         children: [
                           Icon(Icons.assignment_return_outlined, size: 19),
                           SizedBox(width: 10),
-                          Text('مرتجع مشتريات للمورد'),
+                          Text(context.tr('مرتجع مشتريات للمورد')),
                         ],
                       ),
                     ),
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'reminders',
                     child: Row(
                       children: [
                         Icon(Icons.notifications_active_outlined, size: 19),
                         SizedBox(width: 10),
-                        Text('تنبيهات وتذكيرات الحساب'),
+                        Text(context.tr('تنبيهات وتذكيرات الحساب')),
                       ],
                     ),
                   ),
                   if (balance > 0.005)
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'debt_reminder',
                       child: Row(
                         children: [
                           Icon(Icons.mark_chat_unread_outlined, size: 19),
                           SizedBox(width: 10),
-                          Text('تذكير بالسداد'),
+                          Text(context.tr('تذكير بالسداد')),
                         ],
                       ),
                     ),
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'share',
                     child: Row(
                       children: [
                         Icon(Icons.share_outlined, size: 19),
                         SizedBox(width: 10),
-                        Text('مشاركة كشف الحساب (PDF / واتساب)'),
+                        Text(context.tr('مشاركة كشف الحساب (PDF / واتساب)')),
                       ],
                     ),
                   ),
@@ -379,13 +379,13 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                         ],
                       ),
                     ),
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'print_save',
                     child: Row(
                       children: [
                         Icon(Icons.print_outlined, size: 19),
                         SizedBox(width: 10),
-                        Text('الطباعة والمعاينة وحفظ PDF'),
+                        Text(context.tr('الطباعة والمعاينة وحفظ PDF')),
                       ],
                     ),
                   ),
@@ -404,13 +404,13 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                     ),
                   ),
                   if (canEdit)
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'edit',
                       child: Row(
                         children: [
                           Icon(Icons.edit_outlined, size: 19),
                           SizedBox(width: 10),
-                          Text('تعديل بيانات الحساب'),
+                          Text(context.tr('تعديل بيانات الحساب')),
                         ],
                       ),
                     ),
@@ -440,13 +440,13 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                   if (!isOwner &&
                       a.isSuspended &&
                       a.kind != AccountKind.supplier)
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'request_reactivate',
                       child: Row(
                         children: [
                           Icon(Icons.mark_email_read_outlined, size: 19),
                           SizedBox(width: 10),
-                          Text('طلب تفعيل البيع الآجل'),
+                          Text(context.tr('طلب تفعيل البيع الآجل')),
                         ],
                       ),
                     ),
@@ -696,7 +696,7 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                                 TextButton(
                                   onPressed: () =>
                                       setState(() => _dateRange = null),
-                                  child: const Text('إظهار الكل'),
+                                  child: Text(context.tr('إظهار الكل')),
                                 ),
                               ],
                             ),
@@ -716,7 +716,7 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                         )
                       else
                         Directionality(
-                          textDirection: TextDirection.rtl,
+                          textDirection: context.l10n.textDirection,
                           child: Card(
                             margin: EdgeInsets.zero,
                             clipBehavior: Clip.antiAlias,
@@ -1299,7 +1299,7 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                           ? null
                           : () => _toggleSuspendCredit(context, ref, a),
                       icon: const Icon(Icons.lock_open_rounded, size: 17),
-                      label: const Text('إعادة تفعيل البيع الآجل'),
+                      label: Text(context.tr('إعادة تفعيل البيع الآجل')),
                     )
                   : OutlinedButton.icon(
                       onPressed: _creditBusy
@@ -1310,7 +1310,7 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                                 a,
                               ),
                       icon: const Icon(Icons.mark_email_read_outlined, size: 17),
-                      label: const Text('طلب تفعيل من المدير'),
+                      label: Text(context.tr('طلب تفعيل من المدير')),
                     ),
             ),
           ],
@@ -1352,7 +1352,7 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
     final reason = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('إيقاف البيع الآجل مؤقتاً'),
+        title: Text(ctx.tr('إيقاف البيع الآجل مؤقتاً')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1364,9 +1364,9 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
             const SizedBox(height: 10),
             TextField(
               controller: reasonCtrl,
-              decoration: const InputDecoration(
-                labelText: 'سبب الإيقاف (اختياري)',
-                hintText: 'مثال: تأخر في سداد الدفعات المستحقة',
+              decoration: InputDecoration(
+                labelText: ctx.tr('سبب الإيقاف (اختياري)'),
+                hintText: ctx.tr('مثال: تأخر في سداد الدفعات المستحقة'),
               ),
             ),
           ],
@@ -1374,14 +1374,14 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.dangerOf(ctx),
             ),
             onPressed: () => Navigator.pop(ctx, reasonCtrl.text.trim()),
-            child: const Text('إيقاف الآجل'),
+            child: Text(ctx.tr('إيقاف الآجل')),
           ),
         ],
       ),
@@ -1416,23 +1416,23 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
     final note = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('طلب إعادة تفعيل البيع الآجل'),
+        title: Text(ctx.tr('طلب إعادة تفعيل البيع الآجل')),
         content: TextField(
           controller: noteCtrl,
           maxLines: 2,
-          decoration: const InputDecoration(
-            labelText: 'ملاحظة للمدير (اختياري)',
-            hintText: 'مثال: العميل التزم بسداد الدفعة القادمة',
+          decoration: InputDecoration(
+            labelText: ctx.tr('ملاحظة للمدير (اختياري)'),
+            hintText: ctx.tr('مثال: العميل التزم بسداد الدفعة القادمة'),
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, noteCtrl.text.trim()),
-            child: const Text('إرسال الطلب'),
+            child: Text(ctx.tr('إرسال الطلب')),
           ),
         ],
       ),
@@ -1541,12 +1541,12 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                 children: [
                   ListTile(
                     leading: const Icon(Icons.date_range_outlined),
-                    title: const Text('اختيار فترة زمنية أخرى'),
+                    title: Text(ctx.tr('اختيار فترة زمنية أخرى')),
                     onTap: () => Navigator.pop(ctx, 'pick'),
                   ),
                   ListTile(
                     leading: const Icon(Icons.clear_all_rounded),
-                    title: const Text('إلغاء التصفية وإظهار كل العمليات'),
+                    title: Text(ctx.tr('إلغاء التصفية وإظهار كل العمليات')),
                     onTap: () => Navigator.pop(ctx, 'clear'),
                   ),
                 ],
@@ -2341,21 +2341,21 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                     runSpacing: 8,
                     children: [
                       ChoiceChip(
-                        label: const Text('لطيف وودّي'),
+                        label: Text(c.tr('لطيف وودّي')),
                         selected: selectedTone == DebtReminderTone.friendly,
                         onSelected: (_) => setModalState(
                           () => selectedTone = DebtReminderTone.friendly,
                         ),
                       ),
                       ChoiceChip(
-                        label: const Text('رسمي واضح'),
+                        label: Text(c.tr('رسمي واضح')),
                         selected: selectedTone == DebtReminderTone.formal,
                         onSelected: (_) => setModalState(
                           () => selectedTone = DebtReminderTone.formal,
                         ),
                       ),
                       ChoiceChip(
-                        label: const Text('مؤدب وحازم'),
+                        label: Text(c.tr('مؤدب وحازم')),
                         selected: selectedTone == DebtReminderTone.firm,
                         onSelected: (_) => setModalState(
                           () => selectedTone = DebtReminderTone.firm,

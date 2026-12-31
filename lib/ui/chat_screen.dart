@@ -17,6 +17,7 @@ import '../data/providers.dart';
 import 'desktop_widgets.dart';
 import 'group_chat_screen.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 /// الدردشة — فريق العمل فقط: دردشة المجموعة + محادثات فردية بين الأعضاء.
 /// شاشة الدردشة — محصورة بفريق العمل حصراً:
@@ -50,8 +51,8 @@ class ChatScreen extends ConsumerWidget {
           backgroundColor: AppColors.primaryOf(context),
           child: const Icon(Icons.groups, color: Colors.white),
         ),
-        title: const Text(
-          'دردشة المجموعة',
+        title: Text(
+          context.tr('دردشة المجموعة'),
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
         subtitle: Text(
@@ -415,7 +416,7 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
                     child: Row(
                       children: [
                         IconButton(
-                          tooltip: 'إرفاق ملف',
+                          tooltip: context.tr('إرفاق ملف'),
                           onPressed:
                               _sending || _recording ? null : _pickAttachment,
                           icon: Icon(Icons.attach_file,
@@ -535,7 +536,7 @@ class _Bubble extends StatelessWidget {
                     // (PR-8) جودة معالجة عالية — بلا غباش.
                     filterQuality: FilterQuality.medium,
                     errorBuilder: (_, __, ___) =>
-                        const Text('تعذّر عرض الصورة'),
+                        Text(context.tr('تعذّر عرض الصورة')),
                   ),
                 ),
               ),

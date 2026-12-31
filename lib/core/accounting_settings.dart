@@ -41,7 +41,7 @@ const List<String> kPrintPaperSizes = <String>['80mm', '58mm', 'A4'];
 /// أنماط التقريب المالي المدعومة.
 const List<String> kRoundingModes = <String>['nearest', 'ceil', 'floor'];
 
-/// أسماء الشهور العربية لبداية السنة المالية (1..12).
+/// أسماء الشهور لبداية السنة المالية (1..12).
 const Map<int, String> kFiscalMonthNamesAr = <int, String>{
   1: 'يناير',
   2: 'فبراير',
@@ -57,27 +57,46 @@ const Map<int, String> kFiscalMonthNamesAr = <int, String>{
   12: 'ديسمبر',
 };
 
-/// تسمية عربية موجزة لنمط التقريب.
-String roundingModeLabelAr(String mode) {
+const Map<int, String> kFiscalMonthNamesEn = <int, String>{
+  1: 'January',
+  2: 'February',
+  3: 'March',
+  4: 'April',
+  5: 'May',
+  6: 'June',
+  7: 'July',
+  8: 'August',
+  9: 'September',
+  10: 'October',
+  11: 'November',
+  12: 'December',
+};
+
+String fiscalMonthName(int month, {bool isEn = false}) => isEn
+    ? (kFiscalMonthNamesEn[month] ?? 'January')
+    : (kFiscalMonthNamesAr[month] ?? 'يناير');
+
+/// تسمية موجزة لنمط التقريب.
+String roundingModeLabelAr(String mode, {bool isEn = false}) {
   switch (normalizeRoundingMode(mode)) {
     case 'ceil':
-      return 'تقريب للأعلى';
+      return isEn ? 'Round Up (Ceil)' : 'تقريب للأعلى';
     case 'floor':
-      return 'تقريب للأسفل';
+      return isEn ? 'Round Down (Floor)' : 'تقريب للأسفل';
     default:
-      return 'لأقرب قيمة';
+      return isEn ? 'Nearest Value' : 'لأقرب قيمة';
   }
 }
 
-/// تسمية عربية لمقاس ورق الطباعة.
-String paperSizeLabelAr(String size) {
+/// تسمية مقاس ورق الطباعة.
+String paperSizeLabelAr(String size, {bool isEn = false}) {
   switch (normalizePaperSize(size)) {
     case '58mm':
-      return 'حراري 58mm';
+      return isEn ? 'Thermal 58mm' : 'حراري 58mm';
     case 'A4':
-      return 'ورق A4';
+      return isEn ? 'A4 Paper' : 'ورق A4';
     default:
-      return 'حراري 80mm';
+      return isEn ? 'Thermal 80mm' : 'حراري 80mm';
   }
 }
 

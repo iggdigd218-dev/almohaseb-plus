@@ -6,6 +6,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../core/keep_alive_service.dart';
 import '../core/platform_info.dart';
 import '../core/sfx.dart';
+import '../core/l10n.dart';
 
 Future<String?> scanBarcode(BuildContext context) async {
   // إغلاق لوحة المفاتيح قبل فتح الكاميرا لتفادي تجمّد/تعارض التركيز على الجوال.
@@ -14,7 +15,7 @@ Future<String?> scanBarcode(BuildContext context) async {
   // الكاميرا غير متاحة على سطح المكتب.
   if (!PlatformInfo.isMobile) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      const SnackBar(content: Text('مسح الباركود متاح على الهاتف فقط')),
+      SnackBar(content: Text(context.tr('مسح الباركود متاح على الهاتف فقط', 'Barcode scanning is available on mobile only'))),
     );
     return null;
   }
@@ -26,9 +27,9 @@ Future<String?> scanBarcode(BuildContext context) async {
     if (!context.mounted) return null;
     if (!granted) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'يلزم منح صلاحية الكاميرا من إعدادات الهاتف لمسح الباركود.',
+            context.tr('يلزم منح صلاحية الكاميرا من إعدادات الهاتف لمسح الباركود.', 'Camera permission is required from phone settings to scan barcodes.'),
           ),
           duration: Duration(seconds: 4),
         ),
@@ -75,31 +76,31 @@ class _BarcodeScannerState extends State<_BarcodeScanner> {
   @override
   Widget build(BuildContext context) {
     return Directionality(
-      textDirection: TextDirection.rtl,
+      textDirection: context.l10n.textDirection,
       child: Scaffold(
         backgroundColor: Colors.black,
         appBar: AppBar(
           backgroundColor: const Color(0xFF0F4C81),
           foregroundColor: Colors.white,
           elevation: 0,
-          title: const Row(
+          title: Row(
             children: [
               Icon(Icons.qr_code_scanner, size: 19, color: Colors.white),
               SizedBox(width: 8),
               Text(
-                'مسح الباركود',
+                context.tr('مسح الباركود', 'Scan Barcode'),
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
               ),
             ],
           ),
           actions: [
             IconButton(
-              tooltip: 'تبديل الكاميرا',
+              tooltip: context.tr('تبديل الكاميرا', 'Switch Camera'),
               icon: const Icon(Icons.cameraswitch_outlined),
               onPressed: () => _controller.switchCamera(),
             ),
             IconButton(
-              tooltip: 'الفلاش',
+              tooltip: context.tr('الفلاش', 'Flashlight'),
               icon: const Icon(Icons.flash_on),
               onPressed: () => _controller.toggleTorch(),
             ),
@@ -129,8 +130,8 @@ class _BarcodeScannerState extends State<_BarcodeScanner> {
                       const SizedBox(height: 12),
                       Text(
                         denied
-                            ? 'صلاحية الكاميرا مرفوضة. فعّلها من إعدادات الهاتف ثم أعد المحاولة.'
-                            : 'تعذّر تشغيل الكاميرا (${error.errorCode.name}). تأكد أن الكاميرا غير مستخدمة من تطبيق آخر.',
+                            ? context.tr('صلاحية الكاميرا مرفوضة. فعّلها من إعدادات الهاتف ثم أعد المحاولة.', 'Camera permission denied. Enable it in device settings and retry.')
+                            : context.tr('تعذّر تشغيل الكاميرا (${error.errorCode.name}). تأكد أن الكاميرا غير مستخدمة من تطبيق آخر.', 'Failed to start camera (${error.errorCode.name}). Ensure it is not used by another app.'),
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           color: Colors.white,
@@ -146,7 +147,7 @@ class _BarcodeScannerState extends State<_BarcodeScanner> {
                         ),
                         onPressed: () => Navigator.of(ctx).pop(),
                         icon: const Icon(Icons.close, size: 16),
-                        label: const Text('إغلاق'),
+                        label: Text(context.tr('إغلاق', 'Close')),
                       ),
                     ],
                   ),
@@ -171,8 +172,8 @@ class _BarcodeScannerState extends State<_BarcodeScanner> {
                   color: Colors.black.withValues(alpha: 0.6),
                   borderRadius: BorderRadius.circular(4),
                 ),
-                child: const Text(
-                  'وجّه الكاميرا نحو الباركود',
+                child: Text(
+                  context.tr('وجّه الكاميرا نحو الباركود', 'Point the camera at the barcode'),
                   style: TextStyle(color: Colors.white, fontSize: 12.5),
                 ),
               ),

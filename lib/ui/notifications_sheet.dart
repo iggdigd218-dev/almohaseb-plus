@@ -10,6 +10,7 @@ import 'app_notice.dart';
 import 'item_conflict_dialog.dart';
 import 'widgets.dart';
 import 'widgets/golden_bell_icon.dart';
+import '../core/l10n.dart';
 
 /// معالج فتح السجل المرتبط بإشعار: (نوع الكيان، معرّفه) → هل فُتحت وجهة؟
 typedef NotificationEntityOpener = Future<bool> Function(
@@ -123,7 +124,7 @@ class _NotificationsSheet extends ConsumerWidget {
       context,
       title: (n['title'] ?? '') as String,
       message: '$body$when'.trim().isEmpty
-          ? 'إشعار عام — لا يوجد سجل مرتبط به.'
+          ? context.tr('إشعار عام — لا يوجد سجل مرتبط به.', 'General alert — no linked record.')
           : '$body$when',
       kind: noticeKind,
       playSound: false,
@@ -172,14 +173,14 @@ class _NotificationsSheet extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(99),
                   ),
                 ),
-                const Padding(
+                Padding(
                   padding: EdgeInsets.fromLTRB(18, 14, 18, 8),
                   child: Row(
                     children: [
                       GoldenBellIcon(size: 24),
                       SizedBox(width: 8),
                       Text(
-                        'الإشعارات',
+                        context.tr('الإشعارات', 'Notifications'),
                         style: TextStyle(
                             fontSize: 17, fontWeight: FontWeight.w800),
                       ),
@@ -193,7 +194,7 @@ class _NotificationsSheet extends ConsumerWidget {
                         const Center(child: CircularProgressIndicator()),
                     error: (e, _) => EmptyState(
                       icon: Icons.error_outline,
-                      title: 'تعذّر تحميل الإشعارات',
+                      title: context.tr('تعذّر تحميل الإشعارات', 'Failed to load notifications'),
                       message: '$e',
                     ),
                     data: (list) {
@@ -202,13 +203,15 @@ class _NotificationsSheet extends ConsumerWidget {
                       if (list.isEmpty && cloudAlerts.isEmpty) {
                         return ListView(
                           controller: scrollController,
-                          children: const [
+                          children: [
                             SizedBox(height: 60),
                             EmptyState(
                               icon: Icons.notifications_off_outlined,
-                              title: 'لا توجد إشعارات',
-                              message:
-                                  'ستظهر هنا تنبيهات المخزون والنسخ والمزامنة وإشعارات الإدارة',
+                              title: context.tr('لا توجد إشعارات', 'No notifications'),
+                              message: context.tr(
+                                'ستظهر هنا تنبيهات المخزون والنسخ والمزامنة وإشعارات الإدارة',
+                                'Stock, backup, sync alerts and admin notices will appear here',
+                              ),
                             ),
                           ],
                         );
@@ -252,8 +255,8 @@ class _NotificationsSheet extends ConsumerWidget {
                                       color: const Color(0xFF7C3AED),
                                       borderRadius: BorderRadius.circular(6),
                                     ),
-                                    child: const Text(
-                                      'إشعار إداري',
+                                    child: Text(
+                                      context.tr('إشعار إداري', 'Admin Notice'),
                                       style: TextStyle(
                                         color: Colors.white,
                                         fontSize: 10,

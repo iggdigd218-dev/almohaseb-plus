@@ -339,7 +339,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     await _persistLayout(defaults);
     if (mounted) {
       setState(() => _editMode = false);
-      showSnack(context, 'تمت استعادة الترتيب الافتراضي للبطاقات');
+      showSnack(context, context.tr('تمت استعادة الترتيب الافتراضي للبطاقات', 'Default card layout restored'));
     }
   }
 
@@ -362,14 +362,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'إضافة بطاقة إلى الشاشة الرئيسية',
+              Text(
+                ctx.tr('إضافة بطاقة إلى الشاشة الرئيسية', 'Add card to home screen'),
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 4),
               Text(
-                'اضغط مطولاً على أي بطاقة لتخصيص الترتيب أو الحذف',
+                ctx.tr('اضغط مطولاً على أي بطاقة لتخصيص الترتيب أو الحذف', 'Long-press any card to reorder or remove'),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 12,
@@ -382,8 +382,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   child: Column(
                     children: [
-                      const Text(
-                        'تمت إضافة جميع البطاقات المتاحة لصلاحياتك.',
+                      Text(
+                        ctx.tr('تمت إضافة جميع البطاقات المتاحة لصلاحياتك.', 'All cards available for your permissions have been added.'),
                         textAlign: TextAlign.center,
                         style: TextStyle(fontWeight: FontWeight.w700),
                       ),
@@ -394,7 +394,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           _resetToDefaults();
                         },
                         icon: const Icon(Icons.restore_rounded, size: 18),
-                        label: const Text('استعادة الترتيب الافتراضي'),
+                        label: Text(ctx.tr('استعادة الترتيب الافتراضي', 'Restore default layout')),
                       ),
                     ],
                   ),
@@ -429,7 +429,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                         subtitle: Text(
-                          sub,
+                          ctx.tr(sub),
                           style: const TextStyle(fontSize: 12),
                         ),
                         trailing: const Icon(Icons.add_circle_outline_rounded),
@@ -696,9 +696,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 color: AppColors.primaryOf(context),
               ),
               const SizedBox(width: 6),
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'اسحب البطاقات لتغيير مواقعها أو اضغط × للإزالة',
+                  context.tr('اسحب البطاقات لتغيير مواقعها أو اضغط × للإزالة', 'Drag cards to reorder or tap × to remove'),
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -707,14 +707,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
               TextButton(
                 onPressed: _resetToDefaults,
-                child: const Text('افتراضي'),
+                child: Text(context.tr('افتراضي', 'Default')),
               ),
               FilledButton(
                 style: FilledButton.styleFrom(
                   visualDensity: VisualDensity.compact,
                 ),
                 onPressed: () => setState(() => _editMode = false),
-                child: const Text('تم'),
+                child: Text(context.tr('تم', 'Done')),
               ),
             ],
           ),
@@ -781,7 +781,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       FilledButton.icon(
                         onPressed: () => bump(ref),
                         icon: const Icon(Icons.refresh),
-                        label: const Text('إعادة المحاولة'),
+                        label: Text(context.tr('إعادة المحاولة', 'Retry')),
                       ),
                     ],
                   ),
@@ -839,7 +839,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       FilledButton.icon(
                         onPressed: () => bump(ref),
                         icon: const Icon(Icons.refresh),
-                        label: const Text('إعادة المحاولة'),
+                        label: Text(context.tr('إعادة المحاولة', 'Retry')),
                       ),
                     ],
                   ),
@@ -879,7 +879,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                               showRestaurantShiftCloseSheet(context);
                             },
                             icon: const Icon(Icons.event_available_rounded, size: 18),
-                            label: const Text('إقفال اليومية السريع'),
+                            label: Text(context.tr('إقفال اليومية السريع', 'Quick Shift Close')),
                           ),
                         ),
                       ],
@@ -1287,9 +1287,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     showRestaurantShiftCloseSheet(context);
                   },
                   icon: const Icon(Icons.event_available_rounded, size: 16),
-                  label: const Text(
-                    'إقفال اليومية',
-                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
+                  label: Text(
+                    context.tr('إقفال اليومية', 'Close Shift'),
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -2378,7 +2378,7 @@ class _AddCardTile extends StatelessWidget {
               ),
               const SizedBox(height: 7),
               Text(
-                'إضافة بطاقة',
+                context.tr('إضافة بطاقة', 'Add card'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -2435,8 +2435,10 @@ class _Alerts extends ConsumerWidget {
                   ),
                 ),
                 subtitle: Text(
-                  'تجاوز الحد الائتماني '
-                  '(${Fmt.money(a.account.creditLimit ?? 0, c.decimal)} ${c.symbol})',
+                  context.tr(
+                    'تجاوز الحد الائتماني (${Fmt.money(a.account.creditLimit ?? 0, c.decimal)} ${c.symbol})',
+                    'Credit limit exceeded (${Fmt.money(a.account.creditLimit ?? 0, c.decimal)} ${c.symbol})',
+                  ),
                   style: const TextStyle(fontSize: 13.5),
                 ),
                 trailing: Text(

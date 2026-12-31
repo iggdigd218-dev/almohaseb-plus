@@ -37,6 +37,7 @@ import '../data/sync/google_auth_service.dart';
 import '../data/sync/logout_requests.dart';
 import 'onboarding_screen.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 void _invalidateAfterLogout(WidgetRef ref, ProviderContainer? container) {
   if (container != null) {
@@ -184,7 +185,7 @@ Future<void> _adminLogout(
   // 1) التحقق من أمان الجهاز — البصمة/قفل الشاشة، أو كلمة المرور المحلية إن غابت البصمة.
   if (await Security.biometricsAvailable()) {
     final ok =
-        await Security.authenticate(reason: 'تحقق أمني قبل تسجيل الخروج');
+        await Security.authenticate(reason: (rootNavigatorKey.currentContext?.l10n.isEn ?? false) ? 'Security verification before sign out' : 'تحقق أمني قبل تسجيل الخروج');
     if (!ok) {
       final c0 = rootNavigatorKey.currentContext;
       if (c0 != null && c0.mounted) {
@@ -218,13 +219,13 @@ Future<void> _adminLogout(
             context: c0,
             builder: (ctx) => StatefulBuilder(
               builder: (ctx, setDlgState) => AlertDialog(
-                title: const Text('تأكيد تسجيل الخروج'),
+                title: Text(ctx.tr('تأكيد تسجيل الخروج', 'Confirm Sign Out')),
                 content: TextField(
                   controller: pwCtrl,
                   obscureText: true,
                   autofocus: true,
                   decoration: InputDecoration(
-                    labelText: 'أدخل كلمة مرور الحساب / المنشأة',
+                    labelText: ctx.tr('أدخل كلمة مرور الحساب / المنشأة', 'Enter account / workspace password'),
                     errorText: err.isEmpty ? null : err,
                     border: const OutlineInputBorder(),
                   ),
@@ -232,7 +233,7 @@ Future<void> _adminLogout(
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.pop(ctx, false),
-                    child: const Text('إلغاء'),
+                    child: Text(ctx.tr('إلغاء', 'Cancel')),
                   ),
                   FilledButton(
                     onPressed: () async {
@@ -257,10 +258,10 @@ Future<void> _adminLogout(
                       if (ok) {
                         Navigator.pop(ctx, true);
                       } else {
-                        setDlgState(() => err = 'كلمة المرور غير صحيحة');
+                        setDlgState(() => err = ctx.tr('كلمة المرور غير صحيحة', 'Incorrect password'));
                       }
                     },
-                    child: const Text('تأكيد'),
+                    child: Text(ctx.tr('تأكيد', 'Confirm')),
                   ),
                 ],
               ),
@@ -429,15 +430,18 @@ Future<_DeputyCandidate?> _pickDeputy(
   return showDialog<_DeputyCandidate>(
     context: ctx,
     builder: (dctx) => AlertDialog(
-      title: const Text('تعيين وكيل قبل الخروج'),
+      title: Text(dctx.tr('تعيين وكيل قبل الخروج', 'Assign Deputy Before Signing Out')),
       content: SizedBox(
         width: 340,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              'اختر العضو الذي سيدير العمليات والأعضاء ويعتمد طلبات الخروج أثناء غيابك:',
-              style: TextStyle(fontSize: 12.5, height: 1.6),
+            Text(
+              dctx.tr(
+                'اختر العضو الذي سيدير العمليات والأعضاء ويعتمد طلبات الخروج أثناء غيابك:',
+                'Choose the member who will manage operations, staff, and approve leave requests while you are away:',
+              ),
+              style: const TextStyle(fontSize: 12.5, height: 1.6),
             ),
             const SizedBox(height: 8),
             Flexible(
@@ -467,7 +471,7 @@ Future<_DeputyCandidate?> _pickDeputy(
       actions: [
         TextButton(
           onPressed: () => Navigator.of(dctx).pop(),
-          child: const Text('إلغاء الخروج'),
+          child: Text(dctx.tr('إلغاء الخروج', 'Cancel Sign Out')),
         ),
       ],
     ),
@@ -682,7 +686,7 @@ Future<void> _performSignOut(
   } catch (e) {
     final c = rootNavigatorKey.currentContext;
     if (c != null && c.mounted) {
-      showSnack(c, 'تعذّر تسجيل الخروج: $e', error: true);
+      showSnack(c, c.l10n.isEn ? 'Failed to sign out: $e' : 'تعذّر تسجيل الخروج: $e', error: true);
     }
   }
 }
@@ -829,21 +833,23 @@ class _PendingLogoutDialogState extends State<_PendingLogoutDialog> {
   Widget build(BuildContext context) {
     final rejected = _status == 'rejected';
     return AlertDialog(
-      title: Text(rejected ? 'رُفض طلب الخروج' : 'طلب الإذن بالخروج مرسل للمدير'),
+      title: Text(rejected ? context.tr('رُفض طلب الخروج', 'Leave Request Rejected') : context.tr('طلب الإذن بالخروج مرسل للمدير', 'Leave Permission Request Sent to Manager')),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (rejected)
-            const Text(
-              'رفض المدير طلب الخروج — لا يمكن مغادرة المجموعة إلا بموافقة المدير.',
-              style: TextStyle(fontSize: 13, height: 1.7),
+            Text(
+              context.tr('رفض المدير طلب الخروج — لا يمكن مغادرة المجموعة إلا بموافقة المدير.', 'The manager rejected your leave request — you cannot leave the group without manager approval.'),
+              style: const TextStyle(fontSize: 13, height: 1.7),
             )
           else ...[
-            const Text(
-              'تم إرسال طلب الإذن بالخروج إلى مدير المنشأة.\n'
-              'لا يمكن الخروج من المجموعة إلا بعد موافقة المدير، وسيتم إغلاق الجلسة تلقائياً فور اعتماده.',
-              style: TextStyle(fontSize: 13, height: 1.7),
+            Text(
+              context.tr(
+                'تم إرسال طلب الإذن بالخروج إلى مدير المنشأة.\nلا يمكن الخروج من المجموعة إلا بعد موافقة المدير، وسيتم إغلاق الجلسة تلقائياً فور اعتماده.',
+                'Your leave permission request has been sent to the workspace manager.\nYou cannot leave the group until approved; your session will close automatically once approved.',
+              ),
+              style: const TextStyle(fontSize: 13, height: 1.7),
             ),
             const SizedBox(height: 14),
             const Center(child: CircularProgressIndicator()),
@@ -853,7 +859,7 @@ class _PendingLogoutDialogState extends State<_PendingLogoutDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(rejected ? 'حسناً' : 'إغلاق النافذة (يبقى الطلب معلقاً)'),
+          child: Text(rejected ? context.tr('حسناً', 'OK') : context.tr('إغلاق النافذة (يبقى الطلب معلقاً)', 'Close Window (Request Remains Pending)')),
         ),
       ],
     );
@@ -894,9 +900,11 @@ Future<void> showLogoutRequestsSheet(WidgetRef ref) async {
 
 /// يترجم أخطاء جلب طلبات خروج الموظفين إلى رسالة عربية واضحة للمستخدم.
 @visibleForTesting
-String formatLogoutRequestError(Object? error) {
+String formatLogoutRequestError(Object? error, {bool isEn = false}) {
   if (error is TimeoutException || error is SocketException) {
-    return 'تعذّر الاتصال بالخادم — تحقق من اتصال الإنترنت ثم أعد المحاولة';
+    return isEn
+        ? 'Failed to reach server — check your internet connection and retry'
+        : 'تعذّر الاتصال بالخادم — تحقق من اتصال الإنترنت ثم أعد المحاولة';
   }
   final raw = '${error ?? ''}'.trim();
   final lower = raw.toLowerCase();
@@ -908,9 +916,12 @@ String formatLogoutRequestError(Object? error) {
       lower.contains('connection refused') ||
       lower.contains('network is unreachable') ||
       lower.contains('clientexception')) {
-    return 'تعذّر الاتصال بالخادم — تحقق من اتصال الإنترنت ثم أعد المحاولة';
+    return isEn
+        ? 'Failed to reach server — check your internet connection and retry'
+        : 'تعذّر الاتصال بالخادم — تحقق من اتصال الإنترنت ثم أعد المحاولة';
   }
-  return ErrorLocalizationMapper.map(raw).arabicExplanation;
+  final mapped = ErrorLocalizationMapper.map(raw).arabicExplanation;
+  return isEn ? AppLocalizations.byBool(true).text(mapped) : mapped;
 }
 
 @visibleForTesting
@@ -1082,15 +1093,15 @@ class _LogoutRequestsSheetState extends State<LogoutRequestsSheet> {
       }
       messenger.showSnackBar(SnackBar(
           content: Text(approve
-              ? 'تم اعتماد خروج العضو وحذفه من قائمة الأجهزة ✅'
-              : 'رُفض طلب الخروج')));
+              ? (mounted ? context.tr('تم اعتماد خروج العضو وحذفه من قائمة الأجهزة ✅', 'Member leave approved and removed from devices ✅') : 'تم اعتماد خروج العضو وحذفه من قائمة الأجهزة ✅')
+              : (mounted ? context.tr('رُفض طلب الخروج', 'Leave request rejected') : 'رُفض طلب الخروج'))));
       if (!mounted) return;
       setState(() {
         _load = _reload();
       });
     } catch (e) {
       messenger.showSnackBar(
-          SnackBar(content: Text('تعذّر الحسم: $e')));
+          SnackBar(content: Text(mounted && context.l10n.isEn ? 'Failed to resolve request: $e' : 'تعذّر الحسم: $e')));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1105,9 +1116,9 @@ class _LogoutRequestsSheetState extends State<LogoutRequestsSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'طلبات خروج الموظفين',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            Text(
+              context.tr('طلبات خروج الموظفين', 'Staff Leave Requests'),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 10),
             FutureBuilder<List<LogoutRequestInfo>>(
@@ -1137,7 +1148,7 @@ class _LogoutRequestsSheetState extends State<LogoutRequestsSheet> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                formatLogoutRequestError(snap.error),
+                                formatLogoutRequestError(snap.error, isEn: context.l10n.isEn),
                                 style: const TextStyle(
                                   fontSize: 12.5,
                                   height: 1.45,
@@ -1156,7 +1167,7 @@ class _LogoutRequestsSheetState extends State<LogoutRequestsSheet> {
                                       _load = _reload();
                                     }),
                             icon: const Icon(Icons.refresh_rounded, size: 18),
-                            label: const Text('إعادة المحاولة'),
+                            label: Text(context.tr('إعادة المحاولة', 'Retry')),
                           ),
                         ),
                       ],
@@ -1165,9 +1176,9 @@ class _LogoutRequestsSheetState extends State<LogoutRequestsSheet> {
                 }
                 final list = snap.data ?? const [];
                 if (list.isEmpty) {
-                  return const Padding(
+                  return Padding(
                     padding: EdgeInsets.all(18),
-                    child: Text('لا توجد طلبات معلقة.',
+                    child: Text(context.tr('لا توجد طلبات معلقة.', 'No pending requests.'),
                         style: TextStyle(fontSize: 13)),
                   );
                 }
@@ -1188,13 +1199,13 @@ class _LogoutRequestsSheetState extends State<LogoutRequestsSheet> {
                               FilledButton(
                                 onPressed:
                                     _busy ? null : () => _resolve(r, true),
-                                child: const Text('اعتماد'),
+                                child: Text(context.tr('اعتماد', 'Approve')),
                               ),
                               const SizedBox(width: 6),
                               TextButton(
                                 onPressed:
                                     _busy ? null : () => _resolve(r, false),
-                                child: const Text('رفض'),
+                                child: Text(context.tr('رفض', 'Reject')),
                               ),
                             ],
                           ),

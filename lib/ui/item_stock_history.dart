@@ -6,6 +6,7 @@ import '../core/models.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
 import '../ui/widgets.dart';
+import '../core/l10n.dart';
 
 enum _HistoryFilter {
   all('الكل'),
@@ -54,7 +55,7 @@ class ItemStockHistoryScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('تتبع حركات الصنف'),
+        title: Text(context.tr('تتبع حركات الصنف')),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () => Navigator.pop(context),
@@ -435,7 +436,7 @@ class _MovementRow extends StatelessWidget {
                     borderRadius: BorderRadius.circular(AppRadius.pill),
                   ),
                   child: Text(
-                    'الكمية الافتتاحية',
+                    context.tr('الكمية الافتتاحية'),
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w800,

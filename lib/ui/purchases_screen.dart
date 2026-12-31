@@ -18,6 +18,7 @@ import 'desktop_widgets.dart';
 import 'inventory_screen.dart' show openDraftItemForm;
 import 'purchase_return_dialog.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 /// شاشة المشتريات: كتالوج أصناف مباشر مرتّب من الأصناف النافدة،
 /// مسودة دائمة لا تضيع عند التنقل، وأصناف جديدة مؤجلة الحفظ حتى اعتماد الفاتورة.
@@ -94,8 +95,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                 key: ValueKey('pur_wh_${safeWh}_${_warehouses.length}'),
                 initialValue: safeWh,
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'المخزن',
+                decoration: InputDecoration(
+                  labelText: context.tr('المخزن'),
                   isDense: true,
                   contentPadding:
                       EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -121,8 +122,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                 key: ValueKey('pur_cb_${safeCb}_${_cashboxes.length}'),
                 initialValue: safeCb,
                 isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'الصندوق / الخزينة',
+                decoration: InputDecoration(
+                  labelText: context.tr('الصندوق / الخزينة'),
                   isDense: true,
                   contentPadding:
                       EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -272,8 +273,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                     DropdownButtonFormField<int>(
                       initialValue: selectedUnitIdx,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'وحدة الشراء',
+                      decoration: InputDecoration(
+                        labelText: ctx.tr('وحدة الشراء'),
                         isDense: true,
                       ),
                       items: [
@@ -412,11 +413,11 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('إلغاء'),
+                child: Text(ctx.tr('إلغاء')),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('تحديث السطر'),
+                child: Text(ctx.tr('تحديث السطر')),
               ),
             ],
           );
@@ -892,16 +893,16 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                     ),
                   ),
                 ),
-                segments: const [
+                segments: [
                   ButtonSegment(
                     value: 0,
                     icon: Icon(Icons.add_shopping_cart_rounded, size: 16),
-                    label: Text('فاتورة مشتريات جديدة'),
+                    label: Text(context.tr('فاتورة مشتريات جديدة')),
                   ),
                   ButtonSegment(
                     value: 1,
                     icon: Icon(Icons.receipt_long_outlined, size: 16),
-                    label: Text('سجل المشتريات'),
+                    label: Text(context.tr('سجل المشتريات')),
                   ),
                 ],
                 selected: {_desktopTab},
@@ -1075,7 +1076,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                           style: TextStyle(
                               fontSize: 13, color: AppColors.textOf(context)),
                           decoration: InputDecoration(
-                            hintText: 'ابحث باسم الصنف أو الباركود أو الرقم…',
+                            hintText: context.tr('ابحث باسم الصنف أو الباركود أو الرقم…'),
                             prefixIcon:
                                 const Icon(Icons.search_rounded, size: 18),
                             suffixIcon: _catalogQuery.isNotEmpty
@@ -1098,7 +1099,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                     ),
                     const SizedBox(width: 8),
                     IconButton.filledTonal(
-                      tooltip: 'مسح باركود الصنف',
+                      tooltip: context.tr('مسح باركود الصنف'),
                       onPressed: () async {
                         final code = await scanBarcode(context);
                         if (code == null || code.isEmpty) return;
@@ -1307,16 +1308,16 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                             ? draft.supplierId
                             : null,
                         isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'المورد / التاجر',
+                        decoration: InputDecoration(
+                          labelText: context.tr('المورد / التاجر'),
                           isDense: true,
                           contentPadding:
                               EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                         ),
                         items: [
-                          const DropdownMenuItem<int?>(
+                          DropdownMenuItem<int?>(
                             value: null,
-                            child: Text('شراء نقدي مباشر (بدون مورد)'),
+                            child: Text(context.tr('شراء نقدي مباشر (بدون مورد)')),
                           ),
                           for (final s in suppliers)
                             DropdownMenuItem<int?>(
@@ -1473,8 +1474,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                         child: TextField(
                           controller: _refCtrl,
                           style: const TextStyle(fontSize: 12),
-                          decoration: const InputDecoration(
-                            labelText: 'رقم فاتورة المورد',
+                          decoration: InputDecoration(
+                            labelText: context.tr('رقم فاتورة المورد'),
                             isDense: true,
                             contentPadding: EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 6),
@@ -1926,16 +1927,16 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                           ? draft.supplierId
                           : null,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'المورد / التاجر',
+                      decoration: InputDecoration(
+                        labelText: context.tr('المورد / التاجر'),
                         isDense: true,
                         contentPadding: EdgeInsets.symmetric(
                             horizontal: 10, vertical: 8),
                       ),
                       items: [
-                        const DropdownMenuItem<int?>(
+                        DropdownMenuItem<int?>(
                           value: null,
-                          child: Text('شراء نقدي مباشر (بدون مورد)'),
+                          child: Text(context.tr('شراء نقدي مباشر (بدون مورد)')),
                         ),
                         for (final s in suppliers)
                           DropdownMenuItem<int?>(
@@ -2098,8 +2099,8 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                     Expanded(
                       child: TextField(
                         controller: _refCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'رقم فاتورة المورد',
+                        decoration: InputDecoration(
+                          labelText: context.tr('رقم فاتورة المورد'),
                           isDense: true,
                           contentPadding: EdgeInsets.symmetric(
                               horizontal: 10, vertical: 8),
@@ -2157,7 +2158,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                   key: const ValueKey('purchase_catalog_search'),
                   controller: _catalogSearchCtrl,
                   decoration: InputDecoration(
-                    hintText: 'ابحث باسم الصنف أو الباركود أو الرقم…',
+                    hintText: context.tr('ابحث باسم الصنف أو الباركود أو الرقم…'),
                     prefixIcon: const Icon(Icons.search_rounded, size: 19),
                     suffixIcon: _catalogQuery.isNotEmpty
                         ? IconButton(
@@ -2177,7 +2178,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
               ),
               const SizedBox(width: 6),
               IconButton.filledTonal(
-                tooltip: 'مسح باركود الصنف',
+                tooltip: context.tr('مسح باركود الصنف'),
                 visualDensity: VisualDensity.compact,
                 onPressed: () async {
                   final code = await scanBarcode(context);
@@ -2816,7 +2817,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                 ),
                 if (canDelete && p.tx.id != null)
                   IconButton(
-                    tooltip: 'حذف الفاتورة وعكس المخزون',
+                    tooltip: ctx.tr('حذف الفاتورة وعكس المخزون'),
                     icon: Icon(Icons.delete_outline,
                         color: AppColors.dangerOf(ctx)),
                     onPressed: () async {
@@ -2889,7 +2890,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('إجمالي الفاتورة:',
+                Text(ctx.tr('إجمالي الفاتورة:'),
                     style: TextStyle(fontWeight: FontWeight.w800)),
                 Text(
                   '${Fmt.moneyFor(p.tx.amount, cur)} ${cur.symbol}',
@@ -2905,7 +2906,7 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 icon: const Icon(Icons.assignment_return_outlined, size: 18),
-                label: const Text('إنشاء مرتجع مشتريات من هذه الفاتورة'),
+                label: Text(ctx.tr('إنشاء مرتجع مشتريات من هذه الفاتورة')),
                 onPressed: () async {
                   Navigator.pop(ctx);
                   final created = await openPurchaseReturnDialog(

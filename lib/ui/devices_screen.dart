@@ -90,7 +90,7 @@ class DeviceCard extends StatelessWidget {
         ? ''
         : (parsedLastSeen == null
             ? lastSeen
-            : context.tr(Fmt.relative(parsedLastSeen)));
+            : Fmt.relative(parsedLastSeen, isEn: context.l10n.isEn));
     final rawLastSync = '${data['last_sync_at'] ?? ''}'.trim();
     final parsedLastSync =
         rawLastSync.isEmpty ? null : safeParseNullableDateTime(rawLastSync);
@@ -98,7 +98,7 @@ class DeviceCard extends StatelessWidget {
         ? ''
         : (parsedLastSync == null
             ? rawLastSync
-            : context.tr(Fmt.relative(parsedLastSync)));
+            : Fmt.relative(parsedLastSync, isEn: context.l10n.isEn));
 
     final canTapRole =
         !inactive && !isSelf && !isOwnerRow && canManageMembers && onPermissions != null;
@@ -386,11 +386,11 @@ class DeviceCard extends StatelessWidget {
               }
             },
             icon: const Icon(Icons.copy_rounded, size: 16),
-            label: const Text('نسخ البصمة'),
+            label: Text(ctx.tr('نسخ البصمة')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('إغلاق'),
+            child: Text(ctx.tr('إغلاق')),
           ),
         ],
       ),

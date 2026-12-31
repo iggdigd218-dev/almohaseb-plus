@@ -10,6 +10,7 @@ import 'create_workspace_screen.dart';
 import 'home_shell.dart';
 import 'lock_gate.dart';
 import 'onboarding_screen.dart';
+import '../core/l10n.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -188,8 +189,8 @@ class _SplashScreenState extends State<SplashScreen>
               const SizedBox(height: 22),
               FadeTransition(
                 opacity: _fade,
-                child: const Text(
-                  'المحاسب بلاس',
+                child: Text(
+                  context.tr('المحاسب بلاس', 'Almohaseb Plus'),
                   style: TextStyle(
                     color: Color(0xFF0F172A),
                     fontSize: 24,
@@ -201,8 +202,8 @@ class _SplashScreenState extends State<SplashScreen>
               const SizedBox(height: 8),
               FadeTransition(
                 opacity: _fade,
-                child: const Text(
-                  'نظام محاسبي متكامل',
+                child: Text(
+                  context.tr('نظام محاسبي متكامل', 'Integrated Accounting System'),
                   style: TextStyle(
                     color: Color(0xFF0369A1),
                     fontSize: 14.5,

@@ -22,6 +22,7 @@ import 'calculator.dart';
 import 'pos_screen.dart';
 import 'tx_share.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 /// يفتح نموذج العملية المالية (إضافة / تعديل / تكرار) كبطاقة مدمجة تعلو الكيبورد.
 Future<Object?> openTxForm(
@@ -728,7 +729,7 @@ class _TxFormState extends ConsumerState<TxForm> {
             const SizedBox(height: 12),
             FilledButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('حسنًا'),
+              child: Text(context.tr('حسنًا')),
             ),
           ],
         ),
@@ -769,7 +770,7 @@ class _TxFormState extends ConsumerState<TxForm> {
                 ),
                 if (_hasInvoiceDetails)
                   IconButton(
-                    tooltip: 'فتح شاشة المبيعات لإضافة الفاتورة',
+                    tooltip: context.tr('فتح شاشة المبيعات لإضافة الفاتورة'),
                     visualDensity: VisualDensity.compact,
                     constraints: const BoxConstraints(
                       minWidth: 32,

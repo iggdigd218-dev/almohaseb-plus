@@ -268,7 +268,7 @@ class _State extends ConsumerState<GroupManagementScreen> {
     final goLogin = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('تسجيل الدخول مطلوب'),
+        title: Text(context.tr('تسجيل الدخول مطلوب')),
         content: const Text(
           'إدارة الأجهزة وإنشاء رموز الدعوة (QR/PIN) متاحة فقط للمنشآت المسجلة بالبريد الإلكتروني.\n\n'
           'انتقل إلى شاشة تسجيل الدخول الرئيسية لتسجيل الدخول بحساب Google أو البريد.',
@@ -277,12 +277,12 @@ class _State extends ConsumerState<GroupManagementScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(context.tr('إلغاء')),
           ),
           FilledButton.icon(
             onPressed: () => Navigator.pop(ctx, true),
             icon: const Icon(Icons.login_rounded, size: 18),
-            label: const Text('صفحة تسجيل الدخول'),
+            label: Text(context.tr('صفحة تسجيل الدخول')),
           ),
         ],
       ),
@@ -1161,7 +1161,7 @@ Future<void> showJoinApprovalSheet(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('طلب انضمام جهاز جديد',
+                          Text(ctx.tr('طلب انضمام جهاز جديد'),
                               style: TextStyle(
                                   fontSize: 15.5, fontWeight: FontWeight.w800)),
                           Text(
@@ -1184,8 +1184,8 @@ Future<void> showJoinApprovalSheet(
                 const SizedBox(height: 14),
                 DropdownButtonFormField<UserRole>(
                   initialValue: role,
-                  decoration: const InputDecoration(
-                    labelText: 'الدور والصلاحيات',
+                  decoration: InputDecoration(
+                    labelText: ctx.tr('الدور والصلاحيات'),
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
@@ -1206,7 +1206,7 @@ Future<void> showJoinApprovalSheet(
                         style: OutlinedButton.styleFrom(
                             foregroundColor: Colors.red),
                         icon: const Icon(Icons.close),
-                        label: const Text('رفض'),
+                        label: Text(ctx.tr('رفض')),
                         onPressed: () async {
                           try {
                             await CloudJoin.rejectJoinRequest(repo,
@@ -1316,7 +1316,7 @@ Future<void> showLeaveApprovalDialog(
     barrierDismissible: false,
     builder: (ctx) => AlertDialog(
       icon: const Icon(Icons.logout, color: Colors.orange, size: 40),
-      title: const Text('طلب مغادرة المجموعة'),
+      title: Text(ctx.tr('طلب مغادرة المجموعة')),
       content: Text(
         'الجهاز «$deviceName» يطلب مغادرة المجموعة.\n\n'
         'الموافقة تفكّ ارتباطه نظيفاً: تُحذف بيانات المجموعة من جهازه '
@@ -1326,13 +1326,13 @@ Future<void> showLeaveApprovalDialog(
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('رفض — يبقى عضواً'),
+          child: Text(ctx.tr('رفض — يبقى عضواً')),
         ),
         FilledButton.icon(
           style: FilledButton.styleFrom(backgroundColor: Colors.orange),
           onPressed: () => Navigator.pop(ctx, true),
           icon: const Icon(Icons.check),
-          label: const Text('الموافقة على المغادرة'),
+          label: Text(ctx.tr('الموافقة على المغادرة')),
         ),
       ],
     ),

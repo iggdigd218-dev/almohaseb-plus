@@ -447,8 +447,8 @@ class _ScopeBar extends ConsumerWidget {
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.currency_exchange),
-                      title: const Text(
-                        'العملة',
+                      title: Text(
+                        ctx.tr('العملة'),
                         style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                       subtitle: Text(scope.currency ?? 'كل العملات'),
@@ -461,7 +461,7 @@ class _ScopeBar extends ConsumerWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 ListTile(
-                                  title: const Text('كل العملات'),
+                                  title: Text(ctx.tr('كل العملات')),
                                   onTap: () => Navigator.pop(ctx, ''),
                                 ),
                                 for (final c in currencies)
@@ -484,8 +484,8 @@ class _ScopeBar extends ConsumerWidget {
                     ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.person_outline),
-                      title: const Text(
-                        'الحساب',
+                      title: Text(
+                        ctx.tr('الحساب'),
                         style: TextStyle(fontWeight: FontWeight.w700),
                       ),
                       subtitle: Text(
@@ -506,7 +506,7 @@ class _ScopeBar extends ConsumerWidget {
                               shrinkWrap: true,
                               children: [
                                 ListTile(
-                                  title: const Text('كل الحسابات'),
+                                  title: Text(ctx.tr('كل الحسابات')),
                                   onTap: () => Navigator.pop(ctx, -1),
                                 ),
                                 for (final a in accounts)
@@ -550,7 +550,7 @@ class _ScopeBar extends ConsumerWidget {
                               children: [
                                 ListTile(
                                   leading: const Icon(Icons.people_outline),
-                                  title: const Text('كل الكاشيرات والموظفين'),
+                                  title: Text(ctx.tr('كل الكاشيرات والموظفين')),
                                   onTap: () => Navigator.pop(ctx, ''),
                                 ),
                                 for (final u in userList)
@@ -580,7 +580,7 @@ class _ScopeBar extends ConsumerWidget {
                       width: double.infinity,
                       child: FilledButton(
                         onPressed: () => Navigator.pop(ctx),
-                        child: const Text('تطبيق الفلاتر والعرض'),
+                        child: Text(ctx.tr('تطبيق الفلاتر والعرض')),
                       ),
                     ),
                   ],

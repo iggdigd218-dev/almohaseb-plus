@@ -432,7 +432,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
         context: context,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setModalState) => AlertDialog(
-            title: const Text('تأكيد استيراد الكتالوج'),
+            title: Text(ctx.tr('تأكيد استيراد الكتالوج')),
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -459,11 +459,11 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('إلغاء'),
+                child: Text(ctx.tr('إلغاء')),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('استيراد الآن'),
+                child: Text(ctx.tr('استيراد الآن')),
               ),
             ],
           ),
@@ -952,7 +952,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             bottom: 16,
             child: FloatingActionButton(
               heroTag: 'inventory_add_item_fab',
-              tooltip: 'إضافة صنف جديد',
+              tooltip: context.tr('إضافة صنف جديد'),
               onPressed: () => openItemForm(
                 context,
                 ref,
@@ -981,7 +981,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
         action: FilledButton.icon(
           onPressed: () => openSectionForm(context, ref),
           icon: const Icon(Icons.add),
-          label: const Text('إضافة أول قسم'),
+          label: Text(context.tr('إضافة أول قسم')),
         ),
       );
     }
@@ -997,7 +997,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             sectionId: _sectionId,
           ),
           icon: const Icon(Icons.add),
-          label: const Text('إضافة صنف جديد'),
+          label: Text(context.tr('إضافة صنف جديد')),
         ),
       );
     }
@@ -1009,7 +1009,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
         action: FilledButton.icon(
           onPressed: () => openItemCategoryForm(context, ref),
           icon: const Icon(Icons.add),
-          label: const Text('إضافة أول فئة'),
+          label: Text(context.tr('إضافة أول فئة')),
         ),
       );
     }
@@ -1037,7 +1037,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             });
           },
           icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
-          label: const Text('مسح الفلاتر'),
+          label: Text(context.tr('مسح الفلاتر')),
         ),
       );
     }
@@ -1379,8 +1379,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                               }
                             });
                           },
-                          child: const Text(
-                            'الكل',
+                          child: Text(
+                            context.tr('الكل'),
                             style: TextStyle(fontSize: 11.5),
                           ),
                         ),
@@ -1419,8 +1419,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                             Icons.drive_file_move_outlined,
                             size: 15,
                           ),
-                          label: const Text(
-                            'نقل',
+                          label: Text(
+                            context.tr('نقل'),
                             style: TextStyle(fontSize: 11.5),
                           ),
                         ),
@@ -1432,7 +1432,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                             minWidth: 28,
                             minHeight: 28,
                           ),
-                          tooltip: 'إلغاء التحديد',
+                          tooltip: context.tr('إلغاء التحديد'),
                           icon: const Icon(Icons.close, size: 17),
                           onPressed: () => setState(() {
                             _selectedItemIds.clear();
@@ -1476,7 +1476,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                               ),
                               const SizedBox(width: 3),
                               Text(
-                                'نقل',
+                                context.tr('نقل'),
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w700,
@@ -1800,7 +1800,7 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                         children: [
                           if (q.isNotEmpty)
                             IconButton(
-                              tooltip: 'مسح البحث',
+                              tooltip: context.tr('مسح البحث'),
                               visualDensity: VisualDensity.compact,
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(
@@ -1817,7 +1817,7 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                             ),
                           if (!widget.isRestaurant)
                             IconButton(
-                              tooltip: 'مسح الباركود',
+                              tooltip: context.tr('مسح الباركود'),
                               visualDensity: VisualDensity.compact,
                               padding: const EdgeInsetsDirectional.only(
                                 end: 6,
@@ -1859,7 +1859,7 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                           shape: const CircleBorder(),
                           clipBehavior: Clip.antiAlias,
                           child: IconButton(
-                            tooltip: 'قائمة النواقص ($shortagesCount)',
+                            tooltip: context.tr('قائمة النواقص ($shortagesCount)', 'Shortage List ($shortagesCount)'),
                             onPressed: widget.onOpenShortages,
                             icon: const Icon(
                               Icons.assignment_late_outlined,
@@ -1912,7 +1912,7 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                   shape: const CircleBorder(),
                   clipBehavior: Clip.antiAlias,
                   child: PopupMenuButton<_InventoryMenuAction>(
-                    tooltip: 'المزيد من الخيارات',
+                    tooltip: context.tr('المزيد من الخيارات'),
                     onSelected: (action) => _handleMenuAction(context, action),
                     icon: const Icon(
                       Icons.more_vert_rounded,
@@ -1932,7 +1932,7 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                                   : AppColors.text2Of(ctx),
                             ),
                             const SizedBox(width: 10),
-                            const Expanded(child: Text('عرض قائمة')),
+                            Expanded(child: Text(ctx.tr('عرض قائمة'))),
                             if (widget.mode == 'list')
                               Icon(
                                 Icons.check_rounded,
@@ -1954,7 +1954,7 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                                   : AppColors.text2Of(ctx),
                             ),
                             const SizedBox(width: 10),
-                            const Expanded(child: Text('عرض شبكة')),
+                            Expanded(child: Text(ctx.tr('عرض شبكة'))),
                             if (widget.mode == 'grid')
                               Icon(
                                 Icons.check_rounded,
@@ -1991,9 +1991,9 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                               color: AppColors.infoOf(ctx),
                             ),
                             const SizedBox(width: 10),
-                            const Expanded(
+                            Expanded(
                               child: Text(
-                                'مشاركة الكتالوج',
+                                ctx.tr('مشاركة الكتالوج'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -2011,9 +2011,9 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                               color: AppColors.greenOf(ctx),
                             ),
                             const SizedBox(width: 10),
-                            const Expanded(
+                            Expanded(
                               child: Text(
-                                'حفظ الكتالوج',
+                                ctx.tr('حفظ الكتالوج'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -2031,9 +2031,9 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                               color: AppColors.primaryOf(ctx),
                             ),
                             const SizedBox(width: 10),
-                            const Expanded(
+                            Expanded(
                               child: Text(
-                                'تصدير الكتالوج',
+                                ctx.tr('تصدير الكتالوج'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -2053,9 +2053,9 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                                 color: AppColors.accentOf(ctx),
                               ),
                               const SizedBox(width: 10),
-                              const Expanded(
+                              Expanded(
                                 child: Text(
-                                  'استيراد كتالوج',
+                                  ctx.tr('استيراد كتالوج'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -2075,9 +2075,9 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
                                 color: AppColors.primaryOf(ctx),
                               ),
                               const SizedBox(width: 10),
-                              const Expanded(
+                              Expanded(
                                 child: Text(
-                                  'استرجاع كتالوج الأصناف',
+                                  ctx.tr('استرجاع كتالوج الأصناف'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -2277,7 +2277,7 @@ class _DesktopInventoryToolbarState
               ),
             ),
             PopupMenuButton<_InventoryMenuAction>(
-              tooltip: 'تصدير واستيراد الكتالوج',
+              tooltip: context.tr('تصدير واستيراد الكتالوج'),
               onSelected: _handleMenuAction,
               itemBuilder: (ctx) => [
                 PopupMenuItem(
@@ -2287,7 +2287,7 @@ class _DesktopInventoryToolbarState
                       Icon(Icons.share_outlined,
                           size: 18, color: AppColors.infoOf(ctx)),
                       const SizedBox(width: 8),
-                      const Text('مشاركة الكتالوج'),
+                      Text(ctx.tr('مشاركة الكتالوج')),
                     ],
                   ),
                 ),
@@ -2298,7 +2298,7 @@ class _DesktopInventoryToolbarState
                       Icon(Icons.save_alt_rounded,
                           size: 18, color: AppColors.greenOf(ctx)),
                       const SizedBox(width: 8),
-                      const Text('حفظ الكتالوج'),
+                      Text(ctx.tr('حفظ الكتالوج')),
                     ],
                   ),
                 ),
@@ -2309,7 +2309,7 @@ class _DesktopInventoryToolbarState
                       Icon(Icons.file_download_outlined,
                           size: 18, color: AppColors.primaryOf(ctx)),
                       const SizedBox(width: 8),
-                      const Text('تصدير الكتالوج'),
+                      Text(ctx.tr('تصدير الكتالوج')),
                     ],
                   ),
                 ),
@@ -2321,7 +2321,7 @@ class _DesktopInventoryToolbarState
                         Icon(Icons.file_upload_outlined,
                             size: 18, color: AppColors.accentOf(ctx)),
                         const SizedBox(width: 8),
-                        const Text('استيراد كتالوج'),
+                        Text(ctx.tr('استيراد كتالوج')),
                       ],
                     ),
                   ),
@@ -2333,7 +2333,7 @@ class _DesktopInventoryToolbarState
                         Icon(Icons.restore_page_outlined,
                             size: 18, color: AppColors.primaryOf(ctx)),
                         const SizedBox(width: 8),
-                        const Text('استرجاع كتالوج الأصناف'),
+                        Text(ctx.tr('استرجاع كتالوج الأصناف')),
                       ],
                     ),
                   ),
@@ -2409,7 +2409,7 @@ class _DesktopInventoryToolbarState
                   children: [
                     if (q.isNotEmpty)
                       IconButton(
-                        tooltip: 'مسح البحث',
+                        tooltip: context.tr('مسح البحث'),
                         visualDensity: VisualDensity.compact,
                         icon: Icon(Icons.clear,
                             size: 16, color: AppColors.text3Of(context)),
@@ -2418,7 +2418,7 @@ class _DesktopInventoryToolbarState
                       ),
                     if (!widget.isRestaurant)
                       IconButton(
-                        tooltip: 'مسح الباركود',
+                        tooltip: context.tr('مسح الباركود'),
                         visualDensity: VisualDensity.compact,
                         icon: Icon(Icons.qr_code_scanner_rounded,
                             size: 18, color: primary),
@@ -2487,16 +2487,16 @@ class _DesktopInventoryToolbarState
                   ),
                 ),
               ),
-              segments: const [
+              segments: [
                 ButtonSegment(
                   value: 'list',
                   icon: Icon(Icons.table_rows_outlined, size: 16),
-                  label: Text('جدول'),
+                  label: Text(context.tr('جدول')),
                 ),
                 ButtonSegment(
                   value: 'grid',
                   icon: Icon(Icons.grid_view_rounded, size: 16),
-                  label: Text('شبكة'),
+                  label: Text(context.tr('شبكة')),
                 ),
               ],
               selected: {widget.mode == 'grid' ? 'grid' : 'list'},
@@ -2786,7 +2786,7 @@ class _DesktopInventoryTable extends ConsumerWidget {
           children: [
             if (!isRestaurant)
               IconButton(
-                tooltip: 'تتبع الحركات',
+                tooltip: context.tr('تتبع الحركات'),
                 style: IconButton.styleFrom(
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   minimumSize: const Size(26, 26),
@@ -2810,7 +2810,7 @@ class _DesktopInventoryTable extends ConsumerWidget {
               ),
             if (canEditItems) ...[
               IconButton(
-                tooltip: 'نقل',
+                tooltip: context.tr('نقل'),
                 style: IconButton.styleFrom(
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   minimumSize: const Size(26, 26),
@@ -2825,7 +2825,7 @@ class _DesktopInventoryTable extends ConsumerWidget {
                     size: 17, color: AppColors.primaryOf(context)),
               ),
               IconButton(
-                tooltip: 'تعديل',
+                tooltip: context.tr('تعديل'),
                 style: IconButton.styleFrom(
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   minimumSize: const Size(26, 26),
@@ -2836,7 +2836,7 @@ class _DesktopInventoryTable extends ConsumerWidget {
                     size: 17, color: AppColors.primaryOf(context)),
               ),
               IconButton(
-                tooltip: 'حذف',
+                tooltip: context.tr('حذف'),
                 style: IconButton.styleFrom(
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   minimumSize: const Size(26, 26),
@@ -2863,7 +2863,7 @@ class _DesktopInventoryTable extends ConsumerWidget {
               ),
             ] else
               IconButton(
-                tooltip: 'خيارات',
+                tooltip: context.tr('خيارات'),
                 style: IconButton.styleFrom(
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   minimumSize: const Size(26, 26),
@@ -3064,7 +3064,7 @@ class _HierarchyFilterBar extends StatelessWidget {
               width: 46,
               height: 46,
               child: IconButton.outlined(
-                tooltip: 'قسم جديد',
+                tooltip: context.tr('قسم جديد'),
                 style: IconButton.styleFrom(
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -3079,7 +3079,7 @@ class _HierarchyFilterBar extends StatelessWidget {
               width: 46,
               height: 46,
               child: IconButton.outlined(
-                tooltip: 'إدارة الأقسام',
+                tooltip: context.tr('إدارة الأقسام'),
                 style: IconButton.styleFrom(
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -3254,7 +3254,7 @@ class _HierarchyFilterBar extends StatelessWidget {
                     width: 46,
                     height: 46,
                     child: IconButton.outlined(
-                      tooltip: 'قسم جديد',
+                      tooltip: context.tr('قسم جديد'),
                       style: IconButton.styleFrom(
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -3269,7 +3269,7 @@ class _HierarchyFilterBar extends StatelessWidget {
                     width: 46,
                     height: 46,
                     child: IconButton.outlined(
-                      tooltip: 'إدارة الأقسام والفئات',
+                      tooltip: context.tr('إدارة الأقسام والفئات'),
                       style: IconButton.styleFrom(
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(AppRadius.pill),
@@ -3659,7 +3659,7 @@ class _CategoryManagerState extends ConsumerState<_CategoryManager> {
                 FilledButton.tonalIcon(
                   onPressed: () => openSectionForm(context, ref),
                   icon: const Icon(Icons.add_business_outlined, size: 18),
-                  label: const Text('قسم جديد'),
+                  label: Text(context.tr('قسم جديد')),
                 ),
               ],
             ),
@@ -3706,14 +3706,14 @@ class _CategoryManagerState extends ConsumerState<_CategoryManager> {
                             children: [
                               IconButton(
                                 visualDensity: VisualDensity.compact,
-                                tooltip: 'تعديل القسم',
+                                tooltip: ctx.tr('تعديل القسم'),
                                 icon: const Icon(Icons.edit_outlined, size: 19),
                                 onPressed: () =>
                                     openSectionForm(ctx, ref, section: sec),
                               ),
                               IconButton(
                                 visualDensity: VisualDensity.compact,
-                                tooltip: 'حذف القسم',
+                                tooltip: ctx.tr('حذف القسم'),
                                 icon: Icon(
                                   Icons.delete_outline,
                                   size: 19,
@@ -3750,7 +3750,7 @@ class _CategoryManagerState extends ConsumerState<_CategoryManager> {
                 TextButton.icon(
                   onPressed: () => openSectionForm(context, ref),
                   icon: const Icon(Icons.add_business_outlined, size: 18),
-                  label: const Text('قسم جديد'),
+                  label: Text(context.tr('قسم جديد')),
                 ),
               ],
             ),
@@ -3863,7 +3863,7 @@ class _CategoryManagerState extends ConsumerState<_CategoryManager> {
                 FilledButton.tonalIcon(
                   onPressed: () => openSectionForm(context, ref),
                   icon: const Icon(Icons.add_business_outlined, size: 18),
-                  label: const Text('قسم جديد'),
+                  label: Text(context.tr('قسم جديد')),
                 ),
               ],
             ),
@@ -3930,7 +3930,7 @@ class _CategoryManagerState extends ConsumerState<_CategoryManager> {
                           if (g.section != null) ...[
                             IconButton(
                               visualDensity: VisualDensity.compact,
-                              tooltip: 'تعديل القسم',
+                              tooltip: ctx.tr('تعديل القسم'),
                               icon: const Icon(Icons.edit_outlined, size: 19),
                               onPressed: () => openSectionForm(
                                 ctx,
@@ -3940,7 +3940,7 @@ class _CategoryManagerState extends ConsumerState<_CategoryManager> {
                             ),
                             IconButton(
                               visualDensity: VisualDensity.compact,
-                              tooltip: 'حذف القسم',
+                              tooltip: ctx.tr('حذف القسم'),
                               icon: Icon(
                                 Icons.delete_outline,
                                 size: 19,
@@ -4109,7 +4109,7 @@ class _CategoryManagerState extends ConsumerState<_CategoryManager> {
                                       activeCategory.sectionId,
                                 ),
                                 icon: const Icon(Icons.add_box_outlined, size: 18),
-                                label: const Text('إضافة صنف هنا'),
+                                label: Text(context.tr('إضافة صنف هنا')),
                               ),
                           ],
                         ),
@@ -4266,31 +4266,31 @@ class _CategoryManagerTile extends StatelessWidget {
               children: [
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  tooltip: 'إضافة صنف هنا',
+                  tooltip: context.tr('إضافة صنف هنا'),
                   icon: const Icon(Icons.add_box_outlined, size: 19),
                   onPressed: onAddItem,
                 ),
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  tooltip: 'إضافة فئة فرعية',
+                  tooltip: context.tr('إضافة فئة فرعية'),
                   icon: const Icon(Icons.add_circle_outline, size: 19),
                   onPressed: onAddSub,
                 ),
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  tooltip: 'نقل الفئة',
+                  tooltip: context.tr('نقل الفئة'),
                   icon: const Icon(Icons.drive_file_move_outlined, size: 19),
                   onPressed: onMove,
                 ),
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  tooltip: 'تعديل الاسم',
+                  tooltip: context.tr('تعديل الاسم'),
                   icon: const Icon(Icons.edit_outlined, size: 19),
                   onPressed: onEdit,
                 ),
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  tooltip: 'حذف الفئة',
+                  tooltip: context.tr('حذف الفئة'),
                   icon: Icon(
                     Icons.delete_outline,
                     size: 19,
@@ -4376,19 +4376,19 @@ Future<void> openMoveCategorySheet(
                 const SizedBox(height: 8),
                 SegmentedButton<bool>(
                   segments: [
-                    const ButtonSegment<bool>(
+                    ButtonSegment<bool>(
                       value: false,
                       icon: Icon(Icons.folder_outlined, size: 17),
-                      label: Text('فئة رئيسية في قسم'),
+                      label: Text(ctx.tr('فئة رئيسية في قسم')),
                     ),
                     if (availableParents.isNotEmpty)
-                      const ButtonSegment<bool>(
+                      ButtonSegment<bool>(
                         value: true,
                         icon: Icon(
                           Icons.subdirectory_arrow_left_rounded,
                           size: 17,
                         ),
-                        label: Text('فئة فرعية داخل فئة'),
+                        label: Text(ctx.tr('فئة فرعية داخل فئة')),
                       ),
                   ],
                   selected: <bool>{asSubcategory && availableParents.isNotEmpty},
@@ -4410,14 +4410,14 @@ Future<void> openMoveCategorySheet(
                         ? targetSectionId
                         : null,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'القسم الهدف',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('القسم الهدف'),
                       prefixIcon: Icon(Icons.storefront_outlined),
                     ),
                     items: [
-                      const DropdownMenuItem<int?>(
+                      DropdownMenuItem<int?>(
                         value: null,
-                        child: Text('عام (بدون قسم)'),
+                        child: Text(ctx.tr('عام (بدون قسم)')),
                       ),
                       for (final sec in sections)
                         DropdownMenuItem<int?>(
@@ -4436,8 +4436,8 @@ Future<void> openMoveCategorySheet(
                             ? availableParents.first.category.id
                             : null),
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'الفئة الأب',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('الفئة الأب'),
                       prefixIcon: Icon(Icons.category_outlined),
                     ),
                     items: [
@@ -4457,7 +4457,7 @@ Future<void> openMoveCategorySheet(
                 FilledButton.icon(
                   onPressed: () => Navigator.pop(ctx, true),
                   icon: const Icon(Icons.check_rounded),
-                  label: const Text('تطبيق النقل الآن'),
+                  label: Text(ctx.tr('تطبيق النقل الآن')),
                 ),
               ],
             ),
@@ -4623,15 +4623,15 @@ Future<bool?> openMoveItemsSheet(
                   DropdownButtonFormField<int?>(
                     initialValue: selectedRootId,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: '2. الفئة الرئيسية',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('2. الفئة الرئيسية'),
                       prefixIcon: Icon(Icons.folder_outlined, size: 19),
                       isDense: true,
                     ),
                     items: [
-                      const DropdownMenuItem<int?>(
+                      DropdownMenuItem<int?>(
                         value: null,
-                        child: Text('عام (بدون فئة)'),
+                        child: Text(ctx.tr('عام (بدون فئة)')),
                       ),
                       for (final r in scopedRoots)
                         DropdownMenuItem<int?>(
@@ -4649,8 +4649,8 @@ Future<bool?> openMoveItemsSheet(
                     DropdownButtonFormField<int?>(
                       initialValue: selectedSubId,
                       isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: '3. الفئة الفرعية (اختياري)',
+                      decoration: InputDecoration(
+                        labelText: ctx.tr('3. الفئة الفرعية (اختياري)'),
                         prefixIcon: Icon(
                           Icons.subdirectory_arrow_left_rounded,
                           size: 19,
@@ -4703,7 +4703,7 @@ Future<bool?> openMoveItemsSheet(
                     }
                   },
                   icon: const Icon(Icons.drive_file_move_outlined, size: 18),
-                  label: const Text('نقل الآن'),
+                  label: Text(ctx.tr('نقل الآن')),
                 ),
               ],
             ),
@@ -4816,8 +4816,8 @@ class _SectionFormState extends ConsumerState<_SectionForm> {
                 autofocus: true,
                 textInputAction: TextInputAction.done,
                 decoration: InputDecoration(
-                  labelText: 'اسم القسم *',
-                  hintText: 'مثل: إلكترونيات، ملابس، مواد غذائية',
+                  labelText: context.tr('اسم القسم *'),
+                  hintText: context.tr('مثل: إلكترونيات، ملابس، مواد غذائية'),
                   prefixIcon: const Icon(Icons.storefront_outlined),
                   errorText: _error,
                 ),
@@ -5109,7 +5109,7 @@ class _ItemTile extends ConsumerWidget {
                             minWidth: 28,
                             minHeight: 28,
                           ),
-                          tooltip: 'تعديل الصنف',
+                          tooltip: context.tr('تعديل الصنف'),
                           onPressed: () => openItemForm(context, ref, item: item),
                           icon: Icon(Icons.edit_outlined,
                               size: 18, color: AppColors.primaryOf(context)),
@@ -5121,7 +5121,7 @@ class _ItemTile extends ConsumerWidget {
                             minWidth: 28,
                             minHeight: 28,
                           ),
-                          tooltip: 'حذف الصنف',
+                          tooltip: context.tr('حذف الصنف'),
                           onPressed: () async {
                             final ok = await confirmDialog(
                               context,
@@ -5513,7 +5513,7 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
               ListTile(
                 leading: Icon(Icons.zoom_in_rounded,
                     color: AppColors.primaryOf(ctx)),
-                title: const Text('معاينة الصورة'),
+                title: Text(context.tr('معاينة الصورة')),
                 onTap: () {
                   Navigator.pop(ctx);
                   showPosItemImagePreviewDialog(context, item: item);
@@ -5523,7 +5523,7 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
               ListTile(
                 leading: Icon(Icons.edit_outlined,
                     color: AppColors.primaryOf(ctx)),
-                title: const Text('تعديل المنتج'),
+                title: Text(context.tr('تعديل المنتج')),
                 onTap: () {
                   Navigator.pop(ctx);
                   openItemForm(context, ref, item: item);
@@ -5542,7 +5542,7 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
             ListTile(
               leading: Icon(Icons.add_shopping_cart_outlined,
                   color: AppColors.greenOf(ctx)),
-              title: const Text('إضافة إلى سلة البيع'),
+              title: Text(context.tr('إضافة إلى سلة البيع')),
               onTap: () {
                 Navigator.pop(ctx);
                 // (قانون المخزون) منع السالب: تُمرَّر سياسة النفاد صراحةً.
@@ -5563,7 +5563,7 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
               ListTile(
                 leading: Icon(Icons.history_rounded,
                     color: AppColors.accentOf(ctx)),
-                title: const Text('تتبع حركات الصنف'),
+                title: Text(context.tr('تتبع حركات الصنف')),
                 onTap: () {
                   Navigator.pop(ctx);
                   Navigator.push(
@@ -5586,7 +5586,7 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
                   color: AppColors.dangerOf(ctx),
                 ),
                 title: Text(
-                  'حذف الصنف',
+                  ctx.tr('حذف الصنف'),
                   style: TextStyle(
                     color: AppColors.dangerOf(ctx),
                     fontWeight: FontWeight.w700,
@@ -5824,8 +5824,8 @@ class _ItemCategoryFormState extends ConsumerState<_ItemCategoryForm> {
                 autofocus: true,
                 textInputAction: TextInputAction.done,
                 decoration: InputDecoration(
-                  labelText: 'اسم الفئة *',
-                  hintText: 'مثل: المواد الغذائية أو الأجهزة',
+                  labelText: context.tr('اسم الفئة *'),
+                  hintText: context.tr('مثل: المواد الغذائية أو الأجهزة'),
                   prefixIcon: const Icon(Icons.category_outlined),
                   errorText: _error,
                 ),
@@ -5848,16 +5848,16 @@ class _ItemCategoryFormState extends ConsumerState<_ItemCategoryForm> {
                   return DropdownButtonFormField<int?>(
                     initialValue: _sectionId,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'القسم',
-                      hintText: 'عام (بدون قسم)',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('القسم'),
+                      hintText: ctx.tr('عام (بدون قسم)'),
                       prefixIcon: Icon(Icons.storefront_outlined),
                       isDense: true,
                     ),
                     items: [
-                      const DropdownMenuItem<int?>(
+                      DropdownMenuItem<int?>(
                         value: null,
-                        child: Text('عام (بدون قسم)'),
+                        child: Text(ctx.tr('عام (بدون قسم)')),
                       ),
                       for (final sec in secs)
                         DropdownMenuItem<int?>(
@@ -5891,16 +5891,16 @@ class _ItemCategoryFormState extends ConsumerState<_ItemCategoryForm> {
                   return DropdownButtonFormField<int?>(
                     initialValue: valid,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'الفئة الأب',
-                      hintText: 'فئة رئيسية (بدون أب)',
+                    decoration: InputDecoration(
+                      labelText: ctx.tr('الفئة الأب'),
+                      hintText: ctx.tr('فئة رئيسية (بدون أب)'),
                       prefixIcon: Icon(Icons.account_tree_outlined),
                       isDense: true,
                     ),
                     items: [
-                      const DropdownMenuItem<int?>(
+                      DropdownMenuItem<int?>(
                         value: null,
-                        child: Text('فئة رئيسية (بدون أب)'),
+                        child: Text(ctx.tr('فئة رئيسية (بدون أب)')),
                       ),
                       for (final entry in sortedOptions)
                         DropdownMenuItem<int?>(
@@ -6670,8 +6670,8 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                             child: DropdownButtonFormField<int?>(
                               initialValue: validSecId,
                               isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'القسم',
+                              decoration: InputDecoration(
+                                labelText: ctx.tr('القسم'),
                                 isDense: true,
                                 contentPadding: EdgeInsets.symmetric(
                                   horizontal: 10,
@@ -6679,10 +6679,10 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                                 ),
                               ),
                               items: [
-                                const DropdownMenuItem<int?>(
+                                DropdownMenuItem<int?>(
                                   value: null,
                                   child: Text(
-                                    'عام',
+                                    ctx.tr('عام'),
                                     style: TextStyle(fontSize: 12.5),
                                   ),
                                 ),
@@ -6708,7 +6708,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                             height: 38,
                             child: IconButton.filledTonal(
                               padding: EdgeInsets.zero,
-                              tooltip: 'إضافة قسم جديد',
+                              tooltip: ctx.tr('إضافة قسم جديد'),
                               onPressed: _addSection,
                               icon: const Icon(Icons.add, size: 18),
                             ),
@@ -6728,7 +6728,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                             initialValue: validCatId,
                             isExpanded: true,
                             decoration: InputDecoration(
-                              labelText: 'الفئة',
+                              labelText: context.tr('الفئة'),
                               errorText: _categoryError,
                               isDense: true,
                               contentPadding: const EdgeInsets.symmetric(
@@ -6737,10 +6737,10 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                               ),
                             ),
                             items: [
-                              const DropdownMenuItem<int?>(
+                              DropdownMenuItem<int?>(
                                 value: null,
                                 child: Text(
-                                  'عام',
+                                  context.tr('عام'),
                                   style: TextStyle(fontSize: 12.5),
                                 ),
                               ),
@@ -6769,7 +6769,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                           height: 38,
                           child: IconButton.filledTonal(
                             padding: EdgeInsets.zero,
-                            tooltip: 'إضافة فئة جديدة',
+                            tooltip: context.tr('إضافة فئة جديدة'),
                             onPressed: _addCategory,
                             icon: const Icon(Icons.add, size: 18),
                           ),
@@ -6791,7 +6791,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                     controller: _name,
                     autofocus: widget.item == null,
                     decoration: InputDecoration(
-                      labelText: 'اسم الصنف *',
+                      labelText: context.tr('اسم الصنف *'),
                       prefixIcon: const Icon(Icons.label_outline, size: 19),
                       errorText: _error,
                       isDense: true,
@@ -6900,8 +6900,8 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                       decoration: InputDecoration(
                         // (3.98.35) تسمية قصيرة + خط أصغر + أيقونات أضيق حتى
                         // لا تظهر «الباركود (5 خانات ...» مقطوعة بعلامة (...).
-                        labelText: 'الباركود',
-                        hintText: '5 خانات فأكثر',
+                        labelText: context.tr('الباركود'),
+                        hintText: context.tr('5 خانات فأكثر'),
                         errorText: _skuError,
                         isDense: true,
                         labelStyle: const TextStyle(fontSize: 11.5),
@@ -6929,7 +6929,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                                 minWidth: 26,
                                 minHeight: 26,
                               ),
-                              tooltip: 'توليد باركود تلقائي (+)',
+                              tooltip: context.tr('توليد باركود تلقائي (+)'),
                               icon: Icon(
                                 Icons.add_circle_outline,
                                 size: 17,
@@ -6944,7 +6944,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                                 minWidth: 26,
                                 minHeight: 26,
                               ),
-                              tooltip: 'مسح الباركود بالكاميرا',
+                              tooltip: context.tr('مسح الباركود بالكاميرا'),
                               icon: const Icon(Icons.barcode_reader, size: 17),
                               onPressed: () async {
                                 final code = await scanBarcode(context);
@@ -7087,8 +7087,8 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
               TextField(
                 controller: _notes,
                 maxLines: 1,
-                decoration: const InputDecoration(
-                  labelText: 'ملاحظات',
+                decoration: InputDecoration(
+                  labelText: context.tr('ملاحظات'),
                   isDense: true,
                   contentPadding: EdgeInsets.symmetric(
                     horizontal: 10,
@@ -7159,8 +7159,8 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                     child: TextField(
                       controller: _notes,
                       maxLines: 1,
-                      decoration: const InputDecoration(
-                        labelText: 'ملاحظات',
+                      decoration: InputDecoration(
+                        labelText: context.tr('ملاحظات'),
                         isDense: true,
                         contentPadding: EdgeInsets.symmetric(
                           horizontal: 10,
@@ -7263,8 +7263,8 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                                     flex: 5,
                                     child: TextField(
                                       controller: _unitRows[ui].nameCtrl,
-                                      decoration: const InputDecoration(
-                                        labelText: 'اسم الوحدة (باكت/كرتون)',
+                                      decoration: InputDecoration(
+                                        labelText: context.tr('اسم الوحدة (باكت/كرتون)'),
                                         isDense: true,
                                         contentPadding: EdgeInsets.symmetric(
                                           horizontal: 8,
@@ -7285,7 +7285,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                                       decoration: InputDecoration(
                                         labelText:
                                             'عدد ${_unit.text.trim().isEmpty ? 'الحبات' : _unit.text.trim()}',
-                                        hintText: 'يدوياً',
+                                        hintText: context.tr('يدوياً'),
                                         isDense: true,
                                         contentPadding:
                                             const EdgeInsets.symmetric(
@@ -7296,7 +7296,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                                     ),
                                   ),
                                   IconButton(
-                                    tooltip: 'حذف الوحدة',
+                                    tooltip: context.tr('حذف الوحدة'),
                                     visualDensity: VisualDensity.compact,
                                     icon: Icon(
                                       Icons.delete_outline_rounded,
@@ -7321,8 +7321,8 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                                       inputFormatters: const [
                                         ThousandsFormatter(),
                                       ],
-                                      decoration: const InputDecoration(
-                                        labelText: 'سعر بيع الوحدة',
+                                      decoration: InputDecoration(
+                                        labelText: context.tr('سعر بيع الوحدة'),
                                         isDense: true,
                                         contentPadding: EdgeInsets.symmetric(
                                           horizontal: 8,
@@ -7337,7 +7337,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                                     child: TextField(
                                       controller: _unitRows[ui].barcodeCtrl,
                                       decoration: InputDecoration(
-                                        labelText: 'باركود الوحدة (اختياري)',
+                                        labelText: context.tr('باركود الوحدة (اختياري)'),
                                         isDense: true,
                                         contentPadding:
                                             const EdgeInsets.symmetric(
@@ -7360,7 +7360,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                                                 minWidth: 26,
                                                 minHeight: 26,
                                               ),
-                                              tooltip: 'توليد باركود للوحدة',
+                                              tooltip: context.tr('توليد باركود للوحدة'),
                                               icon: Icon(
                                                 Icons.add_circle_outline,
                                                 size: 17,
@@ -7379,7 +7379,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                                                 minWidth: 26,
                                                 minHeight: 26,
                                               ),
-                                              tooltip: 'مسح باركود الوحدة',
+                                              tooltip: context.tr('مسح باركود الوحدة'),
                                               icon: const Icon(
                                                 Icons.barcode_reader,
                                                 size: 17,
@@ -7514,7 +7514,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Text('حفظ المنتج'),
+                    : Text(context.tr('حفظ المنتج')),
               ),
             ),
           ],
@@ -7582,7 +7582,7 @@ class _AmountField extends StatelessWidget {
                 constraints: compact
                     ? const BoxConstraints(minWidth: 28, minHeight: 28)
                     : null,
-                tooltip: 'آلة حاسبة',
+                tooltip: context.tr('آلة حاسبة'),
                 icon: Icon(Icons.calculate_outlined, size: compact ? 17 : 20),
                 onPressed: () async {
                   final v =
@@ -8111,14 +8111,14 @@ class _ShortagesListSheetState extends ConsumerState<_ShortagesListSheet> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dCtx),
-            child: const Text('إلغاء'),
+            child: Text(dCtx.tr('إلغاء')),
           ),
           FilledButton(
             onPressed: () {
               final v = double.tryParse(ctrl.text.trim());
               Navigator.pop(dCtx, v);
             },
-            child: const Text('تطبيق'),
+            child: Text(dCtx.tr('تطبيق')),
           ),
         ],
       ),
@@ -8472,7 +8472,7 @@ class _ShortagesListSheetState extends ConsumerState<_ShortagesListSheet> {
           TextField(
             decoration: InputDecoration(
               isDense: true,
-              hintText: 'ابحث لإضافة صنف آخر إلى قائمة النواقص...',
+              hintText: context.tr('ابحث لإضافة صنف آخر إلى قائمة النواقص...'),
               prefixIcon: const Icon(Icons.add_shopping_cart_rounded, size: 19),
               suffixIcon: _searchAddQuery.isEmpty
                   ? null
@@ -8526,7 +8526,7 @@ class _ShortagesListSheetState extends ConsumerState<_ShortagesListSheet> {
                         });
                       },
                       icon: const Icon(Icons.add, size: 16),
-                      label: const Text('إضافة'),
+                      label: Text(context.tr('إضافة')),
                     ),
                   );
                 },
@@ -8708,7 +8708,7 @@ class _ShortagesListSheetState extends ConsumerState<_ShortagesListSheet> {
                               crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
                                 Text(
-                                  'المطلوب',
+                                  context.tr('المطلوب'),
                                   style: TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w700,
@@ -9411,6 +9411,7 @@ void _drawCanvasText(
   required FontWeight fontWeight,
   required Color color,
   TextAlign align = TextAlign.right,
+  TextDirection textDirection = TextDirection.rtl,
 }) {
   // (3.98.34) تنظيف أي محارف تحكم/رموز غير مدعومة قبل الرسم على الصورة
   // كي لا تظهر مربعات أو ⍰ في أسماء الأصناف والعناوين.
@@ -9425,7 +9426,7 @@ void _drawCanvasText(
         fontFamily: 'AppNaskh',
       ),
     ),
-    textDirection: TextDirection.rtl,
+    textDirection: textDirection,
     textAlign: align,
     maxLines: 1,
     ellipsis: '…',

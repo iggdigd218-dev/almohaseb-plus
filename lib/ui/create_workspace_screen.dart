@@ -31,6 +31,7 @@ import 'lock_gate.dart';
 import 'logout_flow.dart';
 import 'onboarding_screen.dart' show kOnboardingDoneKey;
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 class CreateWorkspaceScreen extends ConsumerStatefulWidget {
   final String ownerEmail;
@@ -141,8 +142,11 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
       setState(() {
         _busy = false;
         _errorMsg = authDenied
-            ? 'صلاحية هذا الجهاز غير موثّقة في السحابة بعد (401). سجّل الدخول بحساب Google المالك أو استخدم «نسيت كلمة المرور؟» (كود الاسترجاع من الإدارة أو رابط البريد) لتفعيل هذا الجهاز واستعادة كافة البيانات.'
-            : 'تعذّر فتح المنشأة السابقة واستعادة بياناتها. تأكد من الاتصال بالإنترنت وحاول مرة أخرى.';
+            ? context.tr(
+                'صلاحية هذا الجهاز غير موثّقة في السحابة بعد (401). سجّل الدخول بحساب Google المالك أو استخدم «نسيت كلمة المرور؟» (كود الاسترجاع من الإدارة أو رابط البريد) لتفعيل هذا الجهاز واستعادة كافة البيانات.',
+                'This device is not yet authorized in the cloud (401). Sign in with owner Google account or use «Forgot password?» to activate this device and restore all data.',
+              )
+            : context.tr('تعذّر فتح المنشأة السابقة واستعادة بياناتها. تأكد من الاتصال بالإنترنت وحاول مرة أخرى.', 'Failed to open previous workspace and restore its data. Check internet connection and retry.');
       });
       return;
     }
@@ -221,8 +225,9 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
             if (!mounted) return;
             setState(() {
               _busy = false;
-              _errorMsg =
-                  'البريد الإلكتروني ($email) مستخدم مسبقاً.\nيرجى تسجيل الدخول بكلمة المرور الصحيحة أو من الشاشة الرئيسية.';
+              _errorMsg = context.l10n.isEn
+                  ? 'Email ($email) is already in use.\nPlease sign in with the correct password or from the main screen.'
+                  : 'البريد الإلكتروني ($email) مستخدم مسبقاً.\nيرجى تسجيل الدخول بكلمة المرور الصحيحة أو من الشاشة الرئيسية.';
             });
             Sfx.error();
             return;
@@ -233,22 +238,23 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
             context: context,
             barrierDismissible: false,
             builder: (dctx) => AlertDialog(
-              title: const Text('البريد مسجل مسبقاً',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              title: Text(dctx.tr('البريد مسجل مسبقاً', 'Email Already Registered'),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               content: Text(
-                'البريد الإلكتروني ($email) مستخدم مسبقاً.\n\n'
-                'لا يُسمح بإنشاء منشآت مكررة بنفس البريد. هل ترغب بفتح منشأتك السابقة؟',
+                dctx.l10n.isEn
+                    ? 'Email ($email) is already registered.\n\nDuplicate workspaces with the same email are not allowed. Would you like to open your previous workspace?'
+                    : 'البريد الإلكتروني ($email) مستخدم مسبقاً.\n\nلا يُسمح بإنشاء منشآت مكررة بنفس البريد. هل ترغب بفتح منشأتك السابقة؟',
                 style: const TextStyle(fontSize: 13.5, height: 1.6),
               ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(dctx).pop(false),
-                  child: const Text('إلغاء'),
+                  child: Text(dctx.tr('إلغاء', 'Cancel')),
                 ),
                 FilledButton.icon(
                   onPressed: () => Navigator.of(dctx).pop(true),
                   icon: const Icon(Icons.login_rounded, size: 18),
-                  label: const Text('فتح المنشأة السابقة'),
+                  label: Text(dctx.tr('فتح المنشأة السابقة', 'Open Previous Workspace')),
                 ),
               ],
             ),
@@ -313,8 +319,9 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               if (!mounted) return;
               setState(() {
                 _busy = false;
-                _errorMsg =
-                    'هذا الحساب مستخدم مسبقاً في السحابة.\nيلزم إدخال كلمة المرور الصحيحة لفتحها أو الرجوع لتسجيل الدخول.';
+                _errorMsg = context.tr(
+                    'هذا الحساب مستخدم مسبقاً في السحابة.\nيلزم إدخال كلمة المرور الصحيحة لفتحها أو الرجوع لتسجيل الدخول.',
+                    'This account is already used in the cloud.\nEnter the correct password to open it or return to sign in.');
               });
               Sfx.error();
               return;
@@ -325,23 +332,25 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               context: context,
               barrierDismissible: false,
               builder: (dctx) => AlertDialog(
-                title: const Text('منشأة سابقة معتمدة',
+                title: Text(dctx.tr('منشأة سابقة معتمدة', 'Verified Existing Workspace'),
                     style:
                         TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-                content: const Text(
-                  'تم العثور على منشأة سابقة مرتبطة بهذا الحساب.\n\n'
-                  'هل ترغب بفتحها واستعادة بياناتها بدلاً من إنشاء منشأة جديدة؟',
+                content: Text(
+                  dctx.tr(
+                    'تم العثور على منشأة سابقة مرتبطة بهذا الحساب.\n\nهل ترغب بفتحها واستعادة بياناتها بدلاً من إنشاء منشأة جديدة؟',
+                    'A previous workspace linked to this account was found.\n\nWould you like to open it and restore its data instead of creating a new one?',
+                  ),
                   style: TextStyle(fontSize: 13.5, height: 1.6),
                 ),
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.of(dctx).pop(false),
-                    child: const Text('إلغاء'),
+                    child: Text(dctx.tr('إلغاء', 'Cancel')),
                   ),
                   FilledButton.icon(
                     onPressed: () => Navigator.of(dctx).pop(true),
                     icon: const Icon(Icons.restore_rounded, size: 18),
-                    label: const Text('فتح المنشأة واستعادة البيانات'),
+                    label: Text(dctx.tr('فتح المنشأة واستعادة البيانات', 'Open Workspace & Restore Data')),
                   ),
                 ],
               ),
@@ -378,7 +387,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _errorMsg = 'تعذّر التحقق من بيانات الحساب: $e';
+        _errorMsg = context.l10n.isEn ? 'Failed to verify account details: $e' : 'تعذّر التحقق من بيانات الحساب: $e';
       });
       Sfx.error();
     }
@@ -470,14 +479,14 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                     sm.contains('TOO-MANY-REQUESTS')) {
                   authRejected = true;
                   authRejectedReason =
-                      'تم تجاوز عدد محاولات التحقق مؤقتاً. انتظر قليلاً ثم أعد المحاولة.';
+                      context.tr('تم تجاوز عدد محاولات التحقق مؤقتاً. انتظر قليلاً ثم أعد المحاولة.', 'Too many verification attempts. Wait a moment and retry.');
                   break;
                 } else if (sm.contains('INVALID_PASSWORD') ||
                     sm.contains('WRONG_PASSWORD') ||
                     sm.contains('INVALID_LOGIN_CREDENTIALS')) {
                   authRejected = true;
                   authRejectedReason =
-                      'هذا الحساب مسجل مسبقاً وكلمة المرور المدخلة غير صحيحة. يرجى إدخال كلمة المرور الصحيحة أو استعادة الحساب.';
+                      context.tr('هذا الحساب مسجل مسبقاً وكلمة المرور المدخلة غير صحيحة. يرجى إدخال كلمة المرور الصحيحة أو استعادة الحساب.', 'This account is already registered and the password is incorrect. Enter the correct password or recover your account.');
                 } else if (msg.contains('EMAIL_EXISTS') &&
                     authRejectedReason.isEmpty) {
                   authRejectedReason = signInErr.message;
@@ -540,7 +549,9 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               _busy = false;
               _errorMsg = authRejectedReason.isNotEmpty
                   ? authRejectedReason
-                  : 'البريد الإلكتروني ($email) مستخدم مسبقاً.\nيرجى إدخال كلمة المرور الصحيحة لفتح المنشأة أو استخدام استعادة الحساب.';
+                  : (context.l10n.isEn
+                      ? 'Email ($email) is already registered.\nEnter the correct password to open workspace or use account recovery.'
+                      : 'البريد الإلكتروني ($email) مستخدم مسبقاً.\nيرجى إدخال كلمة المرور الصحيحة لفتح المنشأة أو استخدام استعادة الحساب.');
             });
             Sfx.error();
             return;
@@ -548,29 +559,31 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           if (!mounted) return;
           setState(() {
             _busy = false;
-            _errorMsg =
-                'البريد الإلكتروني ($email) مستخدم مسبقاً.\nلا يُسمح بإنشاء حساب مكرر بنفس البريد الإلكتروني.';
+            _errorMsg = context.l10n.isEn
+                ? 'Email ($email) is already registered.\nDuplicate accounts with the same email are not allowed.'
+                : 'البريد الإلكتروني ($email) مستخدم مسبقاً.\nلا يُسمح بإنشاء حساب مكرر بنفس البريد الإلكتروني.';
           });
           final openExisting = await showDialog<bool>(
             context: context,
             barrierDismissible: false,
             builder: (dctx) => AlertDialog(
-              title: const Text('البريد مسجل مسبقاً',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              title: Text(dctx.tr('البريد مسجل مسبقاً', 'Email Already Registered'),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
               content: Text(
-                'البريد الإلكتروني ($email) مستخدم مسبقاً على هذا الجهاز.\n\n'
-                'لا يُسمح بتكرار الحسابات أو إنشاء منشآت مكررة بنفس البريد. هل ترغب بفتح منشأتك السابقة؟',
+                dctx.l10n.isEn
+                    ? 'Email ($email) is already used on this device.\n\nDuplicate accounts or workspaces with the same email are not allowed. Open your previous workspace?'
+                    : 'البريد الإلكتروني ($email) مستخدم مسبقاً على هذا الجهاز.\n\nلا يُسمح بتكرار الحسابات أو إنشاء منشآت مكررة بنفس البريد. هل ترغب بفتح منشأتك السابقة؟',
                 style: const TextStyle(fontSize: 13.5, height: 1.6),
               ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(dctx).pop(false),
-                  child: const Text('إلغاء'),
+                  child: Text(dctx.tr('إلغاء', 'Cancel')),
                 ),
                 FilledButton.icon(
                   onPressed: () => Navigator.of(dctx).pop(true),
                   icon: const Icon(Icons.login_rounded, size: 18),
-                  label: const Text('فتح المنشأة السابقة'),
+                  label: Text(dctx.tr('فتح المنشأة السابقة', 'Open Previous Workspace')),
                 ),
               ],
             ),
@@ -779,7 +792,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
       if (!mounted) return;
       final cleanErr = '$e'.replaceFirst(RegExp(r'^(Bad state:\s*|Exception:\s*)'), '').trim();
       setState(() {
-        _errorMsg = cleanErr.isNotEmpty ? cleanErr : 'تعذّر إنشاء المنشأة: $e';
+        _errorMsg = cleanErr.isNotEmpty ? context.l10n.text(cleanErr) : (context.l10n.isEn ? 'Failed to create workspace: $e' : 'تعذّر إنشاء المنشأة: $e');
         _busy = false;
       });
     }
@@ -849,7 +862,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                     ),
                     const SizedBox(height: 5),
                     Text(
-                      steps[i].title,
+                      context.tr(steps[i].title),
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: i == visualIndex
@@ -884,8 +897,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                   Expanded(
                     child: Text(
                       widget.isAdditionalWorkspace
-                          ? 'سيتم ربط المنشأة الإضافية بالحساب: ${_emailCtrl.text.trim()}'
-                          : 'الحساب الموثق: ${_emailCtrl.text.trim()} (تم تخطي خطوة البريد تلقائياً)',
+                          ? (context.l10n.isEn ? 'Additional workspace will be linked to: ${_emailCtrl.text.trim()}' : 'سيتم ربط المنشأة الإضافية بالحساب: ${_emailCtrl.text.trim()}')
+                          : (context.l10n.isEn ? 'Verified account: ${_emailCtrl.text.trim()} (email step skipped)' : 'الحساب الموثق: ${_emailCtrl.text.trim()} (تم تخطي خطوة البريد تلقائياً)'),
                       style: const TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
@@ -907,7 +920,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'الخطوة 1: بيانات الدخول والحماية',
+          context.tr('الخطوة 1: بيانات الدخول والحماية', 'Step 1: Sign-In & Security'),
           style: TextStyle(
             fontSize: 15.5,
             fontWeight: FontWeight.w800,
@@ -916,7 +929,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
         ),
         const SizedBox(height: 4),
         Text(
-          'سجّل بريدك الإلكتروني أو رقم هاتفك مع كلمة مرور لاستعادة منشأتك من أي جهاز، وسيتم تفعيل تجربة سحابية مجانية لمدة 30 يوماً (جهاز واحد).',
+          context.tr('سجّل بريدك الإلكتروني أو رقم هاتفك مع كلمة مرور لاستعادة منشأتك من أي جهاز، وسيتم تفعيل تجربة سحابية مجانية لمدة 30 يوماً (جهاز واحد).', 'Register your email or phone and password to restore your workspace from any device, with a 30-day free cloud trial (1 device).'),
           style: TextStyle(
             fontSize: 12.5,
             height: 1.5,
@@ -930,26 +943,26 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           keyboardType: TextInputType.emailAddress,
           textDirection: TextDirection.ltr,
           textInputAction: TextInputAction.next,
-          decoration: const InputDecoration(
-            labelText: 'البريد الإلكتروني أو رقم الهاتف *',
-            hintText: 'name@example.com أو 77xxxxxxx',
+          decoration: InputDecoration(
+            labelText: context.tr('البريد الإلكتروني أو رقم الهاتف *', 'Email or Phone *'),
+            hintText: context.tr('name@example.com أو 77xxxxxxx', 'name@example.com or 77xxxxxxx'),
             prefixIcon: Icon(Icons.alternate_email),
             border: OutlineInputBorder(),
           ),
           validator: (v) {
             final s = (v ?? '').trim();
             if (s.isEmpty) {
-              return 'أدخل البريد الإلكتروني أو رقم الهاتف';
+              return context.tr('أدخل البريد الإلكتروني أو رقم الهاتف', 'Enter email or phone number');
             }
             if (s.contains('@')) {
               if (!s.contains('.')) {
-                return 'يرجى إدخال بريد إلكتروني صحيح';
+                return context.tr('يرجى إدخال بريد إلكتروني صحيح', 'Please enter a valid email');
               }
               return null;
             }
             final d = s.replaceAll(RegExp(r'[^0-9]'), '');
             if (d.length < 7) {
-              return 'رقم الهاتف قصير — أدخل 7 أرقام على الأقل';
+              return context.tr('رقم الهاتف قصير — أدخل 7 أرقام على الأقل', 'Phone number is too short — enter at least 7 digits');
             }
             return null;
           },
@@ -963,8 +976,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           textInputAction: TextInputAction.done,
           onFieldSubmitted: (_) => _nextFromStep0(),
           decoration: InputDecoration(
-            labelText: 'كلمة المرور للحساب * (6 أحرف على الأقل)',
-            hintText: 'لاستعادة المنشأة والدخول من أي جهاز',
+            labelText: context.tr('كلمة المرور للحساب * (6 أحرف على الأقل)', 'Account Password * (min 6 chars)'),
+            hintText: context.tr('لاستعادة المنشأة والدخول من أي جهاز', 'To restore your workspace from any device'),
             prefixIcon: const Icon(Icons.lock_outline_rounded),
             border: const OutlineInputBorder(),
             suffixIcon: IconButton(
@@ -981,7 +994,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           validator: (v) {
             final s = (v ?? '').trim();
             if (s.length < 6) {
-              return 'يرجى إدخال كلمة مرور لا تقل عن 6 أحرف لحماية حسابك ومنشأتك';
+              return context.tr('يرجى إدخال كلمة مرور لا تقل عن 6 أحرف لحماية حسابك ومنشأتك', 'Enter a password of at least 6 characters to protect your account');
             }
             return null;
           },
@@ -1002,7 +1015,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                   )
                 : const Icon(Icons.arrow_forward_rounded),
             label: Text(
-              _busy ? 'جاري التحقق من الحساب...' : 'التالي: بيانات المنشأة',
+              _busy ? context.tr('جاري التحقق من الحساب...', 'Verifying account...') : context.tr('التالي: بيانات المنشأة', 'Next: Workspace Info'),
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
             ),
           ),
@@ -1017,8 +1030,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
       children: [
         Text(
           _skipAccountStep
-              ? 'الخطوة 1: اسم المنشأة ونوع النشاط'
-              : 'الخطوة 2: اسم المنشأة ونوع النشاط',
+              ? context.tr('الخطوة 1: اسم المنشأة ونوع النشاط', 'Step 1: Workspace Name & Activity')
+              : context.tr('الخطوة 2: اسم المنشأة ونوع النشاط', 'Step 2: Workspace Name & Activity'),
           style: TextStyle(
             fontSize: 15.5,
             fontWeight: FontWeight.w800,
@@ -1027,7 +1040,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
         ),
         const SizedBox(height: 4),
         Text(
-          'حدد الاسم التجاري الرسمي ونوع النشاط لتهيئة الحسابات الافتراضية للمنشأة.',
+          context.tr('حدد الاسم التجاري الرسمي ونوع النشاط لتهيئة الحسابات الافتراضية للمنشأة.', 'Enter your official business name and activity to initialize default accounts.'),
           style: TextStyle(
             fontSize: 12.5,
             height: 1.5,
@@ -1039,19 +1052,19 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           controller: _storeNameCtrl,
           enabled: !_busy,
           textInputAction: TextInputAction.next,
-          decoration: const InputDecoration(
-            labelText: 'اسم المنشأة التجاري *',
-            hintText: 'مثال: مؤسسة النور للتجارة والتوكيلات',
+          decoration: InputDecoration(
+            labelText: context.tr('اسم المنشأة التجاري *', 'Business / Store Name *'),
+            hintText: context.tr('مثال: مؤسسة النور للتجارة والتوكيلات', 'e.g. Al-Noor Trading Co.'),
             prefixIcon: Icon(Icons.storefront_rounded),
             border: OutlineInputBorder(),
           ),
           validator: (v) {
             final s = (v ?? '').trim();
             if (s.length < 2) {
-              return 'يرجى إدخال اسم المنشأة التجاري (إجباري)';
+              return context.tr('يرجى إدخال اسم المنشأة التجاري (إجباري)', 'Please enter the business name (required)');
             }
             if (s == 'متجري' || s == 'منشأتي') {
-              return 'يرجى كتابة الاسم التجاري الحقيقي للمنشأة';
+              return context.tr('يرجى كتابة الاسم التجاري الحقيقي للمنشأة', 'Please enter your actual business name');
             }
             return null;
           },
@@ -1063,7 +1076,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           menuMaxHeight: 360,
           iconEnabledColor: AppColors.textOf(context),
           hint: Text(
-            'اختر نشاط المنشأة',
+            context.tr('اختر نشاط المنشأة', 'Select business activity'),
             style: TextStyle(
               fontFamily: uiFontFamily,
               fontSize: 13.5,
@@ -1076,7 +1089,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                 (a) => Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: Text(
-                    a,
+                    ctx.tr(a),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -1094,7 +1107,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                 (a) => DropdownMenuItem<String>(
                   value: a,
                   child: Text(
-                    a,
+                    context.tr(a),
                     style: TextStyle(
                       fontFamily: uiFontFamily,
                       fontSize: 14,
@@ -1109,7 +1122,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               ? null
               : (v) => setState(() => _activity = v ?? ''),
           decoration: InputDecoration(
-            labelText: 'نوع النشاط التجاري *',
+            labelText: context.tr('نوع النشاط التجاري *', 'Business Activity *'),
             labelStyle: TextStyle(
               fontFamily: uiFontFamily,
               fontSize: 13,
@@ -1128,7 +1141,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           ),
           validator: (v) {
             if ((v ?? '').trim().isEmpty) {
-              return 'يرجى تحديد نوع النشاط التجاري (إجباري)';
+              return context.tr('يرجى تحديد نوع النشاط التجاري (إجباري)', 'Please select business activity (required)');
             }
             return null;
           },
@@ -1144,7 +1157,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                   child: OutlinedButton.icon(
                     onPressed: _busy ? null : _goBackStep,
                     icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                    label: const Text('السابق'),
+                    label: Text(context.tr('السابق', 'Back')),
                   ),
                 ),
               ),
@@ -1157,8 +1170,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                 child: FilledButton.icon(
                   onPressed: _busy ? null : _nextFromStep1,
                   icon: const Icon(Icons.arrow_forward_rounded),
-                  label: const Text(
-                    'التالي: التواصل والعملة',
+                  label: Text(
+                    context.tr('التالي: التواصل والعملة', 'Next: Contact & Currency'),
                     style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
                   ),
                 ),
@@ -1176,8 +1189,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
       children: [
         Text(
           _skipAccountStep
-              ? 'الخطوة 2: رقم المالك، العملة، والعنوان'
-              : 'الخطوة 3: رقم المالك، العملة، والعنوان',
+              ? context.tr('الخطوة 2: رقم المالك، العملة، والعنوان', 'Step 2: Owner Phone, Currency & Address')
+              : context.tr('الخطوة 3: رقم المالك، العملة، والعنوان', 'Step 3: Owner Phone, Currency & Address'),
           style: TextStyle(
             fontSize: 15.5,
             fontWeight: FontWeight.w800,
@@ -1186,7 +1199,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
         ),
         const SizedBox(height: 4),
         Text(
-          'أكمل رقم هاتف المالك والعملة الافتراضية لبدء الفترة التجريبية السحابية (30 يوماً — جهاز واحد).',
+          context.tr('أكمل رقم هاتف المالك والعملة الافتراضية لبدء الفترة التجريبية السحابية (30 يوماً — جهاز واحد).', 'Complete owner phone and base currency to start your 30-day cloud trial (1 device).'),
           style: TextStyle(
             fontSize: 12.5,
             height: 1.5,
@@ -1215,7 +1228,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                     Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: Text(
-                        c.$2,
+                        ctx.tr(c.$2),
                         style: TextStyle(
                           fontFamily: uiFontFamily,
                           fontSize: 12.5,
@@ -1226,8 +1239,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                       ),
                     ),
                 ],
-                decoration: const InputDecoration(
-                  labelText: 'مفتاح الدولة *',
+                decoration: InputDecoration(
+                  labelText: context.tr('مفتاح الدولة *', 'Country Code *'),
                   border: OutlineInputBorder(),
                   contentPadding:
                       EdgeInsets.symmetric(horizontal: 10, vertical: 14),
@@ -1237,7 +1250,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                     DropdownMenuItem(
                       value: c.$1,
                       child: Text(
-                        c.$2,
+                        context.tr(c.$2),
                         style: TextStyle(
                           fontFamily: uiFontFamily,
                           fontSize: 12.5,
@@ -1265,8 +1278,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                 keyboardType: TextInputType.phone,
                 textDirection: TextDirection.ltr,
                 textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'رقم هاتف المالك *',
+                decoration: InputDecoration(
+                  labelText: context.tr('رقم هاتف المالك *', 'Owner Phone *'),
                   hintText: '77xxxxxxx',
                   prefixIcon: Icon(Icons.phone_iphone_rounded),
                   border: OutlineInputBorder(),
@@ -1275,7 +1288,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                   final digits =
                       (v ?? '').trim().replaceAll(RegExp(r'[^\d]'), '');
                   if (digits.length < 7) {
-                    return 'يرجى إدخال رقم هاتف صحيح للمالك (إجباري)';
+                    return context.tr('يرجى إدخال رقم هاتف صحيح للمالك (إجباري)', 'Please enter a valid owner phone number (required)');
                   }
                   return null;
                 },
@@ -1300,7 +1313,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: Text(
-                  '${c.name} (${c.code})',
+                  '${ctx.tr(c.name)} (${c.code})',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -1312,8 +1325,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                 ),
               ),
           ],
-          decoration: const InputDecoration(
-            labelText: 'العملة الافتراضية للمنشأة *',
+          decoration: InputDecoration(
+            labelText: context.tr('العملة الافتراضية للمنشأة *', 'Default Workspace Currency *'),
             prefixIcon: Icon(Icons.currency_exchange_rounded),
             border: OutlineInputBorder(),
           ),
@@ -1322,7 +1335,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
               DropdownMenuItem(
                 value: c.code,
                 child: Text(
-                  '${c.name} (${c.code})',
+                  '${context.tr(c.name)} (${c.code})',
                   style: TextStyle(
                     fontFamily: uiFontFamily,
                     fontSize: 14,
@@ -1343,9 +1356,9 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
           controller: _addressCtrl,
           enabled: !_busy,
           textInputAction: TextInputAction.next,
-          decoration: const InputDecoration(
-            labelText: 'عنوان المنشأة (اختياري)',
-            hintText: 'المدينة - الشارع',
+          decoration: InputDecoration(
+            labelText: context.tr('عنوان المنشأة (اختياري)', 'Workspace Address (Optional)'),
+            hintText: context.tr('المدينة - الشارع', 'City - Street'),
             prefixIcon: Icon(Icons.location_on_outlined),
             border: OutlineInputBorder(),
           ),
@@ -1359,8 +1372,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
             textDirection: TextDirection.ltr,
             textInputAction: TextInputAction.done,
             decoration: InputDecoration(
-              labelText: 'كلمة مرور احتياطية للمنشأة (اختياري)',
-              hintText: 'للدخول بالبريد أو الهاتف عند عدم توفر Google',
+              labelText: context.tr('كلمة مرور احتياطية للمنشأة (اختياري)', 'Backup Workspace Password (Optional)'),
+              hintText: context.tr('للدخول بالبريد أو الهاتف عند عدم توفر Google', 'For Email/Phone login when Google is unavailable'),
               prefixIcon: const Icon(Icons.lock_outline_rounded),
               border: const OutlineInputBorder(),
               suffixIcon: IconButton(
@@ -1377,7 +1390,7 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
             validator: (v) {
               final s = (v ?? '').trim();
               if (s.isNotEmpty && s.length < 6) {
-                return 'كلمة المرور يجب أن تكون 6 أحرف على الأقل';
+                return context.tr('كلمة المرور يجب أن تكون 6 أحرف على الأقل', 'Password must be at least 6 characters');
               }
               return null;
             },
@@ -1416,8 +1429,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                       : const Icon(Icons.rocket_launch_rounded),
                   label: Text(
                     _busy
-                        ? 'جاري إنشاء المنشأة...'
-                        : 'إنشاء المنشأة والدخول للنظام',
+                        ? context.tr('جاري إنشاء المنشأة...', 'Creating workspace...')
+                        : context.tr('إنشاء المنشأة والدخول للنظام', 'Create Workspace & Enter App'),
                     style: const TextStyle(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w800,
@@ -1438,8 +1451,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
       appBar: AppBar(
         title: Text(
           widget.isAdditionalWorkspace
-              ? 'إنشاء منشأة جديدة مستقلة'
-              : 'إنشاء حساب وإعداد المنشأة الجديدة',
+              ? context.tr('إنشاء منشأة جديدة مستقلة', 'Create New Isolated Workspace')
+              : context.tr('إنشاء حساب وإعداد المنشأة الجديدة', 'Create Account & Workspace'),
         ),
         actions: [
           if (!widget.isAdditionalWorkspace)
@@ -1452,8 +1465,8 @@ class _CreateWorkspaceScreenState extends ConsumerState<CreateWorkspaceScreen> {
                     },
               icon: const Icon(Icons.logout_rounded,
                   size: 18, color: Colors.redAccent),
-              label: const Text(
-                'تسجيل الخروج',
+              label: Text(
+                context.tr('تسجيل الخروج', 'Sign Out'),
                 style: TextStyle(color: Colors.redAccent, fontSize: 12.5),
               ),
             ),
@@ -1565,10 +1578,11 @@ class _WorkspaceManagerDialogState
     if (_switching || ws.isCurrent) return;
     final ok = await confirmDialog(
       context,
-      title: 'التبديل إلى «${ws.storeName}»',
-      message:
-          'سيتم إغلاق قاعدة بيانات المنشأة الحالية بأمان وفتح قاعدة البيانات المعزولة الخاصة بمنشأة «${ws.storeName}» (${ws.workspaceId}) دون أي تداخل في الحسابات أو العمليات.\n\nهل تريد المتابعة؟',
-      confirmText: 'تبديل المنشأة',
+      title: context.l10n.isEn ? 'Switch to «${ws.storeName}»' : 'التبديل إلى «${ws.storeName}»',
+      message: context.l10n.isEn
+          ? 'Current workspace database will close safely and «${ws.storeName}» (${ws.workspaceId}) isolated database will open with no data overlap.\n\nContinue?'
+          : 'سيتم إغلاق قاعدة بيانات المنشأة الحالية بأمان وفتح قاعدة البيانات المعزولة الخاصة بمنشأة «${ws.storeName}» (${ws.workspaceId}) دون أي تداخل في الحسابات أو العمليات.\n\nهل تريد المتابعة؟',
+      confirmText: context.tr('تبديل المنشأة', 'Switch Workspace'),
     );
     if (ok != true || !mounted) return;
 
@@ -1608,15 +1622,15 @@ class _WorkspaceManagerDialogState
 
         if (!mounted) return;
         Navigator.of(context).pop();
-        showSnack(context, 'تم التبديل إلى منشأة «${ws.storeName}» بنجاح ✅');
+        showSnack(context, context.l10n.isEn ? 'Switched to workspace «${ws.storeName}» ✅' : 'تم التبديل إلى منشأة «${ws.storeName}» بنجاح ✅');
       } else {
         if (!mounted) return;
-        showSnack(context, 'تعذّر التبديل إلى المنشأة المحددة', error: true);
+        showSnack(context, context.tr('تعذّر التبديل إلى المنشأة المحددة', 'Failed to switch to selected workspace'), error: true);
         setState(() => _switching = false);
       }
     } catch (e) {
       if (!mounted) return;
-      showSnack(context, 'خطأ أثناء تبديل المنشأة: $e', error: true);
+      showSnack(context, context.l10n.isEn ? 'Error switching workspace: $e' : 'خطأ أثناء تبديل المنشأة: $e', error: true);
       setState(() => _switching = false);
     }
   }
@@ -1625,10 +1639,11 @@ class _WorkspaceManagerDialogState
     if (_switching || ws.isCurrent) return;
     final ok = await confirmDialog(
       context,
-      title: 'حذف المنشأة «${ws.storeName}»',
-      message:
-          'هل أنت متأكد من حذف منشأة «${ws.storeName}» (${ws.workspaceId}) من حسابك وقاعدتك نهائياً؟\n\nتنبيه: لا يمكن التراجع عن هذا الإجراء.',
-      confirmText: 'حذف نهائياً',
+      title: context.l10n.isEn ? 'Delete Workspace «${ws.storeName}»' : 'حذف المنشأة «${ws.storeName}»',
+      message: context.l10n.isEn
+          ? 'Are you sure you want to permanently delete «${ws.storeName}» (${ws.workspaceId})?\n\nWarning: This action cannot be undone.'
+          : 'هل أنت متأكد من حذف منشأة «${ws.storeName}» (${ws.workspaceId}) من حسابك وقاعدتك نهائياً؟\n\nتنبيه: لا يمكن التراجع عن هذا الإجراء.',
+      confirmText: context.tr('حذف نهائياً', 'Delete Permanently'),
       danger: true,
     );
     if (ok != true || !mounted) return;
@@ -1647,11 +1662,11 @@ class _WorkspaceManagerDialogState
         deleteLocalDbFile: true,
       );
       if (!mounted) return;
-      showSnack(context, 'تم حذف المنشأة «${ws.storeName}» بنجاح');
+      showSnack(context, context.l10n.isEn ? 'Workspace «${ws.storeName}» deleted' : 'تم حذف المنشأة «${ws.storeName}» بنجاح');
       await _load();
     } catch (e) {
       if (!mounted) return;
-      showSnack(context, 'خطأ أثناء حذف المنشأة: $e', error: true);
+      showSnack(context, context.l10n.isEn ? 'Error deleting workspace: $e' : 'خطأ أثناء حذف المنشأة: $e', error: true);
     } finally {
       // (دفعة التدقيق) إعادة الحالة في كل المسارات — النجاح كان يترك
       // _switching محتجزاً إن لم تصفّره _load فتتعطل أزرار الحوار.
@@ -1667,9 +1682,9 @@ class _WorkspaceManagerDialogState
         children: [
           Icon(Icons.domain_rounded, color: primary),
           const SizedBox(width: 8),
-          const Expanded(
+          Expanded(
             child: Text(
-              'إدارة المنشآت',
+              context.tr('إدارة المنشآت', 'Manage Workspaces'),
               style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
             ),
           ),
@@ -1687,8 +1702,8 @@ class _WorkspaceManagerDialogState
                     const SizedBox(height: 14),
                     Text(
                       _switching
-                          ? 'جاري إغلاق المنشأة الحالية وفتح قاعدة بيانات المنشأة المختارة...'
-                          : 'جاري تحميل قائمة منشآتك...',
+                          ? context.tr('جاري إغلاق المنشأة الحالية وفتح قاعدة بيانات المنشأة المختارة...', 'Closing current workspace and opening selected database...')
+                          : context.tr('جاري تحميل قائمة منشآتك...', 'Loading your workspaces...'),
                       textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 13),
                     ),
@@ -1700,7 +1715,7 @@ class _WorkspaceManagerDialogState
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'لكل منشأة معرف مستقل وملف قاعدة بيانات SQLite معزول بالكامل حتى لا تتداخل حسابات أو عمليات المنشآت مع بعضها.',
+                    context.tr('لكل منشأة معرف مستقل وملف قاعدة بيانات SQLite معزول بالكامل حتى لا تتداخل حسابات أو عمليات المنشآت مع بعضها.', 'Each workspace has its own ID and isolated SQLite database file so accounts and records never mix.'),
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.5,
@@ -1751,10 +1766,10 @@ class _WorkspaceManagerDialogState
                             ),
                             subtitle: Text(
                               [
-                                'المعرف: ${ws.workspaceId}',
+                                ctx.l10n.isEn ? 'ID: ${ws.workspaceId}' : 'المعرف: ${ws.workspaceId}',
                                 if (ws.ownerEmail.isNotEmpty) ws.ownerEmail,
                                 if (ws.businessActivity.isNotEmpty)
-                                  ws.businessActivity,
+                                  ctx.tr(ws.businessActivity),
                                 ws.defaultCurrency,
                               ].join(' • '),
                               style: const TextStyle(fontSize: 11.5),
@@ -1768,7 +1783,7 @@ class _WorkspaceManagerDialogState
                                       borderRadius: BorderRadius.circular(8),
                                     ),
                                     child: Text(
-                                      'النشطة حالياً',
+                                      ctx.tr('النشطة حالياً', 'Active'),
                                       style: TextStyle(
                                         color: Theme.of(context).colorScheme.onPrimary,
                                         fontSize: 10.5,
@@ -1782,14 +1797,14 @@ class _WorkspaceManagerDialogState
                                       IconButton(
                                         icon: const Icon(Icons.delete_outline,
                                             color: Colors.redAccent, size: 20),
-                                        tooltip: 'حذف المنشأة الزائدة',
+                                        tooltip: ctx.tr('حذف المنشأة الزائدة', 'Delete Workspace'),
                                         onPressed: () => _deleteWorkspace(ws),
                                       ),
                                       const SizedBox(width: 4),
                                       OutlinedButton(
                                         onPressed: () => _switchTo(ws),
-                                        child: const Text(
-                                          'تبديل',
+                                        child: Text(
+                                          ctx.tr('تبديل', 'Switch'),
                                           style: TextStyle(fontSize: 12),
                                         ),
                                       ),
@@ -1808,7 +1823,7 @@ class _WorkspaceManagerDialogState
                       showSecuredLogout(ref);
                     },
                     icon: const Icon(Icons.logout_rounded, size: 18),
-                    label: const Text('تسجيل الخروج لشاشة الدخول والمنشآت'),
+                    label: Text(context.tr('تسجيل الخروج لشاشة الدخول والمنشآت', 'Sign Out to Login & Workspaces')),
                   ),
                 ],
               ),
@@ -1816,7 +1831,7 @@ class _WorkspaceManagerDialogState
       actions: [
         TextButton(
           onPressed: _switching ? null : () => Navigator.of(context).pop(),
-          child: const Text('إغلاق'),
+          child: Text(context.tr('إغلاق', 'Close')),
         ),
       ],
     );

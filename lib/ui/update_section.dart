@@ -17,6 +17,7 @@ import '../core/theme.dart';
 import '../data/update_installer.dart';
 import '../data/update_service.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 /// خدمة التحديث (قابلة للاستبدال في الاختبارات).
 final updateServiceProvider = Provider<UpdateService>((ref) => UpdateService());
@@ -194,36 +195,36 @@ class _OneClickUpdateDialogState extends State<_OneClickUpdateDialog> {
         _state.bytes == 0 &&
         (_state.progress == null || _state.progress == 0);
 
+    final isEn = context.l10n.isEn;
     final (title, subtitle) = switch (_state.phase) {
       InstallPhase.awaitingPermission => (
-          'إذن مطلوب لمرة واحدة',
-          'فعّل «السماح من هذا المصدر» في الشاشة التي فُتحت، ثم عد إلى التطبيق '
-              'وسيتابع التحديث تلقائياً.',
+          context.tr('إذن مطلوب لمرة واحدة', 'One-time Permission Required'),
+          context.tr(
+            'فعّل «السماح من هذا المصدر» في الشاشة التي فُتحت، ثم عد إلى التطبيق وسيتابع التحديث تلقائياً.',
+            'Enable «Allow from this source» in the opened screen, then return to the app to continue.',
+          ),
         ),
       InstallPhase.downloading => (
-          'جارٍ تنزيل التحديث…',
+          context.tr('جارٍ تنزيل التحديث…', 'Downloading update…'),
           isZeroByteHandshake
               ? (_state.statusMessage ??
-                  'جاري تهيئة الاتصال وتجهيز الرابط السريع...')
+                  context.tr('جاري تهيئة الاتصال وتجهيز الرابط السريع...', 'Preparing connection and fast download link...'))
               : PlatformInfo.isWindows
                   ? (_state.progress != null
-                      ? '${(_state.progress! * 100).round()}٪ — أبقِ التطبيق '
-                          'مفتوحاً حتى يكتمل التنزيل'
-                      : 'أبقِ التطبيق مفتوحاً حتى يكتمل التنزيل')
+                      ? (isEn ? '${(_state.progress! * 100).round()}% — Keep app open until download completes' : '${(_state.progress! * 100).round()}٪ — أبقِ التطبيق مفتوحاً حتى يكتمل التنزيل')
+                      : context.tr('أبقِ التطبيق مفتوحاً حتى يكتمل التنزيل', 'Keep the app open until download completes'))
                   : (_state.progress != null
-                      ? '${(_state.progress! * 100).round()}٪ — التنزيل يستمر في '
-                          'الخلفية حتى لو خرجت من التطبيق'
-                      : 'التنزيل يستمر في الخلفية حتى لو خرجت من التطبيق'),
+                      ? (isEn ? '${(_state.progress! * 100).round()}% — Download continues in background' : '${(_state.progress! * 100).round()}٪ — التنزيل يستمر في الخلفية حتى لو خرجت من التطبيق')
+                      : context.tr('التنزيل يستمر في الخلفية حتى لو خرجت من التطبيق', 'Download continues in the background even if you leave the app')),
         ),
       InstallPhase.launchingInstaller || InstallPhase.done => (
-          'اكتمل التنزيل ✅',
+          context.tr('اكتمل التنزيل ✅', 'Download complete ✅'),
           PlatformInfo.isWindows
-              ? 'سيُفتح معالج التثبيت الآن — اتبع خطواته وسيُغلق التطبيق '
-                  'تلقائياً لإتمام التحديث. بياناتك محفوظة.'
-              : 'اضغط «تثبيت» في شاشة النظام لإتمام التحديث. بياناتك محفوظة.',
+              ? context.tr('سيُفتح معالج التثبيت الآن — اتبع خطواته وسيُغلق التطبيق تلقائياً لإتمام التحديث. بياناتك محفوظة.', 'Installer will open now — follow the steps and the app will close automatically. Your data is safe.')
+              : context.tr('اضغط «تثبيت» في شاشة النظام لإتمام التحديث. بياناتك محفوظة.', 'Tap «Install» on the system prompt to complete the update. Your data is safe.'),
         ),
-      InstallPhase.failed => ('تعذّر التحديث', _state.error ?? ''),
-      InstallPhase.idle => ('لحظة…', ''),
+      InstallPhase.failed => (context.tr('تعذّر التحديث', 'Update Failed'), _state.error ?? ''),
+      InstallPhase.idle => (context.tr('لحظة…', 'One moment…'), ''),
     };
     final failed = _state.phase == InstallPhase.failed;
     final downloading = _state.phase == InstallPhase.downloading;
@@ -255,7 +256,7 @@ class _OneClickUpdateDialogState extends State<_OneClickUpdateDialog> {
                     if (sourceText != null)
                       Flexible(
                         child: Text(
-                          'المصدر: $sourceText',
+                          context.l10n.isEn ? 'Source: $sourceText' : 'المصدر: $sourceText',
                           style: TextStyle(
                             fontSize: 11.5,
                             color: AppColors.text3Of(context),
@@ -286,7 +287,7 @@ class _OneClickUpdateDialogState extends State<_OneClickUpdateDialog> {
           if (downloading && !PlatformInfo.isWindows)
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('متابعة في الخلفية'),
+              child: Text(context.tr('متابعة في الخلفية', 'Continue in Background')),
             ),
           if (downloading)
             OutlinedButton.icon(
@@ -298,12 +299,12 @@ class _OneClickUpdateDialogState extends State<_OneClickUpdateDialog> {
                 if (context.mounted) Navigator.of(context).pop();
               },
               icon: const Icon(Icons.open_in_browser, size: 16),
-              label: const Text('التنزيل عبر المتصفح فوراً'),
+              label: Text(context.tr('التنزيل عبر المتصفح فوراً', 'Download in Browser Now')),
             ),
           if (failed) ...[
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('إغلاق'),
+              child: Text(context.tr('إغلاق', 'Close')),
             ),
             OutlinedButton.icon(
               onPressed: () async {
@@ -314,12 +315,12 @@ class _OneClickUpdateDialogState extends State<_OneClickUpdateDialog> {
                 if (context.mounted) Navigator.of(context).pop();
               },
               icon: const Icon(Icons.open_in_browser),
-              label: const Text('التنزيل عبر المتصفح'),
+              label: Text(context.tr('التنزيل عبر المتصفح', 'Download via Browser')),
             ),
             FilledButton.icon(
               onPressed: _start,
               icon: const Icon(Icons.refresh),
-              label: const Text('إعادة المحاولة'),
+              label: Text(context.tr('إعادة المحاولة', 'Retry')),
             ),
           ],
         ],
@@ -346,7 +347,7 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
   ) async {
     await Clipboard.setData(ClipboardData(text: url));
     if (context.mounted) {
-      showSnack(context, 'تم نسخ $label');
+      showSnack(context, context.l10n.isEn ? 'Copied $label' : 'تم نسخ $label');
     }
   }
 
@@ -358,7 +359,7 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
     if (PlatformInfo.isWindows) {
       await Clipboard.setData(ClipboardData(text: text));
       if (context.mounted) {
-        showSnack(context, 'تم نسخ روابط التطبيق للمشاركة');
+        showSnack(context, context.tr('تم نسخ روابط التطبيق للمشاركة', 'App links copied for sharing'));
       }
       return;
     }
@@ -367,21 +368,21 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
       if (res.status == ShareResultStatus.unavailable) {
         await Clipboard.setData(ClipboardData(text: fallbackUrl));
         if (context.mounted) {
-          showSnack(context, 'تم نسخ الرابط المباشر إلى الحافظة');
+          showSnack(context, context.tr('تم نسخ الرابط المباشر إلى الحافظة', 'Direct link copied to clipboard'));
         }
       }
     } catch (e) {
       DiagnosticLogger.instance.recordError('update_section.share', e);
       await Clipboard.setData(ClipboardData(text: fallbackUrl));
       if (context.mounted) {
-        showSnack(context, 'تم نسخ الرابط المباشر إلى الحافظة');
+        showSnack(context, context.tr('تم نسخ الرابط المباشر إلى الحافظة', 'Direct link copied to clipboard'));
       }
     }
   }
 
   Future<void> _downloadWindows(BuildContext context, UpdateInfo? info) async {
     if (context.mounted) {
-      showSnack(context, 'جارٍ فتح رابط تنزيل نسخة الويندوز…');
+      showSnack(context, context.tr('جارٍ فتح رابط تنزيل نسخة الويندوز…', 'Opening Windows download link…'));
     }
     final fallback = (PlatformInfo.isWindows &&
             info?.downloadUrl != null &&
@@ -395,7 +396,7 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
     if (!ok && context.mounted) {
       showSnack(
         context,
-        'تعذّر فتح المتصفح — يمكنك نسخ رابط الويندوز من القائمة ومشاركته.',
+        context.tr('تعذّر فتح المتصفح — يمكنك نسخ رابط الويندوز من القائمة ومشاركته.', 'Failed to open browser — copy the Windows link from the menu to share.'),
         error: true,
       );
     }
@@ -435,7 +436,7 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
               children: [
                 const Expanded(child: SectionTitle('التحديثات')),
                 PopupMenuButton<String>(
-                  tooltip: 'روابط التحميل والمشاركة',
+                  tooltip: context.tr('روابط التحميل والمشاركة', 'Download & Share Links'),
                   icon: Icon(
                     Icons.more_vert_rounded,
                     color: AppColors.text2Of(context),
@@ -449,35 +450,35 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
                         await _copyShortLink(
                           context,
                           androidShortUrl,
-                          'رابط نسخة الأندرويد',
+                          context.tr('رابط نسخة الأندرويد', 'Android link'),
                         );
                         break;
                       case 'copy_windows':
                         await _copyShortLink(
                           context,
                           windowsShortUrl,
-                          'رابط نسخة الويندوز',
+                          context.tr('رابط نسخة الويندوز', 'Windows link'),
                         );
                         break;
                       case 'share_all':
                         await _shareShortLink(
                           context,
-                          'تحميل تطبيق المحاسب (رابط مباشر قصير):\n'
-                          '📱 للأندرويد:\n$androidShortUrl\n\n'
-                          '🖥️ للكمبيوتر (ويندوز):\n$windowsShortUrl',
+                          context.l10n.isEn
+                              ? 'Download Almohaseb app (short direct link):\n📱 Android:\n$androidShortUrl\n\n🖥️ Windows PC:\n$windowsShortUrl'
+                              : 'تحميل تطبيق المحاسب (رابط مباشر قصير):\n📱 للأندرويد:\n$androidShortUrl\n\n🖥️ للكمبيوتر (ويندوز):\n$windowsShortUrl',
                           androidShortUrl,
                         );
                         break;
                     }
                   },
-                  itemBuilder: (ctx) => const [
+                  itemBuilder: (ctx) => [
                     PopupMenuItem(
                       value: 'download_windows',
                       child: Row(
                         children: [
                           Icon(Icons.desktop_windows_outlined, size: 19),
                           SizedBox(width: 10),
-                          Text('تنزيل نسخة الويندوز (.exe)'),
+                          Text(ctx.tr('تنزيل نسخة الويندوز (.exe)', 'Download Windows (.exe)')),
                         ],
                       ),
                     ),
@@ -487,7 +488,7 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
                         children: [
                           Icon(Icons.phone_android_rounded, size: 19),
                           SizedBox(width: 10),
-                          Text('نسخ رابط الأندرويد'),
+                          Text(ctx.tr('نسخ رابط الأندرويد', 'Copy Android Link')),
                         ],
                       ),
                     ),
@@ -497,7 +498,7 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
                         children: [
                           Icon(Icons.copy_rounded, size: 19),
                           SizedBox(width: 10),
-                          Text('نسخ رابط الويندوز'),
+                          Text(ctx.tr('نسخ رابط الويندوز', 'Copy Windows Link')),
                         ],
                       ),
                     ),
@@ -508,7 +509,7 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
                         children: [
                           Icon(Icons.share_outlined, size: 19),
                           SizedBox(width: 10),
-                          Text('مشاركة روابط التطبيق'),
+                          Text(ctx.tr('مشاركة روابط التطبيق', 'Share App Links')),
                         ],
                       ),
                     ),
@@ -519,7 +520,7 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.info_outline),
-              title: const Text('الإصدار الحالي'),
+              title: Text(context.tr('الإصدار الحالي', 'Current Version')),
               subtitle: Text(AppSemVer.current.toString()),
             ),
             const Divider(height: 1),
@@ -538,8 +539,8 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
               _StatusRow(
                 icon: Icons.wifi_off_outlined,
                 color: AppColors.text3Of(context),
-                title: 'تعذّر التحقق من التحديثات',
-                subtitle: 'تحقّق من الاتصال ثم أعد المحاولة.',
+                title: context.tr('تعذّر التحقق من التحديثات', 'Failed to Check Updates'),
+                subtitle: context.tr('تحقّق من الاتصال ثم أعد المحاولة.', 'Check your connection and retry.'),
               )
             else if (info != null)
               _UpdateBody(info: info)
@@ -547,14 +548,14 @@ class _UpdateSectionState extends ConsumerState<UpdateSection> {
               _StatusRow(
                 icon: Icons.info_outline,
                 color: AppColors.text3Of(context),
-                title: 'لم يتم التحقق بعد',
-                subtitle: 'اضغط «التحقق الآن» لفحص التحديثات.',
+                title: context.tr('لم يتم التحقق بعد', 'Not checked yet'),
+                subtitle: context.tr('اضغط «التحقق الآن» لفحص التحديثات.', 'Tap «Check Now» to check for updates.'),
               ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: _manualChecking ? null : _recheckNow,
               icon: const Icon(Icons.refresh),
-              label: Text(_manualChecking ? 'جارٍ التحقق…' : 'التحقق الآن'),
+              label: Text(_manualChecking ? context.tr('جارٍ التحقق…', 'Checking…') : context.tr('التحقق الآن', 'Check Now')),
             ),
           ],
         ),
@@ -593,13 +594,14 @@ class _UpdateBody extends ConsumerWidget {
         _StatusRow(
           icon: icon,
           color: color,
-          title: info.headline,
+          title: context.l10n.text(info.headline),
           subtitle: switch (info.status) {
-            UpdateStatus.upToDate => 'لا توجد إصدارات أحدث.',
-            UpdateStatus.available => 'الإصدار المتاح: ${info.latest}',
-            UpdateStatus.required_ =>
-              'الإصدار ${info.latest} إلزامي. الحد الأدنى المدعوم ${info.minSupported}.',
-            UpdateStatus.unknown => info.error ?? 'سبب غير معروف.',
+            UpdateStatus.upToDate => context.tr('لا توجد إصدارات أحدث.', 'No newer versions available.'),
+            UpdateStatus.available => context.l10n.isEn ? 'Available version: ${info.latest}' : 'الإصدار المتاح: ${info.latest}',
+            UpdateStatus.required_ => context.l10n.isEn
+                ? 'Version ${info.latest} is mandatory. Minimum supported is ${info.minSupported}.'
+                : 'الإصدار ${info.latest} إلزامي. الحد الأدنى المدعوم ${info.minSupported}.',
+            UpdateStatus.unknown => info.error ?? context.tr('سبب غير معروف.', 'Unknown reason.'),
           },
         ),
         if (info.hasUpdate) ...[
@@ -607,18 +609,18 @@ class _UpdateBody extends ConsumerWidget {
           FilledButton.icon(
             onPressed: () => startOneClickUpdate(context, ref, info),
             icon: const Icon(Icons.download_outlined),
-            label: const Text('التنزيل والتثبيت داخل التطبيق'),
+            label: Text(context.tr('التنزيل والتثبيت داخل التطبيق', 'Download & Install In-App')),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: () async {
               final ok = await openUpdateLink(info);
               if (!ok && context.mounted) {
-                showSnack(context, 'تعذّر بدء التنزيل المباشر عبر المتصفح');
+                showSnack(context, context.tr('تعذّر بدء التنزيل المباشر عبر المتصفح', 'Failed to start browser download'));
               }
             },
             icon: const Icon(Icons.open_in_browser),
-            label: const Text('التنزيل المباشر عبر المتصفح'),
+            label: Text(context.tr('التنزيل المباشر عبر المتصفح', 'Direct Browser Download')),
           ),
         ],
       ],
@@ -671,17 +673,17 @@ Future<void> showUpdateDialog(
               ? AppColors.dangerOf(ctx)
               : AppColors.primaryOf(ctx),
         ),
-        title: Text(info.headline),
+        title: Text(ctx.l10n.text(info.headline)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('الإصدار الحالي: ${info.current}'),
-            Text('الإصدار الجديد: ${info.latest}'),
+            Text(ctx.l10n.isEn ? 'Current version: ${info.current}' : 'الإصدار الحالي: ${info.current}'),
+            Text(ctx.l10n.isEn ? 'New version: ${info.latest}' : 'الإصدار الجديد: ${info.latest}'),
             if (info.isMandatory) ...[
               const SizedBox(height: 8),
-              const Text(
-                'هذا التحديث إلزامي لمواصلة استخدام التطبيق بأمان.',
+              Text(
+                ctx.tr('هذا التحديث إلزامي لمواصلة استخدام التطبيق بأمان.', 'This update is mandatory to keep using the app safely.'),
                 style: TextStyle(fontWeight: FontWeight.w600),
               ),
             ],
@@ -691,18 +693,18 @@ Future<void> showUpdateDialog(
           if (!info.isMandatory)
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('لاحقًا'),
+              child: Text(ctx.tr('لاحقًا', 'Later')),
             ),
           OutlinedButton.icon(
             onPressed: () async {
               if (!info.isMandatory) Navigator.pop(ctx);
               final ok = await openUpdateLink(info);
               if (!ok && context.mounted) {
-                showSnack(context, 'تعذّر بدء التنزيل المباشر عبر المتصفح');
+                showSnack(context, context.tr('تعذّر بدء التنزيل المباشر عبر المتصفح', 'Failed to start browser download'));
               }
             },
             icon: const Icon(Icons.open_in_browser, size: 16),
-            label: const Text('التنزيل عبر المتصفح'),
+            label: Text(ctx.tr('التنزيل عبر المتصفح', 'Browser Download')),
           ),
           FilledButton.icon(
             onPressed: () async {
@@ -710,7 +712,7 @@ Future<void> showUpdateDialog(
               await startOneClickUpdate(context, ref, info);
             },
             icon: const Icon(Icons.download_outlined),
-            label: const Text('تحديث داخل التطبيق'),
+            label: Text(ctx.tr('تحديث داخل التطبيق', 'Update In-App')),
           ),
         ],
       ),
@@ -729,7 +731,7 @@ Future<void> showWhatsNewDialog(
     context: context,
     builder: (ctx) => AlertDialog(
       icon: Icon(Icons.celebration_outlined, color: AppColors.primaryOf(ctx)),
-      title: const Text('الجديد في هذا التحديث'),
+      title: Text(ctx.tr('الجديد في هذا التحديث', "What's New in This Update")),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 380, maxWidth: 420),
         child: SingleChildScrollView(
@@ -738,7 +740,7 @@ Future<void> showWhatsNewDialog(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'الإصدار $version',
+                ctx.l10n.isEn ? 'Version $version' : 'الإصدار $version',
                 style: const TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
@@ -753,7 +755,7 @@ Future<void> showWhatsNewDialog(
       actions: [
         FilledButton(
           onPressed: () => Navigator.pop(ctx),
-          child: const Text('رائع!'),
+          child: Text(ctx.tr('رائع!', 'Awesome!')),
         ),
       ],
     ),

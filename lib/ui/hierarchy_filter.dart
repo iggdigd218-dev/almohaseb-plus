@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
+import '../core/l10n.dart';
 
 /// اختيار من المنسدلة الهرمية — يُغلَّف لأن `null` نفسه قيمة صالحة
 /// («كل الأقسام») فلا يصلح للتفريق بين الإلغاء والاختيار.
@@ -247,7 +248,7 @@ class _HierarchySheetState extends State<_HierarchySheet> {
                   ),
                   TextButton(
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('إغلاق'),
+                    child: Text(context.tr('إغلاق', 'Close')),
                   ),
                 ],
               ),
@@ -260,7 +261,7 @@ class _HierarchySheetState extends State<_HierarchySheet> {
                   controller: _search,
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
-                    hintText: 'ابحث…',
+                    hintText: context.tr('ابحث…', 'Search…'),
                     isDense: true,
                     prefixIcon: const Icon(Icons.search, size: 20),
                     suffixIcon: _search.text.isEmpty
@@ -303,7 +304,7 @@ class _HierarchySheetState extends State<_HierarchySheet> {
               child: items.isEmpty
                   ? Padding(
                       padding: const EdgeInsets.all(24),
-                      child: Text('لا نتائج',
+                      child: Text(context.tr('لا نتائج', 'No results'),
                           style:
                               TextStyle(color: AppColors.text2Of(context))),
                     )

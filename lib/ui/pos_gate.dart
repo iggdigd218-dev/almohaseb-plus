@@ -13,6 +13,7 @@ import '../core/icon_catalog.dart';
 import '../core/models.dart';
 import '../core/theme.dart';
 import 'hierarchy_filter.dart' show toneOf;
+import '../core/l10n.dart';
 
 /// بلاطة قسم في البوابة — مربع منحني بلون باستيل خاص بالقسم.
 class _SectionTile extends StatelessWidget {
@@ -405,14 +406,14 @@ class PosSectionBar extends StatelessWidget {
           // تنقّل سريع: القسم السابق / التالي بلا رجوع للبوابة.
           _NavChip(
             icon: Icons.keyboard_arrow_right_rounded,
-            tooltip: 'القسم السابق',
+            tooltip: context.tr('القسم السابق'),
             enabled: onPrev != null,
             onTap: onPrev ?? () {},
           ),
           const SizedBox(width: 6),
           _NavChip(
             icon: Icons.keyboard_arrow_left_rounded,
-            tooltip: 'القسم التالي',
+            tooltip: context.tr('القسم التالي'),
             enabled: onNext != null,
             onTap: onNext ?? () {},
           ),
@@ -526,7 +527,7 @@ class PosSectionsStrip extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'عرض الكل',
+                        context.tr('عرض الكل'),
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
@@ -808,7 +809,7 @@ class PosCategoryStrip extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        'عرض الكل',
+                        context.tr('عرض الكل'),
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,
@@ -937,7 +938,7 @@ class _CategoriesSheetState extends State<_CategoriesSheet> {
                   controller: _q,
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
-                    hintText: 'ابحث عن فئة…',
+                    hintText: context.tr('ابحث عن فئة…'),
                     isDense: true,
                     prefixIcon: const Icon(Icons.search, size: 20),
                     suffixIcon: q.isEmpty

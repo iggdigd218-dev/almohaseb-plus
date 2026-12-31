@@ -101,14 +101,14 @@ class _UsersScreenState extends ConsumerState<UsersScreen>
               (isOwner || wsMode == 'standalone' || me?.role == UserRole.admin))
             IconButton(
               key: const ValueKey('users_manage_all_btn'),
-              tooltip: 'إدارة كل المستخدمين والأجهزة',
+              tooltip: context.tr('إدارة كل المستخدمين والأجهزة'),
               icon: const Icon(Icons.manage_accounts_outlined),
               onPressed: () => _openAllUsersManagerSheet(context, ref),
             ),
           if (canAddMoreOnDevice)
             IconButton(
               key: const ValueKey('users_add_btn'),
-              tooltip: 'إضافة المستخدم الثاني على هذا الجهاز',
+              tooltip: context.tr('إضافة المستخدم الثاني على هذا الجهاز'),
               icon: const Icon(Icons.person_add_alt_1_rounded),
               onPressed: () => _openUserEditor(context, ref),
             ),
@@ -202,7 +202,7 @@ class _QuickUsersSwitchDialog extends ConsumerWidget {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'إغلاق',
+                    tooltip: context.tr('إغلاق'),
                     icon: const Icon(Icons.close_rounded, size: 20),
                     onPressed: () => Navigator.pop(context),
                   ),
@@ -354,7 +354,7 @@ class _QuickUsersSwitchDialog extends ConsumerWidget {
                                       _openUserEditor(context, ref);
                                     },
                                     icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-                                    label: const Text('إضافة المستخدم الثاني'),
+                                    label: Text(context.tr('إضافة المستخدم الثاني')),
                                   ),
                                 ],
                               ],
@@ -433,11 +433,11 @@ class _QuickUsersSwitchDialog extends ConsumerWidget {
                       );
                     },
                     icon: const Icon(Icons.manage_accounts_outlined, size: 18),
-                    label: const Text('حسابي وسجل الورديات'),
+                    label: Text(context.tr('حسابي وسجل الورديات')),
                   ),
                   TextButton(
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('إغلاق'),
+                    child: Text(context.tr('إغلاق')),
                   ),
                 ],
               ),
@@ -700,7 +700,7 @@ class _UsersTab extends ConsumerWidget {
                           key: const ValueKey('users_add_inline_btn'),
                           onPressed: onAddSecondUser,
                           icon: const Icon(Icons.person_add_alt_1_rounded, size: 17),
-                          label: const Text('إضافة', style: TextStyle(fontSize: 12)),
+                          label: Text(context.tr('إضافة'), style: TextStyle(fontSize: 12)),
                         ),
                       ],
                     ],
@@ -1046,7 +1046,7 @@ class _UserCardTile extends StatelessWidget {
             if (canEditSelf && onEditTap != null)
               IconButton(
                 key: ValueKey('user_self_edit_btn_${user.id ?? user.name}'),
-                tooltip: 'تعديل إعدادات حسابي',
+                tooltip: context.tr('تعديل إعدادات حسابي'),
                 icon: const Icon(Icons.edit_outlined, size: 19),
                 onPressed: onEditTap,
               ),
@@ -1168,8 +1168,8 @@ class _ShiftsHistoryTab extends ConsumerWidget {
                 const SizedBox(height: 10),
                 TextField(
                   onChanged: (v) => notes = v.trim(),
-                  decoration: const InputDecoration(
-                    labelText: 'ملاحظات الإغلاق (اختياري)',
+                  decoration: InputDecoration(
+                    labelText: ctx.tr('ملاحظات الإغلاق (اختياري)'),
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
@@ -1180,11 +1180,11 @@ class _ShiftsHistoryTab extends ConsumerWidget {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء'),
+              child: Text(ctx.tr('إلغاء')),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('إغلاق الوردية'),
+              child: Text(ctx.tr('إغلاق الوردية')),
             ),
           ],
         ),
@@ -1269,7 +1269,7 @@ class _ShiftsHistoryTab extends ConsumerWidget {
                 child: OutlinedButton.icon(
                   onPressed: () => _closeAllPendingShifts(ctx, ref),
                   icon: const Icon(Icons.done_all_rounded, size: 18),
-                  label: const Text('إغلاق جماعي للورديات المعلّقة'),
+                  label: Text(ctx.tr('إغلاق جماعي للورديات المعلّقة')),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.dangerOf(ctx),
                     side: BorderSide(color: AppColors.dangerOf(ctx).withValues(alpha: 0.5)),
@@ -1402,7 +1402,7 @@ class _ShiftsHistoryTab extends ConsumerWidget {
                           key: ValueKey('close_parked_shift_${s.id}'),
                           onPressed: () => _closeParkedShift(context, ref, s),
                           icon: const Icon(Icons.task_alt_rounded, size: 17),
-                          label: const Text('إغلاق الوردية'),
+                          label: Text(ctx.tr('إغلاق الوردية')),
                         ),
                       ),
                     ],
@@ -1467,7 +1467,7 @@ Future<bool> _verifyTargetUserCredentials(
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء')),
           ),
           FilledButton(
             onPressed: () async {
@@ -1480,7 +1480,7 @@ Future<bool> _verifyTargetUserCredentials(
               }
               Navigator.pop(ctx, true);
             },
-            child: const Text('تأكيد'),
+            child: Text(ctx.tr('تأكيد')),
           ),
         ],
       ),
@@ -1567,7 +1567,7 @@ class _VerifyTargetCredentialsDialogState
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),
-          child: const Text('إلغاء'),
+          child: Text(context.tr('إلغاء')),
         ),
         FilledButton(
           onPressed: () {
@@ -1584,7 +1584,7 @@ class _VerifyTargetCredentialsDialogState
             }
             Navigator.pop(context, true);
           },
-          child: const Text('تأكيد'),
+          child: Text(context.tr('تأكيد')),
         ),
       ],
     );
@@ -1868,8 +1868,8 @@ Future<bool> _performUserSwitchFlow(
               const SizedBox(height: 10),
               TextField(
                 onChanged: (v) => notes = v.trim(),
-                decoration: const InputDecoration(
-                  labelText: 'ملاحظات التسليم (اختياري)',
+                decoration: InputDecoration(
+                  labelText: ctx.tr('ملاحظات التسليم (اختياري)'),
                   isDense: true,
                   border: OutlineInputBorder(),
                 ),
@@ -1880,11 +1880,11 @@ Future<bool> _performUserSwitchFlow(
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('إغلاق والانتقال الآن'),
+            child: Text(ctx.tr('إغلاق والانتقال الآن')),
           ),
         ],
       ),
@@ -1976,7 +1976,7 @@ Future<void> _closeCurrentShiftDialog(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setS) => AlertDialog(
-        title: const Text('إغلاق الوردية الحالية'),
+        title: Text(ctx.tr('إغلاق الوردية الحالية')),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -2011,8 +2011,8 @@ Future<void> _closeCurrentShiftDialog(
               const SizedBox(height: 10),
               TextField(
                 onChanged: (v) => notes = v.trim(),
-                decoration: const InputDecoration(
-                  labelText: 'ملاحظات الإغلاق (اختياري)',
+                decoration: InputDecoration(
+                  labelText: ctx.tr('ملاحظات الإغلاق (اختياري)'),
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
@@ -2023,11 +2023,11 @@ Future<void> _closeCurrentShiftDialog(
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('إغلاق وإصدار الملخص'),
+            child: Text(ctx.tr('إغلاق وإصدار الملخص')),
           ),
         ],
       ),
@@ -2151,15 +2151,15 @@ class _ShiftZReportReconciliationBox extends StatelessWidget {
                       ? selectedCashboxId
                       : null,
               isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'الصندوق / الدرج (اختياري)',
+              decoration: InputDecoration(
+                labelText: context.tr('الصندوق / الدرج (اختياري)'),
                 isDense: true,
                 border: OutlineInputBorder(),
               ),
               items: [
-                const DropdownMenuItem<int?>(
+                DropdownMenuItem<int?>(
                   value: null,
-                  child: Text('كافة الصناديق (إجمالي)'),
+                  child: Text(context.tr('كافة الصناديق (إجمالي)')),
                 ),
                 for (final cb in cashboxes)
                   DropdownMenuItem<int?>(
@@ -2174,9 +2174,9 @@ class _ShiftZReportReconciliationBox extends StatelessWidget {
           TextField(
             controller: actualCashCtrl,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(
-              labelText: 'النقد الفعلي المعدود (اختياري)',
-              hintText: 'يُطابق المتوقع عند تركه فارغاً',
+            decoration: InputDecoration(
+              labelText: context.tr('النقد الفعلي المعدود (اختياري)'),
+              hintText: context.tr('يُطابق المتوقع عند تركه فارغاً'),
               isDense: true,
               border: OutlineInputBorder(),
             ),
@@ -2287,8 +2287,8 @@ Future<void> _openUserEditor(
               TextFormField(
                 initialValue: name,
                 onChanged: (v) => name = v,
-                decoration: const InputDecoration(
-                  labelText: 'الاسم *',
+                decoration: InputDecoration(
+                  labelText: ctx.tr('الاسم *'),
                   prefixIcon: Icon(Icons.person_outline),
                   border: OutlineInputBorder(),
                 ),
@@ -2298,7 +2298,7 @@ Future<void> _openUserEditor(
                 key: const ValueKey('user_editor_role_dropdown'),
                 value: roleChoices.contains(role) ? role : roleChoices.first,
                 decoration: InputDecoration(
-                  labelText: 'الدور الوظيفي',
+                  labelText: ctx.tr('الدور الوظيفي'),
                   helperText: lockRole
                       ? 'دور المالك والصلاحيات مقفلة ومُدارة من «إدارة الأجهزة»'
                       : 'تُضبط صلاحيات الأعضاء والأجهزة من شاشة «إدارة الأجهزة»',
@@ -2321,8 +2321,8 @@ Future<void> _openUserEditor(
               ),
               const SizedBox(height: 10),
               InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'الجهاز المخصص (عزل الأجهزة)',
+                decoration: InputDecoration(
+                  labelText: ctx.tr('الجهاز المخصص (عزل الأجهزة)'),
                   prefixIcon: Icon(Icons.devices_outlined),
                   border: OutlineInputBorder(),
                 ),
@@ -2343,7 +2343,7 @@ Future<void> _openUserEditor(
                 keyboardType: TextInputType.number,
                 maxLength: 8,
                 decoration: InputDecoration(
-                  labelText: 'رمز PIN (اختياري)',
+                  labelText: ctx.tr('رمز PIN (اختياري)'),
                   helperText: hasExistingPin
                       ? 'تم تعيين رمز PIN — اتركه فارغاً للإبقاء على الرمز الحالي'
                       : null,
@@ -2357,7 +2357,7 @@ Future<void> _openUserEditor(
                   contentPadding: EdgeInsets.zero,
                   dense: true,
                   value: clearPin,
-                  title: const Text('إزالة رمز PIN الحالي'),
+                  title: Text(ctx.tr('إزالة رمز PIN الحالي')),
                   onChanged: (v) => setS(() {
                     clearPin = v ?? false;
                     if (clearPin) pinInput = '';
@@ -2367,7 +2367,7 @@ Future<void> _openUserEditor(
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.access_time_rounded),
-                title: const Text('موعد انتهاء الدوام (إعداد ثانوي اختياري)'),
+                title: Text(ctx.tr('موعد انتهاء الدوام (إعداد ثانوي اختياري)')),
                 subtitle: Text(
                   shiftEndTime.isEmpty
                       ? 'اختياري — الأساس هو إغلاق الوردية عند تسليمها'
@@ -2378,7 +2378,7 @@ Future<void> _openUserEditor(
                   children: [
                     if (shiftEndTime.isNotEmpty)
                       IconButton(
-                        tooltip: 'مسح الموعد الاختياري',
+                        tooltip: ctx.tr('مسح الموعد الاختياري'),
                         icon: const Icon(Icons.close, size: 18),
                         onPressed: () => setS(() => shiftEndTime = ''),
                       ),
@@ -2400,21 +2400,21 @@ Future<void> _openUserEditor(
                           });
                         }
                       },
-                      child: const Text('تحديد الوقت'),
+                      child: Text(ctx.tr('تحديد الوقت')),
                     ),
                   ],
                 ),
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('تنبيه موعد انتهاء الدوام (اختياري)'),
+                title: Text(ctx.tr('تنبيه موعد انتهاء الدوام (اختياري)')),
                 value: shiftNotify,
                 onChanged: (v) => setS(() => shiftNotify = v),
               ),
               SwitchListTile(
                 key: const ValueKey('user_editor_active_switch'),
                 contentPadding: EdgeInsets.zero,
-                title: const Text('حساب نشط'),
+                title: Text(ctx.tr('حساب نشط')),
                 subtitle: lockActive
                     ? const Text(
                         'محمي: لا يمكن إيقاف حساب المالك أو الحساب النشط حالياً',
@@ -2618,8 +2618,8 @@ Future<void> _openAllUsersManagerSheet(
                                       color: Colors.red.withValues(alpha: .12),
                                       borderRadius: BorderRadius.circular(8),
                                     ),
-                                    child: const Text(
-                                      'معطّل',
+                                    child: Text(
+                                      c.tr('معطّل'),
                                       style: TextStyle(
                                         color: Colors.red,
                                         fontSize: 10.5,
@@ -2640,7 +2640,7 @@ Future<void> _openAllUsersManagerSheet(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 IconButton(
-                                  tooltip: 'تعديل',
+                                  tooltip: c.tr('تعديل'),
                                   icon: const Icon(Icons.edit_outlined, size: 19),
                                   onPressed: () => _openUserEditor(
                                     c,
@@ -2678,7 +2678,7 @@ Future<void> _openAllUsersManagerSheet(
                                     },
                                   ),
                                   IconButton(
-                                    tooltip: 'حذف المستخدم',
+                                    tooltip: c.tr('حذف المستخدم'),
                                     icon: Icon(
                                       Icons.delete_outline,
                                       size: 19,

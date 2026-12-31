@@ -23,6 +23,7 @@ import '../data/sync/hydration_progress.dart';
 import 'workspace_hydration_dialog.dart';
 import 'home_shell.dart';
 import 'qr_pair_scanner.dart' show scanQrPair;
+import '../core/l10n.dart';
 
 /// نقطة الدخول: تفتح معالج الانضمام التفاعلي كاملاً.
 Future<void> startJoinApprovalFlow(BuildContext context, WidgetRef ref) async {
@@ -192,7 +193,7 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.warning_amber_rounded,
             color: Colors.orange, size: 40),
-        title: const Text('تحذير: الانضمام للمجموعة'),
+        title: Text(ctx.tr('تحذير: الانضمام للمجموعة')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -235,12 +236,12 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
+            child: Text(ctx.tr('إلغاء')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.orange),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('أوافق — انضم'),
+            child: Text(ctx.tr('أوافق — انضم')),
           ),
         ],
       ),
@@ -686,7 +687,7 @@ class _JoinApprovalScreenState extends ConsumerState<JoinApprovalScreen> {
     return PopScope(
       canPop: false,
       child: Scaffold(
-        appBar: AppBar(title: const Text('الانضمام إلى مجموعة')),
+        appBar: AppBar(title: Text(context.tr('الانضمام إلى مجموعة'))),
         body: SafeArea(
           child: Center(
             child: ConstrainedBox(

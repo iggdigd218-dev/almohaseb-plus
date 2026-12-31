@@ -18,6 +18,7 @@ import '../data/sync/cloud_join.dart';
 import '../data/sync/firebase_auth_service.dart';
 import '../data/sync/google_auth_service.dart';
 import 'widgets.dart';
+import '../core/l10n.dart';
 
 /// حوار «دعوة سحابية» — للمدير: يرفع لقطة المجموعة ويعرض QR + رمز الدعوة.
 Future<void> showCloudInviteDialog(BuildContext context, WidgetRef ref) async {
@@ -89,14 +90,14 @@ Future<void> showCloudInviteDialog(BuildContext context, WidgetRef ref) async {
     builder: (dialogCtx) {
       progressDialogCtx = dialogCtx;
       return AlertDialog(
-        content: const Row(
+        content: Row(
           children: [
             CircularProgressIndicator(),
             SizedBox(width: 16),
             Expanded(
               child: Text(
-                'جارٍ إنشاء رمز الدعوة وتهيئة الاتصال السحابي...',
-                style: TextStyle(height: 1.5),
+                dialogCtx.tr('جارٍ إنشاء رمز الدعوة وتهيئة الاتصال السحابي...', 'Creating invite code and preparing cloud connection...'),
+                style: const TextStyle(height: 1.5),
               ),
             ),
           ],
@@ -107,7 +108,7 @@ Future<void> showCloudInviteDialog(BuildContext context, WidgetRef ref) async {
               cancelled = true;
               Navigator.of(dialogCtx).pop();
             },
-            child: const Text('إلغاء'),
+            child: Text(dialogCtx.tr('إلغاء', 'Cancel')),
           ),
         ],
       );
@@ -118,9 +119,9 @@ Future<void> showCloudInviteDialog(BuildContext context, WidgetRef ref) async {
   try {
     invite = await CloudJoin.createInvite(repo).timeout(kCloudInviteTimeout);
   } on TimeoutException {
-    error = 'انتهت مهلة إنشاء الدعوة '
-        '(${kCloudInviteTimeout.inSeconds} ثانية) — '
-        'تحقّق من شبكتك ثم أعد المحاولة.';
+    error = context.mounted && context.l10n.isEn
+        ? 'Invite creation timed out (${kCloudInviteTimeout.inSeconds} s) — check your network and retry.'
+        : 'انتهت مهلة إنشاء الدعوة (${kCloudInviteTimeout.inSeconds} ثانية) — تحقّق من شبكتك ثم أعد المحاولة.';
   } catch (e) {
     error = e is CloudJoinException ? e.message : '$e';
   } finally {
@@ -135,15 +136,15 @@ Future<void> showCloudInviteDialog(BuildContext context, WidgetRef ref) async {
     // (3.98.56) لا تُغلَّف رسالة التشخيص السحابية في «تعذّر إنشاء الدعوة: …»
     // التي تُظهر للمالك «ليس لديك الصلاحية» بلا سبب حقيقي. الرسالة الآن
     // تصل كما صيغت في طبقة السحابة: قواعد غير منشورة أو هوية منتهية.
-    final detail = error ?? 'خطأ غير معروف';
+    final detail = error ?? context.tr('خطأ غير معروف', 'Unknown error');
     showSnack(
       context,
       detail.startsWith('رفضت السحابة') ||
               detail.startsWith('انتهت صلاحية') ||
               detail.startsWith('تعذّر ') ||
               detail.startsWith('لا توجد هوية')
-          ? detail
-          : '❌ تعذّر إنشاء الدعوة: $detail',
+          ? context.l10n.text(detail)
+          : (context.l10n.isEn ? '❌ Failed to create invite: $detail' : '❌ تعذّر إنشاء الدعوة: $detail'),
       error: true,
     );
     return;
@@ -377,7 +378,7 @@ class _CloudInviteDialogState extends ConsumerState<_CloudInviteDialog> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'إضافة جهاز جديد',
+                  context.tr('إضافة جهاز جديد', 'Add New Device'),
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
@@ -402,7 +403,7 @@ class _CloudInviteDialogState extends ConsumerState<_CloudInviteDialog> {
               Center(
                 child: Column(
                   children: [
-                    const Text('أو أدخل هذا الرمز على الجهاز الجديد:',
+                    Text(context.tr('أو أدخل هذا الرمز على الجهاز الجديد:', 'Or enter this code on the new device:'),
                         style: TextStyle(fontSize: 12)),
                     const SizedBox(height: 6),
                     Directionality(
@@ -433,8 +434,8 @@ class _CloudInviteDialogState extends ConsumerState<_CloudInviteDialog> {
                 ),
                 child: Text(
                   expired
-                      ? '⛔ انتهت صلاحية الدعوة — أنشئ دعوة جديدة'
-                      : '⏱ تنتهي الدعوة خلال $mm:$ss',
+                      ? context.tr('⛔ انتهت صلاحية الدعوة — أنشئ دعوة جديدة', '⛔ Invite expired — create a new invite')
+                      : (context.l10n.isEn ? '⏱ Invite expires in $mm:$ss' : '⏱ تنتهي الدعوة خلال $mm:$ss'),
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -456,7 +457,7 @@ class _CloudInviteDialogState extends ConsumerState<_CloudInviteDialog> {
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
-                      'بانتظار مسح الرمز أو إدخال الأرقام على الجهاز الآخر...',
+                      context.tr('بانتظار مسح الرمز أو إدخال الأرقام على الجهاز الآخر...', 'Waiting for scan or PIN entry on the other device...'),
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
@@ -468,20 +469,22 @@ class _CloudInviteDialogState extends ConsumerState<_CloudInviteDialog> {
               ),
             ),
             const SizedBox(height: 12),
-            const Text(
-              'على الجهاز الجديد: «الانضمام إلى مجموعة» ← تسمية الجهاز ← '
-              'مسح الرمز أو إدخال الأرقام. سيصلك هنا طلب موافقة قبل تفعيله.',
-              style: TextStyle(fontSize: 11.5, height: 1.6),
+            Text(
+              context.tr(
+                'على الجهاز الجديد: «الانضمام إلى مجموعة» ← تسمية الجهاز ← مسح الرمز أو إدخال الأرقام. سيصلك هنا طلب موافقة قبل تفعيله.',
+                'On the new device: «Join Group» → name device → scan QR or enter code. You will receive an approval request here first.',
+              ),
+              style: const TextStyle(fontSize: 11.5, height: 1.6),
             ),
             const SizedBox(height: 8),
-            _copyRow(context, 'الرابط', inv.backendUrl),
-            _copyRow(context, 'رمز الدعوة', inv.token),
+            _copyRow(context, context.tr('الرابط', 'Link'), inv.backendUrl),
+            _copyRow(context, context.tr('رمز الدعوة', 'Invite Code'), inv.token),
                 const SizedBox(height: 12),
                 Align(
                   alignment: AlignmentDirectional.centerEnd,
                   child: TextButton(
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('إغلاق'),
+                    child: Text(context.tr('إغلاق', 'Close')),
                   ),
                 ),
               ],
@@ -510,7 +513,7 @@ Widget _copyRow(BuildContext context, String label, String value) => Padding(
           ),
           IconButton(
             iconSize: 16,
-            tooltip: 'نسخ',
+            tooltip: context.tr('نسخ', 'Copy'),
             onPressed: () {
               Clipboard.setData(ClipboardData(text: value));
               Sfx.click();
@@ -536,21 +539,23 @@ Future<void> showCloudJoinDialog(
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('الانضمام إلى مجموعة عبر السحابة'),
+      title: Text(ctx.tr('الانضمام إلى مجموعة عبر السحابة', 'Join Group via Cloud')),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text(
-            'أدخل رابط قاعدة البيانات ورمز الدعوة اللذين أنشأهما المدير '
-            'من إعداداته (المزامنة السحابية ← دعوة انضمام).',
-            style: TextStyle(fontSize: 12, height: 1.6),
+          Text(
+            ctx.tr(
+              'أدخل رابط قاعدة البيانات ورمز الدعوة اللذين أنشأهما المدير من إعداداته (المزامنة السحابية ← دعوة انضمام).',
+              'Enter the database link and invite code created by the manager in Settings (Cloud Sync → Invite).',
+            ),
+            style: const TextStyle(fontSize: 12, height: 1.6),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: urlCtrl,
             textDirection: TextDirection.ltr,
-            decoration: const InputDecoration(
-              labelText: 'رابط قاعدة البيانات (https://...)',
+            decoration: InputDecoration(
+              labelText: ctx.tr('رابط قاعدة البيانات (https://...)', 'Database Link (https://...)'),
               isDense: true,
               border: OutlineInputBorder(),
             ),
@@ -560,8 +565,8 @@ Future<void> showCloudJoinDialog(
             controller: tokCtrl,
             textDirection: TextDirection.ltr,
             textCapitalization: TextCapitalization.characters,
-            decoration: const InputDecoration(
-              labelText: 'رمز الدعوة',
+            decoration: InputDecoration(
+              labelText: ctx.tr('رمز الدعوة', 'Invite Code'),
               isDense: true,
               border: OutlineInputBorder(),
             ),
@@ -571,11 +576,11 @@ Future<void> showCloudJoinDialog(
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('إلغاء'),
+          child: Text(ctx.tr('إلغاء', 'Cancel')),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(ctx, true),
-          child: const Text('متابعة'),
+          child: Text(ctx.tr('متابعة', 'Continue')),
         ),
       ],
     ),
@@ -605,23 +610,23 @@ Future<void> performCloudJoin(
   final confirm = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('تأكيد الانضمام إلى المجموعة'),
-      content: const Text(
-        'سيتم حذف جميع البيانات والسجلات المحلية في هذا الجهاز بالكامل، '
-        'واستبدالها بنسخة كاملة من بيانات المجموعة من السحابة، '
-        'ثم يتزامن الجهاز تلقائياً مع بقية الأجهزة.\n\n'
-        'هذا الإجراء لا يمكن التراجع عنه.\n\nهل تريد المتابعة؟',
-        style: TextStyle(height: 1.6),
+      title: Text(ctx.tr('تأكيد الانضمام إلى المجموعة', 'Confirm Group Join')),
+      content: Text(
+        ctx.tr(
+          'سيتم حذف جميع البيانات والسجلات المحلية في هذا الجهاز بالكامل، واستبدالها بنسخة كاملة من بيانات المجموعة من السحابة، ثم يتزامن الجهاز تلقائياً مع بقية الأجهزة.\n\nهذا الإجراء لا يمكن التراجع عنه.\n\nهل تريد المتابعة؟',
+          'All local data and records on this device will be permanently erased and replaced with the cloud group snapshot, then synced automatically.\n\nThis action cannot be undone.\n\nDo you want to continue?',
+        ),
+        style: const TextStyle(height: 1.6),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('إلغاء'),
+          child: Text(ctx.tr('إلغاء', 'Cancel')),
         ),
         FilledButton(
           style: FilledButton.styleFrom(backgroundColor: Colors.red),
           onPressed: () => Navigator.pop(ctx, true),
-          child: const Text('انضمام ومسح البيانات'),
+          child: Text(ctx.tr('انضمام ومسح البيانات', 'Join & Erase Local Data')),
         ),
       ],
     ),
@@ -631,15 +636,15 @@ Future<void> performCloudJoin(
   showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => const AlertDialog(
+    builder: (dctx) => AlertDialog(
       content: Row(
         children: [
-          CircularProgressIndicator(),
-          SizedBox(width: 16),
+          const CircularProgressIndicator(),
+          const SizedBox(width: 16),
           Expanded(
             child: Text(
-                'جارٍ تنزيل نسخة المجموعة من السحابة واستبدال البيانات...',
-                style: TextStyle(height: 1.5)),
+                dctx.tr('جارٍ تنزيل نسخة المجموعة من السحابة واستبدال البيانات...', 'Downloading group snapshot from cloud and replacing local data...'),
+                style: const TextStyle(height: 1.5)),
           ),
         ],
       ),
@@ -665,9 +670,9 @@ Future<void> performCloudJoin(
     engine.stop();
     await engine.start();
   } on TimeoutException catch (_) {
-    failure = 'انتهت مهلة تنزيل نسخة المجموعة '
-        '(${(kCloudOpTimeout * 4).inSeconds} ثانية) — تحقّق من الشبكة '
-        'ثم أعد المحاولة. لم يُعتمد أي تغيير على بياناتك.';
+    failure = context.mounted && context.l10n.isEn
+        ? 'Downloading group snapshot timed out (${(kCloudOpTimeout * 4).inSeconds} s) — check your network and retry. No changes were applied.'
+        : 'انتهت مهلة تنزيل نسخة المجموعة (${(kCloudOpTimeout * 4).inSeconds} ثانية) — تحقّق من الشبكة ثم أعد المحاولة. لم يُعتمد أي تغيير على بياناتك.';
   } catch (e) {
     failure = e is CloudJoinException ? e.message : '$e';
   } finally {
@@ -682,7 +687,7 @@ Future<void> performCloudJoin(
 
   if (failure != null) {
     Sfx.error();
-    showSnack(context, '❌ فشل الانضمام: $failure', error: true);
+    showSnack(context, context.l10n.isEn ? '❌ Join failed: ${context.l10n.text(failure)}' : '❌ فشل الانضمام: $failure', error: true);
     return;
   }
   Sfx.pair();
