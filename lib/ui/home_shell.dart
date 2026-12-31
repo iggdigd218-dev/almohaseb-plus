@@ -6035,7 +6035,7 @@ class _GlobalSearchDialogState extends State<_GlobalSearchDialog> {
         children: [
           Icon(Icons.search_rounded, size: 22),
           SizedBox(width: 8),
-          Text(ctx.tr('بحث سريع')),
+          Text(context.tr('بحث سريع')),
         ],
       ),
       content: TextField(
@@ -6046,7 +6046,7 @@ class _GlobalSearchDialogState extends State<_GlobalSearchDialog> {
         onSubmitted: (v) => Navigator.of(context).pop(v),
         onChanged: (_) => setState(() {}),
         decoration: InputDecoration(
-          hintText: ctx.tr('البحث في الحسابات والعمليات والمنتجات...'),
+          hintText: context.tr('البحث في الحسابات والعمليات والمنتجات...'),
           prefixIcon: const Icon(Icons.search_rounded, size: 20),
           suffixIcon: _ctrl.text.isNotEmpty
               ? IconButton(
@@ -6065,17 +6065,17 @@ class _GlobalSearchDialogState extends State<_GlobalSearchDialog> {
         if (widget.initialQuery.trim().isNotEmpty)
           TextButton(
             onPressed: () => Navigator.of(context).pop(''),
-            child: Text(ctx.tr('مسح البحث')),
+            child: Text(context.tr('مسح البحث')),
           ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(ctx.tr('إلغاء', 'Cancel')),
+          child: Text(context.tr('إلغاء', 'Cancel')),
         ),
         FilledButton.icon(
           key: const ValueKey('home_global_search_submit_btn'),
           onPressed: () => Navigator.of(context).pop(_ctrl.text),
           icon: const Icon(Icons.search_rounded, size: 18),
-          label: Text(ctx.tr('بحث')),
+          label: Text(context.tr('بحث')),
         ),
       ],
     );

@@ -4,15 +4,15 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:almohaseb_plus/core/accounting_settings.dart';
-import 'package:almohaseb_plus/core/app_error_mapper.dart';
-import 'package:almohaseb_plus/core/format.dart';
-import 'package:almohaseb_plus/core/l10n.dart';
-import 'package:almohaseb_plus/core/words.dart';
-import 'package:almohaseb_plus/services/floating_pos_overlay.dart';
-import 'package:almohaseb_plus/ui/logout_flow.dart';
-import 'package:almohaseb_plus/ui/onboarding_screen.dart';
-import 'package:almohaseb_plus/ui/trial_ui.dart';
+import 'package:nexora_app/core/accounting_settings.dart';
+import 'package:nexora_app/core/app_error_mapper.dart';
+import 'package:nexora_app/core/format.dart';
+import 'package:nexora_app/core/l10n.dart';
+import 'package:nexora_app/core/words.dart';
+import 'package:nexora_app/services/floating_pos_overlay.dart';
+import 'package:nexora_app/ui/logout_flow.dart';
+import 'package:nexora_app/ui/onboarding_screen.dart';
+import 'package:nexora_app/ui/trial_ui.dart';
 
 class _FakeQuickPosLink implements QuickPosLink {
   final StreamController<Object?> _ctrl = StreamController<Object?>.broadcast();

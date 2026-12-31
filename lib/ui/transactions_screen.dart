@@ -1818,7 +1818,7 @@ class _TxCard extends ConsumerWidget {
                   const SizedBox(width: 3),
                 ],
                 Text(
-                  state.text,
+                  context.tr(state.text),
                   style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w800,
@@ -2941,7 +2941,7 @@ CompactTxSyncBadgeState computeCompactTxSyncBadgeState({
         text: 'فشل الرفع',
         isComplete: false,
         isFailed: true,
-        tooltip: context.tr('تعذّر رفع العملية للسحابة'),
+        tooltip: 'تعذّر رفع العملية للسحابة',
       );
     }
     if (isSynced) {
@@ -2949,13 +2949,13 @@ CompactTxSyncBadgeState computeCompactTxSyncBadgeState({
         text: 'مرفوع للسحابة',
         isComplete: false,
         isUploadedOnly: true,
-        tooltip: context.tr('تم الرفع للسحابة فقط — لا يوجد تأكيد استلام من جهاز المدير بعد'),
+        tooltip: 'تم الرفع للسحابة فقط — لا يوجد تأكيد استلام من جهاز المدير بعد',
       );
     }
     return CompactTxSyncBadgeState(
       text: 'بانتظار الرفع',
       isComplete: false,
-      tooltip: context.tr('العملية محفوظة محلياً وبانتظار الرفع إلى السحابة'),
+      tooltip: 'العملية محفوظة محلياً وبانتظار الرفع إلى السحابة',
     );
   }
 

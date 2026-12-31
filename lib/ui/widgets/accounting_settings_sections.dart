@@ -167,11 +167,11 @@ Future<String?> _promptTextDialog(
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx),
-          child: Text(c.tr('إلغاء', 'Cancel')),
+          child: Text(ctx.tr('إلغاء', 'Cancel')),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-          child: Text(c.tr('حفظ', 'Save')),
+          child: Text(ctx.tr('حفظ', 'Save')),
         ),
       ],
     ),

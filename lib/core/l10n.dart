@@ -1729,7 +1729,7 @@ class AppLocalizations {
     'رمز PIN (اختياري)': 'PIN Code (Optional)',
     'رمز QR غير صالح — تأكد أنه رمز دعوة سحابية.': 'Invalid QR code — ensure it is a cloud invite code.',
     'رمز الاقتران (6 أرقام أو رمز الدعوة)': 'Pairing code (6 digits or invite code)',
-    'رمز العملة (مثل: محلي، ر.ي، ر.س، ...)': 'Currency symbol (e.g. YER, SAR, $...)',
+    'رمز العملة (مثل: محلي، ر.ي، ر.س، ...)': 'Currency symbol (e.g. YER, SAR, \$...)',
     'زيادة': 'Increase',
     'سبب الإتلاف': 'Disposal Reason',
     'سبب الإرجاع': 'Return Reason',
@@ -2024,6 +2024,7 @@ class AppLocalizations {
     'الصفري': 'Zero',
     'فرز:': 'Sort:',
     'الصنف غير موجود': 'Item not found',
+    'مستخدم': 'User',
   };
 }
 

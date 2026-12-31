@@ -3383,7 +3383,7 @@ class _DeviceAndUpdatesBody extends StatelessWidget {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    ctx.tr('المستخدم: ${curU?.name ?? "عضو"} (${curU?.role.label ?? "مستخدم"})', 'User: ${curU?.name ?? "Member"} (${curU?.role.labelFor(ctx.l10n.isEn) ?? "User"})'),
+                                    ctx.tr('المستخدم: ${curU?.name ?? "عضو"} (${curU?.role.label ?? "مستخدم"})', 'User: ${curU?.name ?? "Member"} (${curU != null ? ctx.tr(curU.role.label) : ctx.tr("مستخدم", "User")})'),
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: AppColors.text2Of(ctx),
