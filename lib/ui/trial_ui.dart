@@ -1286,7 +1286,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                       Row(
                         children: [
                           const Icon(Icons.mark_email_unread_outlined,
-                              color: const Color(0xFFDC2626), size: 20),
+                              color: Color(0xFFDC2626), size: 20),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -1294,7 +1294,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                               style: const TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w800,
-                                color: const Color(0xFFDC2626),
+                                color: Color(0xFFDC2626),
                               ),
                             ),
                           ),
@@ -1306,7 +1306,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                         style: const TextStyle(
                           fontSize: 11.5,
                           height: 1.5,
-                          color: const Color(0xFF7F1D1D),
+                          color: Color(0xFF7F1D1D),
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -1380,7 +1380,7 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                             style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
-                              color: const Color(0xFFDC2626),
+                              color: Color(0xFFDC2626),
                             ),
                           ),
                         ),
@@ -1642,14 +1642,14 @@ class _PurchaseScreenState extends ConsumerState<PurchaseScreen> {
                       Row(
                         children: [
                           const Icon(Icons.confirmation_number_outlined,
-                              color: const Color(0xFF7C3AED), size: 20),
+                              color: Color(0xFF7C3AED), size: 20),
                           const SizedBox(width: 8),
                           Text(
                             context.tr('شحن كود تمديد أو ترقية', 'Redeem Extension / Upgrade Code'),
                             style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w800,
-                              color: const Color(0xFF7C3AED),
+                              color: Color(0xFF7C3AED),
                             ),
                           ),
                         ],
@@ -1966,7 +1966,7 @@ Future<void> showVoucherRedeemDialog(BuildContext context) async {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Row(
           children: [
-            const Icon(Icons.confirmation_number_outlined, color: const Color(0xFF7C3AED)),
+            const Icon(Icons.confirmation_number_outlined, color: Color(0xFF7C3AED)),
             const SizedBox(width: 8),
             Text(ctx.tr('شحن كود الترخيص', 'Redeem License Code')),
           ],
@@ -2113,14 +2113,14 @@ class FrozenAccountBarrier extends StatelessWidget {
                 style: const TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w900,
-                  color: const Color(0xFFDC2626),
+                  color: Color(0xFFDC2626),
                 ),
               ),
               const SizedBox(height: 12),
               Text(
                 context.tr('تم إيقاف صلاحيات الوصول لهذا التطبيق عن بُعد بواسطة إدارة النظام.\nيرجى مراجعة الإدارة لتسوية الحساب واستئناف الخدمة.', 'Remote access for this app was paused by administration.\nPlease contact Admin to restore service.'),
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 14, height: 1.6, color: const Color(0xFF4B5563)),
+                style: const TextStyle(fontSize: 14, height: 1.6, color: Color(0xFF4B5563)),
               ),
               const SizedBox(height: 28),
               FilledButton.icon(
@@ -2200,7 +2200,7 @@ class ForceUpdateBarrier extends ConsumerWidget {
                 style: const TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w900,
-                  color: const Color(0xFF2563EB),
+                  color: Color(0xFF2563EB),
                 ),
               ),
               const SizedBox(height: 12),
@@ -2210,7 +2210,7 @@ class ForceUpdateBarrier extends ConsumerWidget {
                 style: const TextStyle(
                   fontSize: 14,
                   height: 1.6,
-                  color: const Color(0xFF4B5563),
+                  color: Color(0xFF4B5563),
                 ),
               ),
               const SizedBox(height: 28),
@@ -2312,7 +2312,7 @@ class _MaintenanceModeBarrierState
                     style: const TextStyle(
                       fontSize: 22,
                       fontWeight: FontWeight.w900,
-                      color: const Color(0xFFD97706),
+                      color: Color(0xFFD97706),
                     ),
                   ),
                   const SizedBox(height: 12),

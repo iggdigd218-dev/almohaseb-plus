@@ -733,7 +733,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                   child: Row(
                     children: [
                       const Icon(Icons.admin_panel_settings_rounded,
-                          color: const Color(0xFF059669), size: 20),
+                          color: Color(0xFF059669), size: 20),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -759,7 +759,7 @@ class _ProfileDialogState extends ConsumerState<_ProfileDialog> {
                   child: Row(
                     children: [
                       const Icon(Icons.groups_rounded,
-                          color: const Color(0xFF7C3AED), size: 20),
+                          color: Color(0xFF7C3AED), size: 20),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(

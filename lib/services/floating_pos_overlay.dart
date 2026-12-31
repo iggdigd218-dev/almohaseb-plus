@@ -430,7 +430,7 @@ class _QuickPosOverlayPanelState extends State<QuickPosOverlayPanel> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       child: Text(
         context.tr('افتح التطبيق مرة واحدة لتفعيل الاستعلام المباشر من قاعدة البيانات.'),
-        style: const TextStyle(fontSize: 10, color: const Color(0xFFB45309)),
+        style: const TextStyle(fontSize: 10, color: Color(0xFFB45309)),
       ),
     );
   }

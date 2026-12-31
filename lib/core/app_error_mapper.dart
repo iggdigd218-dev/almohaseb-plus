@@ -391,7 +391,7 @@ class AppErrorMapper {
     if (mappedBySync !=
         'حدث خطأ غير متوقع أثناء معالجة البيانات، يرجى تكرار المحاولة أو إبلاغ الدعم الفني.') {
       return isEn
-          ? const AppLocalizations(const Locale('en')).text(mappedBySync)
+          ? const AppLocalizations(Locale('en')).text(mappedBySync)
           : mappedBySync;
     }
 
@@ -416,7 +416,7 @@ class AppErrorMapper {
 
     if (!hasRawTech && cleaned.isNotEmpty) {
       return isEn && hasArabic
-          ? const AppLocalizations(const Locale('en')).text(cleaned)
+          ? const AppLocalizations(Locale('en')).text(cleaned)
           : cleaned;
     }
 
@@ -432,7 +432,7 @@ class AppErrorMapper {
         if (RegExp(r'[\u0600-\u06FF]').hasMatch(prefix) &&
             !RegExp(r'[A-Za-z]{4,}').hasMatch(prefix)) {
           return isEn
-              ? '${const AppLocalizations(const Locale('en')).text(prefix)} — Please try again.'
+              ? '${const AppLocalizations(Locale('en')).text(prefix)} — Please try again.'
               : '$prefix — يرجى المحاولة مرة أخرى.';
         }
       }

@@ -1844,7 +1844,7 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
                 'الانضمام إلى هذه المنشأة سيؤدي إلى استبدال كافة البيانات والعمليات المحلية المسجلة على هذا الهاتف بنسخة المنشأة السحابية. هل ترغب بالاستمرار؟',
                 'Joining this workspace will replace all local data and transactions on this device with the cloud workspace snapshot. Continue?',
               ),
-              style: TextStyle(height: 1.7),
+              style: const TextStyle(height: 1.7),
             ),
             if (pendingCount > 0) ...[
               const SizedBox(height: 12),
@@ -1978,7 +1978,7 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
                     child: Text(
                       context.tr('الانضمام لمنشأة قائمة', 'Join Existing Workspace'),
                       style:
-                          TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                          const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                     ),
                   ),
                   IconButton(
@@ -2006,7 +2006,7 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
                 decoration: InputDecoration(
                   labelText: context.tr('اسم العضو *', 'Member Name *'),
                   hintText: context.tr('مثال: محمد حمود', 'e.g. John Doe'),
-                  prefixIcon: Icon(Icons.badge_outlined),
+                  prefixIcon: const Icon(Icons.badge_outlined),
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -2026,7 +2026,7 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
                   labelText: context.tr('رمز الدعوة (6 أرقام)', 'Invite Code (6 digits)'),
                   hintText: '123456',
                   counterText: '',
-                  prefixIcon: Icon(Icons.pin_outlined),
+                  prefixIcon: const Icon(Icons.pin_outlined),
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -2046,7 +2046,7 @@ class _JoinMemberDialogState extends ConsumerState<_JoinMemberDialog> {
                       : const Icon(Icons.login_rounded),
                   label: Text(
                     context.tr('إرسال طلب الانضمام للمنشأة', 'Send Join Request'),
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
                   ),
                 ),
               ),
@@ -2143,7 +2143,7 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
                     child: Text(
                       context.tr('إعداد الاستخدام المحلي المستقل', 'Local Standalone Setup'),
                       style:
-                          TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                          const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                     ),
                   ),
                   IconButton(
@@ -2171,14 +2171,14 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
                 decoration: InputDecoration(
                   labelText: context.tr('اسم المتجر / النشاط', 'Store / Business Name'),
                   hintText: context.tr('مثال: متجر الأمانة', 'e.g. Al-Amana Store'),
-                  prefixIcon: Icon(Icons.store_outlined),
+                  prefixIcon: const Icon(Icons.store_outlined),
                   border: OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 14),
               Text(
                 context.tr('نوع النشاط', 'Business Activity'),
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
               Wrap(
@@ -2196,7 +2196,7 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
               const SizedBox(height: 14),
               Text(
                 context.tr('العملة الأساسية', 'Base Currency'),
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
               Wrap(
@@ -2232,7 +2232,7 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
                   icon: const Icon(Icons.arrow_forward_rounded),
                   label: Text(
                     context.tr('ابدأ نظيفاً مباشرة', 'Start Clean Now'),
-                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
                   ),
                 ),
               ),
@@ -2257,7 +2257,7 @@ class _LocalStandaloneDialogState extends State<_LocalStandaloneDialog> {
                   icon: const Icon(Icons.science_outlined, size: 18),
                   label: Text(
                     context.tr('استكشف ببيانات تجريبية', 'Explore with Demo Data'),
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
                   ),
                 ),
               ),
@@ -2601,7 +2601,7 @@ class _ForgotPasswordRecoveryScreenState
                           Expanded(
                             child: Text(
                               context.tr('نظام التحقق الأمني الصارم لاستعادة الحساب', 'Strict Account Recovery Verification'),
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 15,
                               ),
@@ -2786,7 +2786,7 @@ class _ForgotPasswordRecoveryScreenState
                           children: [
                             Text(
                               context.tr('إرسال كود التحقق المشفر لاستلام كلمة السر من الإدارة', 'Send Encrypted Verification Code to Admin'),
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 14.5,
                               ),
@@ -2839,7 +2839,7 @@ class _ForgotPasswordRecoveryScreenState
                                     ],
                                     decoration: InputDecoration(
                                       labelText: context.tr('مفتاح الدولة', 'Country Code'),
-                                      border: OutlineInputBorder(),
+                                      border: const OutlineInputBorder(),
                                       contentPadding: EdgeInsets.symmetric(
                                           horizontal: 10, vertical: 14),
                                     ),
@@ -2880,7 +2880,7 @@ class _ForgotPasswordRecoveryScreenState
                                       labelText: context.tr('رقم الهاتف المسجل للمنشأة *', 'Registered Workspace Phone *'),
                                       hintText: '77xxxxxxx',
                                       prefixIcon:
-                                          Icon(Icons.phone_iphone_rounded),
+                                          const Icon(Icons.phone_iphone_rounded),
                                       border: OutlineInputBorder(),
                                     ),
                                   ),
@@ -2896,7 +2896,7 @@ class _ForgotPasswordRecoveryScreenState
                               decoration: InputDecoration(
                                 labelText: context.tr('البريد الإلكتروني للمنشأة (اختياري)', 'Workspace Email (Optional)'),
                                 hintText: 'name@example.com',
-                                prefixIcon: Icon(Icons.email_outlined),
+                                prefixIcon: const Icon(Icons.email_outlined),
                                 border: OutlineInputBorder(),
                               ),
                             ),
@@ -2921,7 +2921,7 @@ class _ForgotPasswordRecoveryScreenState
                                         Expanded(
                                           child: Text(
                                             context.tr('حزمة التحقق البرمجية المشفرة (NEXORA_AI_CORE_RPC)', 'Encrypted Verification Packet (NEXORA_AI_CORE_RPC)'),
-                                            style: TextStyle(
+                                            style: const TextStyle(
                                               fontSize: 11.5,
                                               fontWeight: FontWeight.w800,
                                             ),
@@ -2981,7 +2981,7 @@ class _ForgotPasswordRecoveryScreenState
                                       : const Icon(Icons.send_to_mobile_rounded),
                                 label: Text(
                                   context.tr('إرسال كود التحقق المشفر للإدارة عبر الواتساب', 'Send Encrypted Code to Admin via WhatsApp'),
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w800,
                                   ),
@@ -2995,7 +2995,7 @@ class _ForgotPasswordRecoveryScreenState
                           children: [
                             Text(
                               context.tr('إرسال رابط إعادة تعيين كلمة السر للبريد الإلكتروني', 'Send Password Reset Link to Email'),
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 14.5,
                               ),
@@ -3018,7 +3018,7 @@ class _ForgotPasswordRecoveryScreenState
                               decoration: InputDecoration(
                                 labelText: context.tr('البريد الإلكتروني المسجل *', 'Registered Email *'),
                                 hintText: 'name@example.com',
-                                prefixIcon: Icon(Icons.email_outlined),
+                                prefixIcon: const Icon(Icons.email_outlined),
                                 border: OutlineInputBorder(),
                               ),
                             ),
@@ -3040,7 +3040,7 @@ class _ForgotPasswordRecoveryScreenState
                                     : const Icon(Icons.mark_email_read_rounded),
                                 label: Text(
                                   context.tr('إرسال رابط إعادة تعيين كلمة السر للبريد', 'Send Reset Link to Email'),
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w800,
                                   ),

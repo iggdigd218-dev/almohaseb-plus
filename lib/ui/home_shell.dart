@@ -3274,7 +3274,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                           const Icon(
                             Icons.switch_account_outlined,
                             size: 19,
-                            color: const Color(0xFF0284C7),
+                            color: Color(0xFF0284C7),
                           ),
                           const SizedBox(width: 10),
                           Flexible(
@@ -3337,7 +3337,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                           const Icon(
                             Icons.refresh_rounded,
                             size: 19,
-                            color: const Color(0xFF16A34A),
+                            color: Color(0xFF16A34A),
                           ),
                           const SizedBox(width: 10),
                           Flexible(
@@ -3966,7 +3966,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                             const Icon(
                               Icons.switch_account_outlined,
                               size: 19,
-                              color: const Color(0xFF0284C7),
+                              color: Color(0xFF0284C7),
                             ),
                             const SizedBox(width: 10),
                             Flexible(
@@ -4015,7 +4015,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.refresh_rounded, size: 19, color: const Color(0xFF16A34A)),
+                            const Icon(Icons.refresh_rounded, size: 19, color: Color(0xFF16A34A)),
                             const SizedBox(width: 10),
                             Flexible(
                               child: Text(
@@ -5246,7 +5246,7 @@ class _Drawer extends ConsumerWidget {
                                               const Icon(
                                                 Icons.visibility_outlined,
                                                 size: 11.5,
-                                                color: const Color(0xFFFEF3C7),
+                                                color: Color(0xFFFEF3C7),
                                               ),
                                               const SizedBox(width: 4),
                                               Flexible(
@@ -5256,7 +5256,7 @@ class _Drawer extends ConsumerWidget {
                                                   overflow:
                                                       TextOverflow.ellipsis,
                                                   style: const TextStyle(
-                                                    color: const Color(0xFFFEF3C7),
+                                                    color: Color(0xFFFEF3C7),
                                                     fontSize: 10.5,
                                                     fontWeight: FontWeight.w800,
                                                   ),

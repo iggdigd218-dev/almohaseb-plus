@@ -1823,13 +1823,13 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                         enabled: !_isViewingSaved,
                         items: [
                           DropdownMenuItem(value: 'نقد', child: Text(context.tr('نقد'))),
-                          const DropdownMenuItem(value: 'تحويل / بطاقة', child: const Text('تحويل / بطاقة')),
-                          const DropdownMenuItem(value: 'آجل', child: const Text('آجل')),
-                          const DropdownMenuItem(value: 'مختلط', child: const Text('دفع مختلط (نقد + تحويل + آجل)')),
-                          const DropdownMenuItem(value: 'تأمين طبي', child: const Text('تأمين طبي')),
-                          const DropdownMenuItem(value: 'مرتجع نقدي', child: const Text('مرتجع نقدي')),
-                          const DropdownMenuItem(value: 'مرتجع تحويل', child: const Text('مرتجع تحويل')),
-                          const DropdownMenuItem(value: 'مرتجع آجل', child: const Text('مرتجع آجل')),
+                          const DropdownMenuItem(value: 'تحويل / بطاقة', child: Text('تحويل / بطاقة')),
+                          const DropdownMenuItem(value: 'آجل', child: Text('آجل')),
+                          const DropdownMenuItem(value: 'مختلط', child: Text('دفع مختلط (نقد + تحويل + آجل)')),
+                          const DropdownMenuItem(value: 'تأمين طبي', child: Text('تأمين طبي')),
+                          const DropdownMenuItem(value: 'مرتجع نقدي', child: Text('مرتجع نقدي')),
+                          const DropdownMenuItem(value: 'مرتجع تحويل', child: Text('مرتجع تحويل')),
+                          const DropdownMenuItem(value: 'مرتجع آجل', child: Text('مرتجع آجل')),
                         ],
                         onChanged: (v) {
                           if (v != null) _handlePaymentMethodChange(v);

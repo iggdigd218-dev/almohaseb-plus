@@ -1210,7 +1210,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     leading: const SizedBox(
                       width: 24,
                       height: 24,
-                      child: const Icon(Icons.cloud_sync_outlined, size: 22),
+                      child: Icon(Icons.cloud_sync_outlined, size: 22),
                     ),
                     title: Text(context.tr('جارٍ التحقق من حساب Google…')),
                   )

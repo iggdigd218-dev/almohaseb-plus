@@ -361,7 +361,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                   Text(context.tr('دردشة المجموعة'), style: const TextStyle(fontSize: 16)),
                   const Text(
                     'للتواصل بين أجهزة المجموعة فقط',
-                    style: const TextStyle(fontSize: 11, color: Colors.grey),
+                    style: TextStyle(fontSize: 11, color: Colors.grey),
                   ),
                 ],
               ),

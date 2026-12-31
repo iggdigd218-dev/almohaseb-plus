@@ -4067,7 +4067,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                               contentPadding: EdgeInsets.zero,
                               leading: const Icon(
                                 Icons.switch_account_outlined,
-                                color: const Color(0xFF0284C7),
+                                color: Color(0xFF0284C7),
                               ),
                               title: Text(ctx.tr('المستخدمون والورديات')),
                             ),
@@ -5728,7 +5728,7 @@ class _PosScreenState extends ConsumerState<PosScreen>
                               ),
                               segments: [
                                 ButtonSegment(value: false, label: Text(context.tr('مبلغ'))),
-                                const ButtonSegment(value: true, label: const Text('٪')),
+                                const ButtonSegment(value: true, label: Text('٪')),
                               ],
                               selected: {_draft.discountIsPercent},
                               onSelectionChanged: (set) {
