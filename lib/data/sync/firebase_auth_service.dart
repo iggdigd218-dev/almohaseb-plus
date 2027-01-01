@@ -852,7 +852,13 @@ class FirebaseAuthRest {
         if (decoded is Map && decoded['error'] is Map) {
           errMsg = '${decoded['error']['message'] ?? errMsg}';
         }
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError(
+          'firebase_auth.delete_account.parse_error',
+          e,
+          stackTrace: st,
+        );
+      }
       if (errMsg.contains('USER_NOT_FOUND')) {
         _accountIdToken = null;
         _accountRefreshToken = null;

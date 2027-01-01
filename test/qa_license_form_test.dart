@@ -106,7 +106,8 @@ void main() {
     });
 
     test('LIC-M02 تحويل LicenseModel إلى JSON ومنه بنجاح', () {
-      final expMs = DateTime(2027, 1, 1).millisecondsSinceEpoch;
+      final expMs =
+          DateTime.now().add(const Duration(days: 365)).millisecondsSinceEpoch;
       final model = LicenseModel(
         licenseKey: 'NX-ABCD-1234-EF56',
         deviceId: 'DEVICE-TEST-001',

@@ -72,7 +72,7 @@ class DiagnosticLogger {
   static final RegExp _ghpRe = RegExp(r'\bgh[pousr]_[A-Za-z0-9_]{12,}\b');
   static final RegExp _googleKeyRe = RegExp(r'\bAIza[0-9A-Za-z\-_]{20,}\b');
   static final RegExp _kvSecretRe = RegExp(
-    r'((?:password|secret|id_token|access_token|refresh_token|client_secret)\s*[:=]\s*)[^\s,;"}]+',
+    r'(\b(?:password|secret|token|id_?token|access_?token|refresh_?token|client_?secret|api_?key)\s*[:=]\s*)[^\s,;"}]+',
     caseSensitive: false,
   );
 
