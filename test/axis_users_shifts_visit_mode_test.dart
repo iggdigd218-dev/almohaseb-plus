@@ -1195,6 +1195,54 @@ void main() {
       }
     });
 
+    test('المدير الأساسي بـ device_id فارغ أو قديم يبقى ظاهراً ويُحسب ضمن سقف المستخدمين (أساسي + 1 فقط)', () async {
+      final (db, repo, engine, tmp) = await openTestRepo('owner_primary_cap_guard');
+      try {
+        final devId = repo.requireDeviceId;
+        final ownerId = await seedOwner(repo, name: 'المدير الأساسي');
+        // محاكاة حالة قاعدة بيانات قديمة أو مستعادة: device_id فارغ و is_me = 0
+        await db.update(
+          'users',
+          {'device_id': '', 'is_me': 0},
+          where: 'id = ?',
+          whereArgs: [ownerId],
+        );
+
+        final beforeAdd = await repo.usersForDevice();
+        expect(beforeAdd.any((u) => u.id == ownerId), isTrue);
+        expect(beforeAdd.length, 1);
+
+        final secondId = await repo.saveUser(AppUser(
+          name: 'مستخدم إضافي وحيد',
+          role: UserRole.cashier,
+          deviceId: devId,
+          pin: '5566',
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ));
+        expect(secondId, greaterThan(0));
+
+        final afterOneAdd = await repo.usersForDevice();
+        expect(afterOneAdd.any((u) => u.id == ownerId), isTrue);
+        expect(afterOneAdd.any((u) => u.id == secondId), isTrue);
+        expect(afterOneAdd.length, 2);
+
+        await expectLater(
+          repo.saveUser(AppUser(
+            name: 'مستخدم ثالث ممنوع',
+            role: UserRole.cashier,
+            deviceId: devId,
+            pin: '7788',
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          )),
+          throwsA(isA<StateError>()),
+        );
+      } finally {
+        await disposeTestRepo(db, engine, tmp);
+      }
+    });
+
     test('حماية الإعدادات الحساسة والعمليات المدمرة أثناء وضع الزيارة مع السماح بتفضيلات العرض المحلية', () async {
       final (db, repo, engine, tmp) = await openTestRepo('visit_mode_settings_destructive');
       try {

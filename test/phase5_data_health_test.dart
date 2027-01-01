@@ -491,9 +491,16 @@ void main() {
               ),
             ),
           );
-          await tester.runAsync(() async {
-            await Future<void>.delayed(const Duration(milliseconds: 250));
-          });
+          // انتظار اكتمال قراءة SQLite الحقيقية (sqflite_ffi) قبل pumpAndSettle لمنع التذبذب الزمني.
+          for (var i = 0; i < 40; i++) {
+            await tester.runAsync(() async {
+              await Future<void>.delayed(const Duration(milliseconds: 100));
+            });
+            await tester.pump();
+            if (find.textContaining('قراءة فقط 100%').evaluate().isNotEmpty) {
+              break;
+            }
+          }
           await tester.pumpAndSettle();
 
           expect(find.textContaining('قراءة فقط 100%'), findsOneWidget);

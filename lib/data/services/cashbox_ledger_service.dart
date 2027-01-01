@@ -160,6 +160,8 @@ class CashboxLedgerService {
 
   const CashboxLedgerService(this.repo);
 
+  static final Set<String> _activeAutoReconciles = <String>{};
+
   static String _normWs(String workspaceId) =>
       workspaceId.trim().isEmpty ? 'default' : workspaceId.trim();
 
@@ -433,6 +435,53 @@ class CashboxLedgerService {
     return previewRecovery(db, workspaceId: repo.requireWorkspaceId);
   }
 
+  /// مطابقة ومزامنة تلقائية فورية لدفتر الصندوق (Idempotent بدون تجميد الواجهة أو إعادة حساب صامتة مدمّرة).
+  /// - تتحقق بقراءة سريعة أولاً ولا تفتح معاملة كتابة إلا عند وجود حركات يتيمة أو عمليات نقدية غير مربوطة فعلاً.
+  /// - تمنع التشغيل المتزامن لنفس المنشأة عبر قفل ذاكري `_activeAutoReconciles`.
+  /// - ترفع الحركات المستردة للأقران عندما يكون الجهاز مستقلاً أو مالك المنشأة (بينما تُصلح محلياً فوراً لدى العضو).
+  static Future<CashboxRecoveryResult> autoReconcileWorkspace(
+    Repo repo, {
+    bool syncToPeers = true,
+  }) async {
+    if (repo.isVisitMode) {
+      return const CashboxRecoveryResult(
+        repairedOrphanMoves: 0,
+        createdMovesCount: 0,
+      );
+    }
+    final ws = _normWs(repo.requireWorkspaceId);
+    if (!_activeAutoReconciles.add(ws)) {
+      return const CashboxRecoveryResult(
+        repairedOrphanMoves: 0,
+        createdMovesCount: 0,
+      );
+    }
+    try {
+      final db = await repo.database;
+      final preview = await previewRecovery(db, workspaceId: ws);
+      if (!preview.hasWork) {
+        return const CashboxRecoveryResult(
+          repairedOrphanMoves: 0,
+          createdMovesCount: 0,
+        );
+      }
+      var shouldQueueSync = false;
+      if (syncToPeers && repo.hasDeviceId) {
+        final mode = (await repo.workspaceMode()).trim().toLowerCase();
+        shouldQueueSync = mode == 'standalone' || await repo.isWorkspaceOwner();
+      }
+      return await _runRecoveryTransaction(
+        repo,
+        db,
+        workspaceId: ws,
+        syncToPeers: shouldQueueSync,
+        isAuto: true,
+      );
+    } finally {
+      _activeAutoReconciles.remove(ws);
+    }
+  }
+
   /// تنفيذ إعادة بناء حركات الصندوق المفقودة وإصلاح الحركات اليتيمة بأمان (Idempotent):
   /// - يتطلب تأكيد المالك صراحةً والخروج من وضع الزيارة.
   /// - ينشئ لقطة أمان مسبقة قبل الكتابة عبر `BackupEngine.createSafetySnapshotBeforeRestore`.
@@ -479,6 +528,25 @@ class CashboxLedgerService {
       );
     }
 
+    return _runRecoveryTransaction(
+      repo,
+      db,
+      workspaceId: ws,
+      syncToPeers: repo.hasDeviceId,
+      isAuto: false,
+      safetySnapshotFile: snapshotFile,
+    );
+  }
+
+  static Future<CashboxRecoveryResult> _runRecoveryTransaction(
+    Repo repo,
+    Database db, {
+    required String workspaceId,
+    required bool syncToPeers,
+    required bool isAuto,
+    File? safetySnapshotFile,
+  }) async {
+    final ws = _normWs(workspaceId);
     var repairedOrphans = 0;
     var createdMoves = 0;
     final nowIso = DateTime.now().toIso8601String();
@@ -558,7 +626,7 @@ class CashboxLedgerService {
         );
         if (updated > 0) {
           repairedOrphans += updated;
-          if (repo.hasDeviceId) {
+          if (syncToPeers && repo.hasDeviceId) {
             final full = await txn.query(
               'cashbox_moves',
               where: 'id = ?',
@@ -649,17 +717,29 @@ class CashboxLedgerService {
         [ws, ws, ws, ws],
       );
 
+      final handledTxIds = <int>{};
       for (final tx in unlinkedTxRows) {
         final txId = (tx['id'] as num?)?.toInt();
         final dir = _directionForTxType('${tx['type'] ?? ''}');
         final rawAmt = ((tx['amount'] as num?) ?? 0.0).toDouble();
         if (txId == null ||
             txId <= 0 ||
+            !handledTxIds.add(txId) ||
             dir == null ||
             !rawAmt.isFinite ||
             rawAmt <= 0) {
           continue;
         }
+        final existingForTx = await txn.query(
+          'cashbox_moves',
+          columns: const ['id'],
+          where:
+              "COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ? AND tx_id = ? AND COALESCE(TRIM(deleted_at), '') = ''",
+          whereArgs: [ws, ws, txId],
+          limit: 1,
+        );
+        if (existingForTx.isNotEmpty) continue;
+
         final txCurRaw = '${tx['currency'] ?? 'YER'}'.trim();
         final txCur = txCurRaw.isEmpty ? 'YER' : txCurRaw.toUpperCase();
         final txRate = ((tx['rate'] as num?) ?? 1.0).toDouble();
@@ -703,7 +783,9 @@ class CashboxLedgerService {
           'ref_kind': refKind,
           'description': rawDesc.isNotEmpty
               ? rawDesc
-              : (dir == 'in' ? 'مقبوض نقدي مستعاد #$txId' : 'مصروف نقدي مستعاد #$txId'),
+              : (dir == 'in'
+                  ? 'مقبوض نقدي مستعاد #$txId'
+                  : 'مصروف نقدي مستعاد #$txId'),
           'device_id': deviceId,
           if (tx['created_by_user_id'] != null)
             'created_by_user_id': tx['created_by_user_id'],
@@ -722,7 +804,7 @@ class CashboxLedgerService {
           );
         }
         createdMoves++;
-        if (repo.hasDeviceId) {
+        if (syncToPeers && repo.hasDeviceId) {
           await repo.queueOperation(
             entityType: EntityKind.cashboxMove,
             entityId: '$moveId',
@@ -737,9 +819,12 @@ class CashboxLedgerService {
       }
 
       if (repairedOrphans > 0 || createdMoves > 0) {
+        final actionMsg = isAuto
+            ? 'مطابقة ومزامنة تلقائية لدفتر الصندوق: ربط $createdMoves عملية وإصلاح $repairedOrphans حركة'
+            : 'إعادة بناء دفتر الصندوق: إنشاء $createdMoves حركة وإصلاح $repairedOrphans حركة يتيمة';
         await repo.logActivityTx(
           txn,
-          'إعادة بناء دفتر الصندوق: إنشاء $createdMoves حركة وإصلاح $repairedOrphans حركة يتيمة',
+          actionMsg,
           'cashbox',
           '$mainBoxId',
         );
@@ -749,7 +834,7 @@ class CashboxLedgerService {
     return CashboxRecoveryResult(
       repairedOrphanMoves: repairedOrphans,
       createdMovesCount: createdMoves,
-      safetySnapshotFile: snapshotFile,
+      safetySnapshotFile: safetySnapshotFile,
     );
   }
 

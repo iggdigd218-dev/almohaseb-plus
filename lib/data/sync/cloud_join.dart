@@ -3565,6 +3565,44 @@ class CloudJoin {
     }
   }
 
+  static Future<bool> _trimExcessUsersOnDevice(
+    Database db,
+    String peerDevId,
+    int keepUid,
+    String upd,
+  ) async {
+    final peersOnDev = await db.query(
+      'users',
+      columns: const ['id', 'is_me', 'role', 'updated_at'],
+      where:
+          "device_id = ? AND id != ? AND active = 1 AND COALESCE(TRIM(deleted_at), '') = ''",
+      whereArgs: [peerDevId, keepUid],
+      orderBy:
+          "CASE WHEN COALESCE(is_me, 0) = 1 THEN 0 WHEN role = 'admin' THEN 1 ELSE 2 END, updated_at DESC, id DESC",
+    );
+    if (peersOnDev.length <= 1) return false;
+    var trimmed = false;
+    for (final extra in peersOnDev.skip(1)) {
+      final extraIsMe = ((extra['is_me'] as num?)?.toInt() ?? 0) == 1;
+      final extraRole = '${extra['role'] ?? ''}'.trim();
+      if (extraIsMe || extraRole == 'admin') continue;
+      final extraId = extra['id'];
+      if (extraId == null) continue;
+      final count = await db.update(
+        'users',
+        {
+          'active': 0,
+          'deleted_at': upd,
+          'updated_at': upd,
+        },
+        where: 'id = ? AND COALESCE(is_me, 0) = 0',
+        whereArgs: [extraId],
+      );
+      if (count > 0) trimmed = true;
+    }
+    return trimmed;
+  }
+
   static Future<bool> _syncRosterImpl(
     Repo repo,
     Database db, {
@@ -3670,17 +3708,7 @@ class CloudJoin {
             conflictAlgorithm: ConflictAlgorithm.ignore,
           );
           if (peerDevId.isNotEmpty) {
-            await db.update(
-              'users',
-              {
-                'active': 0,
-                'deleted_at': upd,
-                'updated_at': upd,
-              },
-              where:
-                  "device_id = ? AND id != ? AND COALESCE(is_me, 0) = 0 AND active = 1 AND COALESCE(TRIM(deleted_at), '') = ''",
-              whereArgs: [peerDevId, uid],
-            );
+            await _trimExcessUsersOnDevice(db, peerDevId, uid, upd);
           }
           changed = true;
         } else if (!isOwner) {
@@ -3731,18 +3759,9 @@ class CloudJoin {
             changed = true;
           }
           if (peerDevId.isNotEmpty) {
-            final deact = await db.update(
-              'users',
-              {
-                'active': 0,
-                'deleted_at': upd,
-                'updated_at': upd,
-              },
-              where:
-                  "device_id = ? AND id != ? AND COALESCE(is_me, 0) = 0 AND active = 1 AND COALESCE(TRIM(deleted_at), '') = ''",
-              whereArgs: [peerDevId, uid],
-            );
-            if (deact > 0) changed = true;
+            if (await _trimExcessUsersOnDevice(db, peerDevId, uid, upd)) {
+              changed = true;
+            }
           }
         } else if (isOwner && !isSelf) {
           // تقارب أجهزة المالك المتعددة (مثل البلس وv2): يعتمد التحديث الأحدث زمنياً دون كسر صلاحيات المالك.
@@ -3801,18 +3820,9 @@ class CloudJoin {
             changed = true;
           }
           if (peerDevId.isNotEmpty) {
-            final deact = await db.update(
-              'users',
-              {
-                'active': 0,
-                'deleted_at': upd,
-                'updated_at': upd,
-              },
-              where:
-                  "device_id = ? AND id != ? AND COALESCE(is_me, 0) = 0 AND active = 1 AND COALESCE(TRIM(deleted_at), '') = ''",
-              whereArgs: [peerDevId, uid],
-            );
-            if (deact > 0) changed = true;
+            if (await _trimExcessUsersOnDevice(db, peerDevId, uid, upd)) {
+              changed = true;
+            }
           }
         }
         if (isSelf && !isOwner) {

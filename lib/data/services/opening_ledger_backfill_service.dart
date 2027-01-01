@@ -271,7 +271,7 @@ class OpeningLedgerBackfillService {
       final itemQty = StockLedgerMath.roundQty(
         ((it['quantity'] as num?) ?? 0).toDouble(),
       );
-      if (itemQty <= epsilon) continue;
+      if (itemQty < -epsilon) continue;
       final defQty = wsQtyOnDefault[itemId];
       final sumQty = wsSumByItem[itemId] ?? 0.0;
       if (defQty == null) continue;
@@ -285,6 +285,7 @@ class OpeningLedgerBackfillService {
       DateTime? openingDate;
       bool isHistorical = false;
       if (!hasAnyHistory) {
+        if (itemQty <= epsilon) continue;
         openingQty = itemQty;
       } else {
         if (hasOpeningOrAdjustByPair.contains(pairKey)) continue;
