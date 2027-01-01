@@ -307,11 +307,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="text-left font-mono">
-                      <div className="text-xs font-black text-slate-900">
-                        {formatMoney(tx.amount, tx.currency)}
+                    <div className="text-left font-mono shrink-0">
+                      <div dir="ltr" className="text-xs font-black text-slate-900 inline-flex items-center gap-1 whitespace-nowrap">
+                        <span>{tx.currency || 'ر.ي'}</span>
+                        <span>{tx.amount.toLocaleString('ar-YE')}</span>
                       </div>
-                      <span className={`text-[10px] px-2 py-0.5 rounded-md font-bold border ${typeInfo.color}`}>
+                      <span className={`block mt-0.5 text-[10px] px-2 py-0.5 rounded-md font-bold border ${typeInfo.color}`}>
                         {typeInfo.text}
                       </span>
                     </div>

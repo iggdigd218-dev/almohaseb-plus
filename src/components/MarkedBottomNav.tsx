@@ -22,111 +22,79 @@ export const MarkedBottomNav: React.FC<MarkedBottomNavProps> = ({
 }) => {
   const { canViewReports } = usePermissions();
   return (
-    <div className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/80 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] px-2 py-1.5 md:hidden">
+    <div className="fixed bottom-0 inset-x-0 z-40 bg-[#DCE9F5] border-t border-[#9BB7D0] px-2 py-1 md:hidden">
       <div className="flex items-center justify-around max-w-lg mx-auto relative">
-        {/* الحسابات والعملاء */}
         <button
           onClick={() => onSelectScreen('accounts')}
-          className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-2xl transition-all duration-200 min-w-[58px] ${
+          className={`flex flex-col items-center justify-center py-1 px-2 rounded transition-colors min-w-[54px] ${
             currentScreen === 'accounts'
-              ? 'text-sky-600 bg-sky-50/80 font-bold scale-105 shadow-xs'
-              : 'text-slate-500 hover:text-slate-800'
+              ? 'text-[#0F4C81] bg-white border border-[#9BB7D0] font-bold'
+              : 'text-[#2A4763] border border-transparent'
           }`}
         >
-          <div className="relative">
-            <Users className={`w-5 h-5 ${currentScreen === 'accounts' ? 'stroke-[2.5]' : 'stroke-2'}`} />
-            {currentScreen === 'accounts' && (
-              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 bg-sky-600 rounded-full"></span>
-            )}
-          </div>
-          <span className="text-[11px] mt-1 tracking-tight font-medium">العملاء</span>
+          <Users className="w-4 h-4" />
+          <span className="text-[10px] mt-0.5 font-semibold">العملاء</span>
         </button>
 
-        {/* الحركات والعمليات */}
         <button
           onClick={() => onSelectScreen('transactions')}
-          className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-2xl transition-all duration-200 min-w-[58px] ${
+          className={`flex flex-col items-center justify-center py-1 px-2 rounded transition-colors min-w-[54px] ${
             currentScreen === 'transactions'
-              ? 'text-sky-600 bg-sky-50/80 font-bold scale-105 shadow-xs'
-              : 'text-slate-500 hover:text-slate-800'
+              ? 'text-[#0F4C81] bg-white border border-[#9BB7D0] font-bold'
+              : 'text-[#2A4763] border border-transparent'
           }`}
         >
-          <div className="relative">
-            <CreditCard className={`w-5 h-5 ${currentScreen === 'transactions' ? 'stroke-[2.5]' : 'stroke-2'}`} />
-            {currentScreen === 'transactions' && (
-              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 bg-sky-600 rounded-full"></span>
-            )}
-          </div>
-          <span className="text-[11px] mt-1 tracking-tight font-medium">الحركات</span>
+          <CreditCard className="w-4 h-4" />
+          <span className="text-[10px] mt-0.5 font-semibold">الحركات</span>
         </button>
 
-        {/* الزر المركزي المعلم للعمليات (+ عملية) */}
-        <div className="relative -top-3 flex flex-col items-center">
+        <div className="relative -top-2 flex flex-col items-center">
           <button
             onClick={onOpenTxModal}
-            className="w-13 h-13 rounded-full bg-gradient-to-tr from-sky-600 via-sky-500 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-sky-500/40 hover:scale-105 active:scale-95 transition-transform duration-150 border-2 border-white"
+            className="w-10 h-10 rounded-full bg-[#0E7C6B] hover:bg-[#0B6658] text-white flex items-center justify-center shadow border-2 border-white"
             title="تسجيل عملية جديدة"
           >
-            <Plus className="w-6 h-6 stroke-[2.8]" />
+            <Plus className="w-5 h-5" />
           </button>
-          <span className="text-[10.5px] font-bold text-sky-700 mt-0.5">عملية</span>
+          <span className="text-[9.5px] font-bold text-[#0F3152]">عملية</span>
         </div>
 
-        {/* التقارير أو نقطة البيع حسب الصلاحية */}
         {canViewReports ? (
           <button
             onClick={() => onSelectScreen('reports')}
-            className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-2xl transition-all duration-200 min-w-[58px] ${
+            className={`flex flex-col items-center justify-center py-1 px-2 rounded transition-colors min-w-[54px] ${
               currentScreen === 'reports'
-                ? 'text-sky-600 bg-sky-50/80 font-bold scale-105 shadow-xs'
-                : 'text-slate-500 hover:text-slate-800'
+                ? 'text-[#0F4C81] bg-white border border-[#9BB7D0] font-bold'
+                : 'text-[#2A4763] border border-transparent'
             }`}
           >
-            <div className="relative flex items-end justify-center gap-0.5 h-5 w-5 pt-0.5">
-              <span className="w-1 h-2.5 bg-emerald-500 rounded-t-xs"></span>
-              <span className="w-1 h-4 bg-amber-500 rounded-t-xs"></span>
-              <span className="w-1 h-3 bg-sky-500 rounded-t-xs"></span>
-              {currentScreen === 'reports' && (
-                <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-1.5 h-1.5 bg-sky-600 rounded-full"></span>
-              )}
-            </div>
-            <span className="text-[11px] mt-1 tracking-tight font-medium">التقارير</span>
+            <BarChart3 className="w-4 h-4" />
+            <span className="text-[10px] mt-0.5 font-semibold">التقارير</span>
           </button>
         ) : (
           <button
             onClick={() => onSelectScreen('pos')}
-            className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-2xl transition-all duration-200 min-w-[58px] ${
+            className={`flex flex-col items-center justify-center py-1 px-2 rounded transition-colors min-w-[54px] ${
               currentScreen === 'pos'
-                ? 'text-sky-600 bg-sky-50/80 font-bold scale-105 shadow-xs'
-                : 'text-slate-500 hover:text-slate-800'
+                ? 'text-[#0F4C81] bg-white border border-[#9BB7D0] font-bold'
+                : 'text-[#2A4763] border border-transparent'
             }`}
           >
-            <div className="relative">
-              <ShoppingCart className={`w-5 h-5 ${currentScreen === 'pos' ? 'stroke-[2.5]' : 'stroke-2'}`} />
-              {currentScreen === 'pos' && (
-                <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 bg-sky-600 rounded-full"></span>
-              )}
-            </div>
-            <span className="text-[11px] mt-1 tracking-tight font-medium">نقطة البيع</span>
+            <ShoppingCart className="w-4 h-4" />
+            <span className="text-[10px] mt-0.5 font-semibold">نقطة البيع</span>
           </button>
         )}
 
-        {/* الإشعارات أو الإعدادات */}
         <button
           onClick={() => onSelectScreen('settings')}
-          className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-2xl transition-all duration-200 min-w-[58px] ${
+          className={`flex flex-col items-center justify-center py-1 px-2 rounded transition-colors min-w-[54px] ${
             currentScreen === 'settings'
-              ? 'text-sky-600 bg-sky-50/80 font-bold scale-105 shadow-xs'
-              : 'text-slate-500 hover:text-slate-800'
+              ? 'text-[#0F4C81] bg-white border border-[#9BB7D0] font-bold'
+              : 'text-[#2A4763] border border-transparent'
           }`}
         >
-          <div className="relative">
-            <Settings className={`w-5 h-5 ${currentScreen === 'settings' ? 'stroke-[2.5]' : 'stroke-2'}`} />
-            {currentScreen === 'settings' && (
-              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 bg-sky-600 rounded-full"></span>
-            )}
-          </div>
-          <span className="text-[11px] mt-1 tracking-tight font-medium">الإعدادات</span>
+          <Settings className="w-4 h-4" />
+          <span className="text-[10px] mt-0.5 font-semibold">الإعدادات</span>
         </button>
       </div>
     </div>

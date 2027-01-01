@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>معاينة قالب الصيدلية — Onyx Pro ERP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+      background: #dbe6f0;
+      color: #0F1E2E;
+      padding: 18px;
+      line-height: 1.4;
+    }
+    .page-note {
+      max-width: 1180px;
+      margin: 0 auto 14px;
+      background: #fff;
+      border: 1px solid #9BB7D0;
+      border-radius: 4px;
+      padding: 10px 14px;
+      font-size: 13px;
+      color: #2A4763;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .page-note strong { color: #0F4C81; }
+    .screen-label {
+      max-width: 1180px;
+      margin: 18px auto 6px;
+      font-size: 14px;
+      font-weight: 800;
+      color: #0F3152;
+    }
+    .erp-frame {
+      max-width: 1180px;
+      margin: 0 auto;
+      background: #EBF1F7;
+      border: 1px solid #9BB7D0;
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .header {
+      background: linear-gradient(to left, #0F4C81, #0A355B);
+      border-bottom: 1px solid #0F3152;
+      padding: 8px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      color: #fff;
+    }
+    .header-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .header-title { font-size: 13.5px; font-weight: 700; }
+    .facility-badge {
+      background: rgba(255,255,255,0.14);
+      border: 1px solid rgba(255,255,255,0.28);
+      border-radius: 2px;
+      padding: 1px 8px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .header-sub { font-size: 10.5px; color: #DCE9F5; margin-top: 2px; }
+    .header-stats { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11px; }
+    .stat span { color: #DCE9F5; }
+    .stat b { color: #fff; }
+    .stat.exp b { color: #FECACA; }
+    .stat.low b { color: #FDE68A; }
+    .hdr-btn {
+      background: rgba(255,255,255,0.12);
+      border: 1px solid rgba(255,255,255,0.28);
+      border-radius: 2px;
+      color: #fff;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+    }
+    .tab-bar {
+      background: #CFE0EF;
+      border-bottom: 1px solid #9BB7D0;
+      padding: 5px 8px 0;
+      display: flex;
+      gap: 3px;
+      overflow-x: auto;
+    }
+    .tab {
+      background: #DCE9F5;
+      color: #2A4763;
+      border: 1px solid transparent;
+      border-bottom: none;
+      border-radius: 3px 3px 0 0;
+      padding: 6px 12px;
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .tab.active {
+      background: #EBF1F7;
+      color: #0F4C81;
+      border-color: #9BB7D0;
+      margin-bottom: -1px;
+      padding-bottom: 7px;
+    }
+    .alert-count {
+      background: #B91C1C;
+      color: #fff;
+      font-size: 10px;
+      padding: 0 5px;
+      border-radius: 2px;
+    }
+    .toolbar {
+      background: #DCE9F5;
+      border-bottom: 1px solid #B8CDE0;
+      padding: 7px 10px;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .btn {
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      border-radius: 2px;
+      padding: 4px 10px;
+      border: 1px solid #9BB7D0;
+      background: #fff;
+      color: #0F1E2E;
+      cursor: default;
+    }
+    .btn.save { background: #0E7C6B; border-color: #0A6254; color: #fff; }
+    .btn.primary { background: #0F4C81; border-color: #0F3152; color: #fff; }
+    .input {
+      background: #fff;
+      border: 1px solid #9BB7D0;
+      border-radius: 2px;
+      padding: 4px 10px;
+      font-size: 11px;
+      color: #54708A;
+      min-width: 220px;
+    }
+    .chip {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border: 1px solid #B2C9DE;
+      background: #EEF4FA;
+      color: #2A4763;
+      border-radius: 2px;
+    }
+    .chip.active { background: #0F4C81; border-color: #0F3152; color: #fff; }
+    .grid-wrap { padding: 8px; overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+      border: 1px solid #9BB7D0;
+      font-size: 11.5px;
+      font-variant-numeric: tabular-nums;
+    }
+    thead th {
+      background: #E6F0F8;
+      color: #0F3152;
+      font-weight: 800;
+      font-size: 11px;
+      text-align: right;
+      padding: 6px 8px;
+      border: 1px solid #B2C9DE;
+      white-space: nowrap;
+    }
+    tbody td {
+      padding: 6px 8px;
+      border: 1px solid #D5E1EC;
+      color: #0F1E2E;
+      white-space: nowrap;
+    }
+    tbody tr:nth-child(even) td { background: #F8FBFE; }
+    tbody tr.selected td { background: #E3F0FC; font-weight: 700; }
+    .num { text-align: left; font-weight: 700; }
+    .center { text-align: center; }
+    .badge {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 2px;
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .badge.ok { background: #E6F5F2; color: #0E7C6B; border: 1px solid #99D1C7; }
+    .badge.warn { background: #FFFBEB; color: #B45309; border: 1px solid #F3CF7A; }
+    .badge.crit { background: #FEF2F2; color: #B91C1C; border: 1px solid #D4A5A5; }
+    .totals-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 0 8px 8px;
+      flex-wrap: wrap;
+    }
+    .meta-box, .totals-box {
+      background: #EEF4FA;
+      border: 1px solid #B8CDE0;
+      border-radius: 2px;
+      padding: 8px 12px;
+      font-size: 11.5px;
+    }
+    .totals-box { min-width: 260px; }
+    .tot-line { display: flex; justify-content: space-between; gap: 20px; padding: 2px 0; }
+    .tot-line.net {
+      border-top: 1px solid #9BB7D0;
+      margin-top: 4px;
+      padding-top: 5px;
+      font-size: 13.5px;
+      font-weight: 800;
+      color: #0F3152;
+    }
+    .sub-panel {
+      margin: 0 8px 8px;
+      background: #F3F7FB;
+      border: 1px solid #9BB7D0;
+      border-radius: 2px;
+    }
+    .sub-head {
+      background: #E6F0F8;
+      border-bottom: 1px solid #B2C9DE;
+      padding: 5px 10px;
+      font-size: 11.5px;
+      font-weight: 800;
+      color: #0F3152;
+      display: flex;
+      justify-content: space-between;
+    }
+    .sub-panel table { border: none; }
+    .sub-panel thead th { background: #F0F5FA; border-color: #D5E1EC; font-size: 10.5px; }
+    .sub-panel tbody td { border-color: #E5ECF4; font-size: 11px; }
+    .footer {
+      background: #CFE0EF;
+      border-top: 1px solid #9BB7D0;
+      padding: 5px 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 10.5px;
+      color: #2A4763;
+    }
+    .fkey {
+      background: #fff;
+      border: 1px solid #9BB7D0;
+      border-radius: 2px;
+      padding: 1px 6px;
+      font-weight: 700;
+      color: #0F3152;
+    }
+  </style>
+</head>
+<body>
+  <div class="page-note">
+    <div><strong>معاينة مطابقة 100% لكود قالب الصيدلية المدمج في main (v3.99.27+444)</strong> — نفس الألوان، التبويبات، الجداول، والخط العربي RTL.</div>
+    <div>المحاسب بلاس · Onyx Pro ERP</div>
+  </div>
+
+  <!-- الشاشة 1: نقطة البيع الجدولية -->
+  <div class="screen-label">1) شاشة نقطة البيع الجدولية (POS)</div>
+  <div class="erp-frame">
+    <div class="header">
+      <div>
+        <div class="header-title-row">
+          <div class="header-title">نظام إدارة الصيدليات والمستلزمات الطبية</div>
+          <span class="facility-badge">صيدلية النور الطبية</span>
+        </div>
+        <div class="header-sub">نقطة بيع جدولية بالبحث والباركود فقط • تشغيلات وصلاحية بالأقرب انتهاءً • تعدد وحدات (علبة / شريط / حبة)</div>
+      </div>
+      <div class="header-stats">
+        <div class="stat"><span>الأصناف:</span> <b>482</b></div>
+        <div class="stat exp"><span>منتهي:</span> <b>2</b></div>
+        <div class="stat low"><span>نواقص:</span> <b>7</b></div>
+        <div class="hdr-btn">وضع المدير</div>
+        <div class="hdr-btn">تحديث ↻</div>
+        <div class="hdr-btn">⋮</div>
+      </div>
+    </div>
+
+    <div class="tab-bar">
+      <div class="tab active">نقطة البيع الجدولية</div>
+      <div class="tab">المخزون والتشغيلات</div>
+      <div class="tab">الصلاحية والنواقص <span class="alert-count">9</span></div>
+      <div class="tab">المشتريات والبونص</div>
+      <div class="tab">البدائل والوصفات</div>
+      <div class="tab">الورديات والحركات</div>
+    </div>
+
+    <div class="toolbar">
+      <button class="btn save">حفظ وترحيل</button>
+      <button class="btn">جديد</button>
+      <button class="btn">تعليق</button>
+      <button class="btn">المعلّقة (1)</button>
+      <button class="btn">استرجاع من فاتورة</button>
+      <button class="btn">طباعة</button>
+      <div class="input">⌕ ابحث باسم الدواء أو المادة الفعالة أو امسح الباركود...</div>
+    </div>
+
+    <div class="grid-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th class="center" style="width:36px">#</th>
+            <th>رقم الصنف</th>
+            <th>اسم الدواء</th>
+            <th>المادة الفعالة</th>
+            <th>التشغيلة</th>
+            <th class="center">الصلاحية</th>
+            <th class="center">الوحدة</th>
+            <th class="num">الكمية</th>
+            <th class="num">السعر</th>
+            <th class="num">الإجمالي</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="center">1</td>
+            <td>PH-0104</td>
+            <td>أموكسيسيلين 500 ملجم (Amoxicillin)</td>
+            <td>Amoxicillin</td>
+            <td>B2401</td>
+            <td class="center"><span class="badge ok">2028-03</span></td>
+            <td class="center">علبة</td>
+            <td class="num">2</td>
+            <td class="num">1,500</td>
+            <td class="num">3,000</td>
+          </tr>
+          <tr class="selected">
+            <td class="center">2</td>
+            <td>PH-0028</td>
+            <td>باراسيتامول 500 ملجم (Paracetamol)</td>
+            <td>Paracetamol</td>
+            <td>B2409</td>
+            <td class="center"><span class="badge ok">2027-11</span></td>
+            <td class="center">شريط</td>
+            <td class="num">3</td>
+            <td class="num">400</td>
+            <td class="num">1,200</td>
+          </tr>
+          <tr>
+            <td class="center">3</td>
+            <td>PH-0211</td>
+            <td>أوميبرازول 20 ملجم (Omeprazole)</td>
+            <td>Omeprazole</td>
+            <td>B2503</td>
+            <td class="center"><span class="badge warn">2027-02</span></td>
+            <td class="center">علبة</td>
+            <td class="num">1</td>
+            <td class="num">2,400</td>
+            <td class="num">2,400</td>
+          </tr>
+          <tr>
+            <td class="center">4</td>
+            <td>PH-0390</td>
+            <td>أنسولين غلارجين (Insulin Glargine)</td>
+            <td>Insulin Glargine</td>
+            <td>B2309</td>
+            <td class="center"><span class="badge crit">2026-12</span></td>
+            <td class="center">قلم</td>
+            <td class="num">1</td>
+            <td class="num">4,500</td>
+            <td class="num">4,500</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="totals-row">
+      <div class="meta-box">
+        <div><b>الصيدلي:</b> د. سالم &nbsp;·&nbsp; <b>رقم الفاتورة:</b> INV-00428 &nbsp;·&nbsp; <b>الدفع:</b> نقد</div>
+        <div style="color:#54708A;font-size:10.5px;margin-top:2px;">المريض / العميل: عميل نقدي &nbsp;·&nbsp; الطبيب: — &nbsp;·&nbsp; نسبة التأمين: 0%</div>
+      </div>
+      <div class="totals-box">
+        <div class="tot-line"><span>الإجمالي</span><b>11,100</b></div>
+        <div class="tot-line"><span>الخصم</span><b>100</b></div>
+        <div class="tot-line net"><span>الصافي المستحق</span><span>11,000 ر.ي</span></div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <span><span class="fkey">F2</span> حفظ وترحيل</span>
+      <span><span class="fkey">F4</span> فاتورة جديدة</span>
+      <span><span class="fkey">F6</span> تبديل الوحدة</span>
+      <span><span class="fkey">F8</span> تعليق الفاتورة</span>
+      <span><span class="fkey">F9</span> استرجاع</span>
+      <span><span class="fkey">Enter</span> إضافة سطر</span>
+    </div>
+  </div>
+
+  <!-- الشاشة 2: المخزون والتشغيلات -->
+  <div class="screen-label">2) شاشة المخزون والتشغيلات (تفاصيل الصلاحية بالأقرب انتهاءً)</div>
+  <div class="erp-frame">
+    <div class="header">
+      <div>
+        <div class="header-title-row">
+          <div class="header-title">نظام إدارة الصيدليات والمستلزمات الطبية</div>
+          <span class="facility-badge">صيدلية النور الطبية</span>
+        </div>
+        <div class="header-sub">عرض الأصناف الدوائية مع ربط التشغيلات وتواريخ الصلاحية وحد الطلب والتكاليف (للمدير فقط)</div>
+      </div>
+      <div class="header-stats">
+        <div class="stat"><span>الأصناف:</span> <b>482</b></div>
+        <div class="stat exp"><span>منتهي:</span> <b>2</b></div>
+        <div class="stat low"><span>نواقص:</span> <b>7</b></div>
+        <div class="hdr-btn">وضع المدير</div>
+        <div class="hdr-btn">تحديث ↻</div>
+        <div class="hdr-btn">⋮</div>
+      </div>
+    </div>
+
+    <div class="tab-bar">
+      <div class="tab">نقطة البيع الجدولية</div>
+      <div class="tab active">المخزون والتشغيلات</div>
+      <div class="tab">الصلاحية والنواقص <span class="alert-count">9</span></div>
+      <div class="tab">المشتريات والبونص</div>
+      <div class="tab">البدائل والوصفات</div>
+      <div class="tab">الورديات والحركات</div>
+    </div>
+
+    <div class="toolbar">
+      <button class="btn primary">+ تعريف دواء جديد</button>
+      <button class="btn">إضافة تشغيلة</button>
+      <div class="input">⌕ بحث بالاسم التجاري أو المادة الفعالة...</div>
+      <span class="chip active">الكل (482)</span>
+      <span class="chip">نواقص (7)</span>
+      <span class="chip">قريب الانتهاء (5)</span>
+      <span class="chip">منتهي (2)</span>
+    </div>
+
+    <div class="grid-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>رقم الصنف</th>
+            <th>اسم الدواء</th>
+            <th>المادة الفعالة</th>
+            <th class="center">الشكل الدوائي</th>
+            <th class="num">الرصيد الكلي</th>
+            <th class="num">حد الطلب</th>
+            <th class="num">سعر البيع</th>
+            <th class="center">الحالة</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="selected">
+            <td>PH-0104</td>
+            <td>أموكسيسيلين 500 ملجم (Amoxicillin)</td>
+            <td>Amoxicillin</td>
+            <td class="center">كبسولات</td>
+            <td class="num">173</td>
+            <td class="num">30</td>
+            <td class="num">1,500</td>
+            <td class="center"><span class="badge ok">متوفر</span></td>
+          </tr>
+          <tr>
+            <td>PH-0028</td>
+            <td>باراسيتامول 500 ملجم (Paracetamol)</td>
+            <td>Paracetamol</td>
+            <td class="center">أقراص</td>
+            <td class="num">96</td>
+            <td class="num">40</td>
+            <td class="num">1,200</td>
+            <td class="center"><span class="badge ok">متوفر</span></td>
+          </tr>
+          <tr>
+            <td>PH-0211</td>
+            <td>أوميبرازول 20 ملجم (Omeprazole)</td>
+            <td>Omeprazole</td>
+            <td class="center">كبسولات</td>
+            <td class="num">18</td>
+            <td class="num">25</td>
+            <td class="num">2,400</td>
+            <td class="center"><span class="badge warn">ناقص</span></td>
+          </tr>
+          <tr>
+            <td>PH-0390</td>
+            <td>أنسولين غلارجين (Insulin Glargine)</td>
+            <td>Insulin Glargine</td>
+            <td class="center">قلم حقن</td>
+            <td class="num">8</td>
+            <td class="num">10</td>
+            <td class="num">4,500</td>
+            <td class="center"><span class="badge crit">قريب الانتهاء</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="sub-panel">
+      <div class="sub-head">
+        <span>التشغيلات المرتبطة بالصنف المحدد: أموكسيسيلين 500 ملجم (PH-0104)</span>
+        <span style="color:#54708A;font-weight:600;">مرتّبة بالأقرب انتهاءً (FEFO)</span>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>التشغيلة</th>
+            <th class="center">تاريخ الصلاحية</th>
+            <th class="num">الكمية المتوفرة</th>
+            <th class="num">سعر التكلفة</th>
+            <th class="center">حالة الصلاحية</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>B2309</td>
+            <td class="center">2026-11-30</td>
+            <td class="num">8</td>
+            <td class="num">980</td>
+            <td class="center"><span class="badge crit">منتهي</span></td>
+          </tr>
+          <tr>
+            <td>B2415</td>
+            <td class="center">2027-02-28</td>
+            <td class="num">45</td>
+            <td class="num">1,020</td>
+            <td class="center"><span class="badge warn">قريب (90 يوم)</span></td>
+          </tr>
+          <tr>
+            <td>B2401</td>
+            <td class="center">2028-03-31</td>
+            <td class="num">120</td>
+            <td class="num">1,050</td>
+            <td class="center"><span class="badge ok">سليم</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="footer">
+      <span><span class="fkey">F2</span> تعريف دواء</span>
+      <span><span class="fkey">F3</span> بحث سريع</span>
+      <span><span class="fkey">F5</span> تحديث المخزون</span>
+      <span><span class="fkey">FEFO</span> الصرف التلقائي من أقرب صلاحية</span>
+    </div>
+  </div>
+</body>
+</html>

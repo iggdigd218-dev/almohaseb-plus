@@ -21,6 +21,12 @@ import {
   Sparkles,
   Store,
   User as UserIcon,
+  Image as ImageIcon,
+  Pill,
+  AlertTriangle,
+  Layers,
+  ClipboardList,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { subscribeSyncStatus, triggerImmediateSync, getAuthSession, getWorkspaceMode } from '../services/syncQueueService';
 import { SyncQueueStats, AuthSession } from '../types';
@@ -45,7 +51,9 @@ interface SidebarProps {
   userEmail: string;
   onLogout: () => void;
   onOpenChangelog?: () => void;
+  onOpenPromo?: () => void;
   onOpenFacilities?: () => void;
+  isPharmacyFacility?: boolean;
   className?: string;
 }
 
@@ -56,7 +64,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   userEmail,
   onLogout,
   onOpenChangelog,
+  onOpenPromo,
   onOpenFacilities,
+  isPharmacyFacility = false,
   className,
 }) => {
   const [syncStats, setSyncStats] = useState<SyncQueueStats>({
@@ -96,10 +106,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
       title: 'الرئيسية',
       items: [
         { id: 'dashboard', label: 'لوحة التحكم', icon: LayoutDashboard },
-        { id: 'pos', label: 'نقطة البيع (POS)', icon: ShoppingCart },
-        { id: 'assistant', label: 'روبوت المحاسب الذكي (Gemini)', icon: Sparkles },
+        {
+          id: 'pos',
+          label: isPharmacyFacility ? 'نقطة البيع الصيدلانية' : 'نقطة البيع (POS)',
+          icon: ShoppingCart,
+        },
+        ...(!isPharmacyFacility
+          ? [{ id: 'pharmacy', label: 'قالب الصيدليات', icon: Pill }]
+          : []),
+        { id: 'assistant', label: 'روبوت المحاسب الذكي', icon: Sparkles },
       ],
     },
+    ...(isPharmacyFacility
+      ? [
+          {
+            title: 'أقسام الصيدلية',
+            items: [
+              { id: 'pharmacy_alerts', label: 'الصلاحية والنواقص', icon: AlertTriangle },
+              { id: 'pharmacy_purchases', label: 'المشتريات والبونص', icon: Layers },
+              { id: 'pharmacy_clinical', label: 'البدائل والوصفات', icon: ClipboardList },
+              { id: 'pharmacy_ops', label: 'الوردية والجرد والحركة', icon: SlidersHorizontal },
+            ],
+          },
+        ]
+      : []),
     {
       title: 'الحسابات والعمليات',
       items: [
@@ -111,7 +141,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       title: 'المخزون والتقارير',
       items: [
-        { id: 'inventory', label: 'المخزون والأصناف', icon: Package },
+        {
+          id: 'inventory',
+          label: isPharmacyFacility ? 'المخزون والتشغيلات' : 'المخزون والأصناف',
+          icon: Package,
+        },
         ...(canViewReports ? [{ id: 'reports', label: 'التقارير والإحصائيات', icon: BarChart3 }] : []),
       ],
     },
@@ -128,75 +162,61 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const showOwnerCircle = isAdmin || mode === 'individual';
 
   return (
-    <aside className={className || "hidden md:flex w-72 bg-slate-900 text-slate-100 flex-col shrink-0 h-screen sticky top-0 border-l border-slate-800 shadow-xl select-none z-20"}>
+    <aside className={className || "hidden md:flex w-56 bg-[#0F3152] text-[#DCE9F5] flex-col shrink-0 h-screen sticky top-0 border-l border-[#092138] select-none z-20"}>
       {/* Header / Brand Profile Section */}
-      <div className="p-4 border-b border-slate-800 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          {showOwnerCircle ? (
-            <div className="relative group cursor-pointer" onClick={() => onSelectScreen('settings')} title="إعدادات الحساب">
-              <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-sky-500 to-indigo-600 flex items-center justify-center text-sm shadow-lg shadow-sky-500/20 text-white font-extrabold ring-2 ring-sky-400/40">
-                {(session?.store_id || 'N').charAt(0).toUpperCase()}
-              </div>
-              <div className="absolute -bottom-1 -left-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-slate-900 flex items-center justify-center text-[9px] text-white">
-                ✓
-              </div>
+      <div className="px-2.5 py-2 border-b border-[#1A4369] bg-[#0B2640] flex items-center gap-2">
+        {showOwnerCircle ? (
+          <div className="relative cursor-pointer shrink-0" onClick={() => onSelectScreen('settings')} title="إعدادات الحساب">
+            <div className="w-7 h-7 rounded bg-[#0F4C81] border border-[#2C6BA0] flex items-center justify-center text-xs text-white font-bold">
+              {(session?.store_id || 'N').charAt(0).toUpperCase()}
             </div>
-          ) : (
-            <div className="w-10 h-10 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-sky-400 font-bold">
-              <UserIcon className="w-5 h-5" />
-            </div>
-          )}
-
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <h1 className="font-extrabold text-xs text-white truncate max-w-[110px]">
-                {showOwnerCircle ? (session?.store_id || 'متجر نكسورا') : 'نقطة بيع الموظف'}
-              </h1>
-              <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border shrink-0 ${
-                mode === 'individual'
-                  ? 'bg-emerald-950 text-emerald-300 border-emerald-800'
-                  : (role === 'admin'
-                      ? 'bg-purple-950 text-purple-300 border-purple-800'
-                      : (role === 'accountant'
-                          ? 'bg-emerald-950 text-emerald-300 border-emerald-800'
-                          : (role === 'dataentry'
-                              ? 'bg-amber-950 text-amber-300 border-amber-800'
-                              : 'bg-sky-950 text-sky-300 border-sky-800')))
-              }`}>
-                {mode === 'individual'
-                  ? 'حساب فردي'
-                  : (role === 'admin'
-                      ? 'مدير النظام'
-                      : (role === 'accountant'
-                          ? 'محاسب'
-                          : (role === 'dataentry' ? 'مدخل بيانات' : 'كاشير')))}
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400 truncate mt-0.5 font-mono" title={userEmail || session?.user_email}>
-              {showOwnerCircle ? (userEmail || session?.user_email || '') : 'جلسة عمل نشطة'}
-            </p>
+            <div className="absolute -bottom-0.5 -left-0.5 w-2.5 h-2.5 rounded-full bg-[#0E7C6B] border border-[#0B2640]" />
           </div>
+        ) : (
+          <div className="w-7 h-7 rounded bg-[#163F66] border border-[#2A5A86] flex items-center justify-center text-[#93C5FD] shrink-0">
+            <UserIcon className="w-3.5 h-3.5" />
+          </div>
+        )}
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1 flex-wrap">
+            <h1 className="font-bold text-[11px] text-white truncate max-w-[100px]">
+              {showOwnerCircle ? (session?.store_id || 'متجر نكسورا') : 'نقطة بيع الموظف'}
+            </h1>
+            <span className="px-1 py-0 rounded text-[9px] font-bold bg-[#163F66] text-[#CBE0F4] border border-[#2A5A86] shrink-0">
+              {mode === 'individual'
+                ? 'فردي'
+                : (role === 'admin'
+                    ? 'مدير'
+                    : (role === 'accountant'
+                        ? 'محاسب'
+                        : (role === 'dataentry' ? 'إدخال' : 'كاشير')))}
+            </span>
+          </div>
+          <p className="text-[10px] text-[#9BB7D0] truncate font-mono leading-tight" title={userEmail || session?.user_email}>
+            {showOwnerCircle ? (userEmail || session?.user_email || '') : 'جلسة نشطة'}
+          </p>
         </div>
       </div>
 
       {/* Session Context Banner */}
-      <div className="px-3 py-1.5 bg-slate-950/40 border-b border-slate-800/60 text-[10px] flex items-center justify-between text-slate-400">
-        <div className="flex items-center gap-1.5 truncate">
-          <Laptop className="w-3 h-3 text-slate-500 shrink-0" />
+      <div className="px-2.5 py-1 bg-[#092138] border-b border-[#1A4369] text-[9.5px] flex items-center justify-between text-[#9BB7D0]">
+        <div className="flex items-center gap-1 truncate">
+          <Laptop className="w-2.5 h-2.5 text-[#7CA2C4] shrink-0" />
           <span className="truncate font-mono" title={`الجهاز: ${session?.device_id}`}>
             {session?.device_id || 'DEV-LOCAL'}
           </span>
         </div>
-        <span className="text-[9.5px] text-slate-400 font-medium">
-          {mode === 'individual' ? 'قاعدة محلية مستقلة' : 'مزامنة المنشأة'}
+        <span className="text-[9px] text-[#A8C6E2]">
+          {mode === 'individual' ? 'محلي' : 'مزامنة'}
         </span>
       </div>
 
       {/* Navigation list */}
-      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+      <div className="flex-1 overflow-y-auto px-2 py-2 space-y-2.5">
         {navSections.map((section, idx) => (
           <div key={idx}>
-            <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-3 mb-1.5">
+            <div className="text-[9.5px] font-bold text-[#8DB0D1] px-2 mb-1">
               {section.title}
             </div>
             <div className="space-y-0.5">
@@ -208,20 +228,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     key={item.id}
                     id={`nav-${item.id}`}
                     onClick={() => onSelectScreen(item.id)}
-                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold transition-all duration-150 text-right ${
+                    className={`w-full flex items-center gap-2 px-2 py-1.5 rounded text-[11px] font-semibold transition-colors text-right ${
                       active
-                        ? 'bg-sky-500 text-white shadow-md shadow-sky-500/25 font-bold'
-                        : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
+                        ? 'bg-[#0F4C81] text-white border border-[#2C6BA0] font-bold'
+                        : 'text-[#DCE9F5] border border-transparent hover:text-white hover:bg-[#174066]'
                     }`}
                   >
-                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`} />
+                    <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-white' : 'text-[#8FB2D1]'}`} />
                     <span className="flex-1 truncate">{item.label}</span>
                     {typeof item.badge === 'number' && item.badge > 0 && (
                       <span
-                        className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                        className={`text-[9.5px] px-1.5 py-0 rounded font-bold tabular-nums ${
                           active
-                            ? 'bg-sky-700 text-white'
-                            : 'bg-slate-800 text-slate-300'
+                            ? 'bg-[#092842] text-white'
+                            : 'bg-[#174066] text-[#CBE0F4]'
                         }`}
                       >
                         {item.badge}
@@ -236,23 +256,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Offline-First Sync Queue Widget */}
-      <div className="p-3 bg-slate-950/70 border-t border-slate-800/80 text-[11px] space-y-2 text-slate-400">
+      <div className="p-2 bg-[#0B2640] border-t border-[#1A4369] text-[10px] space-y-1.5 text-[#A8C6E2]">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             {mode === 'individual' ? (
-              <span className="flex items-center gap-1.5 text-sky-400 font-medium">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>تشغيل محلي بالكامل</span>
+              <span className="flex items-center gap-1 text-[#93C5FD] font-semibold">
+                <ShieldCheck className="w-3 h-3" />
+                <span>تشغيل محلي</span>
               </span>
             ) : isOnline ? (
-              <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
-                <Cloud className="w-3.5 h-3.5" />
-                <span>متصل بالشبكة</span>
+              <span className="flex items-center gap-1 text-[#6EE7B7] font-semibold">
+                <Cloud className="w-3 h-3" />
+                <span>متصل</span>
               </span>
             ) : (
-              <span className="flex items-center gap-1.5 text-amber-400 font-medium">
-                <CloudOff className="w-3.5 h-3.5" />
-                <span>دون اتصال (Offline)</span>
+              <span className="flex items-center gap-1 text-[#FCD34D] font-semibold">
+                <CloudOff className="w-3 h-3" />
+                <span>غير متصل</span>
               </span>
             )}
           </div>
@@ -260,28 +280,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               onClick={handleManualSync}
               disabled={isSyncing || !isOnline}
-              className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-40 transition-colors"
+              className="p-0.5 rounded text-[#A8C6E2] hover:text-white hover:bg-[#174066] disabled:opacity-40 transition-colors"
               title="مزامنة فورية"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-sky-400' : ''}`} />
+              <RefreshCw className={`w-3 h-3 ${isSyncing ? 'animate-spin text-[#93C5FD]' : ''}`} />
             </button>
           )}
         </div>
 
         {mode !== 'individual' && (
-          <div className="flex items-center justify-between text-[10px] px-2 py-1.5 rounded-lg bg-slate-900 border border-slate-800">
+          <div className="flex items-center justify-between text-[9.5px] px-1.5 py-1 rounded bg-[#092138] border border-[#1A4369]">
             <div className="flex items-center gap-1">
-              <Clock className="w-3 h-3 text-amber-400" />
-              <span>طابور المزامنة:</span>
+              <Clock className="w-2.5 h-2.5 text-[#FCD34D]" />
+              <span>الطابور:</span>
             </div>
-            <div className="flex items-center gap-1 font-mono">
+            <div className="font-mono">
               {syncStats.pending > 0 ? (
-                <span className="text-amber-400 font-bold px-1.5 py-0.2 rounded bg-amber-950/60 border border-amber-800/60">
-                  {syncStats.pending} معلق
-                </span>
+                <span className="text-[#FCD34D] font-bold">{syncStats.pending} معلق</span>
               ) : (
-                <span className="text-emerald-400 flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3" />
+                <span className="text-[#6EE7B7] flex items-center gap-0.5">
+                  <CheckCircle2 className="w-2.5 h-2.5" />
                   <span>مكتمل</span>
                 </span>
               )}
@@ -289,28 +307,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         )}
 
-        {/* Logout Button at bottom of sidebar */}
         <button
           id="btn-sidebar-logout"
           onClick={onLogout}
-          className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 hover:text-rose-200 border border-rose-500/20 text-xs font-bold transition-all duration-150 active:scale-[0.98]"
+          className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 rounded bg-[#7F1D1D]/30 hover:bg-[#7F1D1D]/50 text-[#FECACA] border border-[#991B1B]/50 text-[10.5px] font-bold transition-colors"
         >
-          <LogOut className="w-4 h-4 text-rose-400" />
-          <span>{isAdmin ? 'تسجيل خروج المدير المحمي' : 'طلب تسجيل خروج الموظف'}</span>
+          <LogOut className="w-3 h-3" />
+          <span>{isAdmin ? 'خروج المدير المحمي' : 'تسجيل خروج'}</span>
         </button>
 
-        {/* User-Facing Changelog & Version Trigger */}
-        <div className="flex items-center justify-between text-[10px] text-slate-500 pt-0.5">
+        {onOpenPromo && (
+          <button
+            type="button"
+            onClick={onOpenPromo}
+            className="w-full flex items-center justify-center gap-1.5 py-1 px-2 rounded bg-[#0E7C6B]/25 hover:bg-[#0E7C6B]/40 text-[#A7F3D0] border border-[#0E7C6B]/50 text-[10.5px] font-bold transition-colors"
+          >
+            <ImageIcon className="w-3 h-3" />
+            <span>صورة حالة الواتساب</span>
+          </button>
+        )}
+
+        <div className="flex items-center justify-between text-[9.5px] text-[#8DB0D1] pt-0.5">
           <button
             type="button"
             onClick={onOpenChangelog}
-            className="flex items-center gap-1 text-sky-400 hover:text-sky-300 transition-colors"
+            className="flex items-center gap-1 text-[#93C5FD] hover:text-white transition-colors"
             title="عرض الجديد في التحديث"
           >
-            <Sparkles className="w-3 h-3 text-sky-400" />
+            <Sparkles className="w-2.5 h-2.5" />
             <span>ما الجديد؟</span>
           </button>
-          <span className="font-mono text-slate-400 font-bold">v3.98.70</span>
+          <span className="font-mono text-[#A8C6E2] font-bold">v3.98.70</span>
         </div>
       </div>
     </aside>

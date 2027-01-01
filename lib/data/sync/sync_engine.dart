@@ -19,6 +19,7 @@ import 'account_workspace.dart';
 import 'auto_backup.dart';
 import '../providers.dart' show rootNavigatorKey;
 import '../repository.dart';
+import '../services/cashbox_ledger_service.dart';
 import '../../ui/onboarding_screen.dart' show OnboardingScreen;
 import 'catalog_sync_guard.dart';
 import 'cloud_firebase_transport.dart';
@@ -676,6 +677,20 @@ class SyncEngine {
           }
           await _periodicCloudPull();
         }
+        try {
+          final cbRes = await CashboxLedgerService.autoReconcileWorkspace(repo);
+          if (cbRes.createdMovesCount > 0 || cbRes.repairedOrphanMoves > 0) {
+            try {
+              onSyncActivity?.call();
+            } catch (_) {}
+          }
+        } catch (e, st) {
+          DiagnosticLogger.instance.recordError(
+            'sync.engine.startup_cashbox_reconcile',
+            e,
+            stackTrace: st,
+          );
+        }
       } catch (e, st) {
         DiagnosticLogger.instance.recordError('sync.engine.L543', e, stackTrace: st);
       }
@@ -1101,6 +1116,18 @@ class SyncEngine {
         if (applied > 0) {
           _idlePullStreak = 0;
           try {
+            final cbRes = await CashboxLedgerService.autoReconcileWorkspace(repo);
+            if (cbRes.createdMovesCount > 0 || cbRes.repairedOrphanMoves > 0) {
+              unawaited(processQueue());
+            }
+          } catch (e, st) {
+            DiagnosticLogger.instance.recordError(
+              'sync.engine.pull_cashbox_reconcile',
+              e,
+              stackTrace: st,
+            );
+          }
+          try {
             onSyncActivity?.call();
           } catch (e, st) {
             DiagnosticLogger.instance.recordError('sync.engine.L923', e, stackTrace: st);
@@ -1523,6 +1550,18 @@ class SyncEngine {
             context: 'forceSyncNow → transport.pull',
           );
           if (applied > 0) {
+            try {
+              final cbRes = await CashboxLedgerService.autoReconcileWorkspace(repo);
+              if (cbRes.createdMovesCount > 0 || cbRes.repairedOrphanMoves > 0) {
+                unawaited(processQueue());
+              }
+            } catch (e, st) {
+              DiagnosticLogger.instance.recordError(
+                'sync.engine.force_sync_cashbox_reconcile',
+                e,
+                stackTrace: st,
+              );
+            }
             try {
               onSyncActivity?.call();
             } catch (e, st) {

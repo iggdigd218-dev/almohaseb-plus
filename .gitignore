@@ -29,8 +29,8 @@ NexoraSetup.exe
 linux/
 build/linux/
 
-# أرشيف كامل قديم (لقطة 2026-09-12) — المستودع هو المصدر، لا يُلتزم بنسخة مكرّرة
-nexora_full_project.zip
+*.zip
+tmp/
 
 # تبعات الويب (3.70) — لا تُلتزم أبداً
 node_modules/

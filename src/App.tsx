@@ -18,6 +18,7 @@ import { AccountStatementModal } from './components/AccountStatementModal';
 import { WelcomeGuideModal } from './components/WelcomeGuideModal';
 import { ChangelogModal } from './components/ChangelogModal';
 import { LogoutSecurityModal } from './components/LogoutSecurityModal';
+import { PromoStatusModal } from './components/PromoStatusModal';
 import { MarkedBottomNav } from './components/MarkedBottomNav';
 import {
   AccountModal,
@@ -48,6 +49,8 @@ import {
 } from './services/syncQueueService';
 import { usePermissions } from './hooks/usePermissions';
 import { Lock, UserX } from 'lucide-react';
+import { PharmacyTemplateWorkspace } from './components/pharmacy/PharmacyTemplateWorkspace';
+import { isPharmacyActivity } from './utils/pharmacyRules';
 
 interface Toast {
   id: string;
@@ -96,14 +99,38 @@ export function App() {
   const [isLogoutSecurityModalOpen, setIsLogoutSecurityModalOpen] = useState(false);
   const [isChangelogModalOpen, setIsChangelogModalOpen] = useState(false);
   const [isFacilitiesModalOpen, setIsFacilitiesModalOpen] = useState(false);
+  const [isPromoModalOpen, setIsPromoModalOpen] = useState(false);
   const [currentFacility, setCurrentFacility] = useState<Facility | null>(null);
   const [expulsionNotice, setExpulsionNotice] = useState<string | null>(null);
+  const isPharmacyFacility = isPharmacyActivity(currentFacility?.activity);
+  const isFullScreenPharmacy =
+    currentScreen === 'pharmacy' ||
+    currentScreen === 'pharmacy_alerts' ||
+    currentScreen === 'pharmacy_purchases' ||
+    currentScreen === 'pharmacy_clinical' ||
+    currentScreen === 'pharmacy_ops' ||
+    (isPharmacyFacility && (currentScreen === 'pos' || currentScreen === 'inventory'));
 
-  // Check and show version 3.98.70 changelog once
+  const pharmacyInitialTab =
+    currentScreen === 'pharmacy_alerts'
+      ? 'alerts'
+      : currentScreen === 'pharmacy_purchases'
+        ? 'purchases'
+        : currentScreen === 'pharmacy_clinical'
+          ? 'clinical'
+          : currentScreen === 'pharmacy_ops'
+            ? 'operations'
+            : currentScreen === 'inventory'
+              ? 'inventory'
+              : 'pos';
+
+  // Check and record version 3.98.70 changelog seen state without obscuring promo modal
   useEffect(() => {
+    const savedFont = localStorage.getItem('app-font') || 'naskh';
+    document.documentElement.setAttribute('data-font', savedFont);
+
     const seen = localStorage.getItem('nexora_version_changelog_seen');
     if (seen !== '3.98.70') {
-      setIsChangelogModalOpen(true);
       localStorage.setItem('nexora_version_changelog_seen', '3.98.70');
     }
   }, []);
@@ -112,17 +139,24 @@ export function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'info') => {
-    const id = Date.now().toString();
-    setToasts((prev) => [...prev, { id, message, type }]);
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-1), { id, message, type }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3500);
+    }, 2500);
   }, []);
 
   const loadActiveFacility = useCallback(async () => {
     try {
       const fac = await api.getActiveFacility();
-      if (fac) setCurrentFacility(fac);
+      if (fac) {
+        setCurrentFacility(fac);
+        if (!isPharmacyActivity(fac.activity)) {
+          setCurrentScreen((prev) =>
+            prev.startsWith('pharmacy_') ? 'dashboard' : prev
+          );
+        }
+      }
     } catch {
       // ignore
     }
@@ -231,8 +265,20 @@ export function App() {
     switch (currentScreen) {
       case 'dashboard':
         return 'لوحة التحكم والمؤشرات المالية';
+      case 'pharmacy':
+        return 'قالب الصيدليات';
+      case 'pharmacy_alerts':
+        return 'الصلاحية والنواقص';
+      case 'pharmacy_purchases':
+        return 'مشتريات الصيدلية';
+      case 'pharmacy_clinical':
+        return 'البدائل والوصفات';
+      case 'pharmacy_ops':
+        return 'الوردية والجرد والحركة';
       case 'pos':
-        return 'نقطة البيع وإصدار الفواتير (POS)';
+        return isPharmacyFacility
+          ? 'نقطة البيع الصيدلانية'
+          : 'نقطة البيع (POS)';
       case 'assistant':
         return 'روبوت المحاسب الذكي (Gemini AI)';
       case 'accounts':
@@ -242,7 +288,9 @@ export function App() {
       case 'vouchers':
         return 'السندات والقيود المحاسبية';
       case 'inventory':
-        return 'المخزون وإدارة الأصناف';
+        return isPharmacyFacility
+          ? 'إدارة المخزون الدوائي والتشغيلات'
+          : 'المخزون وإدارة الأصناف';
       case 'reports':
         return 'التقارير المالية والتحليلية';
       case 'users':
@@ -279,18 +327,22 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-row">
+    <div className="erp-unified min-h-screen bg-[#EBF1F7] flex flex-row">
       {/* Toast Notifications */}
-      <div className="fixed bottom-4 left-4 z-50 space-y-2 max-w-sm pointer-events-none">
+      <div
+        className={`fixed z-50 space-y-1 max-w-xs pointer-events-none ${
+          isFullScreenPharmacy ? 'bottom-8 left-3' : 'top-12 left-3'
+        }`}
+      >
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className={`pointer-events-auto px-4 py-3 rounded-2xl shadow-xl border text-xs font-bold transition-all duration-300 transform translate-y-0 ${
+            className={`pointer-events-auto px-2.5 py-1.5 rounded shadow-md border text-[10.5px] font-bold transition-all duration-200 ${
               toast.type === 'success'
-                ? 'bg-emerald-800 text-white border-emerald-700'
+                ? 'bg-[#0E7C6B] text-white border-[#09594D]'
                 : toast.type === 'error'
-                ? 'bg-rose-800 text-white border-rose-700'
-                : 'bg-slate-900 text-white border-slate-800'
+                ? 'bg-[#991B1B] text-white border-[#7F1D1D]'
+                : 'bg-[#0F3152] text-white border-[#092138]'
             }`}
           >
             {toast.message}
@@ -298,18 +350,40 @@ export function App() {
         ))}
       </div>
 
-      {/* Main Sidebar */}
-      <Sidebar
-        currentScreen={currentScreen}
-        onSelectScreen={setCurrentScreen}
-        accountsCount={accounts.length}
-        userEmail={userEmail}
-        onLogout={handleLogout}
-        onOpenChangelog={() => setIsChangelogModalOpen(true)}
-      />
+      {/* Full-Screen Desktop Pharmacy ERP or Standard System Layout */}
+      {isFullScreenPharmacy ? (
+        <div className="flex-1 min-w-0 h-screen overflow-hidden">
+          <PharmacyTemplateWorkspace
+            facilityId={currentFacility?.id || (isPharmacyFacility ? 'WS-PHARMA-MAIN' : 'WS-PHARMA-PREVIEW')}
+            facilityName={currentFacility?.name || 'صيدلية الشفاء النموذجية'}
+            activityName={currentFacility?.activity}
+            autoApplied={isPharmacyFacility}
+            initialTab={pharmacyInitialTab}
+            pharmacistName={authSession.user_name || 'د. بكر أحمد'}
+            deviceId={authSession.device_id || 'PH-POS-01'}
+            canUnlockCosts={isAdmin}
+            desktopFullScreen={true}
+            onExitToSystem={() => setCurrentScreen('dashboard')}
+            onOpenFacilities={() => setIsFacilitiesModalOpen(true)}
+            onShowToast={showToast}
+          />
+        </div>
+      ) : (
+        <>
+          {/* Main Sidebar */}
+          <Sidebar
+            currentScreen={currentScreen}
+            onSelectScreen={setCurrentScreen}
+            accountsCount={accounts.length}
+            userEmail={userEmail}
+            onLogout={handleLogout}
+            onOpenChangelog={() => setIsChangelogModalOpen(true)}
+            onOpenPromo={() => setIsPromoModalOpen(true)}
+            isPharmacyFacility={isPharmacyFacility}
+          />
 
-      {/* Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto">
+          {/* Content Area */}
+          <div className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto">
         <Header
           title={getScreenTitle()}
           onRefresh={loadAllData}
@@ -330,7 +404,7 @@ export function App() {
           onShowToast={showToast}
         />
 
-        <main className="p-4 sm:p-6 pb-24 md:pb-6 flex-1 max-w-7xl w-full mx-auto">
+        <main className="erp-legacy-content p-2.5 sm:p-3 pb-16 md:pb-3 flex-1 max-w-7xl w-full mx-auto">
           {currentScreen === 'dashboard' && (
             <DashboardView
               data={dashboardData}
@@ -344,14 +418,55 @@ export function App() {
             />
           )}
 
-          {currentScreen === 'pos' && (
-            <PosView
-              items={items}
-              accounts={accounts}
-              onRefreshItems={loadAllData}
+          {(currentScreen === 'pharmacy' ||
+            currentScreen === 'pharmacy_alerts' ||
+            currentScreen === 'pharmacy_purchases' ||
+            currentScreen === 'pharmacy_clinical' ||
+            currentScreen === 'pharmacy_ops') && (
+            <PharmacyTemplateWorkspace
+              facilityId={currentFacility?.id || 'WS-PHARMA-PREVIEW'}
+              facilityName={currentFacility?.name || 'صيدلية الشفاء النموذجية'}
+              activityName={currentFacility?.activity}
+              autoApplied={isPharmacyFacility}
+              initialTab={
+                currentScreen === 'pharmacy_alerts'
+                  ? 'alerts'
+                  : currentScreen === 'pharmacy_purchases'
+                    ? 'purchases'
+                    : currentScreen === 'pharmacy_clinical'
+                      ? 'clinical'
+                      : currentScreen === 'pharmacy_ops'
+                        ? 'operations'
+                        : 'pos'
+              }
+              pharmacistName={authSession.user_name || 'د. بكر أحمد'}
+              deviceId={authSession.device_id || 'PH-POS-01'}
+              canUnlockCosts={isAdmin}
               onShowToast={showToast}
             />
           )}
+
+          {currentScreen === 'pos' &&
+            (isPharmacyFacility ? (
+              <PharmacyTemplateWorkspace
+                facilityId={currentFacility?.id || 'WS-PHARMA-MAIN'}
+                facilityName={currentFacility?.name || 'صيدلية'}
+                activityName={currentFacility?.activity}
+                autoApplied={true}
+                initialTab="pos"
+                pharmacistName={authSession.user_name || 'الصيدلي المناوب'}
+                deviceId={authSession.device_id || 'PH-POS-01'}
+                canUnlockCosts={isAdmin}
+                onShowToast={showToast}
+              />
+            ) : (
+              <PosView
+                items={items}
+                accounts={accounts}
+                onRefreshItems={loadAllData}
+                onShowToast={showToast}
+              />
+            ))}
 
           {currentScreen === 'accounts' && (
             <AccountsView
@@ -395,17 +510,30 @@ export function App() {
             />
           )}
 
-          {currentScreen === 'inventory' && (
-            <InventoryView
-              items={items}
-              onRefresh={loadAllData}
-              onOpenItemModal={(item) => {
-                setEditingItem(item || null);
-                setIsItemModalOpen(true);
-              }}
-              onShowToast={showToast}
-            />
-          )}
+          {currentScreen === 'inventory' &&
+            (isPharmacyFacility ? (
+              <PharmacyTemplateWorkspace
+                facilityId={currentFacility?.id || 'WS-PHARMA-MAIN'}
+                facilityName={currentFacility?.name || 'صيدلية'}
+                activityName={currentFacility?.activity}
+                autoApplied={true}
+                initialTab="inventory"
+                pharmacistName={authSession.user_name || 'الصيدلي المناوب'}
+                deviceId={authSession.device_id || 'PH-POS-01'}
+                canUnlockCosts={isAdmin}
+                onShowToast={showToast}
+              />
+            ) : (
+              <InventoryView
+                items={items}
+                onRefresh={loadAllData}
+                onOpenItemModal={(item) => {
+                  setEditingItem(item || null);
+                  setIsItemModalOpen(true);
+                }}
+                onShowToast={showToast}
+              />
+            ))}
 
           {currentScreen === 'reports' && (
             canViewReports ? (
@@ -481,9 +609,12 @@ export function App() {
           )}
         </main>
 
-        {currentScreen !== 'assistant' && (
-          <GeminiChatbot mode="floating" onShowToast={showToast} />
-        )}
+        {currentScreen !== 'assistant' &&
+          currentScreen !== 'pharmacy' &&
+          !currentScreen.startsWith('pharmacy_') &&
+          !(isPharmacyFacility && (currentScreen === 'pos' || currentScreen === 'inventory')) && (
+            <GeminiChatbot mode="floating" onShowToast={showToast} />
+          )}
 
         {/* الشريط السفلي المعلم للمعاملات والتنقل السريع في المعاينة الجانبية والأجهزة */}
         <MarkedBottomNav
@@ -502,19 +633,19 @@ export function App() {
               className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
               onClick={() => setIsMobileDrawerOpen(false)}
             />
-            <div className="relative w-72 max-w-[85vw] bg-slate-900 text-white h-full z-10 shadow-2xl flex flex-col">
-              <div className="p-3.5 border-b border-slate-800 flex items-center justify-between">
-                <span className="font-bold text-sm text-sky-400">القائمة الرئيسية</span>
+            <div className="relative w-64 max-w-[82vw] bg-[#0F3152] text-[#DCE9F5] h-full z-10 shadow-2xl flex flex-col">
+              <div className="p-3 border-b border-[#1A4369] bg-[#0B2640] flex items-center justify-between">
+                <span className="font-bold text-xs text-white">القائمة الرئيسية</span>
                 <button
                   onClick={() => setIsMobileDrawerOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                  className="p-1 rounded text-[#9BB7D0] hover:text-white hover:bg-[#174066]"
                 >
                   ✕
                 </button>
               </div>
               <div className="flex-1 overflow-y-auto">
                 <Sidebar
-                  className="flex w-full bg-slate-900 text-slate-100 flex-col select-none h-full"
+                  className="flex w-full bg-[#0F3152] text-[#DCE9F5] flex-col select-none h-full"
                   currentScreen={currentScreen}
                   onSelectScreen={(s) => {
                     setCurrentScreen(s);
@@ -527,12 +658,19 @@ export function App() {
                     setIsMobileDrawerOpen(false);
                     setIsChangelogModalOpen(true);
                   }}
+                  onOpenPromo={() => {
+                    setIsMobileDrawerOpen(false);
+                    setIsPromoModalOpen(true);
+                  }}
+                  isPharmacyFacility={isPharmacyFacility}
                 />
               </div>
             </div>
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* Modals */}
       <AccountModal
@@ -644,6 +782,12 @@ export function App() {
       <ChangelogModal
         isOpen={isChangelogModalOpen}
         onClose={() => setIsChangelogModalOpen(false)}
+      />
+
+      <PromoStatusModal
+        isOpen={isPromoModalOpen}
+        onClose={() => setIsPromoModalOpen(false)}
+        onShowToast={showToast}
       />
 
       <LogoutSecurityModal

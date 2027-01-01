@@ -2441,6 +2441,9 @@ async function startServer() {
     }
   });
 
+  // Serve promo screenshot gallery & assets directly before SPA fallback
+  app.use('/screenshots', express.static(path.join(process.cwd(), 'public', 'screenshots')));
+
   // Vite middleware in dev, static files in prod
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({

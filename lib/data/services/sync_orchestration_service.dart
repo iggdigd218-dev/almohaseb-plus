@@ -19,6 +19,7 @@ import '../../core/token_cipher.dart';
 import '../repository.dart';
 import '../sync/ledger_protocol_sync.dart';
 import '../sync/operation.dart';
+import '../sync/sync_op_enricher.dart';
 import '../sync/sync_quarantine.dart';
 import '../sync/sync_queue.dart';
 
@@ -37,6 +38,9 @@ class QuarantineHealthEntry {
   final String missingParentId;
   final String details;
   final String summary;
+  final String enrichedSummary;
+  final String enrichedDetails;
+  final String deviceName;
   final String createdAt;
   final String updatedAt;
 
@@ -54,6 +58,9 @@ class QuarantineHealthEntry {
     required this.missingParentId,
     required this.details,
     required this.summary,
+    this.enrichedSummary = '',
+    this.enrichedDetails = '',
+    this.deviceName = '',
     required this.createdAt,
     required this.updatedAt,
   });
@@ -340,9 +347,21 @@ class SyncOrchestrationService {
         orderBy: 'updated_at DESC, created_at DESC, op_id ASC',
         limit: 50,
       );
-      for (final q in detailRows) {
+      final enrichedDetailRows = await SyncOpEnricher.enrichRows(
+        db,
+        detailRows,
+        workspaceId: ws,
+      );
+      for (final q in enrichedDetailRows) {
         final entityId = '${q['entity_id'] ?? ''}';
         final payloadRaw = '${q['payload'] ?? ''}';
+        final enrichedSummary = '${q['__enriched_summary'] ?? ''}'.trim();
+        final enrichedDetails = '${q['__enriched_details_text'] ?? ''}'.trim();
+        final deviceName = '${q['__enriched_device_name'] ?? ''}'.trim();
+        final fallbackSummary = QuarantineHealthEntry.extractSummaryFromPayload(
+          payloadRaw,
+          entityId: entityId,
+        );
         quarantineEntries.add(
           QuarantineHealthEntry(
             opId: '${q['op_id'] ?? ''}',
@@ -357,10 +376,12 @@ class SyncOrchestrationService {
             missingParentTable: '${q['missing_parent_table'] ?? ''}',
             missingParentId: '${q['missing_parent_id'] ?? ''}',
             details: '${q['details'] ?? ''}',
-            summary: QuarantineHealthEntry.extractSummaryFromPayload(
-              payloadRaw,
-              entityId: entityId,
-            ),
+            summary: enrichedSummary.isNotEmpty
+                ? enrichedSummary
+                : fallbackSummary,
+            enrichedSummary: enrichedSummary,
+            enrichedDetails: enrichedDetails,
+            deviceName: deviceName,
             createdAt: '${q['created_at'] ?? ''}',
             updatedAt: '${q['updated_at'] ?? ''}',
           ),

@@ -604,5 +604,281 @@ void main() {
       expect(d1.grossProfit, -1680.0);
       expect(d1.stockCostValue, 10000.0);
     });
+
+    test('fromMap parses string/null numeric values safely and copyWith clears nullable links', () {
+      final parsedDrug = PharmacyDrug.fromMap(const {
+        'id': 'STR-D1',
+        'code': 'S-1',
+        'trade_name': 'دواء رقمي',
+        'strips_per_box': '3',
+        'units_per_strip': '10',
+        'buy_price_box': '1500.5',
+        'sell_price_box': '2400',
+        'sell_price_strip': '850',
+        'sell_price_unit': null,
+      });
+      expect(parsedDrug.stripsPerBox, 3);
+      expect(parsedDrug.unitsPerStrip, 10);
+      expect(parsedDrug.buyPriceBox, 1500.5);
+      expect(parsedDrug.sellPriceBox, 2400.0);
+
+      final parsedBatch = PharmacyBatch.fromMap(const {
+        'id': 'STR-B1',
+        'drug_id': 'STR-D1',
+        'batch_no': 'LOT-S',
+        'expiry_date': '2030-01-01',
+        'base_units_qty': '60',
+        'buy_price_per_box': '1500',
+        'sell_price_per_box': '3000',
+        'quarantined': '1',
+      });
+      expect(parsedBatch.baseUnitsQty, 60);
+      expect(parsedBatch.quarantined, true);
+
+      // Proportional batch sell price override (3000 / 2400 = 1.25x)
+      expect(priceForUnit(parsedDrug, DrugUnitKind.box, batch: parsedBatch), 3000.0);
+      expect(priceForUnit(parsedDrug, DrugUnitKind.strip, batch: parsedBatch), 1062.5);
+
+      const invWithLinks = PharmacyInvoice(
+        id: 'LNK-1',
+        invoiceNo: 'PH-900',
+        date: refDate,
+        customerAccountId: 42,
+        cashboxId: 7,
+        warehouseId: 3,
+        paymentSplit: PaymentSplit(cash: 100, transfer: 50, credit: 0),
+        enteredAt: refDate,
+        updatedAt: refDate,
+      );
+      final cleared = invWithLinks.copyWith(
+        clearPaymentSplit: true,
+        clearCustomerAccountId: true,
+        clearCashboxId: true,
+        clearWarehouseId: true,
+      );
+      expect(cleared.paymentSplit, isNull);
+      expect(cleared.customerAccountId, isNull);
+      expect(cleared.cashboxId, isNull);
+      expect(cleared.warehouseId, isNull);
+    });
+
+    test('effectiveUnitCostWithBonusUnrounded preserves precision and purchase payment normalizes', () {
+      final unrounded = effectiveUnitCostWithBonusUnrounded(2, 1, 100);
+      expect((unrounded - (200 / 3)).abs() < 1e-9, true);
+      expect(effectiveUnitCostWithBonus(2, 1, 100), 66.67);
+
+      expect(normalizePurchasePaymentMethod('نقد'), 'cash');
+      expect(normalizePurchasePaymentMethod('تحويل / بطاقة'), 'transfer');
+      expect(normalizePurchasePaymentMethod('آجل على المورد'), 'credit');
+      expect(normalizePurchasePaymentMethod('CREDIT'), 'credit');
+    });
+
+    test('validatePharmacyInvoice checks exchangeRate, discountPercent, extraFees, insurancePercent, and linked return requirement', () {
+      const line = PharmacyInvoiceLine(
+        lineId: '1',
+        drugId: 'D1',
+        batchId: 'B-SOON',
+        batchNo: 'SOON-1',
+        expiryDate: '2027-01-15',
+        unit: DrugUnitKind.box,
+        qty: 1,
+        unitPrice: 2400,
+      );
+
+      final badRate = validatePharmacyInvoice(
+        invoiceType: InvoiceType.cash,
+        exchangeRate: 0,
+        prescriptionNo: 'RX-1',
+        lines: [line],
+        drugs: sampleDrugs,
+        batches: sampleBatches,
+        refDateIso: refDate,
+      );
+      expect(badRate.ok, false);
+
+      final badDiscount = validatePharmacyInvoice(
+        invoiceType: InvoiceType.cash,
+        discountPercent: 120,
+        prescriptionNo: 'RX-1',
+        lines: [line],
+        drugs: sampleDrugs,
+        batches: sampleBatches,
+        refDateIso: refDate,
+      );
+      expect(badDiscount.ok, false);
+
+      final badFees = validatePharmacyInvoice(
+        invoiceType: InvoiceType.cash,
+        extraFees: -10,
+        prescriptionNo: 'RX-1',
+        lines: [line],
+        drugs: sampleDrugs,
+        batches: sampleBatches,
+        refDateIso: refDate,
+      );
+      expect(badFees.ok, false);
+
+      final badInsurance = validatePharmacyInvoice(
+        invoiceType: InvoiceType.insurance,
+        insuranceCompany: 'تأمين',
+        insurancePercent: 0,
+        prescriptionNo: 'RX-1',
+        lines: [line],
+        drugs: sampleDrugs,
+        batches: sampleBatches,
+        refDateIso: refDate,
+      );
+      expect(badInsurance.ok, false);
+
+      final unlinkedRet = validatePharmacyInvoice(
+        invoiceType: InvoiceType.return_,
+        linkedInvoiceNo: '',
+        lines: [line],
+        drugs: sampleDrugs,
+        batches: sampleBatches,
+        refDateIso: refDate,
+        requireLinkedReturnInvoice: true,
+      );
+      expect(unlinkedRet.ok, false);
+    });
+
+    test('computeRemainingReturnableQtyByKey and computeShiftSummary sinceIso prevent over-returns and double-counting', () {
+      const orig = PharmacyInvoice(
+        id: 'RET-O1',
+        invoiceNo: 'PH-700',
+        date: refDate,
+        invoiceType: InvoiceType.cash,
+        status: 'posted',
+        enteredAt: '2026-12-25T09:00:00',
+        updatedAt: '2026-12-25T09:00:00',
+        lines: [
+          PharmacyInvoiceLine(
+            lineId: '1',
+            drugId: 'D1',
+            batchId: 'B-SOON',
+            batchNo: 'SOON-1',
+            expiryDate: '2027-01-15',
+            unit: DrugUnitKind.strip,
+            qty: 3,
+            unitPrice: 1250,
+          ),
+        ],
+      );
+      const prevRet = PharmacyInvoice(
+        id: 'RET-P1',
+        invoiceNo: 'RET-001',
+        linkedInvoiceNo: 'PH-700',
+        date: refDate,
+        invoiceType: InvoiceType.return_,
+        status: 'posted',
+        enteredAt: '2026-12-25T11:00:00',
+        updatedAt: '2026-12-25T11:00:00',
+        lines: [
+          PharmacyInvoiceLine(
+            lineId: '1',
+            drugId: 'D1',
+            batchId: 'B-SOON',
+            batchNo: 'SOON-1',
+            expiryDate: '2027-01-15',
+            unit: DrugUnitKind.strip,
+            qty: 1,
+            unitPrice: 1250,
+          ),
+        ],
+      );
+
+      final rem = computeRemainingReturnableQtyByKey(
+        orig,
+        const [orig, prevRet],
+        sampleDrugs,
+      );
+      expect(rem.values.single, 20); // (3 - 1) strips * 10 = 20 base units
+
+      const laterSale = PharmacyInvoice(
+        id: 'SH-LATE',
+        invoiceNo: 'PH-701',
+        date: refDate,
+        invoiceType: InvoiceType.cash,
+        paymentMethod: 'نقد',
+        status: 'posted',
+        enteredAt: '2026-12-25T15:00:00',
+        updatedAt: '2026-12-25T15:00:00',
+        lines: [
+          PharmacyInvoiceLine(
+            lineId: '1',
+            drugId: 'D1',
+            batchId: 'B-SOON',
+            batchNo: 'SOON-1',
+            expiryDate: '2027-01-15',
+            unit: DrugUnitKind.box,
+            qty: 1,
+            unitPrice: 2400,
+          ),
+        ],
+      );
+
+      final afterShift1 = computeShiftSummary(
+        const [orig, prevRet, laterSale],
+        refDate,
+        '2026-12-25T12:00:00',
+      );
+      expect(afterShift1.invoiceCount, 1);
+      expect(afterShift1.cashSales, 2400.0);
+      expect(afterShift1.expectedCash, 2400.0);
+    });
+
+    test('drugUsesStrips, drugUnitLabelAr, and formatBrokenStock adapt cleanly for non-strip items', () {
+      expect(drugUsesStrips('أقراص'), isTrue);
+      expect(drugUsesStrips('كبسولات'), isTrue);
+      expect(drugUsesStrips('شراب'), isFalse);
+      expect(drugUsesStrips('أمبولات'), isFalse);
+      expect(drugUsesStrips('كريم / مرهم'), isFalse);
+      expect(drugUsesStrips('مستلزم طبي'), isFalse);
+
+      const syrup = PharmacyDrug(
+        id: 'SYR-1',
+        code: 'S1',
+        tradeName: 'شراب سعال',
+        dosageForm: 'شراب',
+        stripsPerBox: 1,
+        unitsPerStrip: 1,
+        buyPriceBox: 800,
+        sellPriceBox: 1000,
+        sellPriceStrip: 1000,
+        sellPriceUnit: 1000,
+      );
+      expect(drugUnitLabelAr(syrup, DrugUnitKind.box), 'عبوة');
+      expect(formatBrokenStock(syrup, 7), '7 عبوة');
+
+      const ampoule = PharmacyDrug(
+        id: 'AMP-1',
+        code: 'A1',
+        tradeName: 'أمبول فيتامين',
+        dosageForm: 'أمبولات',
+        stripsPerBox: 5,
+        unitsPerStrip: 1,
+        buyPriceBox: 2000,
+        sellPriceBox: 2500,
+        sellPriceStrip: 500,
+        sellPriceUnit: 500,
+      );
+      expect(drugUnitLabelAr(ampoule, DrugUnitKind.strip), 'أمبولة');
+      expect(formatBrokenStock(ampoule, 7), '1 علبة + 2 أمبولة');
+
+      const supply = PharmacyDrug(
+        id: 'SUP-1',
+        code: 'M1',
+        tradeName: 'شاش طبي',
+        dosageForm: 'مستلزم طبي',
+        stripsPerBox: 1,
+        unitsPerStrip: 1,
+        buyPriceBox: 300,
+        sellPriceBox: 500,
+        sellPriceStrip: 500,
+        sellPriceUnit: 500,
+      );
+      expect(drugUnitLabelAr(supply, DrugUnitKind.box), 'قطعة');
+      expect(formatBrokenStock(supply, 4), '4 قطعة');
+    });
   });
 }

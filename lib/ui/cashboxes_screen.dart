@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,6 +12,7 @@ import '../core/sfx.dart';
 import '../core/theme.dart';
 import '../data/providers.dart';
 import '../data/repository.dart' show ExpenseBreakdownDetail, RepoErpExtension;
+import '../data/services/cashbox_ledger_service.dart';
 import 'desktop_widgets.dart';
 import 'dialogs/cashbox_recovery_dialog.dart';
 import 'widgets.dart';
@@ -42,11 +45,30 @@ class _CashboxesScreenState extends ConsumerState<CashboxesScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabs;
   int _desktopTab = 0;
+  bool _hasPendingCashboxAnomaly = false;
 
   @override
   void initState() {
     super.initState();
     _tabs = TabController(length: 2, vsync: this);
+    unawaited(_autoReconcileAndCheckCashboxes());
+  }
+
+  Future<void> _autoReconcileAndCheckCashboxes() async {
+    try {
+      final repo = ref.read(repoProvider);
+      final res = await CashboxLedgerService.autoReconcileWorkspace(repo);
+      if (res.createdMovesCount > 0 || res.repairedOrphanMoves > 0) {
+        if (mounted) bump(ref);
+        try {
+          unawaited(ref.read(syncEngineProvider).processQueue());
+        } catch (_) {}
+      }
+      final preview = await CashboxLedgerService.previewRepo(repo);
+      if (mounted && _hasPendingCashboxAnomaly != preview.hasWork) {
+        setState(() => _hasPendingCashboxAnomaly = preview.hasWork);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -138,7 +160,11 @@ class _CashboxesScreenState extends ConsumerState<CashboxesScreen>
             ),
           Expanded(
             child: _desktopTab == 0
-                ? _CashboxesTab(canManageMain: canManage)
+                ? _CashboxesTab(
+                    canManageMain: canManage,
+                    hasLedgerAnomaly: _hasPendingCashboxAnomaly,
+                    onReconciled: _autoReconcileAndCheckCashboxes,
+                  )
                 : const _OperatingExpensesTab(),
           ),
         ],
@@ -199,7 +225,11 @@ class _CashboxesScreenState extends ConsumerState<CashboxesScreen>
           child: TabBarView(
             controller: _tabs,
             children: [
-              _CashboxesTab(canManageMain: canManage),
+              _CashboxesTab(
+                canManageMain: canManage,
+                hasLedgerAnomaly: _hasPendingCashboxAnomaly,
+                onReconciled: _autoReconcileAndCheckCashboxes,
+              ),
               const _OperatingExpensesTab(),
             ],
           ),
@@ -211,7 +241,13 @@ class _CashboxesScreenState extends ConsumerState<CashboxesScreen>
 
 class _CashboxesTab extends ConsumerWidget {
   final bool canManageMain;
-  const _CashboxesTab({required this.canManageMain});
+  final bool hasLedgerAnomaly;
+  final Future<void> Function() onReconciled;
+  const _CashboxesTab({
+    required this.canManageMain,
+    required this.hasLedgerAnomaly,
+    required this.onReconciled,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -246,11 +282,12 @@ class _CashboxesTab extends ConsumerWidget {
             children: [
               DesktopToolbar(
                 actions: [
-                  if (canManageMain && list.isNotEmpty)
+                  if (canManageMain && list.isNotEmpty && hasLedgerAnomaly)
                     OutlinedButton.icon(
                       onPressed: () async {
                         try {
                           await showCashboxRecoveryDialog(context, ref);
+                          await onReconciled();
                         } catch (e) {
                           if (context.mounted) {
                             showSnack(context, 'تعذّر مطابقة الدفتر: $e', error: true);
@@ -572,11 +609,12 @@ class _CashboxesTab extends ConsumerWidget {
                     icon: const Icon(Icons.swap_horiz_rounded, size: 18),
                     label: Text(context.tr('تحويل بين الصناديق')),
                   ),
-                if (canManageMain && list.isNotEmpty)
+                if (canManageMain && list.isNotEmpty && hasLedgerAnomaly)
                   OutlinedButton.icon(
                     onPressed: () async {
                       try {
                         await showCashboxRecoveryDialog(context, ref);
+                        await onReconciled();
                       } catch (e) {
                         if (context.mounted) {
                           showSnack(context, 'تعذّر مطابقة الدفتر: $e', error: true);

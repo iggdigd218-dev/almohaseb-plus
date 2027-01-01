@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../core/rbac.dart';
@@ -78,14 +80,14 @@ class PharmacyWorkspaceScreen extends StatefulWidget {
 }
 
 class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
-  // التبويبات: 0=POS, 1=Inventory, 2=Alerts, 3=Purchases, 4=Clinical, 5=Operations
+  // التبويبات: 0=POS, 1=Inventory, 2=Alerts, 3=Purchases, 4=Services/Accounts, 5=Clinical, 6=Operations
   int _activeTab = 0;
   bool _loading = true;
   // بيانات المستودع الفعلية
   List<PharmacyDrug> _drugs = [];
   List<PharmacyBatch> _batches = [];
   List<PharmacyInvoice> _invoices = [];
-  List<ShiftCloseRecord> _shifts = [];
+  List<PharmacyPurchaseRecord> _purchases = [];
   List<DrugMovementRecord> _movements = [];
   List<({int id, String name, bool isDefault})> _realWarehouses = [];
   List<({int id, String name, String currency, bool isMain})> _realCashboxes = [];
@@ -134,7 +136,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
         widget.repository.getDrugs(permissions: widget.permissions),
         widget.repository.getBatches(permissions: widget.permissions),
         widget.repository.getInvoices(permissions: widget.permissions),
-        widget.repository.getShifts(permissions: widget.permissions),
+        widget.repository.getPurchases(permissions: widget.permissions),
         widget.repository.getMovements(permissions: widget.permissions),
         widget.repository.getRealWarehouses(),
         widget.repository.getRealCashboxes(),
@@ -146,13 +148,13 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
       setState(() {
         _drugs = drugs;
         _batches = results[1] as List<PharmacyBatch>;
+        _invoices = results[2] as List<PharmacyInvoice>;
+        _purchases = results[3] as List<PharmacyPurchaseRecord>;
+        _movements = results[4] as List<DrugMovementRecord>;
         _realWarehouses = results[5] as List<({int id, String name, bool isDefault})>;
         _realCashboxes = results[6] as List<({int id, String name, String currency, bool isMain})>;
         _realCustomers = results[7] as List<({int id, String name, String kind, String phone, String currency})>;
         _realSuppliers = results[8] as List<({int id, String name, String kind, String phone, String currency})>;
-        _invoices = results[2] as List<PharmacyInvoice>;
-        _shifts = results[3] as List<ShiftCloseRecord>;
-        _movements = results[4] as List<DrugMovementRecord>;
         if (_expandedDrugId == null && drugs.isNotEmpty) {
           _expandedDrugId = drugs.first.id;
         }
@@ -454,7 +456,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
       (5, 'البدائل', Icons.medication_outlined, 0),
       (
         6,
-        widget.isLocalStandalone ? 'إقفال اليومية' : 'الورديات',
+        'الحركات والربحية',
         Icons.receipt_long_outlined,
         0,
       ),
@@ -602,6 +604,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
           realCashboxes: _realCashboxes,
           realCustomers: _realCustomers,
           onDataChanged: _loadAllData,
+          onOpenInventoryTab: () => setState(() => _activeTab = 1),
         ),
       1 => _buildInventoryTab(),
       2 => _buildAlertsTab(),
@@ -960,7 +963,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
           r.drugBatches.any((b) => b.batchNo.toLowerCase().contains(q));
     }).toList();
 
-    const double invTableWidth = 1094;
+    const double invTableWidth = 1152;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(6),
@@ -1096,7 +1099,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                           PharmacyHeaderCell(text: 'الرصيد الصالح', width: 144),
                           PharmacyHeaderCell(text: 'أقرب صلاحية', width: 94, align: TextAlign.center),
                           PharmacyHeaderCell(text: 'سعر العلبة', width: 78, align: TextAlign.left),
-                          PharmacyHeaderCell(text: 'إجراء', width: 106, align: TextAlign.center, showLeftBorder: false),
+                          PharmacyHeaderCell(text: 'إجراء', width: 164, align: TextAlign.center, showLeftBorder: false),
                         ],
                       ),
                       if (filtered.isEmpty)
@@ -1241,41 +1244,100 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                                         bold: true,
                                       ),
                                       Container(
-                                        width: 106,
+                                        width: 164,
                                         alignment: Alignment.center,
-                                        child: InkWell(
-                                          onTap: _canManageCatalog ? () => _openReceiveBatchDialog(r.drug) : null,
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                                            decoration: BoxDecoration(
-                                              color: Colors.white,
-                                              borderRadius: BorderRadius.circular(2),
-                                              border: Border.all(color: PharmacyTheme.borderOuter),
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  Icons.add_box_outlined,
-                                                  size: 12,
-                                                  color: _canManageCatalog
-                                                      ? PharmacyTheme.primary
-                                                      : PharmacyTheme.textMuted,
+                                        child: Row(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            InkWell(
+                                              onTap: _canManageCatalog ? () => _openReceiveBatchDialog(r.drug) : null,
+                                              child: Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.white,
+                                                  borderRadius: BorderRadius.circular(2),
+                                                  border: Border.all(color: PharmacyTheme.borderOuter),
                                                 ),
-                                                const SizedBox(width: 3),
-                                                Text(
-                                                  'استلام تشغيلة',
-                                                  style: TextStyle(
-                                                    fontSize: 9.5,
-                                                    fontWeight: FontWeight.w700,
+                                                child: Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    Icon(
+                                                      Icons.add_box_outlined,
+                                                      size: 12,
+                                                      color: _canManageCatalog
+                                                          ? PharmacyTheme.primary
+                                                          : PharmacyTheme.textMuted,
+                                                    ),
+                                                    const SizedBox(width: 2),
+                                                    Text(
+                                                      'استلام تشغيلة',
+                                                      style: TextStyle(
+                                                        fontSize: 9.2,
+                                                        fontWeight: FontWeight.w700,
+                                                        color: _canManageCatalog
+                                                            ? PharmacyTheme.primary
+                                                            : PharmacyTheme.textMuted,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Tooltip(
+                                              message: 'تعديل الصنف',
+                                              child: InkWell(
+                                                onTap: _canManageCatalog ? () => _openEditDrugDialog(r.drug) : null,
+                                                child: Container(
+                                                  padding: const EdgeInsets.all(3),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.white,
+                                                    borderRadius: BorderRadius.circular(2),
+                                                    border: Border.all(color: PharmacyTheme.borderOuter),
+                                                  ),
+                                                  child: Icon(
+                                                    Icons.edit_outlined,
+                                                    size: 13,
                                                     color: _canManageCatalog
                                                         ? PharmacyTheme.primary
                                                         : PharmacyTheme.textMuted,
                                                   ),
                                                 ),
-                                              ],
+                                              ),
                                             ),
-                                          ),
+                                            const SizedBox(width: 3),
+                                            Tooltip(
+                                              message: r.total > 0 ? 'تعطيل الصنف' : 'حذف / تعطيل الصنف',
+                                              child: InkWell(
+                                                onTap: _canManageCatalog
+                                                    ? () => _confirmDeleteOrDeactivateDrug(r.drug, r.total)
+                                                    : null,
+                                                child: Container(
+                                                  padding: const EdgeInsets.all(3),
+                                                  decoration: BoxDecoration(
+                                                    color: r.total > 0
+                                                        ? PharmacyTheme.statusWarningBg
+                                                        : PharmacyTheme.statusCriticalBg,
+                                                    borderRadius: BorderRadius.circular(2),
+                                                    border: Border.all(
+                                                      color: r.total > 0
+                                                          ? const Color(0xFFFCD34D)
+                                                          : const Color(0xFFF2C2C2),
+                                                    ),
+                                                  ),
+                                                  child: Icon(
+                                                    r.total > 0 ? Icons.visibility_off_outlined : Icons.delete_outline,
+                                                    size: 13,
+                                                    color: _canManageCatalog
+                                                        ? (r.total > 0
+                                                            ? PharmacyTheme.statusWarning
+                                                            : PharmacyTheme.statusCritical)
+                                                        : PharmacyTheme.textMuted,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ],
@@ -1339,13 +1401,13 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
               height: 24,
               child: Row(
                 children: [
-                  _subHead('رقم التشغيلة', 130),
-                  _subHead('الإنتاج', 96, align: TextAlign.center),
-                  _subHead('الانتهاء', 96, align: TextAlign.center),
-                  _subHead('المتبقي', 160),
-                  if (showCost) _subHead('تكلفة العلبة', 94, align: TextAlign.left),
-                  _subHead('المورد', showCost ? 174 : 268),
-                  _subHead('الحالة', 136, align: TextAlign.center),
+                  _subHead('رقم التشغيلة', 110),
+                  _subHead('الإنتاج', 86, align: TextAlign.center),
+                  _subHead('الانتهاء', 86, align: TextAlign.center),
+                  _subHead('المتبقي', 142),
+                  if (showCost) _subHead('تكلفة العلبة', 84, align: TextAlign.left),
+                  _subHead('المورد', showCost ? 132 : 216),
+                  _subHead('الحالة', 112, align: TextAlign.center),
                   const Expanded(
                     child: Center(
                       child: Text(
@@ -1375,49 +1437,89 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                         ? PharmacyTheme.statusWarning
                         : PharmacyTheme.statusOk;
                 return Container(
-                  height: 28,
+                  height: 30,
                   decoration: const BoxDecoration(
                     border: Border(top: BorderSide(color: PharmacyTheme.borderSubCell)),
                   ),
                   child: Row(
                     children: [
-                      _subCell(b.batchNo, 130, color: PharmacyTheme.primary, bold: true),
-                      _subCell(b.mfgDate.isEmpty ? '—' : b.mfgDate, 96, align: TextAlign.center),
-                      _subCell(b.expiryDate, 96, align: TextAlign.center, bold: true),
-                      _subCell(formatBrokenStock(drug, b.baseUnitsQty), 160),
+                      _subCell(b.batchNo, 110, color: PharmacyTheme.primary, bold: true),
+                      _subCell(b.mfgDate.isEmpty ? '—' : b.mfgDate, 86, align: TextAlign.center),
+                      _subCell(b.expiryDate, 86, align: TextAlign.center, bold: true),
+                      _subCell(formatBrokenStock(drug, b.baseUnitsQty), 142),
                       if (showCost)
-                        _subCell(formatMoney(b.buyPricePerBox), 94, align: TextAlign.left),
-                      _subCell(b.supplierName.isEmpty ? '—' : b.supplierName, showCost ? 174 : 268),
+                        _subCell(formatMoney(b.buyPricePerBox), 84, align: TextAlign.left),
+                      _subCell(b.supplierName.isEmpty ? '—' : b.supplierName, showCost ? 132 : 216),
                       _subCell(
                         b.quarantined ? 'محجور يدوياً' : expiryStatusLabelAr(st),
-                        136,
+                        112,
                         align: TextAlign.center,
                         color: statusColor,
                         bold: true,
                       ),
                       Expanded(
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                        child: Wrap(
+                          spacing: 3,
+                          runSpacing: 2,
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            if (st != ExpiryStatus.expired && b.baseUnitsQty > 0)
-                              Padding(
-                                padding: const EdgeInsets.only(left: 4),
-                                child: InkWell(
-                                  onTap: _canManageCatalog ? () => _toggleQuarantine(b) : null,
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(2),
-                                      border: Border.all(color: const Color(0xFFC3D4E4)),
+                            if (_canManageCatalog)
+                              InkWell(
+                                onTap: () => _openStocktakeDialog(b, drug),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(2),
+                                    border: Border.all(color: const Color(0xFF93C5FD)),
+                                  ),
+                                  child: const Text(
+                                    'جرد',
+                                    style: TextStyle(
+                                      fontSize: 9.2,
+                                      fontWeight: FontWeight.w700,
+                                      color: PharmacyTheme.primary,
                                     ),
-                                    child: Text(
-                                      b.quarantined ? 'فك الحجر' : 'حجر',
-                                      style: const TextStyle(
-                                        fontSize: 9.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: Color(0xFF234361),
-                                      ),
+                                  ),
+                                ),
+                              ),
+                            if (_canManageCatalog && b.baseUnitsQty > 0)
+                              InkWell(
+                                onTap: () => _openSupplierReturnDialog(b, drug),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: PharmacyTheme.statusWarningBg,
+                                    borderRadius: BorderRadius.circular(2),
+                                    border: Border.all(color: const Color(0xFFFCD34D)),
+                                  ),
+                                  child: const Text(
+                                    'مرتجع مورد',
+                                    style: TextStyle(
+                                      fontSize: 9.2,
+                                      fontWeight: FontWeight.w700,
+                                      color: PharmacyTheme.statusWarning,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (st != ExpiryStatus.expired && b.baseUnitsQty > 0)
+                              InkWell(
+                                onTap: _canManageCatalog ? () => _toggleQuarantine(b) : null,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(2),
+                                    border: Border.all(color: const Color(0xFFC3D4E4)),
+                                  ),
+                                  child: Text(
+                                    b.quarantined ? 'فك الحجر' : 'حجر',
+                                    style: const TextStyle(
+                                      fontSize: 9.2,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFF234361),
                                     ),
                                   ),
                                 ),
@@ -1426,7 +1528,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                               InkWell(
                                 onTap: _canManageCatalog ? () => _openDisposeDialog(b, drug) : null,
                                 child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                                   decoration: BoxDecoration(
                                     color: PharmacyTheme.statusCriticalBg,
                                     borderRadius: BorderRadius.circular(2),
@@ -1435,7 +1537,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                                   child: const Text(
                                     'إتلاف',
                                     style: TextStyle(
-                                      fontSize: 9.5,
+                                      fontSize: 9.2,
                                       fontWeight: FontWeight.w700,
                                       color: PharmacyTheme.statusCritical,
                                     ),
@@ -1569,11 +1671,15 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
 
   Future<void> _toggleQuarantine(PharmacyBatch batch) async {
     try {
-      final updated = batch.copyWith(quarantined: !batch.quarantined);
-      await widget.repository.saveBatch(updated, permissions: widget.permissions);
+      final nextState = !batch.quarantined;
+      await widget.repository.setBatchQuarantine(
+        batchId: batch.id,
+        quarantined: nextState,
+        permissions: widget.permissions,
+      );
       await _loadAllData();
       _showToast(
-        updated.quarantined
+        nextState
             ? 'تم حجر التشغيلة ${batch.batchNo} يدوياً.'
             : 'تم فك الحجر عن التشغيلة ${batch.batchNo}.',
         isSuccess: true,
@@ -1583,9 +1689,412 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
     }
   }
 
-  void _openDisposeDialog(PharmacyBatch batch, PharmacyDrug drug) {
+  Future<void> _openDisposeDialog(PharmacyBatch batch, PharmacyDrug drug) async {
+    final qtyCtrl = TextEditingController(text: '${batch.baseUnitsQty}');
     final reasonCtrl = TextEditingController(text: 'إتلاف دواء منتهي الصلاحية بمحضر رسمي');
-    showDialog<void>(
+    var keepQuarantined = true;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => PharmacyTheme.wrapLight(
+        ctx,
+        StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            backgroundColor: Colors.white,
+            titlePadding: EdgeInsets.zero,
+            contentPadding: const EdgeInsets.all(14),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(3),
+              side: const BorderSide(color: Color(0xFFF2C2C2)),
+            ),
+            title: Container(
+              color: const Color(0xFFFEE2E2),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Text(
+                'محضر إتلاف تشغيلة ${batch.batchNo} (${drug.tradeName})',
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: PharmacyTheme.statusCriticalDark),
+              ),
+            ),
+            content: SizedBox(
+              width: 390,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'الرصيد الحالي للتشغيلة: ${formatBrokenStock(drug, batch.baseUnitsQty)} (${batch.baseUnitsQty} وحدة أساسية).',
+                    style: const TextStyle(fontSize: 11.2, fontWeight: FontWeight.w600, color: Color(0xFF451A1A)),
+                  ),
+                  const SizedBox(height: 8),
+                  _dlgField(
+                    'الكمية المراد إتلافها (بالوحدة الأساسية / حبة) *',
+                    qtyCtrl,
+                    isNumber: true,
+                  ),
+                  const SizedBox(height: 8),
+                  _dlgField('سبب الإتلاف *', reasonCtrl),
+                  const SizedBox(height: 4),
+                  CheckboxListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: PharmacyTheme.statusCritical,
+                    value: keepQuarantined,
+                    title: const Text(
+                      'إبقاء المتبقي من التشغيلة محجوراً يدوياً',
+                      style: TextStyle(fontSize: 11, color: PharmacyTheme.textDark),
+                    ),
+                    onChanged: (v) => setDlg(() => keepQuarantined = v ?? true),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              PharmacyToolButton(
+                icon: Icons.close,
+                label: 'إلغاء',
+                fg: PharmacyTheme.textDark,
+                onPressed: () => Navigator.pop(ctx),
+              ),
+              PharmacyToolButton(
+                icon: Icons.delete_forever,
+                label: 'اعتماد محضر الإتلاف',
+                bg: PharmacyTheme.statusCritical,
+                fg: Colors.white,
+                border: PharmacyTheme.statusCriticalDark,
+                onPressed: () async {
+                  final disposeQty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
+                  final reason = reasonCtrl.text.trim();
+                  if (disposeQty <= 0 || disposeQty > batch.baseUnitsQty) {
+                    _showToast('كمية الإتلاف يجب أن تكون بين 1 و ${batch.baseUnitsQty} وحدة.', isError: true);
+                    return;
+                  }
+                  if (reason.isEmpty) {
+                    _showToast('يرجى توثيق سبب الإتلاف.', isError: true);
+                    return;
+                  }
+                  try {
+                    await widget.repository.disposeBatch(
+                      batchId: batch.id,
+                      disposeBaseUnitsQty: disposeQty,
+                      reason: reason,
+                      permissions: widget.permissions,
+                      byUser: widget.currentPharmacist,
+                      keepQuarantined: keepQuarantined,
+                    );
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    await _loadAllData();
+                    _showToast('تم تسجيل محضر إتلاف $disposeQty وحدة من التشغيلة ${batch.batchNo}.', isSuccess: true);
+                  } catch (e) {
+                    _showToast('تعذّر إتلاف التشغيلة: $e', isError: true);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    qtyCtrl.dispose();
+    reasonCtrl.dispose();
+  }
+
+  Future<void> _openStocktakeDialog(PharmacyBatch batch, PharmacyDrug drug) async {
+    final countedCtrl = TextEditingController(text: '${batch.baseUnitsQty}');
+    final reasonCtrl = TextEditingController(text: 'جرد فعلي دوري');
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => PharmacyTheme.wrapLight(
+        ctx,
+        StatefulBuilder(
+          builder: (ctx, setDlg) {
+            final counted = int.tryParse(countedCtrl.text.trim());
+            final variance = counted != null && counted >= 0
+                ? computeStocktakeVariance(
+                    batch.baseUnitsQty,
+                    counted,
+                    batch.buyPricePerBox,
+                    baseUnitsPerBox(drug),
+                  )
+                : null;
+            final diff = (variance?['diffBaseUnits'] as int?) ?? 0;
+            final impact = (variance?['costImpact'] as double?) ?? 0.0;
+            return AlertDialog(
+              backgroundColor: Colors.white,
+              titlePadding: EdgeInsets.zero,
+              contentPadding: const EdgeInsets.all(14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(3),
+                side: const BorderSide(color: PharmacyTheme.borderOuter),
+              ),
+              title: Container(
+                color: PharmacyTheme.bgToolbar,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Text(
+                  'جرد وتسوية تشغيلة ${batch.batchNo} (${drug.tradeName})',
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
+                ),
+              ),
+              content: SizedBox(
+                width: 390,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'الرصيد الدفتري الحالي: ${formatBrokenStock(drug, batch.baseUnitsQty)} (${batch.baseUnitsQty} وحدة أساسية)',
+                      style: const TextStyle(fontSize: 11.2, fontWeight: FontWeight.w600, color: PharmacyTheme.textDark),
+                    ),
+                    const SizedBox(height: 8),
+                    _dlgField(
+                      'الكمية الفعلية المعدودة (وحدة أساسية / حبة) *',
+                      countedCtrl,
+                      isNumber: true,
+                      onChanged: (_) => setDlg(() {}),
+                    ),
+                    const SizedBox(height: 8),
+                    if (variance != null)
+                      Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: PharmacyTheme.innerBox(
+                          color: diff == 0
+                              ? PharmacyTheme.bgToolbar
+                              : diff > 0
+                                  ? const Color(0xFFECFDF5)
+                                  : PharmacyTheme.statusCriticalBg,
+                        ),
+                        child: Text(
+                          diff == 0
+                              ? 'لا يوجد فارق بين الجرد الفعلي والرصيد الدفتري.'
+                              : 'الفارق: ${diff > 0 ? '+$diff' : '$diff'} وحدة أساسية${!_effectiveLocked ? ' • أثر التكلفة: ${formatMoney(impact)}' : ''}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: diff == 0
+                                ? PharmacyTheme.primaryDark
+                                : diff > 0
+                                    ? PharmacyTheme.saveGreenDark
+                                    : PharmacyTheme.statusCriticalDark,
+                            fontFeatures: PharmacyTheme.tabular,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                    _dlgField('سبب التسوية *', reasonCtrl),
+                  ],
+                ),
+              ),
+              actions: [
+                PharmacyToolButton(
+                  icon: Icons.close,
+                  label: 'إلغاء',
+                  fg: PharmacyTheme.textDark,
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                PharmacyToolButton(
+                  icon: Icons.fact_check_outlined,
+                  label: 'اعتماد تسوية الجرد',
+                  bg: PharmacyTheme.primary,
+                  fg: Colors.white,
+                  border: PharmacyTheme.primaryDark,
+                  onPressed: () async {
+                    final safeCount = int.tryParse(countedCtrl.text.trim());
+                    final reason = reasonCtrl.text.trim();
+                    if (safeCount == null || safeCount < 0) {
+                      _showToast('يرجى إدخال كمية فعلية صحيحة (0 أو أكثر).', isError: true);
+                      return;
+                    }
+                    if (reason.isEmpty) {
+                      _showToast('سبب تسوية الجرد إلزامي.', isError: true);
+                      return;
+                    }
+                    try {
+                      await widget.repository.recordStocktakeAdjustment(
+                        batchId: batch.id,
+                        countedBaseUnits: safeCount,
+                        reason: reason,
+                        permissions: widget.permissions,
+                        byUser: widget.currentPharmacist,
+                      );
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      await _loadAllData();
+                      _showToast('تم اعتماد تسوية الجرد للتشغيلة ${batch.batchNo}.', isSuccess: true);
+                    } catch (e) {
+                      _showToast('تعذّر اعتماد الجرد: $e', isError: true);
+                    }
+                  },
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    countedCtrl.dispose();
+    reasonCtrl.dispose();
+  }
+
+  Future<void> _openSupplierReturnDialog(PharmacyBatch batch, PharmacyDrug drug) async {
+    final qtyCtrl = TextEditingController(text: '${batch.baseUnitsQty}');
+    final supplierCtrl = TextEditingController(
+      text: batch.supplierName.isNotEmpty ? batch.supplierName : drug.preferredSupplier,
+    );
+    final reasonCtrl = TextEditingController(text: 'مرتجع قرب انتهاء الصلاحية');
+    int? selectedSupplierId;
+    final matchedSup = _wsFindFirst(
+      _realSuppliers,
+      (s) => s.name.trim().toLowerCase() == supplierCtrl.text.trim().toLowerCase(),
+    );
+    selectedSupplierId = matchedSup?.id;
+    var isCashRefund = false;
+    int? selectedCashboxId = _wsFindFirst(_realCashboxes, (c) => c.isMain)?.id ??
+        (_realCashboxes.isNotEmpty ? _realCashboxes.first.id : null);
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => PharmacyTheme.wrapLight(
+        ctx,
+        StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            backgroundColor: Colors.white,
+            titlePadding: EdgeInsets.zero,
+            contentPadding: const EdgeInsets.all(14),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(3),
+              side: const BorderSide(color: PharmacyTheme.borderOuter),
+            ),
+            title: Container(
+              color: PharmacyTheme.statusWarningBg,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Text(
+                'مرتجع لمورد — ${batch.batchNo} (${drug.tradeName})',
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: PharmacyTheme.statusWarning),
+              ),
+            ),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'المتاح في التشغيلة: ${formatBrokenStock(drug, batch.baseUnitsQty)} (${batch.baseUnitsQty} وحدة أساسية).',
+                      style: const TextStyle(fontSize: 11.2, fontWeight: FontWeight.w600, color: PharmacyTheme.textDark),
+                    ),
+                    const SizedBox(height: 8),
+                    if (_realSuppliers.isNotEmpty) ...[
+                      _dlgDropdown<int>(
+                        label: 'حساب المورد (للقيد المالي)',
+                        value: selectedSupplierId ?? 0,
+                        items: [
+                          const DropdownMenuItem<int>(value: 0, child: Text('بدون ربط حساب مورد')),
+                          ..._realSuppliers.map(
+                            (s) => DropdownMenuItem<int>(value: s.id, child: Text(s.name, overflow: TextOverflow.ellipsis)),
+                          ),
+                        ],
+                        onChanged: (v) {
+                          setDlg(() {
+                            final resolved = (v == null || v <= 0) ? null : v;
+                            selectedSupplierId = resolved;
+                            final found = resolved == null
+                                ? null
+                                : _wsFindFirst(_realSuppliers, (s) => s.id == resolved);
+                            if (found != null) supplierCtrl.text = found.name;
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    _dlgField('اسم المورد *', supplierCtrl),
+                    const SizedBox(height: 8),
+                    _dlgField('الكمية المرتجعة (وحدة أساسية / حبة) *', qtyCtrl, isNumber: true),
+                    const SizedBox(height: 8),
+                    _dlgField('سبب الإرجاع *', reasonCtrl),
+                    const SizedBox(height: 6),
+                    CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      activeColor: PharmacyTheme.primary,
+                      value: isCashRefund,
+                      title: const Text(
+                        'استرداد نقدي فوري إلى الصندوق (بدلاً من خصم مديونية المورد)',
+                        style: TextStyle(fontSize: 11, color: PharmacyTheme.textDark),
+                      ),
+                      onChanged: (v) => setDlg(() => isCashRefund = v ?? false),
+                    ),
+                    if (isCashRefund && _realCashboxes.isNotEmpty)
+                      _dlgDropdown<int>(
+                        label: 'الصندوق المستلم',
+                        value: selectedCashboxId ?? _realCashboxes.first.id,
+                        items: _realCashboxes
+                            .map((c) => DropdownMenuItem<int>(
+                                  value: c.id,
+                                  child: Text('${c.name} (${c.currency})', overflow: TextOverflow.ellipsis),
+                                ))
+                            .toList(),
+                        onChanged: (v) => setDlg(() => selectedCashboxId = v),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              PharmacyToolButton(
+                icon: Icons.close,
+                label: 'إلغاء',
+                fg: PharmacyTheme.textDark,
+                onPressed: () => Navigator.pop(ctx),
+              ),
+              PharmacyToolButton(
+                icon: Icons.assignment_return_outlined,
+                label: 'اعتماد مرتجع المورد',
+                bg: PharmacyTheme.statusWarning,
+                fg: Colors.white,
+                border: PharmacyTheme.statusWarning,
+                onPressed: () async {
+                  final qty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
+                  final sup = supplierCtrl.text.trim();
+                  final reason = reasonCtrl.text.trim();
+                  if (qty <= 0 || qty > batch.baseUnitsQty) {
+                    _showToast('الكمية المرتجعة يجب أن تكون بين 1 و ${batch.baseUnitsQty} وحدة.', isError: true);
+                    return;
+                  }
+                  if (sup.isEmpty || reason.isEmpty) {
+                    _showToast('اسم المورد وسبب الإرجاع مطلوبان.', isError: true);
+                    return;
+                  }
+                  try {
+                    await widget.repository.recordSupplierReturn(
+                      batchId: batch.id,
+                      returnBaseUnitsQty: qty,
+                      supplierName: sup,
+                      reason: reason,
+                      permissions: widget.permissions,
+                      byUser: widget.currentPharmacist,
+                      supplierAccountId: selectedSupplierId,
+                      cashboxId: isCashRefund ? selectedCashboxId : null,
+                      isCashRefund: isCashRefund,
+                    );
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    await _loadAllData();
+                    _showToast('تم تسجيل مرتجع مورد ($qty وحدة) من التشغيلة ${batch.batchNo}.', isSuccess: true);
+                  } catch (e) {
+                    _showToast('تعذّر تسجيل مرتجع المورد: $e', isError: true);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    qtyCtrl.dispose();
+    supplierCtrl.dispose();
+    reasonCtrl.dispose();
+  }
+
+  Future<void> _confirmDeleteOrDeactivateDrug(PharmacyDrug drug, int totalStockBase) async {
+    final hasStock = totalStockBase > 0;
+    await showDialog<void>(
       context: context,
       builder: (ctx) => PharmacyTheme.wrapLight(
         ctx,
@@ -1595,69 +2104,308 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
           contentPadding: const EdgeInsets.all(14),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(3),
-            side: const BorderSide(color: Color(0xFFF2C2C2)),
+            side: const BorderSide(color: PharmacyTheme.borderOuter),
           ),
-        title: Container(
-          color: const Color(0xFFFEE2E2),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Text(
-            'تأكيد إتلاف تشغيلة ${batch.batchNo} (${drug.tradeName})',
-            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: PharmacyTheme.statusCriticalDark),
+          title: Container(
+            color: hasStock ? PharmacyTheme.statusWarningBg : const Color(0xFFFEE2E2),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Text(
+              hasStock ? 'تعطيل الصنف: ${drug.tradeName}' : 'حذف / تعطيل الصنف: ${drug.tradeName}',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: hasStock ? PharmacyTheme.statusWarning : PharmacyTheme.statusCriticalDark,
+              ),
+            ),
           ),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'سيتم تصفير الرصيد المتبقي من التشغيلة وتسجيل محضر إتلاف رسمي وحجرها.',
-              style: TextStyle(fontSize: 11.5, color: Color(0xFF451A1A)),
+          content: Text(
+            hasStock
+                ? 'لا يمكن حذف هذا الصنف لأن له رصيداً مخزنياً قائماً (${formatBrokenStock(drug, totalStockBase)}). يمكنك تعطيله لإيقاف ظهوره في البحث الجديد مع بقاء السجلات سليمة.'
+                : 'هذا الصنف بلا رصيد مخزني حالي. يمكنك تعطيله أو حذفه نهائياً من القائمة النشطة (حذف ناعم محفوظ للتدقيق).',
+            style: const TextStyle(fontSize: 11.5, color: PharmacyTheme.textDark),
+          ),
+          actions: [
+            PharmacyToolButton(
+              icon: Icons.close,
+              label: 'إلغاء',
+              fg: PharmacyTheme.textDark,
+              onPressed: () => Navigator.pop(ctx),
             ),
-            const SizedBox(height: 10),
-            Text(ctx.tr('سبب الإتلاف'), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: PharmacyTheme.textLabel)),
-            const SizedBox(height: 4),
-            TextField(
-              controller: reasonCtrl,
-              cursorColor: PharmacyTheme.primary,
-              style: const TextStyle(fontSize: 11.5, color: PharmacyTheme.textDark),
-              decoration: PharmacyTheme.erpFieldDecoration(borderColor: const Color(0xFFD5A3A3)),
+            PharmacyToolButton(
+              icon: Icons.visibility_off_outlined,
+              label: 'تعطيل فقط',
+              bg: PharmacyTheme.statusWarning,
+              fg: Colors.white,
+              border: PharmacyTheme.statusWarning,
+              onPressed: () async {
+                try {
+                  await widget.repository.deleteDrug(
+                    drug.id,
+                    permissions: widget.permissions,
+                    deactivateOnly: true,
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  await _loadAllData();
+                  _showToast('تم تعطيل الصنف: ${drug.tradeName}', isSuccess: true);
+                } catch (e) {
+                  _showToast('تعذّر تعطيل الصنف: $e', isError: true);
+                }
+              },
             ),
+            if (!hasStock)
+              PharmacyToolButton(
+                icon: Icons.delete_outline,
+                label: 'حذف الصنف',
+                bg: PharmacyTheme.statusCritical,
+                fg: Colors.white,
+                border: PharmacyTheme.statusCriticalDark,
+                onPressed: () async {
+                  try {
+                    await widget.repository.deleteDrug(
+                      drug.id,
+                      permissions: widget.permissions,
+                      deactivateOnly: false,
+                    );
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    await _loadAllData();
+                    _showToast('تم حذف الصنف: ${drug.tradeName}', isSuccess: true);
+                  } catch (e) {
+                    _showToast('تعذّر حذف الصنف: $e', isError: true);
+                  }
+                },
+              ),
           ],
         ),
-        actions: [
-          PharmacyToolButton(
-            icon: Icons.close,
-            label: 'إلغاء',
-            fg: PharmacyTheme.textDark,
-            onPressed: () => Navigator.pop(ctx),
-          ),
-          PharmacyToolButton(
-            icon: Icons.delete_forever,
-            label: 'اعتماد محضر الإتلاف',
-            bg: PharmacyTheme.statusCritical,
-            fg: Colors.white,
-            border: PharmacyTheme.statusCriticalDark,
-            onPressed: () async {
-              Navigator.pop(ctx);
-              try {
-                await widget.repository.saveBatch(
-                  batch.copyWith(baseUnitsQty: 0, quarantined: true),
-                  permissions: widget.permissions,
-                );
-                await _loadAllData();
-                _showToast('تم اعتماد محضر الإتلاف وتصفير رصيد التشغيلة ${batch.batchNo}.');
-              } catch (e) {
-                _showToast('تعذّر إتلاف التشغيلة: $e', isError: true);
-              }
-            },
-          ),
-        ],
-      ),
       ),
     );
   }
 
-  void _openAddDrugDialog() {
+  Future<void> _openEditDrugDialog(PharmacyDrug drug) async {
+    final nameCtrl = TextEditingController(text: drug.tradeName);
+    final sciCtrl = TextEditingController(text: drug.scientificName);
+    final strengthCtrl = TextEditingController(text: drug.strength);
+    final mfgCtrl = TextEditingController(text: drug.manufacturer);
+    final barcodeCtrl = TextEditingController(text: drug.barcodeBox);
+    final stripBarcodeCtrl = TextEditingController(text: drug.barcodeStrip);
+    final shelfCtrl = TextEditingController(text: drug.shelfLocation);
+    final minBoxCtrl = TextEditingController(text: '${drug.minStockBoxes}');
+    final buyCtrl = TextEditingController(text: '${drug.buyPriceBox}');
+    final sellCtrl = TextEditingController(text: '${drug.sellPriceBox}');
+    final sellStripCtrl = TextEditingController(text: '${drug.sellPriceStrip}');
+    final sellUnitCtrl = TextEditingController(text: '${drug.sellPriceUnit}');
+    final isMedicalSupply = drug.dosageForm.trim() == 'مستلزم طبي';
+    final usesStrips = !isMedicalSupply && drugUsesStrips(drug.dosageForm);
+    final hasSubUnit = drug.stripsPerBox > 1 || drug.unitsPerStrip > 1;
+    final subUnitLabel = usesStrips
+        ? 'الشريط'
+        : (drug.dosageForm.trim() == 'أمبولات' ? 'الأمبولة' : 'الوحدة');
+    final smallestLabel = usesStrips
+        ? 'الحبة'
+        : (drug.dosageForm.trim() == 'أمبولات' ? 'الأمبولة' : 'الوحدة الفرعية');
+    final boxWord = isMedicalSupply
+        ? 'القطعة'
+        : ((drug.dosageForm.trim() == 'شراب' ||
+                drug.dosageForm.trim() == 'قطرة' ||
+                drug.dosageForm.trim() == 'بخاخ' ||
+                drug.dosageForm.trim() == 'كريم / مرهم')
+            ? 'العبوة'
+            : 'العلبة');
+    var controlLevel = drug.controlLevel;
+    var coldChain = drug.coldChain;
+    final showCost = !_effectiveLocked;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => PharmacyTheme.wrapLight(
+        ctx,
+        StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            backgroundColor: Colors.white,
+            titlePadding: EdgeInsets.zero,
+            contentPadding: const EdgeInsets.all(12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(3),
+              side: const BorderSide(color: PharmacyTheme.borderOuter),
+            ),
+            title: Container(
+              color: PharmacyTheme.bgToolbar,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'تعديل الصنف (${drug.code})',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
+                    ),
+                  ),
+                  InkWell(
+                    onTap: () => Navigator.pop(ctx),
+                    child: const Icon(Icons.close, size: 17, color: PharmacyTheme.textLabel),
+                  ),
+                ],
+              ),
+            ),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _dlgRow([
+                      _dlgField(isMedicalSupply ? 'اسم الصنف *' : 'الاسم التجاري *', nameCtrl),
+                      if (!isMedicalSupply) _dlgField('المادة الفعالة', sciCtrl),
+                    ]),
+                    _dlgRow([
+                      _dlgField('باركود $boxWord', barcodeCtrl),
+                      if (hasSubUnit) _dlgField('باركود $subUnitLabel', stripBarcodeCtrl),
+                    ]),
+                    _dlgRow([
+                      if (showCost) _dlgField('تكلفة $boxWord', buyCtrl, isNumber: true),
+                      _dlgField('سعر بيع $boxWord', sellCtrl, isNumber: true),
+                    ]),
+                    if (hasSubUnit)
+                      _dlgRow([
+                        if (drug.stripsPerBox > 1)
+                          _dlgField('سعر بيع $subUnitLabel', sellStripCtrl, isNumber: true),
+                        if (drug.unitsPerStrip > 1)
+                          _dlgField('سعر بيع $smallestLabel', sellUnitCtrl, isNumber: true),
+                      ]),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: _dlgField('حد إعادة الطلب ($boxWord)', minBoxCtrl, isNumber: true),
+                    ),
+                    Theme(
+                      data: Theme.of(ctx).copyWith(dividerColor: Colors.transparent),
+                      child: ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        childrenPadding: const EdgeInsets.only(top: 6),
+                        initiallyExpanded: false,
+                        title: const Text(
+                          'تفاصيل إضافية (اختياري)',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: PharmacyTheme.primaryDark,
+                          ),
+                        ),
+                        children: [
+                          _dlgRow([
+                            if (!isMedicalSupply) _dlgField('التركيز', strengthCtrl),
+                            _dlgField('الشركة المصنّعة', mfgCtrl),
+                          ]),
+                          _dlgRow([
+                            _dlgField(isMedicalSupply ? 'التصنيف / القسم' : 'الموقع / الرف', shelfCtrl),
+                            if (!isMedicalSupply)
+                              _dlgDropdown<DrugControlLevel>(
+                                label: 'مستوى الصرف',
+                                value: controlLevel,
+                                items: [
+                                  DropdownMenuItem(value: DrugControlLevel.otc, child: Text(ctx.tr('لا وصفي'))),
+                                  DropdownMenuItem(value: DrugControlLevel.rx, child: Text(ctx.tr('بوصفة طبية'))),
+                                  DropdownMenuItem(value: DrugControlLevel.controlled, child: Text(ctx.tr('دواء مراقب'))),
+                                ],
+                                onChanged: (v) {
+                                  if (v != null) setDlg(() => controlLevel = v);
+                                },
+                              ),
+                          ]),
+                          if (!isMedicalSupply)
+                            CheckboxListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              activeColor: PharmacyTheme.primary,
+                              value: coldChain,
+                              title: Text(
+                                context.tr('سلسلة التبريد (2-8°م)'),
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: PharmacyTheme.textDark),
+                              ),
+                              onChanged: (v) => setDlg(() => coldChain = v ?? false),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              PharmacyToolButton(
+                icon: Icons.close,
+                label: 'إلغاء',
+                fg: PharmacyTheme.textDark,
+                onPressed: () => Navigator.pop(ctx),
+              ),
+              PharmacyToolButton(
+                icon: Icons.save,
+                label: 'حفظ التعديلات',
+                bg: PharmacyTheme.saveGreen,
+                fg: Colors.white,
+                border: PharmacyTheme.saveGreenDark,
+                onPressed: () async {
+                  final trade = nameCtrl.text.trim();
+                  if (trade.isEmpty) {
+                    _showToast('الاسم التجاري مطلوب.', isError: true);
+                    return;
+                  }
+                  final barcode = barcodeCtrl.text.trim();
+                  if (barcode.isNotEmpty &&
+                      _drugs.any((d) => d.id != drug.id && d.barcodeBox.trim().toLowerCase() == barcode.toLowerCase())) {
+                    _showToast('باركود $boxWord $barcode مستخدم بالفعل لصنف آخر.', isError: true);
+                    return;
+                  }
+                  final sellBox = (double.tryParse(sellCtrl.text) ?? drug.sellPriceBox).clamp(0.0, 9999999.0);
+                  final strips = drug.stripsPerBox > 0 ? drug.stripsPerBox : 1;
+                  final unitsPerBox = baseUnitsPerBox(drug);
+                  final sellStrip = (double.tryParse(sellStripCtrl.text) ?? (sellBox / strips)).clamp(0.0, 9999999.0);
+                  final sellUnit = (double.tryParse(sellUnitCtrl.text) ?? (sellBox / unitsPerBox)).clamp(0.0, 9999999.0);
+                  final updated = drug.copyWith(
+                    tradeName: trade,
+                    scientificName: isMedicalSupply ? '' : sciCtrl.text.trim(),
+                    strength: isMedicalSupply ? '' : strengthCtrl.text.trim(),
+                    manufacturer: mfgCtrl.text.trim(),
+                    barcodeBox: barcode,
+                    barcodeStrip: hasSubUnit ? stripBarcodeCtrl.text.trim() : '',
+                    shelfLocation: shelfCtrl.text.trim().isEmpty ? 'A-01' : shelfCtrl.text.trim(),
+                    minStockBoxes: (int.tryParse(minBoxCtrl.text) ?? drug.minStockBoxes).clamp(1, 99999),
+                    buyPriceBox: showCost
+                        ? (double.tryParse(buyCtrl.text) ?? drug.buyPriceBox).clamp(0.0, 9999999.0)
+                        : drug.buyPriceBox,
+                    sellPriceBox: sellBox,
+                    sellPriceStrip: hasSubUnit ? roundMoney(sellStrip) : sellBox,
+                    sellPriceUnit: hasSubUnit ? roundMoney(sellUnit) : sellBox,
+                    controlLevel: isMedicalSupply ? DrugControlLevel.otc : controlLevel,
+                    coldChain: isMedicalSupply ? false : coldChain,
+                  );
+                  try {
+                    await widget.repository.saveDrug(updated, permissions: widget.permissions);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    await _loadAllData();
+                    _showToast('تم تحديث بيانات الصنف: ${updated.tradeName}', isSuccess: true);
+                  } catch (e) {
+                    _showToast('تعذّر تعديل الصنف: $e', isError: true);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    nameCtrl.dispose();
+    sciCtrl.dispose();
+    strengthCtrl.dispose();
+    mfgCtrl.dispose();
+    barcodeCtrl.dispose();
+    stripBarcodeCtrl.dispose();
+    shelfCtrl.dispose();
+    minBoxCtrl.dispose();
+    buyCtrl.dispose();
+    sellCtrl.dispose();
+    sellStripCtrl.dispose();
+    sellUnitCtrl.dispose();
+  }
+
+  Future<void> _openAddDrugDialog() async {
     final codeCtrl = TextEditingController();
     final nameCtrl = TextEditingController();
     final sciCtrl = TextEditingController();
@@ -1668,273 +2416,368 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
     final shelfCtrl = TextEditingController(text: 'A-01');
     final stripsCtrl = TextEditingController(text: '2');
     final unitsCtrl = TextEditingController(text: '10');
-    final minBoxCtrl = TextEditingController(text: '10');
+    final minBoxCtrl = TextEditingController(text: '5');
     final buyCtrl = TextEditingController(text: '0');
     final sellCtrl = TextEditingController(text: '0');
     var isMedicalSupply = false;
     var dosageForm = 'أقراص';
+    var sellBySubUnit = true;
     var controlLevel = DrugControlLevel.otc;
     var coldChain = false;
 
-    showDialog<void>(
+    await showDialog<void>(
       context: context,
       builder: (ctx) => PharmacyTheme.wrapLight(
         ctx,
         StatefulBuilder(
-          builder: (ctx, setDlg) => AlertDialog(
-            backgroundColor: Colors.white,
-            titlePadding: EdgeInsets.zero,
-            contentPadding: const EdgeInsets.all(12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(3),
-            side: const BorderSide(color: PharmacyTheme.borderOuter),
-          ),
-          title: Container(
-            color: PharmacyTheme.bgToolbar,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    ctx.tr('إضافة صنف جديد'),
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
-                  ),
-                ),
-                InkWell(
-                  onTap: () => Navigator.pop(ctx),
-                  child: const Icon(Icons.close, size: 17, color: PharmacyTheme.textLabel),
-                ),
-              ],
-            ),
-          ),
-          content: SizedBox(
-            width: 520,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: SegmentedButton<bool>(
-                      segments: [
-                        ButtonSegment<bool>(
-                          value: false,
-                          icon: const Icon(Icons.medication_outlined, size: 15),
-                          label: Text(ctx.tr('دواء'), style: const TextStyle(fontSize: 11.5)),
-                        ),
-                        ButtonSegment<bool>(
-                          value: true,
-                          icon: const Icon(Icons.medical_services_outlined, size: 15),
-                          label: Text(ctx.tr('مستلزم / غير دوائي'), style: const TextStyle(fontSize: 11.5)),
-                        ),
-                      ],
-                      selected: <bool>{isMedicalSupply},
-                      onSelectionChanged: (sel) {
-                        setDlg(() {
-                          isMedicalSupply = sel.first;
-                          if (isMedicalSupply) {
-                            controlLevel = DrugControlLevel.otc;
-                            coldChain = false;
-                          }
-                        });
-                      },
+          builder: (ctx, setDlg) {
+            final usesStrips = !isMedicalSupply && drugUsesStrips(dosageForm);
+            final boxWord = isMedicalSupply
+                ? 'القطعة'
+                : ((dosageForm == 'شراب' ||
+                        dosageForm == 'قطرة' ||
+                        dosageForm == 'بخاخ' ||
+                        dosageForm == 'كريم / مرهم')
+                    ? 'العبوة'
+                    : 'العلبة');
+            final isAmpoule = !isMedicalSupply && dosageForm == 'أمبولات';
+            final subToggleLabel = usesStrips
+                ? 'يُباع بالشريط / الحبة'
+                : 'تجزئة داخل $boxWord (أكثر من وحدة)';
+            final packCountLabel = usesStrips
+                ? 'أشرطة لكل علبة'
+                : (isAmpoule ? 'أمبولات لكل علبة' : 'وحدات لكل عبوة');
+            final innerCountLabel = usesStrips ? 'حبات لكل شريط' : 'وحدات فرعية لكل وحدة';
+            final subBarcodeLabel = usesStrips
+                ? 'باركود الشريط'
+                : (isAmpoule ? 'باركود الأمبولة' : 'باركود الوحدة');
+
+            return AlertDialog(
+              backgroundColor: Colors.white,
+              titlePadding: EdgeInsets.zero,
+              contentPadding: const EdgeInsets.all(12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(3),
+                side: const BorderSide(color: PharmacyTheme.borderOuter),
+              ),
+              title: Container(
+                color: PharmacyTheme.bgToolbar,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        ctx.tr('إضافة صنف جديد'),
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
+                      ),
                     ),
-                  ),
-                  _dlgRow([
-                    _dlgField('رقم الصنف', codeCtrl, hint: 'تلقائي إذا ترك فارغاً'),
-                    _dlgField(isMedicalSupply ? 'اسم الصنف *' : 'الاسم التجاري *', nameCtrl),
-                  ]),
-                  if (!isMedicalSupply) ...[
-                    _dlgRow([
-                      _dlgField('المادة الفعالة (اختياري)', sciCtrl),
-                      _dlgField('التركيز', strengthCtrl, hint: '500 مجم'),
-                    ]),
-                    _dlgRow([
-                      _dlgField('الشركة المصنّعة', mfgCtrl),
-                      _dlgDropdown<String>(
-                        label: 'الشكل الدوائي',
-                        value: dosageForm,
-                        items: const ['أقراص', 'كبسولات', 'شراب', 'أمبولات', 'كريم / مرهم', 'قطرة', 'بخاخ']
-                            .map((f) => DropdownMenuItem(value: f, child: Text(f)))
-                            .toList(),
+                    InkWell(
+                      onTap: () => Navigator.pop(ctx),
+                      child: const Icon(Icons.close, size: 17, color: PharmacyTheme.textLabel),
+                    ),
+                  ],
+                ),
+              ),
+              content: SizedBox(
+                width: 480,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: SegmentedButton<bool>(
+                          segments: [
+                            ButtonSegment<bool>(
+                              value: false,
+                              icon: const Icon(Icons.medication_outlined, size: 15),
+                              label: Text(ctx.tr('دواء'), style: const TextStyle(fontSize: 11.5)),
+                            ),
+                            ButtonSegment<bool>(
+                              value: true,
+                              icon: const Icon(Icons.medical_services_outlined, size: 15),
+                              label: Text(ctx.tr('مستلزم / غير دوائي'), style: const TextStyle(fontSize: 11.5)),
+                            ),
+                          ],
+                          selected: <bool>{isMedicalSupply},
+                          onSelectionChanged: (sel) {
+                            setDlg(() {
+                              isMedicalSupply = sel.first;
+                              if (isMedicalSupply) {
+                                controlLevel = DrugControlLevel.otc;
+                                coldChain = false;
+                                sellBySubUnit = false;
+                                stripsCtrl.text = '1';
+                                unitsCtrl.text = '1';
+                                stripBarcodeCtrl.text = '';
+                              } else {
+                                final canStrip = drugUsesStrips(dosageForm);
+                                sellBySubUnit = canStrip;
+                                stripsCtrl.text = canStrip ? '2' : '1';
+                                unitsCtrl.text = canStrip ? '10' : '1';
+                              }
+                            });
+                          },
+                        ),
+                      ),
+                      _dlgRow([
+                        _dlgField(isMedicalSupply ? 'اسم الصنف *' : 'الاسم التجاري *', nameCtrl),
+                        if (!isMedicalSupply)
+                          _dlgDropdown<String>(
+                            label: 'الشكل الدوائي',
+                            value: dosageForm,
+                            items: const ['أقراص', 'كبسولات', 'شراب', 'أمبولات', 'كريم / مرهم', 'قطرة', 'بخاخ']
+                                .map((f) => DropdownMenuItem(value: f, child: Text(f)))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v == null) return;
+                              setDlg(() {
+                                dosageForm = v;
+                                final canStrip = drugUsesStrips(v);
+                                sellBySubUnit = canStrip;
+                                if (canStrip) {
+                                  if ((int.tryParse(stripsCtrl.text) ?? 1) <= 1) stripsCtrl.text = '2';
+                                  if ((int.tryParse(unitsCtrl.text) ?? 1) <= 1) unitsCtrl.text = '10';
+                                } else {
+                                  stripsCtrl.text = '1';
+                                  unitsCtrl.text = '1';
+                                  stripBarcodeCtrl.text = '';
+                                }
+                              });
+                            },
+                          ),
+                      ]),
+                      if (!isMedicalSupply)
+                        _dlgRow([
+                          _dlgField('المادة الفعالة (اختياري)', sciCtrl),
+                          _dlgField('التركيز', strengthCtrl, hint: '500 مجم'),
+                        ]),
+                      _dlgRow([
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(child: _dlgField('باركود $boxWord', barcodeCtrl)),
+                            const SizedBox(width: 4),
+                            Material(
+                              color: PharmacyTheme.primary,
+                              borderRadius: BorderRadius.circular(2),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(2),
+                                onTap: () async {
+                                  FocusManager.instance.primaryFocus?.unfocus();
+                                  try {
+                                    final code = await scanBarcode(ctx);
+                                    if (code != null && code.trim().isNotEmpty) {
+                                      barcodeCtrl.text = code.trim();
+                                    }
+                                  } catch (e) {
+                                    _showToast('تعذّر فتح ماسح الباركود: $e', isError: true);
+                                  }
+                                },
+                                child: const SizedBox(
+                                  height: 30,
+                                  width: 36,
+                                  child: Icon(Icons.qr_code_scanner, size: 17, color: Colors.white),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (sellBySubUnit) _dlgField(subBarcodeLabel, stripBarcodeCtrl),
+                      ]),
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        activeColor: PharmacyTheme.primary,
+                        value: sellBySubUnit,
+                        title: Text(
+                          subToggleLabel,
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: PharmacyTheme.textDark),
+                        ),
                         onChanged: (v) {
-                          if (v != null) setDlg(() => dosageForm = v);
+                          setDlg(() {
+                            sellBySubUnit = v ?? false;
+                            if (sellBySubUnit) {
+                              if (usesStrips) {
+                                if ((int.tryParse(stripsCtrl.text) ?? 1) <= 1) stripsCtrl.text = '2';
+                                if ((int.tryParse(unitsCtrl.text) ?? 1) <= 1) unitsCtrl.text = '10';
+                              } else {
+                                if ((int.tryParse(stripsCtrl.text) ?? 1) <= 1) stripsCtrl.text = '2';
+                                unitsCtrl.text = '1';
+                              }
+                            } else {
+                              stripsCtrl.text = '1';
+                              unitsCtrl.text = '1';
+                              stripBarcodeCtrl.text = '';
+                            }
+                          });
                         },
                       ),
-                    ]),
-                  ] else
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: _dlgField('الشركة / العلامة التجارية (اختياري)', mfgCtrl),
-                    ),
-                  _dlgRow([
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Expanded(child: _dlgField('باركود العلبة', barcodeCtrl)),
-                        const SizedBox(width: 4),
-                        Material(
-                          color: PharmacyTheme.primary,
-                          borderRadius: BorderRadius.circular(2),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(2),
-                            onTap: () async {
-                              FocusManager.instance.primaryFocus?.unfocus();
-                              try {
-                                final code = await scanBarcode(ctx);
-                                if (code != null && code.trim().isNotEmpty) {
-                                  barcodeCtrl.text = code.trim();
-                                }
-                              } catch (e) {
-                                _showToast('تعذّر فتح ماسح الباركود: $e', isError: true);
-                              }
-                            },
-                            child: const SizedBox(
-                              height: 30,
-                              width: 36,
-                              child: Icon(Icons.qr_code_scanner, size: 17, color: Colors.white),
+                      if (sellBySubUnit)
+                        _dlgRow([
+                          _dlgField(packCountLabel, stripsCtrl, isNumber: true),
+                          if (usesStrips) _dlgField(innerCountLabel, unitsCtrl, isNumber: true),
+                        ]),
+                      _dlgRow([
+                        _dlgField('سعر شراء $boxWord', buyCtrl, isNumber: true),
+                        _dlgField('سعر بيع $boxWord', sellCtrl, isNumber: true),
+                      ]),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: _dlgField('حد إعادة الطلب ($boxWord)', minBoxCtrl, isNumber: true),
+                      ),
+                      Theme(
+                        data: Theme.of(ctx).copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          childrenPadding: const EdgeInsets.only(top: 6),
+                          initiallyExpanded: false,
+                          title: const Text(
+                            'تفاصيل إضافية (اختياري)',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: PharmacyTheme.primaryDark,
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                    if (!isMedicalSupply)
-                      _dlgField('باركود الشريط', stripBarcodeCtrl)
-                    else
-                      _dlgField('التصنيف / القسم', shelfCtrl),
-                  ]),
-                  if (!isMedicalSupply)
-                    _dlgRow([
-                      _dlgField('الموقع / الرف', shelfCtrl),
-                      _dlgField('حد إعادة الطلب (علب)', minBoxCtrl, isNumber: true),
-                    ])
-                  else
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: _dlgField('حد إعادة الطلب', minBoxCtrl, isNumber: true),
-                    ),
-                  _dlgRow([
-                    _dlgField('أشرطة لكل علبة', stripsCtrl, isNumber: true),
-                    _dlgField('حبات لكل شريط', unitsCtrl, isNumber: true),
-                  ]),
-                  _dlgRow([
-                    _dlgField('سعر شراء العلبة', buyCtrl, isNumber: true),
-                    _dlgField('سعر بيع العلبة', sellCtrl, isNumber: true),
-                  ]),
-                  if (!isMedicalSupply)
-                    _dlgRow([
-                      _dlgDropdown<DrugControlLevel>(
-                        label: 'مستوى الصرف',
-                        value: controlLevel,
-                        items: [
-                          DropdownMenuItem(value: DrugControlLevel.otc, child: Text(ctx.tr('لا وصفي'))),
-                          DropdownMenuItem(value: DrugControlLevel.rx, child: Text(ctx.tr('بوصفة طبية'))),
-                          DropdownMenuItem(value: DrugControlLevel.controlled, child: Text(ctx.tr('دواء مراقب'))),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setDlg(() => controlLevel = v);
-                        },
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 14),
-                        child: CheckboxListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          activeColor: PharmacyTheme.primary,
-                          value: coldChain,
-                          title: Text(
-                            context.tr('سلسلة التبريد (2-8°م)'),
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: PharmacyTheme.textDark),
-                          ),
-                          onChanged: (v) => setDlg(() => coldChain = v ?? false),
+                          children: [
+                            _dlgRow([
+                              _dlgField('رقم الصنف', codeCtrl, hint: 'تلقائي إذا ترك فارغاً'),
+                              _dlgField(
+                                isMedicalSupply ? 'الشركة / العلامة التجارية' : 'الشركة المصنّعة',
+                                mfgCtrl,
+                              ),
+                            ]),
+                            _dlgRow([
+                              _dlgField(isMedicalSupply ? 'التصنيف / القسم' : 'الموقع / الرف', shelfCtrl),
+                              if (!isMedicalSupply)
+                                _dlgDropdown<DrugControlLevel>(
+                                  label: 'مستوى الصرف',
+                                  value: controlLevel,
+                                  items: [
+                                    DropdownMenuItem(value: DrugControlLevel.otc, child: Text(ctx.tr('لا وصفي'))),
+                                    DropdownMenuItem(value: DrugControlLevel.rx, child: Text(ctx.tr('بوصفة طبية'))),
+                                    DropdownMenuItem(value: DrugControlLevel.controlled, child: Text(ctx.tr('دواء مراقب'))),
+                                  ],
+                                  onChanged: (v) {
+                                    if (v != null) setDlg(() => controlLevel = v);
+                                  },
+                                ),
+                            ]),
+                            if (!isMedicalSupply)
+                              CheckboxListTile(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                activeColor: PharmacyTheme.primary,
+                                value: coldChain,
+                                title: Text(
+                                  context.tr('سلسلة التبريد (2-8°م)'),
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: PharmacyTheme.textDark),
+                                ),
+                                onChanged: (v) => setDlg(() => coldChain = v ?? false),
+                              ),
+                          ],
                         ),
                       ),
-                    ]),
-                ],
+                    ],
+                  ),
+                ),
               ),
-            ),
-          ),
-          actions: [
-            PharmacyToolButton(
-              icon: Icons.close,
-              label: 'إلغاء',
-              fg: PharmacyTheme.textDark,
-              onPressed: () => Navigator.pop(ctx),
-            ),
-            PharmacyToolButton(
-              icon: Icons.save,
-              label: 'حفظ الصنف',
-              bg: PharmacyTheme.saveGreen,
-              fg: Colors.white,
-              border: PharmacyTheme.saveGreenDark,
-              onPressed: () async {
-                final trade = nameCtrl.text.trim();
-                final sci = sciCtrl.text.trim();
-                if (trade.isEmpty) {
-                  _showToast('الاسم التجاري مطلوب.', isError: true);
-                  return;
-                }
-                final code = codeCtrl.text.trim().isNotEmpty
-                    ? codeCtrl.text.trim()
-                    : '001-${DateTime.now().millisecondsSinceEpoch % 9000 + 1000}';
-                if (_drugs.any((d) => d.code.trim().toLowerCase() == code.toLowerCase())) {
-                  _showToast('رقم الصنف $code مسجل مسبقاً لدواء آخر.', isError: true);
-                  return;
-                }
-                final barcode = barcodeCtrl.text.trim().isNotEmpty
-                    ? barcodeCtrl.text.trim()
-                    : '${DateTime.now().millisecondsSinceEpoch}';
-                if (_drugs.any((d) => d.barcodeBox.trim().isNotEmpty && d.barcodeBox.trim().toLowerCase() == barcode.toLowerCase())) {
-                  _showToast('باركود العلبة $barcode مستخدم بالفعل لصنف آخر.', isError: true);
-                  return;
-                }
-                final strips = (int.tryParse(stripsCtrl.text) ?? 1).clamp(1, 999);
-                final units = (int.tryParse(unitsCtrl.text) ?? 1).clamp(1, 999);
-                final sellBox = (double.tryParse(sellCtrl.text) ?? 0).clamp(0.0, 9999999.0);
-                final created = PharmacyDrug(
-                  id: 'DRG-${DateTime.now().microsecondsSinceEpoch}',
-                  code: code,
-                  tradeName: trade,
-                  scientificName: isMedicalSupply ? '' : sci,
-                  strength: isMedicalSupply
-                      ? ''
-                      : (strengthCtrl.text.trim().isEmpty ? '—' : strengthCtrl.text.trim()),
-                  dosageForm: isMedicalSupply ? 'مستلزم طبي' : dosageForm,
-                  manufacturer: mfgCtrl.text.trim().isEmpty ? 'غير محدد' : mfgCtrl.text.trim(),
-                  category: isMedicalSupply ? 'مستلزمات' : 'عام',
-                  barcodeBox: barcode,
-                  barcodeStrip: isMedicalSupply ? '' : stripBarcodeCtrl.text.trim(),
-                  stripsPerBox: strips,
-                  unitsPerStrip: units,
-                  shelfLocation: shelfCtrl.text.trim().isEmpty ? 'A-01' : shelfCtrl.text.trim(),
-                  coldChain: isMedicalSupply ? false : coldChain,
-                  controlLevel: isMedicalSupply ? DrugControlLevel.otc : controlLevel,
-                  minStockBoxes: (int.tryParse(minBoxCtrl.text) ?? 1).clamp(1, 99999),
-                  preferredSupplier: 'المورد الرئيسي',
-                  buyPriceBox: (double.tryParse(buyCtrl.text) ?? 0).clamp(0.0, 9999999.0),
-                  sellPriceBox: sellBox,
-                  sellPriceStrip: strips > 0 ? roundMoney(sellBox / strips) : sellBox,
-                  sellPriceUnit: (strips * units) > 0 ? roundMoney(sellBox / (strips * units)) : sellBox,
-                );
-                try {
-                  await widget.repository.saveDrug(created, permissions: widget.permissions);
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  await _loadAllData();
-                  setState(() => _expandedDrugId = created.id);
-                  _showToast('تمت إضافة الصنف: ${created.tradeName}', isSuccess: true);
-                } catch (e) {
-                  _showToast('تعذّر حفظ الصنف: $e', isError: true);
-                }
-              },
-            ),
-          ],
-        ),
+              actions: [
+                PharmacyToolButton(
+                  icon: Icons.close,
+                  label: 'إلغاء',
+                  fg: PharmacyTheme.textDark,
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                PharmacyToolButton(
+                  icon: Icons.save,
+                  label: 'حفظ الصنف',
+                  bg: PharmacyTheme.saveGreen,
+                  fg: Colors.white,
+                  border: PharmacyTheme.saveGreenDark,
+                  onPressed: () async {
+                    final trade = nameCtrl.text.trim();
+                    final sci = sciCtrl.text.trim();
+                    if (trade.isEmpty) {
+                      _showToast(isMedicalSupply ? 'اسم الصنف مطلوب.' : 'الاسم التجاري مطلوب.', isError: true);
+                      return;
+                    }
+                    final code = codeCtrl.text.trim().isNotEmpty
+                        ? codeCtrl.text.trim()
+                        : '001-${DateTime.now().millisecondsSinceEpoch % 9000 + 1000}';
+                    if (_drugs.any((d) => d.code.trim().toLowerCase() == code.toLowerCase())) {
+                      _showToast('رقم الصنف $code مسجل مسبقاً لصنف آخر.', isError: true);
+                      return;
+                    }
+                    final barcode = barcodeCtrl.text.trim().isNotEmpty
+                        ? barcodeCtrl.text.trim()
+                        : '${DateTime.now().millisecondsSinceEpoch}';
+                    if (_drugs.any((d) => d.barcodeBox.trim().isNotEmpty && d.barcodeBox.trim().toLowerCase() == barcode.toLowerCase())) {
+                      _showToast('باركود $boxWord $barcode مستخدم بالفعل لصنف آخر.', isError: true);
+                      return;
+                    }
+                    final strips = sellBySubUnit ? (int.tryParse(stripsCtrl.text) ?? 1).clamp(1, 999) : 1;
+                    final units = (sellBySubUnit && usesStrips) ? (int.tryParse(unitsCtrl.text) ?? 1).clamp(1, 999) : 1;
+                    final sellBox = (double.tryParse(sellCtrl.text) ?? 0).clamp(0.0, 9999999.0);
+                    final created = PharmacyDrug(
+                      id: 'DRG-${DateTime.now().microsecondsSinceEpoch}',
+                      code: code,
+                      tradeName: trade,
+                      scientificName: isMedicalSupply ? '' : sci,
+                      strength: isMedicalSupply
+                          ? ''
+                          : (strengthCtrl.text.trim().isEmpty ? '—' : strengthCtrl.text.trim()),
+                      dosageForm: isMedicalSupply ? 'مستلزم طبي' : dosageForm,
+                      manufacturer: mfgCtrl.text.trim().isEmpty ? 'غير محدد' : mfgCtrl.text.trim(),
+                      category: isMedicalSupply ? 'مستلزمات' : 'عام',
+                      barcodeBox: barcode,
+                      barcodeStrip: sellBySubUnit ? stripBarcodeCtrl.text.trim() : '',
+                      stripsPerBox: strips,
+                      unitsPerStrip: units,
+                      shelfLocation: shelfCtrl.text.trim().isEmpty ? 'A-01' : shelfCtrl.text.trim(),
+                      coldChain: isMedicalSupply ? false : coldChain,
+                      controlLevel: isMedicalSupply ? DrugControlLevel.otc : controlLevel,
+                      minStockBoxes: (int.tryParse(minBoxCtrl.text) ?? 1).clamp(1, 99999),
+                      preferredSupplier: 'المورد الرئيسي',
+                      buyPriceBox: (double.tryParse(buyCtrl.text) ?? 0).clamp(0.0, 9999999.0),
+                      sellPriceBox: sellBox,
+                      sellPriceStrip: strips > 0 ? roundMoney(sellBox / strips) : sellBox,
+                      sellPriceUnit: (strips * units) > 0 ? roundMoney(sellBox / (strips * units)) : sellBox,
+                    );
+                    try {
+                      await widget.repository.saveDrug(created, permissions: widget.permissions);
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      await _loadAllData();
+                      setState(() => _expandedDrugId = created.id);
+                      _showToast('تمت إضافة الصنف: ${created.tradeName}', isSuccess: true);
+                    } catch (e) {
+                      _showToast('تعذّر حفظ الصنف: $e', isError: true);
+                    }
+                  },
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
+    codeCtrl.dispose();
+    nameCtrl.dispose();
+    sciCtrl.dispose();
+    strengthCtrl.dispose();
+    mfgCtrl.dispose();
+    barcodeCtrl.dispose();
+    stripBarcodeCtrl.dispose();
+    shelfCtrl.dispose();
+    stripsCtrl.dispose();
+    unitsCtrl.dispose();
+    minBoxCtrl.dispose();
+    buyCtrl.dispose();
+    sellCtrl.dispose();
   }
 
-  void _openReceiveBatchDialog(PharmacyDrug drug) {
+  Future<void> _openReceiveBatchDialog(PharmacyDrug drug) async {
     final batchNoCtrl = TextEditingController();
     final mfgCtrl = TextEditingController(text: todayIso());
     final expCtrl = TextEditingController();
@@ -1942,7 +2785,7 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
     final buyCtrl = TextEditingController(text: drug.buyPriceBox.toString());
     final supplierCtrl = TextEditingController(text: drug.preferredSupplier);
 
-    showDialog<void>(
+    await showDialog<void>(
       context: context,
       builder: (ctx) => PharmacyTheme.wrapLight(
         ctx,
@@ -2034,6 +2877,12 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
       ),
       ),
     );
+    batchNoCtrl.dispose();
+    mfgCtrl.dispose();
+    expCtrl.dispose();
+    boxesCtrl.dispose();
+    buyCtrl.dispose();
+    supplierCtrl.dispose();
   }
 
   // ===========================================================================
@@ -2217,7 +3066,75 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
           ),
           const SizedBox(height: 6),
           _erpSectionPanel(
-            title: 'حركات التوريد والمشتريات المسجّلة (${purchaseMoves.length})',
+            title: 'فواتير المشتريات المسجّلة (${_purchases.length})',
+            child: _purchases.isEmpty
+                ? _emptyRow('لا توجد فواتير مشتريات مسجّلة بعد.')
+                : SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                      width: 960,
+                      child: Column(
+                        children: [
+                          const Row(
+                            children: [
+                              PharmacyHeaderCell(text: 'التاريخ', width: 92, align: TextAlign.center),
+                              PharmacyHeaderCell(text: 'رقم المستند', width: 98),
+                              PharmacyHeaderCell(text: 'المورد', width: 170),
+                              PharmacyHeaderCell(text: 'فاتورة المورد', width: 100),
+                              PharmacyHeaderCell(text: 'المخزن', width: 130),
+                              PharmacyHeaderCell(text: 'طريقة الدفع', width: 96, align: TextAlign.center),
+                              PharmacyHeaderCell(text: 'الصافي', width: 104, align: TextAlign.left),
+                              PharmacyHeaderCell(text: 'ملاحظات', width: 110),
+                              PharmacyHeaderCell(text: 'البنود', width: 60, align: TextAlign.center, showLeftBorder: false),
+                            ],
+                          ),
+                          ..._purchases.map((p) => Container(
+                                height: 29,
+                                decoration: const BoxDecoration(
+                                  border: Border(bottom: BorderSide(color: PharmacyTheme.borderCell)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    _gridCell(p.date, 92, align: TextAlign.center),
+                                    _gridCell(p.docNo, 98, color: PharmacyTheme.primary, bold: true),
+                                    _gridCell(p.supplierName, 170, bold: true),
+                                    _gridCell(p.supplierInvoiceNo.isEmpty ? '—' : p.supplierInvoiceNo, 100),
+                                    _gridCell(p.warehouseName.isEmpty ? '—' : p.warehouseName, 130),
+                                    _gridCell(_purchasePaymentLabelAr(p.paymentMethod), 96, align: TextAlign.center),
+                                    _gridCell(
+                                      _effectiveLocked ? '—' : formatMoney(p.netTotal),
+                                      104,
+                                      align: TextAlign.left,
+                                      bold: true,
+                                    ),
+                                    _gridCell(p.notes.isEmpty ? '—' : p.notes, 110),
+                                    SizedBox(
+                                      width: 60,
+                                      child: Center(
+                                        child: InkWell(
+                                          onTap: () => _openPurchaseDetailsDialog(p),
+                                          child: const Text(
+                                            'عرض',
+                                            style: TextStyle(
+                                              fontSize: 10.2,
+                                              fontWeight: FontWeight.w700,
+                                              color: PharmacyTheme.primary,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )),
+                        ],
+                      ),
+                    ),
+                  ),
+          ),
+          const SizedBox(height: 8),
+          _erpSectionPanel(
+            title: 'حركات التوريد والمشتريات التفصيلية (${purchaseMoves.length})',
             child: purchaseMoves.isEmpty
                 ? _emptyRow('لا توجد حركات مشتريات مسجّلة بعد.')
                 : SingleChildScrollView(
@@ -2262,154 +3179,384 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
     );
   }
 
-  void _openPurchaseDialog() {
-    var selectedDrug = _drugs.first;
-    final docCtrl = TextEditingController(
-      text: _wsNextDocNo('PUR', _movements.where((m) => m.type == MovementType.purchase).map((m) => m.docNo)),
+  String _purchasePaymentLabelAr(String method) {
+    switch (normalizePurchasePaymentMethod(method)) {
+      case 'credit':
+        return 'آجل';
+      case 'transfer':
+        return 'تحويل / بطاقة';
+      default:
+        return 'نقد';
+    }
+  }
+
+  void _openPurchaseDetailsDialog(PharmacyPurchaseRecord p) {
+    List<dynamic> lines = const [];
+    try {
+      final decoded = jsonDecode(p.linesJson);
+      if (decoded is List) lines = decoded;
+    } catch (_) {}
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => PharmacyTheme.wrapLight(
+        ctx,
+        AlertDialog(
+          backgroundColor: Colors.white,
+          titlePadding: EdgeInsets.zero,
+          contentPadding: const EdgeInsets.all(12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(3),
+            side: const BorderSide(color: PharmacyTheme.borderOuter),
+          ),
+          title: Container(
+            color: PharmacyTheme.bgToolbar,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Text(
+              'تفاصيل فاتورة الشراء ${p.docNo}',
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
+            ),
+          ),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'المورد: ${p.supplierName} • المخزن: ${p.warehouseName} • الدفع: ${_purchasePaymentLabelAr(p.paymentMethod)}',
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: PharmacyTheme.textDark),
+                  ),
+                  if (!_effectiveLocked) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'إجمالي الفاتورة: ${formatMoney(p.netTotal)}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: PharmacyTheme.primaryDark,
+                        fontFeatures: PharmacyTheme.tabular,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  if (lines.isEmpty)
+                    const Text('لا توجد بنود تفصيلية مخزّنة.', style: TextStyle(fontSize: 11, color: PharmacyTheme.textMuted))
+                  else
+                    ...lines.map((raw) {
+                      final m = raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{};
+                      final dId = '${m['drugId'] ?? m['drug_id'] ?? ''}';
+                      final drug = _wsFindFirst(_drugs, (d) => d.id == dId);
+                      final name = drug?.tradeName ?? dId;
+                      final batchNo = '${m['batchNo'] ?? m['batch_no'] ?? ''}';
+                      final exp = '${m['expiryDate'] ?? m['expiry_date'] ?? ''}';
+                      final qty = m['qty'] ?? 0;
+                      final bonus = m['bonusQty'] ?? m['bonus_qty'] ?? 0;
+                      final price = (m['unitBuyPrice'] ?? m['unit_buy_price'] ?? 0) as num;
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 5),
+                        padding: const EdgeInsets.all(7),
+                        decoration: PharmacyTheme.innerBox(color: PharmacyTheme.bgPanel),
+                        child: Text(
+                          '$name • تشغيلة: $batchNo • انتهاء: $exp • كمية: $qty + بونص: $bonus'
+                          '${_effectiveLocked ? '' : ' • تكلفة: ${formatMoney(price.toDouble())}'}',
+                          style: const TextStyle(fontSize: 10.8, color: PharmacyTheme.textDark, fontFeatures: PharmacyTheme.tabular),
+                        ),
+                      );
+                    }),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            PharmacyToolButton(
+              icon: Icons.close,
+              label: 'إغلاق',
+              fg: PharmacyTheme.textDark,
+              onPressed: () => Navigator.pop(ctx),
+            ),
+          ],
+        ),
+      ),
     );
+  }
+
+  Future<void> _openPurchaseDialog() async {
+    var selectedDrug = _drugs.first;
+    final existingDocs = <String>[
+      ..._purchases.map((p) => p.docNo),
+      ..._movements.where((m) => m.type == MovementType.purchase).map((m) => m.docNo),
+    ];
+    final docCtrl = TextEditingController(text: _wsNextDocNo('PUR', existingDocs));
+    final supplierInvCtrl = TextEditingController();
     final supplierCtrl = TextEditingController(text: selectedDrug.preferredSupplier);
     final batchCtrl = TextEditingController();
     final expCtrl = TextEditingController();
     final qtyCtrl = TextEditingController(text: '10');
     final bonusCtrl = TextEditingController(text: '0');
     final priceCtrl = TextEditingController(text: selectedDrug.buyPriceBox.toString());
+    final notesCtrl = TextEditingController();
 
-    showDialog<void>(
+    int? selectedSupplierId = _wsFindFirst(
+      _realSuppliers,
+      (s) => s.name.trim().toLowerCase() == supplierCtrl.text.trim().toLowerCase(),
+    )?.id;
+    int? selectedWarehouseId = _wsFindFirst(_realWarehouses, (w) => w.isDefault)?.id ??
+        (_realWarehouses.isNotEmpty ? _realWarehouses.first.id : null);
+    String selectedWarehouseName = _wsFindFirst(_realWarehouses, (w) => w.id == selectedWarehouseId)?.name ??
+        'المستودع الرئيسي';
+    int? selectedCashboxId = _wsFindFirst(_realCashboxes, (c) => c.isMain)?.id ??
+        (_realCashboxes.isNotEmpty ? _realCashboxes.first.id : null);
+    var paymentMethod = 'نقد';
+
+    await showDialog<void>(
       context: context,
       builder: (ctx) => PharmacyTheme.wrapLight(
         ctx,
         StatefulBuilder(
           builder: (ctx, setDlg) {
-          final qty = double.tryParse(qtyCtrl.text) ?? 0;
-          final bonus = double.tryParse(bonusCtrl.text) ?? 0;
-          final price = double.tryParse(priceCtrl.text) ?? 0;
-          final effCost = effectiveUnitCostWithBonus(qty, bonus, price);
-          return AlertDialog(
-            backgroundColor: Colors.white,
-            titlePadding: EdgeInsets.zero,
-            contentPadding: const EdgeInsets.all(12),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(3),
-              side: const BorderSide(color: PharmacyTheme.borderOuter),
-            ),
-            title: Container(
-              color: PharmacyTheme.bgToolbar,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Text(
-                ctx.tr('تسجيل فاتورة شراء / بونص'),
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
+            final qty = double.tryParse(qtyCtrl.text) ?? 0;
+            final bonus = double.tryParse(bonusCtrl.text) ?? 0;
+            final price = double.tryParse(priceCtrl.text) ?? 0;
+            final effCost = effectiveUnitCostWithBonus(qty, bonus, price);
+            final lineNet = roundMoney(qty * price);
+            return AlertDialog(
+              backgroundColor: Colors.white,
+              titlePadding: EdgeInsets.zero,
+              contentPadding: const EdgeInsets.all(12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(3),
+                side: const BorderSide(color: PharmacyTheme.borderOuter),
               ),
-            ),
-            content: SizedBox(
-              width: 440,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _dlgRow([
-                      _dlgField('رقم المستند *', docCtrl),
-                      _dlgField('المورد *', supplierCtrl),
-                    ]),
-                    _dlgDropdown<String>(
-                      label: 'الصنف الدوائي',
-                      value: selectedDrug.id,
-                      items: _drugs
-                          .map((d) => DropdownMenuItem(
-                                value: d.id,
-                                child: Text('${d.code} - ${d.tradeName}', overflow: TextOverflow.ellipsis),
-                              ))
-                          .toList(),
-                      onChanged: (id) {
-                        final found = _wsFindFirst(_drugs, (d) => d.id == id);
-                        if (found != null) {
-                          setDlg(() {
-                            selectedDrug = found;
-                            supplierCtrl.text = found.preferredSupplier;
-                            priceCtrl.text = found.buyPriceBox.toString();
-                          });
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    _dlgRow([
-                      _dlgField('رقم التشغيلة *', batchCtrl, hint: 'B-2026-09'),
-                      _dlgField('تاريخ الانتهاء *', expCtrl, hint: 'YYYY-MM-DD'),
-                    ]),
-                    _dlgRow([
-                      _dlgField('الكمية (علب)', qtyCtrl, isNumber: true, onChanged: (_) => setDlg(() {})),
-                      _dlgField('البونص المجاني', bonusCtrl, isNumber: true, onChanged: (_) => setDlg(() {})),
-                    ]),
-                    _dlgField('سعر شراء العلبة', priceCtrl, isNumber: true, onChanged: (_) => setDlg(() {})),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.all(7),
-                      decoration: PharmacyTheme.innerBox(color: PharmacyTheme.bgToolbar),
-                      child: Text(
-                        'التكلفة الفعلية للعلبة بعد البونص: ${formatMoney(effCost)}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: PharmacyTheme.primaryDark,
-                          fontFeatures: PharmacyTheme.tabular,
-                        ),
-                      ),
-                    ),
-                  ],
+              title: Container(
+                color: PharmacyTheme.bgToolbar,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Text(
+                  ctx.tr('تسجيل فاتورة شراء / بونص'),
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
                 ),
               ),
-            ),
-            actions: [
-              PharmacyToolButton(
-                icon: Icons.close,
-                label: 'إلغاء',
-                fg: PharmacyTheme.textDark,
-                onPressed: () => Navigator.pop(ctx),
-              ),
-              PharmacyToolButton(
-                icon: Icons.save,
-                label: 'حفظ واستلام',
-                bg: PharmacyTheme.saveGreen,
-                fg: Colors.white,
-                border: PharmacyTheme.saveGreenDark,
-                onPressed: () async {
-                  try {
-                    await widget.repository.savePurchase(
-                      docNo: docCtrl.text.trim(),
-                      supplierName: supplierCtrl.text.trim(),
-                      supplierInvoiceNo: '',
-                      date: todayIso(),
-                      paymentMethod: 'نقد',
-                      notes: 'توريد من واجهة الصيدلية',
-                      linesData: [
-                        {
-                          'drugId': selectedDrug.id,
-                          'batchNo': batchCtrl.text.trim().toUpperCase(),
-                          'expiryDate': expCtrl.text.trim(),
-                          'unit': 'box',
-                          'qty': double.tryParse(qtyCtrl.text) ?? 0,
-                          'bonusQty': double.tryParse(bonusCtrl.text) ?? 0,
-                          'unitBuyPrice': double.tryParse(priceCtrl.text) ?? 0,
-                          'sellPriceBox': selectedDrug.sellPriceBox,
-                        }
+              content: SizedBox(
+                width: 480,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _dlgRow([
+                        _dlgField('رقم المستند *', docCtrl),
+                        _dlgField('رقم فاتورة المورد', supplierInvCtrl),
+                      ]),
+                      if (_realSuppliers.isNotEmpty) ...[
+                        _dlgDropdown<int>(
+                          label: 'اختيار مورد مسجّل',
+                          value: selectedSupplierId ?? 0,
+                          items: [
+                            const DropdownMenuItem<int>(value: 0, child: Text('إدخال اسم مورد يدوياً')),
+                            ..._realSuppliers.map(
+                              (s) => DropdownMenuItem<int>(
+                                value: s.id,
+                                child: Text(s.name, overflow: TextOverflow.ellipsis),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            setDlg(() {
+                              final resolved = (v == null || v <= 0) ? null : v;
+                              selectedSupplierId = resolved;
+                              final found = resolved == null
+                                  ? null
+                                  : _wsFindFirst(_realSuppliers, (s) => s.id == resolved);
+                              if (found != null) supplierCtrl.text = found.name;
+                            });
+                          },
+                        ),
+                        const SizedBox(height: 8),
                       ],
-                      permissions: widget.permissions,
-                      enteredBy: widget.currentPharmacist,
-                    );
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    await _loadAllData();
-                    _showToast('تم تسجيل فاتورة الشراء واستلام التشغيلة بنجاح.', isSuccess: true);
-                  } catch (e) {
-                    _showToast('تعذّر حفظ المشتريات: $e', isError: true);
-                  }
-                },
+                      _dlgField('المورد *', supplierCtrl),
+                      const SizedBox(height: 8),
+                      _dlgRow([
+                        if (_realWarehouses.isNotEmpty)
+                          _dlgDropdown<int>(
+                            label: 'المخزن المستلم',
+                            value: selectedWarehouseId ?? _realWarehouses.first.id,
+                            items: _realWarehouses
+                                .map((w) => DropdownMenuItem<int>(
+                                      value: w.id,
+                                      child: Text(w.name, overflow: TextOverflow.ellipsis),
+                                    ))
+                                .toList(),
+                            onChanged: (v) {
+                              if (v == null) return;
+                              setDlg(() {
+                                selectedWarehouseId = v;
+                                selectedWarehouseName =
+                                    _wsFindFirst(_realWarehouses, (w) => w.id == v)?.name ?? 'المستودع الرئيسي';
+                              });
+                            },
+                          ),
+                        _dlgDropdown<String>(
+                          label: 'طريقة الدفع',
+                          value: paymentMethod,
+                          items: const [
+                            DropdownMenuItem(value: 'نقد', child: Text('نقد')),
+                            DropdownMenuItem(value: 'تحويل', child: Text('تحويل / بطاقة')),
+                            DropdownMenuItem(value: 'آجل', child: Text('آجل على المورد')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setDlg(() => paymentMethod = v);
+                          },
+                        ),
+                      ]),
+                      if (paymentMethod != 'آجل' && _realCashboxes.isNotEmpty) ...[
+                        _dlgDropdown<int>(
+                          label: 'الصندوق المدفوع منه',
+                          value: selectedCashboxId ?? _realCashboxes.first.id,
+                          items: _realCashboxes
+                              .map((c) => DropdownMenuItem<int>(
+                                    value: c.id,
+                                    child: Text('${c.name} (${c.currency})', overflow: TextOverflow.ellipsis),
+                                  ))
+                              .toList(),
+                          onChanged: (v) => setDlg(() => selectedCashboxId = v),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      _dlgDropdown<String>(
+                        label: 'الصنف الدوائي',
+                        value: selectedDrug.id,
+                        items: _drugs
+                            .map((d) => DropdownMenuItem(
+                                  value: d.id,
+                                  child: Text('${d.code} - ${d.tradeName}', overflow: TextOverflow.ellipsis),
+                                ))
+                            .toList(),
+                        onChanged: (id) {
+                          final found = _wsFindFirst(_drugs, (d) => d.id == id);
+                          if (found != null) {
+                            setDlg(() {
+                              selectedDrug = found;
+                              supplierCtrl.text = found.preferredSupplier;
+                              selectedSupplierId = _wsFindFirst(
+                                _realSuppliers,
+                                (s) => s.name.trim().toLowerCase() == found.preferredSupplier.trim().toLowerCase(),
+                              )?.id;
+                              priceCtrl.text = found.buyPriceBox.toString();
+                            });
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      _dlgRow([
+                        _dlgField('رقم التشغيلة *', batchCtrl, hint: 'B-2026-09'),
+                        _dlgField('تاريخ الانتهاء *', expCtrl, hint: 'YYYY-MM-DD'),
+                      ]),
+                      _dlgRow([
+                        _dlgField('الكمية (علب) *', qtyCtrl, isNumber: true, onChanged: (_) => setDlg(() {})),
+                        _dlgField('البونص المجاني', bonusCtrl, isNumber: true, onChanged: (_) => setDlg(() {})),
+                      ]),
+                      _dlgRow([
+                        _dlgField('سعر شراء العلبة', priceCtrl, isNumber: true, onChanged: (_) => setDlg(() {})),
+                        _dlgField('ملاحظات', notesCtrl),
+                      ]),
+                      Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: PharmacyTheme.innerBox(color: PharmacyTheme.bgToolbar),
+                        child: Text(
+                          'إجمالي الفاتورة: ${formatMoney(lineNet)} • التكلفة الفعلية للعلبة بعد البونص: ${formatMoney(effCost)}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: PharmacyTheme.primaryDark,
+                            fontFeatures: PharmacyTheme.tabular,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            ],
-          );
-        },
+              actions: [
+                PharmacyToolButton(
+                  icon: Icons.close,
+                  label: 'إلغاء',
+                  fg: PharmacyTheme.textDark,
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                PharmacyToolButton(
+                  icon: Icons.save,
+                  label: 'حفظ واستلام',
+                  bg: PharmacyTheme.saveGreen,
+                  fg: Colors.white,
+                  border: PharmacyTheme.saveGreenDark,
+                  onPressed: () async {
+                    final batchNo = batchCtrl.text.trim().toUpperCase();
+                    final exp = expCtrl.text.trim();
+                    final parsedQty = double.tryParse(qtyCtrl.text) ?? 0;
+                    final parsedBonus = double.tryParse(bonusCtrl.text) ?? 0;
+                    final parsedPrice = double.tryParse(priceCtrl.text) ?? -1;
+                    if (batchNo.isEmpty || exp.isEmpty) {
+                      _showToast('رقم التشغيلة وتاريخ الانتهاء إلزاميان.', isError: true);
+                      return;
+                    }
+                    if (classifyExpiry(exp) == ExpiryStatus.expired) {
+                      _showToast('يُمنع استلام تشغيلة منتهية الصلاحية أو بتاريخ غير صالح.', isError: true);
+                      return;
+                    }
+                    if (parsedQty <= 0 || parsedBonus < 0 || parsedPrice < 0) {
+                      _showToast('تحقق من صحة الكمية والبونص وسعر الشراء.', isError: true);
+                      return;
+                    }
+                    try {
+                      await widget.repository.savePurchase(
+                        docNo: docCtrl.text.trim(),
+                        supplierName: supplierCtrl.text.trim(),
+                        supplierInvoiceNo: supplierInvCtrl.text.trim(),
+                        date: todayIso(),
+                        paymentMethod: paymentMethod,
+                        notes: notesCtrl.text.trim().isEmpty ? 'توريد من واجهة الصيدلية' : notesCtrl.text.trim(),
+                        warehouseName: selectedWarehouseName,
+                        warehouseId: selectedWarehouseId,
+                        supplierAccountId: selectedSupplierId,
+                        cashboxId: paymentMethod == 'آجل' ? null : selectedCashboxId,
+                        linesData: [
+                          {
+                            'drugId': selectedDrug.id,
+                            'batchNo': batchNo,
+                            'expiryDate': exp,
+                            'unit': 'box',
+                            'qty': parsedQty,
+                            'bonusQty': parsedBonus,
+                            'unitBuyPrice': parsedPrice,
+                            'sellPriceBox': selectedDrug.sellPriceBox,
+                          }
+                        ],
+                        permissions: widget.permissions,
+                        enteredBy: widget.currentPharmacist,
+                      );
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      await _loadAllData();
+                      _showToast('تم تسجيل فاتورة الشراء واستلام التشغيلة بنجاح.', isSuccess: true);
+                    } catch (e) {
+                      _showToast('تعذّر حفظ المشتريات: $e', isError: true);
+                    }
+                  },
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
+    docCtrl.dispose();
+    supplierInvCtrl.dispose();
+    supplierCtrl.dispose();
+    batchCtrl.dispose();
+    expCtrl.dispose();
+    qtyCtrl.dispose();
+    bonusCtrl.dispose();
+    priceCtrl.dispose();
+    notesCtrl.dispose();
   }
 
   // ===========================================================================
@@ -2557,27 +3704,22 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
   }
 
   // ===========================================================================
-  // التبويب 6: الورديات والحركات
+  // التبويب 6: الحركات والربحية (بدون ورديات — الورديات تُدار في النظام الأساسي فقط)
   // ===========================================================================
 
   Widget _buildOperationsTab() {
     final today = todayIso();
     final summary = computeShiftSummary(_invoices, today);
+    final profRows = _effectiveLocked
+        ? const <DrugProfitabilityRow>[]
+        : buildProfitabilityRows(_drugs, _batches, _invoices, today);
     return SingleChildScrollView(
       padding: const EdgeInsets.all(6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _erpSectionPanel(
-            title: 'ملخص الوردية اليومية ($today)',
-            trailing: PharmacyToolButton(
-              icon: Icons.point_of_sale,
-              label: 'إغلاق الوردية ومطابقة الصندوق',
-              bg: PharmacyTheme.saveGreen,
-              fg: Colors.white,
-              border: PharmacyTheme.saveGreenDark,
-              onPressed: () => _openCloseShiftDialog(today, summary),
-            ),
+            title: 'ملخص مبيعات اليوم ($today)',
             child: Padding(
               padding: const EdgeInsets.all(8),
               child: Wrap(
@@ -2590,65 +3732,72 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                   _statCard('آجل', formatMoney(summary.creditSales), PharmacyTheme.statusWarning),
                   _statCard('حصة التأمين', formatMoney(summary.insuranceShare), PharmacyTheme.primary),
                   _statCard('المرتجعات', formatMoney(summary.returnsTotal), PharmacyTheme.statusCritical),
-                  _statCard('النقد المتوقع بالصندوق', formatMoney(summary.expectedCash), PharmacyTheme.primaryDark),
+                  _statCard('صافي النقد', formatMoney(summary.expectedCash), PharmacyTheme.primaryDark),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          _erpSectionPanel(
-            title: 'الورديات المغلقة (${_shifts.length})',
-            child: _shifts.isEmpty
-                ? _emptyRow('لم تُغلق أي وردية بعد.')
-                : SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: SizedBox(
-                      width: 820,
-                      child: Column(
-                        children: [
-                          const Row(
-                            children: [
-                              PharmacyHeaderCell(text: 'المستند', width: 96),
-                              PharmacyHeaderCell(text: 'التاريخ', width: 96, align: TextAlign.center),
-                              PharmacyHeaderCell(text: 'الصيدلي', width: 150),
-                              PharmacyHeaderCell(text: 'الفواتير', width: 70, align: TextAlign.center),
-                              PharmacyHeaderCell(text: 'المتوقع', width: 100, align: TextAlign.left),
-                              PharmacyHeaderCell(text: 'الفعلي', width: 100, align: TextAlign.left),
-                              PharmacyHeaderCell(text: 'الفارق', width: 96, align: TextAlign.left),
-                              PharmacyHeaderCell(text: 'ملاحظات', width: 112, showLeftBorder: false),
-                            ],
-                          ),
-                          ..._shifts.map((s) => Container(
-                                height: 28,
-                                decoration: const BoxDecoration(
-                                  border: Border(bottom: BorderSide(color: PharmacyTheme.borderCell)),
-                                ),
-                                child: Row(
-                                  children: [
-                                    _gridCell(s.docNo, 96, color: PharmacyTheme.primary, bold: true),
-                                    _gridCell(s.date, 96, align: TextAlign.center),
-                                    _gridCell(s.pharmacistName, 150),
-                                    _gridCell('${s.invoiceCount}', 70, align: TextAlign.center),
-                                    _gridCell(formatMoney(s.expectedCash), 100, align: TextAlign.left),
-                                    _gridCell(formatMoney(s.countedCash), 100, align: TextAlign.left, bold: true),
-                                    _gridCell(
-                                      formatMoney(s.variance),
-                                      96,
-                                      align: TextAlign.left,
-                                      color: s.variance == 0
-                                          ? PharmacyTheme.saveGreen
-                                          : PharmacyTheme.statusCritical,
-                                      bold: true,
-                                    ),
-                                    _gridCell(s.notes.isEmpty ? '—' : s.notes, 112),
-                                  ],
-                                ),
-                              )),
-                        ],
+          if (!_effectiveLocked) ...[
+            const SizedBox(height: 8),
+            _erpSectionPanel(
+              title: 'تحليل الربحية والأصناف الراكدة (${profRows.length})',
+              child: profRows.isEmpty
+                  ? _emptyRow('لا توجد بيانات أصناف لعرض الربحية.')
+                  : SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: SizedBox(
+                        width: 900,
+                        child: Column(
+                          children: [
+                            const Row(
+                              children: [
+                                PharmacyHeaderCell(text: 'الصنف', width: 190),
+                                PharmacyHeaderCell(text: 'المباع (وحدة)', width: 90, align: TextAlign.center),
+                                PharmacyHeaderCell(text: 'الإيراد', width: 96, align: TextAlign.left),
+                                PharmacyHeaderCell(text: 'التكلفة التقديرية', width: 104, align: TextAlign.left),
+                                PharmacyHeaderCell(text: 'مجمل الربح', width: 96, align: TextAlign.left),
+                                PharmacyHeaderCell(text: 'الهامش %', width: 76, align: TextAlign.center),
+                                PharmacyHeaderCell(text: 'قيمة المخزون', width: 104, align: TextAlign.left),
+                                PharmacyHeaderCell(text: 'الحالة', width: 144, align: TextAlign.center, showLeftBorder: false),
+                              ],
+                            ),
+                            ...profRows.take(50).map((p) => Container(
+                                  height: 28,
+                                  decoration: BoxDecoration(
+                                    color: p.isSlowMoving ? PharmacyTheme.statusWarningBg : Colors.white,
+                                    border: const Border(bottom: BorderSide(color: PharmacyTheme.borderCell)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      _gridCell(p.drug.tradeName, 190, bold: true),
+                                      _gridCell('${p.soldBaseQty}', 90, align: TextAlign.center),
+                                      _gridCell(formatMoney(p.revenue), 96, align: TextAlign.left),
+                                      _gridCell(formatMoney(p.estimatedCost), 104, align: TextAlign.left),
+                                      _gridCell(
+                                        formatMoney(p.grossProfit),
+                                        96,
+                                        align: TextAlign.left,
+                                        color: p.grossProfit >= 0 ? PharmacyTheme.saveGreen : PharmacyTheme.statusCritical,
+                                        bold: true,
+                                      ),
+                                      _gridCell('${p.marginPercent.toStringAsFixed(1)}%', 76, align: TextAlign.center),
+                                      _gridCell(formatMoney(p.stockCostValue), 104, align: TextAlign.left),
+                                      _gridCell(
+                                        p.isSlowMoving ? 'راكد (يحتاج مراجعة)' : 'نشط',
+                                        144,
+                                        align: TextAlign.center,
+                                        color: p.isSlowMoving ? PharmacyTheme.statusWarning : PharmacyTheme.saveGreen,
+                                        bold: p.isSlowMoving,
+                                      ),
+                                    ],
+                                  ),
+                                )),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-          ),
+            ),
+          ],
           const SizedBox(height: 8),
           _erpSectionPanel(
             title: 'سجل حركات الأدوية والتشغيلات (${_movements.length})',
@@ -2702,110 +3851,6 @@ class _PharmacyWorkspaceScreenState extends State<PharmacyWorkspaceScreen> {
                   ),
           ),
         ],
-      ),
-    );
-  }
-
-  void _openCloseShiftDialog(String date, ShiftSummary summary) {
-    final countedCtrl = TextEditingController();
-    final notesCtrl = TextEditingController();
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => PharmacyTheme.wrapLight(
-        ctx,
-        AlertDialog(
-          backgroundColor: Colors.white,
-          titlePadding: EdgeInsets.zero,
-          contentPadding: const EdgeInsets.all(12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(3),
-            side: const BorderSide(color: PharmacyTheme.borderOuter),
-          ),
-          title: Container(
-            color: PharmacyTheme.bgToolbar,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Text(
-              'إغلاق الوردية ومطابقة الصندوق ($date)',
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: PharmacyTheme.primaryDark),
-          ),
-        ),
-        content: SizedBox(
-          width: 380,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: PharmacyTheme.innerBox(color: PharmacyTheme.bgPanel),
-                child: Text(
-                  'النقد المتوقع بالصندوق: ${formatMoney(summary.expectedCash)}',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: PharmacyTheme.primaryDark,
-                    fontFeatures: PharmacyTheme.tabular,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              _dlgField('المبلغ الفعلي المعدود بالدرج *', countedCtrl, isNumber: true, hint: 'أدخل الجرد الفعلي'),
-              const SizedBox(height: 8),
-              _dlgField('ملاحظات الوردية', notesCtrl),
-            ],
-          ),
-        ),
-        actions: [
-          PharmacyToolButton(
-            icon: Icons.close,
-            label: 'إلغاء',
-            fg: PharmacyTheme.textDark,
-            onPressed: () => Navigator.pop(ctx),
-          ),
-          PharmacyToolButton(
-            icon: Icons.check_circle,
-            label: 'اعتماد إغلاق الوردية',
-            bg: PharmacyTheme.saveGreen,
-            fg: Colors.white,
-            border: PharmacyTheme.saveGreenDark,
-            onPressed: () async {
-              final raw = countedCtrl.text.trim();
-              final counted = double.tryParse(raw);
-              if (raw.isEmpty || counted == null || counted < 0) {
-                _showToast('يرجى إدخال المبلغ الفعلي المعدود بالصندوق بشكل صحيح.', isError: true);
-                return;
-              }
-              final docNo = _wsNextDocNo('SHF', _shifts.map((s) => s.docNo));
-              final rec = ShiftCloseRecord(
-                id: 'SHF-${DateTime.now().microsecondsSinceEpoch}',
-                docNo: docNo,
-                date: date,
-                closedAt: DateTime.now().toIso8601String(),
-                pharmacistName: widget.currentPharmacist,
-                deviceId: _effectiveDeviceId,
-                invoiceCount: summary.invoiceCount,
-                cashSales: summary.cashSales,
-                transferSales: summary.transferSales,
-                creditSales: summary.creditSales,
-                insuranceShare: summary.insuranceShare,
-                returnsTotal: summary.returnsTotal,
-                expectedCash: summary.expectedCash,
-                countedCash: counted,
-                variance: roundMoney(counted - summary.expectedCash),
-                notes: notesCtrl.text.trim(),
-              );
-              try {
-                await widget.repository.saveShiftClose(rec, permissions: widget.permissions);
-                if (ctx.mounted) Navigator.pop(ctx);
-                await _loadAllData();
-                _showToast('تم إغلاق الوردية $docNo وحفظ محضر المطابقة.', isSuccess: true);
-              } catch (e) {
-                _showToast('تعذّر إغلاق الوردية: $e', isError: true);
-              }
-            },
-          ),
-        ],
-      ),
       ),
     );
   }

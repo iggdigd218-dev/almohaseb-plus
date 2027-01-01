@@ -645,4 +645,433 @@ void main() {
       isTrue,
     );
   });
+
+  test('anti-cascade-wipe guards protect existing drugs, batches, and posted invoices',
+      () async {
+    await adminWsA.saveDrug(
+      const PharmacyDrug(
+        id: 'D-UNIQ',
+        code: 'U-100',
+        tradeName: 'دواء فريد',
+        scientificName: 'مادة',
+        stripsPerBox: 2,
+        unitsPerStrip: 10,
+        buyPriceBox: 1000,
+        sellPriceBox: 1500,
+      ),
+      permissions: adminPerms,
+    );
+    await adminWsA.saveBatch(
+      const PharmacyBatch(
+        id: 'B-UNIQ',
+        drugId: 'D-UNIQ',
+        batchNo: 'LOT-U1',
+        expiryDate: '2030-08-01',
+        baseUnitsQty: 50,
+        buyPricePerBox: 1000,
+        sellPricePerBox: 1500,
+      ),
+      permissions: adminPerms,
+    );
+
+    // Duplicate drug code with different id rejected without wiping D-UNIQ or its batch
+    await expectLater(
+      adminWsA.saveDrug(
+        const PharmacyDrug(
+          id: 'D-UNIQ-2',
+          code: 'U-100',
+          tradeName: 'دواء مكرر',
+          scientificName: 'مادة',
+        ),
+        permissions: adminPerms,
+      ),
+      throwsA(isA<StateError>()),
+    );
+    expect((await adminWsA.getBatches(drugId: 'D-UNIQ', isAdmin: true)).single.baseUnitsQty, 50);
+
+    // Duplicate batch_no with different id rejected
+    await expectLater(
+      adminWsA.saveBatch(
+        const PharmacyBatch(
+          id: 'B-UNIQ-2',
+          drugId: 'D-UNIQ',
+          batchNo: 'LOT-U1',
+          expiryDate: '2031-01-01',
+          baseUnitsQty: 10,
+        ),
+        permissions: adminPerms,
+      ),
+      throwsA(isA<StateError>()),
+    );
+
+    // deleteDrug blocks hard soft-delete while stock > 0, allows deactivateOnly
+    await expectLater(
+      adminWsA.deleteDrug('D-UNIQ', permissions: adminPerms, deactivateOnly: false),
+      throwsA(isA<StateError>()),
+    );
+    await adminWsA.deleteDrug('D-UNIQ', permissions: adminPerms, deactivateOnly: true);
+    expect(await adminWsA.getDrugs(permissions: adminPerms), isEmpty);
+  });
+
+  test('atomic quarantine, partial/full disposal, stocktake, supplier return, and real purchases work cleanly',
+      () async {
+    await adminWsA.saveDrug(
+      const PharmacyDrug(
+        id: 'D-OPS',
+        code: 'OPS-1',
+        tradeName: 'أملوديبين 5',
+        scientificName: 'أملوديبين',
+        stripsPerBox: 2,
+        unitsPerStrip: 10,
+        buyPriceBox: 1000,
+        sellPriceBox: 1600,
+      ),
+      permissions: adminPerms,
+    );
+
+    // Reject expired batch purchase
+    await expectLater(
+      adminWsA.savePurchase(
+        docNo: 'PUR-EXP',
+        supplierName: 'مورد',
+        supplierInvoiceNo: '',
+        date: todayIso(),
+        paymentMethod: 'نقد',
+        notes: '',
+        permissions: adminPerms,
+        linesData: const [
+          {
+            'drugId': 'D-OPS',
+            'batchNo': 'EXP-OLD',
+            'expiryDate': '2020-01-01',
+            'unit': 'box',
+            'qty': 1,
+            'bonusQty': 0,
+            'unitBuyPrice': 1000,
+          },
+        ],
+      ),
+      throwsA(isA<StateError>()),
+    );
+
+    await adminWsA.savePurchase(
+      docNo: 'PUR-OPS-1',
+      supplierName: 'مورد الدواء',
+      supplierInvoiceNo: 'SUP-77',
+      warehouseName: 'المخزن الرئيسي 1',
+      date: todayIso(),
+      paymentMethod: 'آجل',
+      notes: 'توريد تجريبي',
+      permissions: adminPerms,
+      linesData: const [
+        {
+          'drugId': 'D-OPS',
+          'batchNo': 'LOT-OPS',
+          'expiryDate': '2030-12-01',
+          'unit': 'box',
+          'qty': 5,
+          'bonusQty': 0,
+          'unitBuyPrice': 1000,
+        },
+      ],
+    );
+
+    final purchases = await adminWsA.getPurchases(permissions: adminPerms);
+    expect(purchases.length, 1);
+    expect(purchases.single.warehouseName, 'المخزن الرئيسي 1');
+    expect(purchases.single.paymentMethod, 'credit');
+
+    final bId = (await adminWsA.getBatches(drugId: 'D-OPS', isAdmin: true)).single.id;
+    expect((await adminWsA.getBatches(drugId: 'D-OPS', isAdmin: true)).single.baseUnitsQty, 100);
+
+    // Quarantine does not alter qty
+    await adminWsA.setBatchQuarantine(
+      batchId: bId,
+      quarantined: true,
+      permissions: adminPerms,
+    );
+    var b = (await adminWsA.getBatches(drugId: 'D-OPS', isAdmin: true)).single;
+    expect(b.quarantined, isTrue);
+    expect(b.baseUnitsQty, 100);
+
+    // Partial disposal (15 units) logs disposal movement
+    await adminWsA.disposeBatch(
+      batchId: bId,
+      disposeBaseUnitsQty: 15,
+      reason: 'تلف تغليف',
+      permissions: adminPerms,
+      keepQuarantined: false,
+    );
+    b = (await adminWsA.getBatches(drugId: 'D-OPS', isAdmin: true)).single;
+    expect(b.baseUnitsQty, 85);
+
+    // Supplier return (25 units) logs supplierReturn
+    await adminWsA.recordSupplierReturn(
+      batchId: bId,
+      returnBaseUnitsQty: 25,
+      supplierName: 'مورد الدواء',
+      reason: 'تبديل تشغيلة',
+      permissions: adminPerms,
+    );
+    b = (await adminWsA.getBatches(drugId: 'D-OPS', isAdmin: true)).single;
+    expect(b.baseUnitsQty, 60);
+
+    // Stocktake adjustment to 55 (-5 units)
+    final variance = await adminWsA.recordStocktakeAdjustment(
+      batchId: bId,
+      countedBaseUnits: 55,
+      reason: 'جرد شهري',
+      permissions: adminPerms,
+    );
+    expect(variance['diffBaseUnits'], -5);
+    b = (await adminWsA.getBatches(drugId: 'D-OPS', isAdmin: true)).single;
+    expect(b.baseUnitsQty, 55);
+
+    final moves = await adminWsA.getMovements(permissions: adminPerms);
+    final types = moves.map((m) => m.type).toSet();
+    expect(types.contains(MovementType.disposal), isTrue);
+    expect(types.contains(MovementType.supplierReturn), isTrue);
+    expect(types.contains(MovementType.stocktake), isTrue);
+  });
+
+  test('postInvoice and savePurchase post linked entries to core transactions and cashbox_moves',
+      () async {
+    final nowIso = DateTime.now().toIso8601String();
+    final cbId = await db.insert('cashboxes', {
+      'workspace_id': 'WS-A',
+      'name': 'درج الصيدلية',
+      'kind': 'drawer',
+      'currency': 'YER',
+      'opening_balance': 0,
+      'is_main': 1,
+      'active': 1,
+      'created_at': nowIso,
+      'updated_at': nowIso,
+    });
+    final custId = await adminWsA.createQuickAccount(
+      name: 'عميل آجل صيدلية',
+      kind: 'customer',
+      currency: 'YER',
+    );
+    final supId = await adminWsA.createQuickAccount(
+      name: 'مورد صيدلية رئيسي',
+      kind: 'supplier',
+      currency: 'YER',
+    );
+
+    await adminWsA.saveDrug(
+      const PharmacyDrug(
+        id: 'D-GL',
+        code: 'GL-1',
+        tradeName: 'باراسيتامول GL',
+        scientificName: 'باراسيتامول',
+        stripsPerBox: 2,
+        unitsPerStrip: 10,
+        buyPriceBox: 1000,
+        sellPriceBox: 2000,
+      ),
+      permissions: adminPerms,
+    );
+
+    // Cash purchase -> creates expense tx + out cashbox move
+    await adminWsA.savePurchase(
+      docNo: 'PUR-GL-1',
+      supplierName: 'مورد صيدلية رئيسي',
+      supplierInvoiceNo: 'S-1',
+      supplierAccountId: supId,
+      cashboxId: cbId,
+      date: todayIso(),
+      paymentMethod: 'نقد',
+      notes: 'شراء نقدي',
+      permissions: adminPerms,
+      linesData: const [
+        {
+          'drugId': 'D-GL',
+          'batchNo': 'LOT-GL',
+          'expiryDate': '2030-10-01',
+          'unit': 'box',
+          'qty': 5,
+          'bonusQty': 0,
+          'unitBuyPrice': 1000,
+        },
+      ],
+    );
+
+    final bId = (await adminWsA.getBatches(drugId: 'D-GL', isAdmin: true)).single.id;
+
+    // Mixed sale: 1000 cash + 1000 credit to customer
+    await adminWsA.postInvoice(
+      PharmacyInvoice(
+        id: 'INV-GL-MIX',
+        invoiceNo: 'PH-GL-1',
+        date: todayIso(),
+        paymentMethod: 'مختلط',
+        invoiceType: InvoiceType.cash,
+        customerName: 'عميل آجل صيدلية',
+        customerAccountId: custId,
+        cashboxId: cbId,
+        paymentSplit: const PaymentSplit(cash: 1000, transfer: 0, credit: 1000),
+        enteredAt: nowIso,
+        updatedAt: nowIso,
+        lines: [
+          PharmacyInvoiceLine(
+            lineId: 'L1',
+            drugId: 'D-GL',
+            batchId: bId,
+            batchNo: 'LOT-GL',
+            expiryDate: '2030-10-01',
+            unit: DrugUnitKind.box,
+            qty: 1,
+            unitPrice: 2000,
+          ),
+        ],
+      ),
+      permissions: adminPerms,
+    );
+
+    final txRows = await db.query('transactions', where: 'workspace_id = ?', whereArgs: ['WS-A']);
+    final moveRows = await db.query('cashbox_moves', where: 'workspace_id = ?', whereArgs: ['WS-A']);
+    expect(txRows.length, greaterThanOrEqualTo(3)); // purchase + cash leg + credit leg
+    expect(moveRows.any((m) => m['direction'] == 'out' && m['amount'] == 5000.0), isTrue);
+    expect(moveRows.any((m) => m['direction'] == 'in' && m['amount'] == 1000.0), isTrue);
+
+    final txOps = await db.query(
+      'operations',
+      where: 'workspace_id = ? AND entity_type = ?',
+      whereArgs: ['WS-A', EntityKind.tx.name],
+    );
+    expect(txOps.length, greaterThanOrEqualTo(3));
+  });
+
+  test('concurrent offline pharmacy batch sales reconcile via movement deltas without lost updates',
+      () async {
+    final resolver = ConflictResolver();
+    const ws = 'WS-A';
+    const ts1 = '2026-12-27T10:00:00.000';
+    const ts2 = '2026-12-27T10:05:00.000';
+    const ts3 = '2026-12-27T10:10:00.000';
+
+    await adminWsA.saveDrug(
+      const PharmacyDrug(
+        id: 'D-DELTA',
+        code: 'DLT-1',
+        tradeName: 'دواء مزامنة تشغيلات',
+        stripsPerBox: 1,
+        unitsPerStrip: 10,
+        buyPriceBox: 1000,
+        sellPriceBox: 1500,
+      ),
+      permissions: adminPerms,
+    );
+    // Simulate Device A already at 90 after selling 10 from 100.
+    await adminWsA.saveBatch(
+      const PharmacyBatch(
+        id: 'B-DELTA',
+        drugId: 'D-DELTA',
+        batchNo: 'LOT-DLT',
+        expiryDate: '2030-12-31',
+        baseUnitsQty: 90,
+        buyPricePerBox: 1000,
+        sellPricePerBox: 1500,
+      ),
+      permissions: adminPerms,
+    );
+
+    // Device B (offline) sold 5 from initial 100 -> pushed batch qty 95 + movement delta -5.
+    final remoteBatchUpdate = SyncOperation(
+      id: 'op_ph_b_delta_upd',
+      deviceId: 'remote_dev_b',
+      workspaceId: ws,
+      userId: 1,
+      entityType: EntityKind.pharmacyBatch,
+      entityId: 'B-DELTA',
+      opType: OpKind.update,
+      version: 2,
+      parentOpId: '',
+      payload: const {
+        'id': 'B-DELTA',
+        'drug_id': 'D-DELTA',
+        'batch_no': 'LOT-DLT',
+        'expiry_date': '2030-12-31',
+        'base_units_qty': 95,
+        'buy_price_per_box': 1000.0,
+        'sell_price_per_box': 1600.0,
+        'quarantined': 0,
+        '__has_movement_delta': 1,
+      },
+      deviceTime: ts1,
+      timestamp: ts1,
+    );
+    expect(await coreRepo.applyRemoteOperation(db, remoteBatchUpdate, resolver), isTrue);
+
+    final afterBatchMeta = await adminWsA.getBatches(drugId: 'D-DELTA', isAdmin: true);
+    expect(afterBatchMeta.single.baseUnitsQty, 90);
+    expect(afterBatchMeta.single.sellPricePerBox, 1600.0);
+
+    final remoteMov = SyncOperation(
+      id: 'op_ph_mov_delta_1',
+      deviceId: 'remote_dev_b',
+      workspaceId: ws,
+      userId: 1,
+      entityType: EntityKind.pharmacyMovement,
+      entityId: 'MOV-DLT-B1',
+      opType: OpKind.create,
+      version: 1,
+      parentOpId: '',
+      payload: const {
+        'id': 'MOV-DLT-B1',
+        'date': '2026-12-27',
+        'time': '10:00:00',
+        'type': 'sale',
+        'doc_no': 'PH-B1',
+        'drug_id': 'D-DELTA',
+        'drug_name': 'دواء مزامنة تشغيلات',
+        'batch_id': 'B-DELTA',
+        'batch_no': 'LOT-DLT',
+        'delta_base_units': -5,
+        'balance_after_base_units': 95,
+        'note': 'بيع جهاز ب',
+        'by_user': 'صيدلي ب',
+        '__apply_batch_delta': 1,
+      },
+      deviceTime: ts2,
+      timestamp: ts2,
+    );
+    expect(await coreRepo.applyRemoteOperation(db, remoteMov, resolver), isTrue);
+    final afterMov = await adminWsA.getBatches(drugId: 'D-DELTA', isAdmin: true);
+    expect(afterMov.single.baseUnitsQty, 85);
+
+    // Re-applying duplicate movement must NOT double-deduct.
+    await coreRepo.applyRemoteOperation(db, remoteMov, resolver);
+    final afterDup = await adminWsA.getBatches(drugId: 'D-DELTA', isAdmin: true);
+    expect(afterDup.single.baseUnitsQty, 85);
+
+    // Quarantine-only update with stale qty=100 must quarantine without restoring stock.
+    final remoteQuarantine = SyncOperation(
+      id: 'op_ph_b_quar_1',
+      deviceId: 'remote_dev_b',
+      workspaceId: ws,
+      userId: 1,
+      entityType: EntityKind.pharmacyBatch,
+      entityId: 'B-DELTA',
+      opType: OpKind.update,
+      version: 3,
+      parentOpId: '',
+      payload: const {
+        'id': 'B-DELTA',
+        'drug_id': 'D-DELTA',
+        'batch_no': 'LOT-DLT',
+        'expiry_date': '2030-12-31',
+        'base_units_qty': 100,
+        'quarantined': 1,
+        '__preserve_base_units_qty': 1,
+      },
+      deviceTime: ts3,
+      timestamp: ts3,
+    );
+    expect(await coreRepo.applyRemoteOperation(db, remoteQuarantine, resolver), isTrue);
+    final afterQuar = await adminWsA.getBatches(drugId: 'D-DELTA', isAdmin: true);
+    expect(afterQuar.single.baseUnitsQty, 85);
+    expect(afterQuar.single.quarantined, isTrue);
+  });
 }

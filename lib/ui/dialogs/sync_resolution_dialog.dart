@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../data/providers.dart';
 import '../../data/sync/error_localization_mapper.dart';
 import '../../data/sync/sync_diagnostics.dart';
+import '../../data/sync/sync_op_enricher.dart';
 import '../../data/sync/quarantine_presenter.dart';
 import '../../data/sync/sync_quarantine.dart';
 import '../widgets.dart' show confirmDialog, showSnack;
@@ -66,10 +67,15 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
         db,
         workspaceId: repo.requireWorkspaceId,
       );
+      final enrichedQOps = await SyncOpEnricher.enrichRows(
+        db,
+        qOps,
+        workspaceId: repo.requireWorkspaceId,
+      );
       if (mounted) {
         setState(() {
           _unsyncedOps = ops;
-          _quarantinedOps = qOps;
+          _quarantinedOps = enrichedQOps;
           _loading = false;
         });
       }
@@ -87,9 +93,28 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
         return 'حركة مالية / فاتورة';
       case 'item':
         return 'صنف مخزني';
+      case 'warehouse':
+      case 'warehouses':
+        return 'مخزن';
+      case 'warehouse_stock':
+      case 'warehouse_stocks':
+      case 'warehouseStock':
+        return 'رصيد مخزن';
+      case 'warehouse_transfer':
+      case 'warehouse_transfers':
+      case 'warehouseTransfer':
+        return 'تحويل مخزني';
       case 'stock_move':
       case 'stockMove':
         return 'حركة مخزون';
+      case 'cashbox':
+      case 'cashboxes':
+        return 'صندوق / خزينة';
+      case 'cashbox_move':
+      case 'cashbox_moves':
+      case 'cashboxMove':
+      case 'cashbox_tx':
+        return 'حركة صندوق';
       case 'section':
         return 'قسم';
       case 'category':
@@ -739,6 +764,18 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                                                 fontWeight: FontWeight.w600,
                                               ),
                                             ),
+                                            if (g.deviceName.isNotEmpty) ...[
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                'الجهاز المرسِل: ${g.deviceName}',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: AppColors.text2Of(
+                                                      context),
+                                                ),
+                                              ),
+                                            ],
                                             if (g.missingParentTable
                                                 .isNotEmpty) ...[
                                               const SizedBox(height: 2),
@@ -753,11 +790,12 @@ class _SyncResolutionDialogState extends ConsumerState<SyncResolutionDialog> {
                                             ],
                                             if (g.localizedDetails
                                                 .isNotEmpty) ...[
-                                              const SizedBox(height: 2),
+                                              const SizedBox(height: 3),
                                               Text(
-                                                'التفاصيل: ${g.localizedDetails}',
+                                                'تفاصيل العملية: ${g.localizedDetails}',
                                                 style: TextStyle(
-                                                  fontSize: 11,
+                                                  fontSize: 11.2,
+                                                  height: 1.4,
                                                   color: AppColors.text2Of(
                                                       context),
                                                 ),
@@ -1030,13 +1068,25 @@ class _OperationCard extends StatelessWidget {
     this.fallbackError,
   });
 
-  /// استخراج تفاصيل مقروءة ومفصلة عن ماهية العملية من الحمولة (payload).
+  /// استخراج تفاصيل مقروءة ومفصلة عن ماهية العملية من الصف المُثرى أو الحمولة (payload).
   List<(String, String)> _extractOperationDetails(Map<String, Object?> row) {
+    final enrichedRaw = row['__enriched_details_list'];
+    if (enrichedRaw is List && enrichedRaw.isNotEmpty) {
+      final enrichedPairs = <(String, String)>[];
+      for (final item in enrichedRaw) {
+        if (item is Map) {
+          final k = '${item['label'] ?? ''}'.trim();
+          final v = '${item['value'] ?? ''}'.trim();
+          if (k.isNotEmpty && v.isNotEmpty) {
+            enrichedPairs.add((k, v));
+          }
+        }
+      }
+      if (enrichedPairs.isNotEmpty) return enrichedPairs;
+    }
+
     final details = <(String, String)>[];
     final entityId = '${row['entity_id'] ?? ''}'.trim();
-    if (entityId.isNotEmpty) {
-      details.add(('معرّف السجل', '#$entityId'));
-    }
 
     Map<String, dynamic>? p;
     final rawPayload = row['payload'];
@@ -1049,59 +1099,70 @@ class _OperationCard extends StatelessWidget {
       } catch (_) {}
     }
 
-    if (p == null || p.isEmpty) return details;
+    if (p != null && p.isNotEmpty) {
+      // اسم الصنف أو الطرف
+      final itemName = '${p['item_name'] ?? ''}'.trim();
+      if (itemName.isNotEmpty) {
+        details.add(('الصنف', itemName));
+      }
 
-    // استخراج الاسم أو الطرف أو العنوان
-    final name = '${p['name'] ?? p['account_name'] ?? p['customer_name'] ?? p['party'] ?? p['title'] ?? ''}'.trim();
-    if (name.isNotEmpty) {
-      details.add(('الاسم / الطرف', name));
-    }
+      final name = '${p['name'] ?? p['account_name'] ?? p['customer_name'] ?? p['party'] ?? p['title'] ?? ''}'.trim();
+      if (name.isNotEmpty && name != itemName) {
+        details.add(('الاسم / الطرف', name));
+      }
 
-    // نوع الحركة المالية أو السند
-    final txType = '${p['type'] ?? p['kind'] ?? ''}'.trim().toLowerCase();
-    if (txType.isNotEmpty) {
-      final typeAr = switch (txType) {
-        'debit' => 'قيد مدين (عليه)',
-        'credit' => 'قيد دائن (له)',
-        'revenue' || 'sale' => 'فاتورة مبيعات / إيراد',
-        'expense' || 'purchase' => 'مصروف / مشتريات',
-        'receipt' || 'in' => 'سند قبض',
-        'payment' || 'out' => 'سند صرف',
-        'customer' => 'عميل',
-        'supplier' || 'vendor' => 'مورد',
-        _ => txType,
-      };
-      details.add(('تصنيف العملية', typeAr));
-    }
+      // نوع الحركة المخزنية أو المالية
+      final rawKind = '${p['kind'] ?? ''}'.trim();
+      final rawType = '${p['type'] ?? ''}'.trim();
+      final docKind = '${p['doc_kind'] ?? ''}'.trim();
+      final entKind = '${row['entity_type'] ?? ''}'.trim().toLowerCase();
+      if ((entKind == 'stockmove' || entKind == 'stock_move') && rawKind.isNotEmpty) {
+        details.add(('نوع الحركة المخزنية', SyncOpEnricher.stockMoveKindLabel(rawKind)));
+      } else if (rawType.isNotEmpty || rawKind.isNotEmpty) {
+        details.add((
+          'تصنيف العملية',
+          SyncOpEnricher.txTypeLabel(
+            rawType.isNotEmpty ? rawType : rawKind,
+            docKind: docKind,
+          ),
+        ));
+      }
 
-    // المبلغ والعملة
-    final rawAmount = p['amount'] ?? p['total'] ?? p['net_total'] ?? p['price'] ?? p['sale_price'];
-    if (rawAmount != null) {
-      final amt = double.tryParse('$rawAmount');
-      final curr = '${p['currency'] ?? 'YER'}'.trim();
-      if (amt != null) {
-        details.add(('المبلغ / القيمة', '${Fmt.money(amt)} $curr'));
+      // الكمية والأسعار
+      if (p['quantity'] != null) {
+        details.add(('الكمية', '${p['quantity']}'));
+      }
+      final rawAmount = p['amount'] ?? p['total'] ?? p['net_total'] ?? p['price'] ?? p['sale_price'] ?? p['sell_price'];
+      if (rawAmount != null) {
+        final amt = double.tryParse('$rawAmount');
+        final curr = '${p['currency'] ?? 'YER'}'.trim();
+        if (amt != null) {
+          details.add(('المبلغ / القيمة', '${Fmt.money(amt)} $curr'));
+        }
+      }
+
+      // البيان أو الملاحظة
+      final desc = '${p['description'] ?? p['note'] ?? p['notes'] ?? p['body'] ?? ''}'.trim();
+      if (desc.isNotEmpty) {
+        details.add(('البيان / التفاصيل', desc));
+      }
+
+      // مفتاح الإعداد إن كانت عملية إعدادات
+      final settingKey = '${p['key'] ?? ''}'.trim();
+      if (settingKey.isNotEmpty) {
+        details.add(('مفتاح الإعداد', settingKey));
+      }
+
+      // عدد أصناف الفاتورة إن وجدت
+      final items = p['items'] ?? p['lines'];
+      if (items is List && items.isNotEmpty) {
+        details.add(('عدد الأصناف', '${items.length} أصناف'));
       }
     }
 
-    // البيان أو الملاحظة
-    final desc = '${p['description'] ?? p['note'] ?? p['notes'] ?? p['body'] ?? ''}'.trim();
-    if (desc.isNotEmpty) {
-      details.add(('البيان / التفاصيل', desc));
+    if (entityId.isNotEmpty) {
+      details.add(('رقم السجل المرجعي', '#$entityId'));
     }
-
-    // مفتاح الإعداد إن كانت عملية إعدادات
-    final settingKey = '${p['key'] ?? ''}'.trim();
-    if (settingKey.isNotEmpty) {
-      details.add(('مفتاح الإعداد', settingKey));
-    }
-
-    // عدد أصناف الفاتورة إن وجدت
-    final items = p['items'] ?? p['lines'];
-    if (items is List && items.isNotEmpty) {
-      details.add(('عدد الأصناف', '${items.length} أصناف'));
-    }
-
     return details;
   }
 
@@ -1233,6 +1294,17 @@ class _OperationCard extends StatelessWidget {
               ),
             ],
           ),
+          if ('${op['__enriched_summary'] ?? ''}'.trim().isNotEmpty) ...[
+            const SizedBox(height: 5),
+            Text(
+              '${op['__enriched_summary']}'.trim(),
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.primaryOf(context),
+              ),
+            ),
+          ],
           if (date != null) ...[
             const SizedBox(height: 4),
             Text(

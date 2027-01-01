@@ -14,6 +14,7 @@ import {
   Laptop,
   CheckCircle2,
   RefreshCw,
+  Type,
 } from 'lucide-react';
 import { api } from '../api';
 import { LicenseInfo } from '../types';
@@ -23,10 +24,23 @@ interface SettingsViewProps {
   onShowToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
+const FONT_OPTIONS = [
+  { id: 'naskh', label: 'خط النسخ الأصلي (الافتراضي)', preview: 'أبجد هوز · ١٢٣٤٥' },
+  { id: 'amiri', label: 'خط النسخ الأميري', preview: 'أبجد هوز · ١٢٣٤٥' },
+  { id: 'tajawal', label: 'خط النسخ الحديث', preview: 'أبجد هوز · ١٢٣٤٥' },
+] as const;
+
 export const SettingsView: React.FC<SettingsViewProps> = ({ onShowToast }) => {
   const [loading, setLoading] = useState(false);
   const [licenseInfo, setLicenseInfo] = useState<LicenseInfo | null>(null);
   const [currentMode, setCurrentMode] = useState<'individual' | 'enterprise'>('enterprise');
+  const [currentFont, setCurrentFont] = useState<string>(() => {
+    try {
+      return localStorage.getItem('app-font') || 'naskh';
+    } catch {
+      return 'naskh';
+    }
+  });
   const [backupInterval, setBackupInterval] = useState('daily');
   const [googleDriveEmail, setGoogleDriveEmail] = useState('');
   const [isSnapshotting, setIsSnapshotting] = useState(false);
@@ -78,6 +92,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onShowToast }) => {
     setWorkspaceMode(newMode);
     setSettings((prev) => ({ ...prev, workspaceMode: newMode }));
     onShowToast(`تم تحويل نمط الحساب إلى ${newMode === 'individual' ? 'الحساب الفردي المحلي' : 'حساب المنشأة المتعدد الأجهزة'}`, 'info');
+  };
+
+  const handleFontChange = (fontId: string) => {
+    setCurrentFont(fontId);
+    document.documentElement.setAttribute('data-font', fontId);
+    try {
+      localStorage.setItem('app-font', fontId);
+    } catch {
+      // ignore
+    }
+    const chosen = FONT_OPTIONS.find((f) => f.id === fontId);
+    onShowToast(`تم تفعيل ${chosen?.label || 'الخط المحدد'} في التطبيق`, 'success');
   };
 
   const handleTriggerSnapshot = async (googleDrive: boolean) => {
@@ -200,6 +226,42 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onShowToast }) => {
             </span>
           </div>
         )}
+      </div>
+
+      {/* نوع خط التطبيق */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 space-y-3" data-testid="settings-font-section">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Type className="w-4 h-4 text-sky-600" />
+            <h4 className="text-xs font-black text-slate-800">نوع خط التطبيق</h4>
+          </div>
+          <span className="text-[10.5px] text-slate-500">يُطبّق فوراً على كافة الشاشات</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {FONT_OPTIONS.map((opt) => {
+            const active = currentFont === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                data-testid={`font-option-${opt.id}`}
+                onClick={() => handleFontChange(opt.id)}
+                className={`p-3 rounded-xl border text-right transition-all ${
+                  active
+                    ? 'border-sky-500 bg-sky-50/70 shadow-xs ring-1 ring-sky-500'
+                    : 'border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 mb-1">
+                  <span className="font-bold text-xs text-slate-800">{opt.label}</span>
+                  {active && <CheckCircle2 className="w-3.5 h-3.5 text-sky-600 shrink-0" />}
+                </div>
+                <div className="text-[11px] text-slate-500">{opt.preview}</div>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Scheduled Auto-Backup & Google Drive (Perpetual Free) */}

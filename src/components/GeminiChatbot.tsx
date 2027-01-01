@@ -232,22 +232,22 @@ export const GeminiChatbot: React.FC<GeminiChatbotProps> = ({
       dir="rtl"
     >
       {/* Top Header */}
-      <div className="bg-gradient-to-l from-emerald-950 via-emerald-900 to-teal-900 text-white p-4 border-b border-emerald-800/60">
+      <div className="bg-[#0F3152] text-white p-3 border-b border-[#0B253E]">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-amber-400/20 border border-amber-300/40 flex items-center justify-center shadow-inner">
-              <Bot className="w-6 h-6 text-amber-300" />
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded bg-white/10 border border-white/20 flex items-center justify-center">
+              <Bot className="w-5 h-5 text-[#7FC4B6]" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-black text-sm sm:text-base text-white">
-                  روبوت المحاسب الذكي (Gemini)
+                <h3 className="font-bold text-xs sm:text-sm text-white">
+                  روبوت المحاسب الذكي
                 </h3>
-                <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-400/20 text-amber-200 border border-amber-300/30">
+                <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-[#0E7C6B]/30 text-[#C8EFE7] border border-[#0E7C6B]/50">
                   {currentRoleObj.label}
                 </span>
               </div>
-              <p className="text-[11px] text-emerald-200/90 mt-0.5">
+              <p className="text-[10.5px] text-[#B2C9DE] mt-0.5">
                 {currentRoleObj.desc}
               </p>
             </div>
@@ -476,10 +476,10 @@ export const GeminiChatbot: React.FC<GeminiChatbotProps> = ({
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="fixed bottom-20 md:bottom-6 left-5 z-40 flex items-center gap-2 px-4 py-3 rounded-full bg-gradient-to-tr from-emerald-900 via-emerald-700 to-teal-600 text-white font-black text-xs shadow-2xl border-2 border-amber-300/80 hover:scale-105 active:scale-95 transition-all cursor-pointer"
-        title="فتح روبوت المحاسب الذكي (Gemini)"
+        className="fixed bottom-20 md:bottom-5 left-4 z-40 flex items-center gap-1.5 px-3 py-2 rounded bg-[#0F4C81] hover:bg-[#0B3B64] text-white font-bold text-[11px] shadow-md border border-[#9BB7D0]/60 transition-colors cursor-pointer"
+        title="فتح روبوت المحاسب الذكي"
       >
-        <Bot className="w-5 h-5 text-amber-300" />
+        <Bot className="w-4 h-4 text-[#C8EFE7]" />
         <span>روبوت المحاسب</span>
       </button>
 

@@ -2,7 +2,22 @@
 @import "tailwindcss";
 
 :root {
-  --app-font: 'Noto Naskh Arabic', 'Amiri', 'Tajawal', serif;
+  --app-font: 'Noto Naskh Arabic', serif;
+  --erp-canvas: #EBF1F7;
+  --erp-surface: #FFFFFF;
+  --erp-panel: #EEF4FA;
+  --erp-steel: #DCE9F5;
+  --erp-steel-deep: #CFE0EF;
+  --erp-border: #B2C9DE;
+  --erp-border-soft: #C6D8E8;
+  --erp-border-strong: #9BB7D0;
+  --erp-navy: #0F4C81;
+  --erp-navy-hover: #0B3B64;
+  --erp-navy-deep: #0F3152;
+  --erp-teal: #0E7C6B;
+  --erp-teal-hover: #0B6658;
+  --erp-ink: #0F1E2E;
+  --erp-ink-muted: #2A4763;
 }
 
 [data-font="naskh"] {
@@ -10,14 +25,19 @@
 }
 
 [data-font="amiri"] {
-  --app-font: 'Amiri', serif;
+  --app-font: 'Amiri', 'Noto Naskh Arabic', serif;
 }
 
 [data-font="tajawal"] {
-  --app-font: 'Tajawal', sans-serif;
+  --app-font: 'Tajawal', 'Noto Naskh Arabic', sans-serif;
 }
 
 @layer base {
+  html {
+    font-size: 14px;
+    background-color: var(--erp-canvas);
+    color: var(--erp-ink);
+  }
   *, ::before, ::after {
     box-sizing: border-box;
     font-family: var(--app-font) !important;
@@ -28,29 +48,227 @@
   body {
     direction: rtl;
     font-family: var(--app-font) !important;
+    font-size: 12.5px;
     margin: 0;
     padding: 0;
-    background-color: #f8fafc;
-    color: #0f172a;
+    background-color: var(--erp-canvas);
+    color: var(--erp-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
-    line-height: 1.6;
+    line-height: 1.45;
+  }
+  kbd {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
   }
 }
 
-/* Custom scrollbars */
+/* =========================================================================
+   توحيد هوية النظام بالكامل بنفس ألوان ونِسَب وأيقونات قالب الصيدليات الفولاذي
+   (Steel-Blue Desktop ERP Reskin across all legacy pages, cards & modals)
+   ========================================================================= */
+.erp-unified {
+  background-color: var(--erp-canvas);
+  color: var(--erp-ink);
+}
+
+/* خلفيات النظام العامة -> الأزرق الفولاذي الفاتح والأبيض النظيف */
+.erp-unified .bg-slate-100,
+.erp-unified .bg-slate-50 {
+  background-color: var(--erp-panel);
+}
+.erp-unified .bg-slate-200 {
+  background-color: var(--erp-steel);
+}
+
+/* الألواح الداكنة والأزرار السوداء -> الكحلي الفولاذي للنظام */
+.erp-unified .bg-slate-900,
+.erp-unified .bg-slate-800 {
+  background-color: var(--erp-navy-deep);
+}
+.erp-unified .hover\:bg-slate-800:hover,
+.erp-unified .hover\:bg-slate-700:hover {
+  background-color: var(--erp-navy);
+}
+.erp-unified .bg-slate-900\/80 {
+  background-color: rgba(15, 49, 82, 0.72);
+}
+.erp-unified .bg-slate-900\/60 {
+  background-color: rgba(15, 49, 82, 0.52);
+}
+.erp-unified .bg-slate-900\/50 {
+  background-color: rgba(15, 49, 82, 0.46);
+}
+.erp-unified .bg-slate-900\/45 {
+  background-color: rgba(15, 49, 82, 0.42);
+}
+
+/* الألوان الأساسية -> أزرق الصيدلية الكحلي (#0F4C81) */
+.erp-unified .bg-sky-600,
+.erp-unified .bg-sky-500,
+.erp-unified .bg-indigo-600,
+.erp-unified .bg-blue-600 {
+  background-color: var(--erp-navy);
+}
+.erp-unified .hover\:bg-sky-700:hover,
+.erp-unified .hover\:bg-sky-600:hover,
+.erp-unified .hover\:bg-indigo-700:hover,
+.erp-unified .hover\:bg-blue-700:hover {
+  background-color: var(--erp-navy-hover);
+}
+.erp-unified .bg-sky-50,
+.erp-unified .bg-indigo-50,
+.erp-unified .bg-blue-50 {
+  background-color: var(--erp-steel);
+}
+.erp-unified .bg-sky-100,
+.erp-unified .bg-indigo-100 {
+  background-color: var(--erp-steel-deep);
+}
+.erp-unified .text-sky-600,
+.erp-unified .text-sky-700,
+.erp-unified .text-indigo-600,
+.erp-unified .text-indigo-700,
+.erp-unified .text-blue-600 {
+  color: var(--erp-navy);
+}
+.erp-unified .border-sky-200,
+.erp-unified .border-sky-100,
+.erp-unified .border-indigo-200,
+.erp-unified .border-indigo-100 {
+  border-color: var(--erp-border);
+}
+
+/* أزرار التأكيد الخضراء -> التركواز الصيدلاني (#0E7C6B) */
+.erp-unified .bg-emerald-600,
+.erp-unified .bg-emerald-500 {
+  background-color: var(--erp-teal);
+}
+.erp-unified .hover\:bg-emerald-700:hover,
+.erp-unified .hover\:bg-emerald-600:hover {
+  background-color: var(--erp-teal-hover);
+}
+.erp-unified .text-emerald-600,
+.erp-unified .text-emerald-700 {
+  color: var(--erp-teal);
+}
+
+/* الحدود الفولاذية الهادئة والدقيقة */
+.erp-unified .border-slate-200,
+.erp-unified .border-slate-200\/80,
+.erp-unified .border-slate-200\/60,
+.erp-unified .border-slate-100,
+.erp-unified .border-slate-300 {
+  border-color: var(--erp-border-soft);
+}
+.erp-unified .divide-slate-100 > :not(:first-child),
+.erp-unified .divide-slate-200 > :not(:first-child) {
+  border-color: var(--erp-border-soft);
+}
+
+/* النصوص الكحلية الواضحة */
+.erp-unified .text-slate-900,
+.erp-unified .text-slate-800 {
+  color: var(--erp-ink);
+}
+.erp-unified .text-slate-700,
+.erp-unified .text-slate-600 {
+  color: var(--erp-ink-muted);
+}
+
+/* زوايا حادة احترافية ومدمجة بدلاً من المربعات المنتفخة */
+.erp-unified .rounded-3xl {
+  border-radius: 6px;
+}
+.erp-unified .rounded-2xl {
+  border-radius: 5px;
+}
+.erp-unified .rounded-xl {
+  border-radius: 4px;
+}
+.erp-unified .rounded-lg {
+  border-radius: 4px;
+}
+
+/* تقليص الظلال لمظهر سطح مكتب نظيف */
+.erp-unified .shadow-2xl {
+  box-shadow: 0 10px 26px rgba(15, 49, 82, 0.16);
+}
+.erp-unified .shadow-xl {
+  box-shadow: 0 6px 18px rgba(15, 49, 82, 0.12);
+}
+.erp-unified .shadow-lg,
+.erp-unified .shadow-md {
+  box-shadow: 0 2px 8px rgba(15, 49, 82, 0.08);
+}
+
+/* تصغير الأيقونات والمربعات قليلاً في الشاشات العامة لتناسب كثافة النظام */
+.erp-unified .erp-legacy-content svg.w-5.h-5 {
+  width: 1rem;
+  height: 1rem;
+}
+.erp-unified .erp-legacy-content svg.w-6.h-6 {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+.erp-unified .erp-legacy-content svg.w-7.h-7 {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+.erp-unified .erp-legacy-content svg.w-8.h-8 {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.erp-unified .erp-legacy-content .p-6 {
+  padding: 0.9rem;
+}
+.erp-unified .erp-legacy-content .p-5 {
+  padding: 0.75rem;
+}
+.erp-unified .erp-legacy-content .p-4 {
+  padding: 0.65rem;
+}
+.erp-unified .erp-legacy-content .gap-6 {
+  gap: 0.85rem;
+}
+.erp-unified .erp-legacy-content .gap-4 {
+  gap: 0.65rem;
+}
+.erp-unified .erp-legacy-content .space-y-6 > :not(:first-child) {
+  margin-top: 0.85rem;
+}
+.erp-unified .erp-legacy-content .w-14.h-14,
+.erp-unified .erp-legacy-content .w-16.h-16 {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.erp-unified .erp-legacy-content .w-12.h-12 {
+  width: 2.35rem;
+  height: 2.35rem;
+}
+.erp-unified .erp-legacy-content .w-10.h-10 {
+  width: 2rem;
+  height: 2rem;
+}
+.erp-unified .erp-legacy-content table th,
+.erp-unified .erp-legacy-content table td {
+  padding-top: 0.35rem;
+  padding-bottom: 0.35rem;
+  font-size: 11.5px;
+}
+
+/* شريط التمرير المضغوط بألوان فولاذية */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: #E2ECF5;
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 9999px;
+  background: #9BB7D0;
+  border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #0F4C81;
 }

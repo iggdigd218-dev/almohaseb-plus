@@ -355,9 +355,10 @@ void main() {
           await tester.pump(const Duration(milliseconds: 60));
         }
 
-        // في الوضع المحلي: لا يظهر المستخدم أو الفرع، وتبويب الورديات يصبح إقفال اليومية
+        // في قالب الصيدلية: لا يظهر المستخدم أو الفرع، وتبويب الورديات أُزيل واستُبدل بتبويب الحركات والربحية
         expect(find.text('المستخدم: المستخدم الرئيسي'), findsNothing);
-        expect(find.text('إقفال اليومية'), findsOneWidget);
+        expect(find.text('الحركات والربحية'), findsOneWidget);
+        expect(find.text('إقفال اليومية'), findsNothing);
         expect(find.text('الورديات'), findsNothing);
         expect(find.text('الفرع'), findsNothing);
 
@@ -379,6 +380,20 @@ void main() {
 
         expect(find.text('المادة الفعالة (اختياري)'), findsOneWidget);
         expect(find.text('باركود الشريط'), findsOneWidget);
+        expect(find.text('تفاصيل إضافية (اختياري)'), findsOneWidget);
+
+        // تغيير الشكل الدوائي إلى شراب يخفي حقول الشريط تلقائياً
+        await tester.tap(find.text('أقراص'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text('شراب').last);
+        for (var i = 0; i < 4; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 60));
+        }
+        expect(find.text('باركود الشريط'), findsNothing);
 
         await tester.tap(find.text('مستلزم / غير دوائي'));
         for (var i = 0; i < 6; i++) {

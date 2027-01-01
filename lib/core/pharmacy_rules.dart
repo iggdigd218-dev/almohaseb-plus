@@ -138,6 +138,24 @@ enum MovementType {
   }
 }
 
+int _parseInt(Object? raw, {int fallback = 0}) {
+  if (raw is int) return raw;
+  if (raw is num) return raw.isFinite ? raw.toInt() : fallback;
+  final parsed = int.tryParse('${raw ?? ''}'.trim());
+  if (parsed != null) return parsed;
+  final dbl = double.tryParse('${raw ?? ''}'.trim());
+  return (dbl != null && dbl.isFinite) ? dbl.toInt() : fallback;
+}
+
+double _parseDouble(Object? raw, {double fallback = 0.0}) {
+  if (raw is num) {
+    final v = raw.toDouble();
+    return v.isFinite ? v : fallback;
+  }
+  final parsed = double.tryParse('${raw ?? ''}'.trim());
+  return (parsed != null && parsed.isFinite) ? parsed : fallback;
+}
+
 class PharmacyDrug {
   final String id;
   final String code;
@@ -226,19 +244,19 @@ class PharmacyDrug {
         category: (map['category'] ?? '').toString(),
         barcodeBox: (map['barcode_box'] ?? '').toString(),
         barcodeStrip: (map['barcode_strip'] ?? '').toString(),
-        stripsPerBox: (map['strips_per_box'] as num?)?.toInt() ?? 1,
-        unitsPerStrip: (map['units_per_strip'] as num?)?.toInt() ?? 1,
+        stripsPerBox: math.max(1, _parseInt(map['strips_per_box'], fallback: 1)),
+        unitsPerStrip: math.max(1, _parseInt(map['units_per_strip'], fallback: 1)),
         shelfLocation: (map['shelf_location'] ?? '').toString(),
-        coldChain: (map['cold_chain'] as num?)?.toInt() == 1,
+        coldChain: _parseInt(map['cold_chain']) == 1,
         controlLevel: DrugControlLevel.fromName((map['control_level'] ?? 'otc').toString()),
-        minStockBoxes: (map['min_stock_boxes'] as num?)?.toInt() ?? 5,
+        minStockBoxes: math.max(0, _parseInt(map['min_stock_boxes'], fallback: 5)),
         preferredSupplier: (map['preferred_supplier'] ?? '').toString(),
-        buyPriceBox: (map['buy_price_box'] as num?)?.toDouble() ?? 0.0,
-        sellPriceBox: (map['sell_price_box'] as num?)?.toDouble() ?? 0.0,
-        sellPriceStrip: (map['sell_price_strip'] as num?)?.toDouble() ?? 0.0,
-        sellPriceUnit: (map['sell_price_unit'] as num?)?.toDouble() ?? 0.0,
+        buyPriceBox: _parseDouble(map['buy_price_box']),
+        sellPriceBox: _parseDouble(map['sell_price_box']),
+        sellPriceStrip: _parseDouble(map['sell_price_strip']),
+        sellPriceUnit: _parseDouble(map['sell_price_unit']),
         dosageHint: (map['dosage_hint'] ?? '').toString(),
-        isActive: (map['is_active'] as num?)?.toInt() != 0,
+        isActive: _parseInt(map['is_active'], fallback: 1) != 0,
       );
 }
 
@@ -317,12 +335,12 @@ class PharmacyBatch {
         batchNo: (map['batch_no'] ?? '').toString(),
         mfgDate: (map['mfg_date'] ?? '').toString(),
         expiryDate: (map['expiry_date'] ?? '').toString(),
-        baseUnitsQty: (map['base_units_qty'] as num?)?.toInt() ?? 0,
-        buyPricePerBox: (map['buy_price_per_box'] as num?)?.toDouble() ?? 0.0,
-        sellPricePerBox: (map['sell_price_per_box'] as num?)?.toDouble() ?? 0.0,
+        baseUnitsQty: _parseInt(map['base_units_qty']),
+        buyPricePerBox: _parseDouble(map['buy_price_per_box']),
+        sellPricePerBox: _parseDouble(map['sell_price_per_box']),
         supplierName: (map['supplier_name'] ?? '').toString(),
         receivedAt: (map['received_at'] ?? '').toString(),
-        quarantined: (map['quarantined'] as num?)?.toInt() == 1,
+        quarantined: _parseInt(map['quarantined']) == 1,
       );
 }
 
@@ -372,9 +390,9 @@ class PharmacyInvoiceLine {
         batchNo: (map['batch_no'] ?? map['batchNo'] ?? '').toString(),
         expiryDate: (map['expiry_date'] ?? map['expiryDate'] ?? '').toString(),
         unit: DrugUnitKind.fromName((map['unit'] ?? 'unit').toString()),
-        qty: (map['qty'] as num?)?.toDouble() ?? 0.0,
-        bonusQty: (map['bonus_qty'] ?? map['bonusQty'] as num?)?.toDouble() ?? 0.0,
-        unitPrice: (map['unit_price'] ?? map['unitPrice'] as num?)?.toDouble() ?? 0.0,
+        qty: _parseDouble(map['qty']),
+        bonusQty: _parseDouble(map['bonus_qty'] ?? map['bonusQty']),
+        unitPrice: _parseDouble(map['unit_price'] ?? map['unitPrice']),
         note: (map['note'] ?? '').toString(),
       );
 }
@@ -397,9 +415,9 @@ class PaymentSplit {
       };
 
   factory PaymentSplit.fromMap(Map<String, dynamic> map) => PaymentSplit(
-        cash: (map['cash'] as num?)?.toDouble() ?? 0.0,
-        transfer: (map['transfer'] as num?)?.toDouble() ?? 0.0,
-        credit: (map['credit'] as num?)?.toDouble() ?? 0.0,
+        cash: _parseDouble(map['cash']),
+        transfer: _parseDouble(map['transfer']),
+        credit: _parseDouble(map['credit']),
       );
 }
 
@@ -434,6 +452,10 @@ class PharmacyInvoice {
   final PaymentSplit? paymentSplit;
   final String status; // 'posted' | 'held'
   final List<PharmacyInvoiceLine> lines;
+  final int? customerAccountId;
+  final int? cashboxId;
+  final int? warehouseId;
+  final int? coreTxId;
 
   const PharmacyInvoice({
     required this.id,
@@ -466,6 +488,10 @@ class PharmacyInvoice {
     this.paymentSplit,
     this.status = 'posted',
     required this.lines,
+    this.customerAccountId,
+    this.cashboxId,
+    this.warehouseId,
+    this.coreTxId,
   });
 
   PharmacyInvoice copyWith({
@@ -497,8 +523,16 @@ class PharmacyInvoice {
     double? discountPercent,
     double? extraFees,
     PaymentSplit? paymentSplit,
+    bool clearPaymentSplit = false,
     String? status,
     List<PharmacyInvoiceLine>? lines,
+    int? customerAccountId,
+    bool clearCustomerAccountId = false,
+    int? cashboxId,
+    bool clearCashboxId = false,
+    int? warehouseId,
+    bool clearWarehouseId = false,
+    int? coreTxId,
   }) {
     return PharmacyInvoice(
       id: id ?? this.id,
@@ -528,11 +562,55 @@ class PharmacyInvoice {
       printCount: printCount ?? this.printCount,
       discountPercent: discountPercent ?? this.discountPercent,
       extraFees: extraFees ?? this.extraFees,
-      paymentSplit: paymentSplit ?? this.paymentSplit,
+      paymentSplit: clearPaymentSplit ? null : (paymentSplit ?? this.paymentSplit),
       status: status ?? this.status,
       lines: lines ?? this.lines,
+      customerAccountId: clearCustomerAccountId
+          ? null
+          : (customerAccountId ?? this.customerAccountId),
+      cashboxId: clearCashboxId ? null : (cashboxId ?? this.cashboxId),
+      warehouseId: clearWarehouseId ? null : (warehouseId ?? this.warehouseId),
+      coreTxId: coreTxId ?? this.coreTxId,
     );
   }
+}
+
+class PharmacyPurchaseRecord {
+  final String id;
+  final String docNo;
+  final String supplierInvoiceNo;
+  final String supplierName;
+  final String warehouseName;
+  final String date;
+  final String paymentMethod;
+  final String notes;
+  final double netTotal;
+  final String enteredBy;
+  final String enteredAt;
+  final String linesJson;
+  final int? supplierAccountId;
+  final int? cashboxId;
+  final int? warehouseId;
+  final int? coreTxId;
+
+  const PharmacyPurchaseRecord({
+    required this.id,
+    required this.docNo,
+    this.supplierInvoiceNo = '',
+    required this.supplierName,
+    this.warehouseName = '',
+    required this.date,
+    this.paymentMethod = 'cash',
+    this.notes = '',
+    this.netTotal = 0.0,
+    this.enteredBy = '',
+    this.enteredAt = '',
+    this.linesJson = '[]',
+    this.supplierAccountId,
+    this.cashboxId,
+    this.warehouseId,
+    this.coreTxId,
+  });
 }
 
 class InvoiceTotals {
@@ -714,6 +792,11 @@ String movementTypeLabelAr(MovementType type) {
   }
 }
 
+bool drugUsesStrips(String dosageForm) {
+  final f = dosageForm.trim();
+  return f == 'أقراص' || f == 'كبسولات';
+}
+
 String unitLabelAr(DrugUnitKind unit) {
   switch (unit) {
     case DrugUnitKind.box:
@@ -723,6 +806,26 @@ String unitLabelAr(DrugUnitKind unit) {
     case DrugUnitKind.unit:
       return 'حبة';
   }
+}
+
+String drugUnitLabelAr(PharmacyDrug drug, DrugUnitKind unit) {
+  if (unit == DrugUnitKind.box) {
+    final form = drug.dosageForm.trim();
+    if (form == 'شراب' || form == 'قطرة' || form == 'بخاخ' || form == 'كريم / مرهم') {
+      return 'عبوة';
+    }
+    if (form == 'مستلزم طبي') return 'قطعة';
+    return 'علبة';
+  }
+  final usesStrips = drugUsesStrips(drug.dosageForm);
+  if (unit == DrugUnitKind.strip) {
+    if (usesStrips) return 'شريط';
+    if (drug.dosageForm.trim() == 'أمبولات') return 'أمبولة';
+    return 'وحدة';
+  }
+  if (usesStrips) return 'حبة';
+  if (drug.dosageForm.trim() == 'أمبولات') return 'أمبولة';
+  return 'وحدة';
 }
 
 String controlLabelAr(DrugControlLevel level) {
@@ -769,8 +872,8 @@ int baseUnitsPerBox(dynamic drugOrSpecs) {
     strips = drugOrSpecs.stripsPerBox;
     units = drugOrSpecs.unitsPerStrip;
   } else if (drugOrSpecs is Map) {
-    strips = (drugOrSpecs['stripsPerBox'] ?? drugOrSpecs['strips_per_box'] as num?)?.toInt() ?? 1;
-    units = (drugOrSpecs['unitsPerStrip'] ?? drugOrSpecs['units_per_strip'] as num?)?.toInt() ?? 1;
+    strips = _parseInt(drugOrSpecs['stripsPerBox'] ?? drugOrSpecs['strips_per_box'], fallback: 1);
+    units = _parseInt(drugOrSpecs['unitsPerStrip'] ?? drugOrSpecs['units_per_strip'], fallback: 1);
   }
   return math.max(1, strips) * math.max(1, units);
 }
@@ -782,7 +885,7 @@ int packFactorForUnit(dynamic drugOrSpecs, DrugUnitKind unit) {
     if (drugOrSpecs is PharmacyDrug) {
       units = drugOrSpecs.unitsPerStrip;
     } else if (drugOrSpecs is Map) {
-      units = (drugOrSpecs['unitsPerStrip'] ?? drugOrSpecs['units_per_strip'] as num?)?.toInt() ?? 1;
+      units = _parseInt(drugOrSpecs['unitsPerStrip'] ?? drugOrSpecs['units_per_strip'], fallback: 1);
     }
     return math.max(1, units);
   }
@@ -804,12 +907,32 @@ String formatBrokenStock(dynamic drugOrSpecs, num baseUnitsQty) {
   final total = math.max(0, baseUnitsQty.round());
   final perBox = baseUnitsPerBox(drugOrSpecs);
   int perStrip = 1;
+  String dosageForm = '';
   if (drugOrSpecs is PharmacyDrug) {
     perStrip = drugOrSpecs.unitsPerStrip;
+    dosageForm = drugOrSpecs.dosageForm.trim();
   } else if (drugOrSpecs is Map) {
-    perStrip = (drugOrSpecs['unitsPerStrip'] ?? drugOrSpecs['units_per_strip'] as num?)?.toInt() ?? 1;
+    perStrip = _parseInt(drugOrSpecs['unitsPerStrip'] ?? drugOrSpecs['units_per_strip'], fallback: 1);
+    dosageForm = (drugOrSpecs['dosageForm'] ?? drugOrSpecs['dosage_form'] ?? '').toString().trim();
   }
   perStrip = math.max(1, perStrip);
+
+  final boxLabel = (dosageForm == 'مستلزم طبي')
+      ? 'قطعة'
+      : ((dosageForm == 'شراب' || dosageForm == 'قطرة' || dosageForm == 'بخاخ' || dosageForm == 'كريم / مرهم')
+          ? 'عبوة'
+          : 'علبة');
+  final usesStrips = dosageForm.isEmpty || drugUsesStrips(dosageForm);
+  final stripLabel = usesStrips
+      ? 'شريط'
+      : (dosageForm == 'أمبولات' ? 'أمبولة' : 'وحدة');
+  final unitLabel = usesStrips
+      ? 'حبة'
+      : (dosageForm == 'أمبولات' ? 'أمبولة' : 'وحدة');
+
+  if (perBox <= 1) {
+    return '$total $boxLabel';
+  }
 
   final boxes = total ~/ perBox;
   final remAfterBox = total % perBox;
@@ -817,20 +940,28 @@ String formatBrokenStock(dynamic drugOrSpecs, num baseUnitsQty) {
   final units = remAfterBox % perStrip;
 
   final parts = <String>[];
-  if (boxes > 0 || (strips == 0 && units == 0)) parts.add('$boxes علبة');
-  if (strips > 0) parts.add('$strips شريط');
-  if (units > 0) parts.add('$units حبة');
+  if (boxes > 0 || (strips == 0 && units == 0)) parts.add('$boxes $boxLabel');
+  if (strips > 0) parts.add('$strips $stripLabel');
+  if (units > 0) parts.add('$units $unitLabel');
   return parts.join(' + ');
 }
 
-double priceForUnit(PharmacyDrug drug, DrugUnitKind unit) {
-  if (unit == DrugUnitKind.box) return drug.sellPriceBox;
+double priceForUnit(
+  PharmacyDrug drug,
+  DrugUnitKind unit, {
+  PharmacyBatch? batch,
+}) {
+  final hasBatchSellOverride = batch != null &&
+      batch.sellPricePerBox > 0 &&
+      (drug.sellPriceBox <= 0 || (batch.sellPricePerBox - drug.sellPriceBox).abs() > 0.009);
+  final effectiveBoxPrice = hasBatchSellOverride ? batch.sellPricePerBox : drug.sellPriceBox;
+  if (unit == DrugUnitKind.box) return effectiveBoxPrice;
   if (unit == DrugUnitKind.strip) {
-    if (drug.sellPriceStrip > 0) return drug.sellPriceStrip;
-    return ((drug.sellPriceBox / math.max(1, drug.stripsPerBox)) * 100).round() / 100.0;
+    if (!hasBatchSellOverride && drug.sellPriceStrip > 0) return drug.sellPriceStrip;
+    return ((effectiveBoxPrice / math.max(1, drug.stripsPerBox)) * 100).round() / 100.0;
   }
-  if (drug.sellPriceUnit > 0) return drug.sellPriceUnit;
-  return ((drug.sellPriceBox / baseUnitsPerBox(drug)) * 100).round() / 100.0;
+  if (!hasBatchSellOverride && drug.sellPriceUnit > 0) return drug.sellPriceUnit;
+  return ((effectiveBoxPrice / baseUnitsPerBox(drug)) * 100).round() / 100.0;
 }
 
 String todayIso([DateTime? now]) {
@@ -1023,10 +1154,18 @@ double discountPercentFromAmount(num subtotal, num discountAmount) {
   return math.min(100.0, (pct * 100.0).round() / 100.0);
 }
 
-double effectiveUnitCostWithBonus(num qty, num bonusQty, num unitBuyPrice) {
-  final totalQty = math.max(0.0, qty) + math.max(0.0, bonusQty);
+double effectiveUnitCostWithBonusUnrounded(num qty, num bonusQty, num unitBuyPrice) {
+  final safeQty = qty.isFinite ? math.max(0.0, qty.toDouble()) : 0.0;
+  final safeBonus = bonusQty.isFinite ? math.max(0.0, bonusQty.toDouble()) : 0.0;
+  final safePrice = unitBuyPrice.isFinite ? math.max(0.0, unitBuyPrice.toDouble()) : 0.0;
+  final totalQty = safeQty + safeBonus;
   if (totalQty <= 0) return 0.0;
-  return roundMoney((math.max(0.0, qty) * math.max(0.0, unitBuyPrice)) / totalQty);
+  return (safeQty * safePrice) / totalQty;
+}
+
+double effectiveUnitCostWithBonus(num qty, num bonusQty, num unitBuyPrice) {
+  final unrounded = effectiveUnitCostWithBonusUnrounded(qty, bonusQty, unitBuyPrice);
+  return roundMoney(unrounded);
 }
 
 double computeWeightedAverageCost(
@@ -1063,6 +1202,50 @@ class ValidationResult {
   const ValidationResult({required this.ok, required this.errors});
 }
 
+Map<String, int> computeRemainingReturnableQtyByKey({
+  required PharmacyInvoice originalInvoice,
+  required List<PharmacyInvoice> allInvoices,
+  required List<PharmacyDrug> drugs,
+  String? excludeInvoiceId,
+}) {
+  final linkedNo = originalInvoice.invoiceNo.trim();
+  final soldByKey = <String, int>{};
+  for (final l in originalInvoice.lines) {
+    final drug = drugs.where((d) => d.id == l.drugId).firstOrNull;
+    if (drug == null) continue;
+    final k = '${l.drugId}::${l.batchId}';
+    soldByKey[k] = (soldByKey[k] ?? 0) + toBaseUnits(drug, l.qty + l.bonusQty, l.unit);
+  }
+  final returnedByKey = <String, int>{};
+  for (final prior in allInvoices) {
+    if (prior.status == 'posted' &&
+        prior.invoiceType == InvoiceType.return_ &&
+        prior.linkedInvoiceNo.trim() == linkedNo &&
+        prior.id != excludeInvoiceId) {
+      for (final l in prior.lines) {
+        final drug = drugs.where((d) => d.id == l.drugId).firstOrNull;
+        if (drug == null) continue;
+        final k = '${l.drugId}::${l.batchId}';
+        returnedByKey[k] = (returnedByKey[k] ?? 0) + toBaseUnits(drug, l.qty + l.bonusQty, l.unit);
+      }
+    }
+  }
+  final remaining = <String, int>{};
+  for (final entry in soldByKey.entries) {
+    remaining[entry.key] = math.max(0, entry.value - (returnedByKey[entry.key] ?? 0));
+  }
+  return remaining;
+}
+
+String normalizePurchasePaymentMethod(String raw) {
+  final q = raw.trim().toLowerCase();
+  if (q == 'credit' || q.contains('آجل')) return 'credit';
+  if (q == 'transfer' || q.contains('تحويل') || q.contains('بنك') || q.contains('بطاق')) {
+    return 'transfer';
+  }
+  return 'cash';
+}
+
 ValidationResult validatePharmacyInvoice({
   required InvoiceType invoiceType,
   String paymentMethod = 'نقد',
@@ -1073,6 +1256,7 @@ ValidationResult validatePharmacyInvoice({
   double insurancePercent = 0.0,
   double discountPercent = 0.0,
   double extraFees = 0.0,
+  double exchangeRate = 1.0,
   PaymentSplit? paymentSplit,
   String linkedInvoiceNo = '',
   String? invoiceId,
@@ -1081,11 +1265,31 @@ ValidationResult validatePharmacyInvoice({
   required List<PharmacyBatch> batches,
   String? refDateIso,
   List<PharmacyInvoice> allInvoices = const [],
+  bool requireLinkedReturnInvoice = false,
 }) {
   final errors = <String>[];
   if (lines.isEmpty) {
     errors.add('أضف صنفاً واحداً على الأقل عبر البحث أو الباركود قبل الحفظ.');
     return ValidationResult(ok: false, errors: errors);
+  }
+
+  if (!exchangeRate.isFinite || exchangeRate <= 0) {
+    errors.add('سعر الصرف يجب أن يكون رقماً أكبر من صفر.');
+  }
+  if (!discountPercent.isFinite || discountPercent < 0 || discountPercent > 100) {
+    errors.add('نسبة الخصم يجب أن تكون بين 0% و 100%.');
+  }
+  if (!extraFees.isFinite || extraFees < 0) {
+    errors.add('الرسوم الإضافية لا يمكن أن تكون سالبة.');
+  }
+  if (invoiceType == InvoiceType.insurance &&
+      (!insurancePercent.isFinite || insurancePercent <= 0 || insurancePercent > 100)) {
+    errors.add('نسبة تغطية التأمين يجب أن تكون أكبر من 0% ولا تتجاوز 100%.');
+  }
+  if (invoiceType == InvoiceType.return_ &&
+      requireLinkedReturnInvoice &&
+      linkedInvoiceNo.trim().isEmpty) {
+    errors.add('يجب ربط فاتورة المرتجع بفاتورة مبيعات أصلية مرحّلة.');
   }
 
   bool needsRx = false;
@@ -1103,8 +1307,13 @@ ValidationResult validatePharmacyInvoice({
       errors.add('$rowLabel: الدواء غير موجود.');
       continue;
     }
-    if (line.qty < 0 || line.bonusQty < 0 || line.unitPrice < 0) {
-      errors.add('$rowLabel (${drug.tradeName}): لا يُسمح بكميات أو أسعار سالبة.');
+    if (!line.qty.isFinite ||
+        !line.bonusQty.isFinite ||
+        !line.unitPrice.isFinite ||
+        line.qty < 0 ||
+        line.bonusQty < 0 ||
+        line.unitPrice < 0) {
+      errors.add('$rowLabel (${drug.tradeName}): لا يُسمح بكميات أو أسعار سالبة أو غير صالحة.');
       continue;
     }
     if (line.qty <= 0 && line.bonusQty <= 0) {
@@ -1150,32 +1359,17 @@ ValidationResult validatePharmacyInvoice({
     if (orig == null) {
       errors.add('الفاتورة الأصلية المرتبطة ($linkedNo) غير موجودة أو غير مرحّلة.');
     } else {
-      final soldByKey = <String, int>{};
-      for (final l in orig.lines) {
-        final drug = drugs.where((d) => d.id == l.drugId).firstOrNull;
-        if (drug == null) continue;
-        final k = '${l.drugId}::${l.batchId}';
-        soldByKey[k] = (soldByKey[k] ?? 0) + toBaseUnits(drug, l.qty + l.bonusQty, l.unit);
-      }
-      final prevReturnedByKey = <String, int>{};
-      for (final prior in allInvoices) {
-        if (prior.status == 'posted' &&
-            prior.invoiceType == InvoiceType.return_ &&
-            prior.linkedInvoiceNo.trim() == linkedNo &&
-            prior.id != invoiceId) {
-          for (final l in prior.lines) {
-            final drug = drugs.where((d) => d.id == l.drugId).firstOrNull;
-            if (drug == null) continue;
-            final k = '${l.drugId}::${l.batchId}';
-            prevReturnedByKey[k] = (prevReturnedByKey[k] ?? 0) + toBaseUnits(drug, l.qty + l.bonusQty, l.unit);
-          }
-        }
-      }
+      final remainingByKey = computeRemainingReturnableQtyByKey(
+        originalInvoice: orig,
+        allInvoices: allInvoices,
+        drugs: drugs,
+        excludeInvoiceId: invoiceId,
+      );
       for (final entry in returnedByKey.entries) {
         final parts = entry.key.split('::');
         final drug = drugs.where((d) => d.id == parts[0]).firstOrNull;
         final batch = batches.where((b) => b.id == parts[1]).firstOrNull;
-        final remaining = math.max(0, (soldByKey[entry.key] ?? 0) - (prevReturnedByKey[entry.key] ?? 0));
+        final remaining = remainingByKey[entry.key] ?? 0;
         if (entry.value > remaining) {
           errors.add(
             'الكمية المرتجعة من ${drug?.tradeName ?? 'الصنف'} (تشغيلة ${batch?.batchNo ?? parts[1]}) تتجاوز الكمية المتبقية القابلة للإرجاع في الفاتورة $linkedNo.',
@@ -1218,6 +1412,9 @@ ValidationResult validatePharmacyInvoice({
     final sp = paymentSplit;
     final sum = sp != null ? roundMoney(sp.cash + sp.transfer + sp.credit) : -1.0;
     if (sp == null ||
+        !sp.cash.isFinite ||
+        !sp.transfer.isFinite ||
+        !sp.credit.isFinite ||
         sp.cash < 0 ||
         sp.transfer < 0 ||
         sp.credit < 0 ||
@@ -1277,6 +1474,7 @@ bool isPharmacyActivity(String? activity) {
 ShiftSummary computeShiftSummary(
   List<PharmacyInvoice> invoices, [
   String? dateFilter,
+  String? sinceIso,
 ]) {
   int invoiceCount = 0;
   double cashSales = 0.0;
@@ -1286,9 +1484,23 @@ ShiftSummary computeShiftSummary(
   double returnsTotal = 0.0;
   double cashReturns = 0.0;
 
+  final cutoff = (sinceIso != null && sinceIso.trim().isNotEmpty)
+      ? DateTime.tryParse(sinceIso.trim())
+      : null;
+
   for (final inv in invoices) {
     if (inv.status != 'posted') continue;
     if (dateFilter != null && inv.date != dateFilter) continue;
+    if (cutoff != null) {
+      final invTs = DateTime.tryParse(inv.enteredAt.trim()) ??
+          DateTime.tryParse(inv.updatedAt.trim());
+      if (invTs != null && !invTs.isAfter(cutoff)) continue;
+      if (invTs == null &&
+          inv.enteredAt.trim().isNotEmpty &&
+          inv.enteredAt.trim().compareTo(sinceIso!.trim()) <= 0) {
+        continue;
+      }
+    }
     invoiceCount++;
 
     final t = calculateInvoiceTotals(
