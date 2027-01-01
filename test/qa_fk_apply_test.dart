@@ -21,15 +21,24 @@ void main() {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
 
+  late Database testDb;
   late Repo repo;
   setUp(() async {
-    final db = await databaseFactory.openDatabase(inMemoryDatabasePath,
-        options: OpenDatabaseOptions(
-            onConfigure: (d) => d.execute('PRAGMA foreign_keys = ON')));
-    await AppDatabase.createSchema(db);
-    repo = Repo(databaseProvider: () async => db);
+    testDb = await databaseFactory.openDatabase(
+      inMemoryDatabasePath,
+      options: OpenDatabaseOptions(
+        singleInstance: false,
+        onConfigure: (d) => d.execute('PRAGMA foreign_keys = ON'),
+      ),
+    );
+    await AppDatabase.createSchema(testDb);
+    repo = Repo(databaseProvider: () async => testDb);
     await repo.initSyncInfra();
     repo.debugSetWorkspaceId('WS-QA');
+  });
+
+  tearDown(() async {
+    await testDb.close();
   });
 
   SyncOperation op({
@@ -783,13 +792,18 @@ void main() {
       );
       final applied = await transport.pull();
       expect(applied, 2, reason: 'العمليتان السليمتان يجب أن تُطبَّقا رغم تعثر العملية 999787');
-      expect(transport.lastPullMissingParentQuarantined, 1);
+      final qRows = await SyncQuarantineStore.pendingOps(db, workspaceId: 'WS-QA');
+      expect(
+        transport.lastPullMissingParentQuarantined,
+        1,
+        reason:
+            'quarantine rows: ${qRows.map((r) => '${r['op_id']}:${r['reason']}:${r['missing_parent_table']}').toList()}',
+      );
 
       expect(await db.query('accounts', where: 'id = ?', whereArgs: [801]), hasLength(1));
       expect(await db.query('accounts', where: 'id = ?', whereArgs: [803]), hasLength(1));
       expect(await db.query('accounts', where: 'id = ?', whereArgs: [999787]), isEmpty);
 
-      final qRows = await SyncQuarantineStore.pendingOps(db, workspaceId: 'WS-QA');
       expect(qRows.any((r) => r['op_id'] == 'OP-POISON-787'), isTrue);
       expect(await transport.getLastSyncedCursor(), 1761000003000);
     } finally {
