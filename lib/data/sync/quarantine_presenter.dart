@@ -14,6 +14,7 @@ import 'sync_quarantine.dart';
 class QuarantineGroupView {
   final String groupKey;
   final String deviceId;
+  final String deviceName;
   final String entityType;
   final String entityId;
   final String opType;
@@ -33,6 +34,7 @@ class QuarantineGroupView {
   const QuarantineGroupView({
     required this.groupKey,
     required this.deviceId,
+    this.deviceName = '',
     required this.entityType,
     required this.entityId,
     required this.opType,
@@ -236,62 +238,66 @@ class QuarantinePresenter {
     }
   }
 
-  /// يحوّل تفاصيل الحجر الخام (بما فيها الرسائل الإنجليزية) إلى وصف عربي واضح.
+  /// يحوّل تفاصيل الحجر الخام (بما فيها الرسائل الإنجليزية) إلى وصف عربي واضح،
+  /// مع دمج تفاصيل العملية المُثراة إن وُجدت.
   static String localizeDetails(
     String rawDetails, {
     String reason = '',
     String entityType = '',
+    String enrichedDetails = '',
   }) {
+    final opInfo = enrichedDetails.trim();
     final trimmed = rawDetails.trim();
-    if (trimmed.isEmpty) return '';
+    if (trimmed.isEmpty) return opInfo;
     final lower = trimmed.toLowerCase();
 
+    String techLocalized;
     final blockedMatch = _blockedNonOwnerRe.firstMatch(trimmed);
     if (blockedMatch != null) {
       final target = entityLabel(blockedMatch.group(1) ?? entityType);
-      return 'تم حجب محاولة تعديل $target من جهاز عضو غير مخوّل.';
-    }
-    if (lower.contains('bulk stock reconciliation') ||
+      techLocalized = 'تم حجب محاولة تعديل $target من جهاز عضو غير مخوّل.';
+    } else if (lower.contains('bulk stock reconciliation') ||
         lower.contains('stock reconciliation')) {
-      return 'تم حجب عملية تسوية مخزون جماعية من جهاز فرعي غير مخوّل.';
-    }
-    if (lower.contains('non-owner') &&
+      techLocalized = 'تم حجب عملية تسوية مخزون جماعية من جهاز فرعي غير مخوّل.';
+    } else if (lower.contains('non-owner') &&
         (lower.contains('sovereign') || lower.contains('mutat'))) {
       final target = entityLabel(entityType);
-      return 'تم رفض تعديل سيادي على $target من جهاز فرعي غير مخوّل.';
-    }
-    if (lower.contains('missing parent') || lower.contains('foreign key')) {
-      return 'بانتظار وصول السجل المرتبط من السحابة لإعادة التطبيق تلقائياً.';
-    }
-    if (lower.contains('workspace mismatch')) {
-      return 'العملية تابعة لمنشأة مختلفة وتم عزلها لحماية البيانات.';
-    }
-    if (lower.contains('collision') || lower.contains('barcode')) {
-      return 'تعارض في ترقيم أو باركود الصنف من جهاز فرعي.';
-    }
-    if (lower.contains('permission denied') ||
+      techLocalized = 'تم رفض تعديل سيادي على $target من جهاز فرعي غير مخوّل.';
+    } else if (lower.contains('missing parent') || lower.contains('foreign key')) {
+      techLocalized = 'بانتظار وصول السجل المرتبط من السحابة لإعادة التطبيق تلقائياً.';
+    } else if (lower.contains('workspace mismatch')) {
+      techLocalized = 'العملية تابعة لمنشأة مختلفة وتم عزلها لحماية البيانات.';
+    } else if (lower.contains('collision') || lower.contains('barcode')) {
+      techLocalized = 'تعارض في ترقيم أو باركود الصنف من جهاز فرعي.';
+    } else if (lower.contains('permission denied') ||
         lower.contains('401') ||
         lower.contains('403')) {
-      return 'رفض صلاحية من السحابة أو انتهاء الجلسة أثناء المعالجة.';
+      techLocalized = 'رفض صلاحية من السحابة أو انتهاء الجلسة أثناء المعالجة.';
+    } else {
+      // إزالة أي معرفات تقنية طويلة (UUID / op_xxx / dev_xxx) لمنع تشتيت المستخدم.
+      var sanitized = trimmed
+          .replaceAll(_uuidRe, '')
+          .replaceAll(_longIdTokenRe, '')
+          .replaceAll(RegExp(r'\s{2,}'), ' ')
+          .trim();
+
+      if (sanitized.isEmpty) {
+        techLocalized = reasonLabel(reason);
+      } else {
+        // إذا كان النص ما يزال بالإنجليزية البحتة مع سبب أمني معروف، نعرض الوصف العربي.
+        final hasArabic = RegExp(r'[\u0600-\u06FF]').hasMatch(sanitized);
+        if (!hasArabic && isSecurityRejectedReason(reason)) {
+          techLocalized =
+              'تم عزل تعديل على ${entityLabel(entityType)} لأنه يتجاوز صلاحيات الجهاز المرسِل.';
+        } else {
+          techLocalized = sanitized;
+        }
+      }
     }
 
-    // إزالة أي معرفات تقنية طويلة (UUID / op_xxx / dev_xxx) لمنع تشتيت المستخدم.
-    var sanitized = trimmed
-        .replaceAll(_uuidRe, '')
-        .replaceAll(_longIdTokenRe, '')
-        .replaceAll(RegExp(r'\s{2,}'), ' ')
-        .trim();
-
-    if (sanitized.isEmpty) {
-      return reasonLabel(reason);
-    }
-
-    // إذا كان النص ما يزال بالإنجليزية البحتة مع سبب أمني معروف، نعرض الوصف العربي.
-    final hasArabic = RegExp(r'[\u0600-\u06FF]').hasMatch(sanitized);
-    if (!hasArabic && isSecurityRejectedReason(reason)) {
-      return 'تم عزل تعديل على ${entityLabel(entityType)} لأنه يتجاوز صلاحيات الجهاز المرسِل.';
-    }
-    return sanitized;
+    if (opInfo.isEmpty) return techLocalized;
+    if (techLocalized.isEmpty) return opInfo;
+    return '$opInfo\nالسبب الفني: $techLocalized';
   }
 
   static String _shortDeviceTag(String deviceId) {
@@ -306,7 +312,11 @@ class QuarantinePresenter {
     required String entityType,
     required String entityId,
     required String deviceId,
+    String enrichedSummary = '',
+    String deviceName = '',
   }) {
+    final enriched = enrichedSummary.trim();
+    if (enriched.isNotEmpty) return enriched;
     final trimmed = rawSummary.trim();
     final isRawIdOnly = trimmed.isEmpty ||
         trimmed == entityId ||
@@ -314,6 +324,10 @@ class QuarantinePresenter {
         _uuidRe.hasMatch(trimmed) ||
         _longIdTokenRe.hasMatch(trimmed);
     if (!isRawIdOnly) return trimmed;
+    final dev = deviceName.trim();
+    if (dev.isNotEmpty) {
+      return '${entityLabel(entityType)} ($dev)';
+    }
     final tag = _shortDeviceTag(deviceId);
     if (tag.isNotEmpty) {
       return '${entityLabel(entityType)} (جهاز •••$tag)';
@@ -334,6 +348,7 @@ class QuarantinePresenter {
         grouped[key] = _GroupAcc(
           groupKey: key,
           deviceId: e.deviceId.trim(),
+          deviceName: e.deviceName.trim(),
           entityType: e.entityType.trim(),
           entityId: e.entityId.trim(),
           opType: e.opType.trim(),
@@ -347,10 +362,13 @@ class QuarantinePresenter {
             entityType: e.entityType,
             entityId: e.entityId,
             deviceId: e.deviceId,
+            enrichedSummary: e.enrichedSummary,
+            deviceName: e.deviceName,
           ),
           missingParentTable: e.missingParentTable.trim(),
           missingParentId: e.missingParentId.trim(),
           rawDetails: e.details.trim(),
+          enrichedDetails: e.enrichedDetails.trim(),
         );
       } else {
         acc.merge(
@@ -358,6 +376,8 @@ class QuarantinePresenter {
           status: e.status.trim(),
           date: e.displayDate,
           rawDetails: e.details.trim(),
+          enrichedDetails: e.enrichedDetails.trim(),
+          deviceName: e.deviceName.trim(),
         );
       }
     }
@@ -371,6 +391,7 @@ class QuarantinePresenter {
     final grouped = <String, _GroupAcc>{};
     for (final r in rows) {
       final deviceId = '${r['device_id'] ?? ''}'.trim();
+      final deviceName = '${r['__enriched_device_name'] ?? ''}'.trim();
       final entityType = '${r['entity_type'] ?? ''}'.trim();
       final entityId = '${r['entity_id'] ?? ''}'.trim();
       final opType = '${r['op_type'] ?? ''}'.trim();
@@ -383,6 +404,8 @@ class QuarantinePresenter {
       final createdAt = '${r['created_at'] ?? ''}'.trim();
       final displayDate = updatedAt.isNotEmpty ? updatedAt : createdAt;
       final details = '${r['details'] ?? ''}'.trim();
+      final enrichedSummary = '${r['__enriched_summary'] ?? ''}'.trim();
+      final enrichedDetails = '${r['__enriched_details_text'] ?? ''}'.trim();
       final missingTable = '${r['missing_parent_table'] ?? ''}'.trim();
       final missingId = '${r['missing_parent_id'] ?? ''}'.trim();
       final payloadRaw = '${r['payload'] ?? ''}'.trim();
@@ -397,6 +420,7 @@ class QuarantinePresenter {
         grouped[key] = _GroupAcc(
           groupKey: key,
           deviceId: deviceId,
+          deviceName: deviceName,
           entityType: entityType,
           entityId: entityId,
           opType: opType,
@@ -410,10 +434,13 @@ class QuarantinePresenter {
             entityType: entityType,
             entityId: entityId,
             deviceId: deviceId,
+            enrichedSummary: enrichedSummary,
+            deviceName: deviceName,
           ),
           missingParentTable: missingTable,
           missingParentId: missingId,
           rawDetails: details,
+          enrichedDetails: enrichedDetails,
         );
       } else {
         acc.merge(
@@ -421,6 +448,8 @@ class QuarantinePresenter {
           status: status,
           date: displayDate,
           rawDetails: details,
+          enrichedDetails: enrichedDetails,
+          deviceName: deviceName,
         );
       }
     }
@@ -433,6 +462,7 @@ class QuarantinePresenter {
           (a) => QuarantineGroupView(
             groupKey: a.groupKey,
             deviceId: a.deviceId,
+            deviceName: a.deviceName,
             entityType: a.entityType,
             entityId: a.entityId,
             opType: a.opType,
@@ -449,6 +479,7 @@ class QuarantinePresenter {
               a.rawDetails,
               reason: a.reason,
               entityType: a.entityType,
+              enrichedDetails: a.enrichedDetails,
             ),
             badgeLabel: badgeLabelFor(reason: a.reason, status: a.status),
             isSecurityRejected: isSecurityRejectedReason(a.reason),
@@ -470,6 +501,7 @@ class QuarantinePresenter {
 class _GroupAcc {
   final String groupKey;
   final String deviceId;
+  String deviceName;
   final String entityType;
   final String entityId;
   final String opType;
@@ -482,10 +514,12 @@ class _GroupAcc {
   final String missingParentTable;
   final String missingParentId;
   String rawDetails;
+  String enrichedDetails;
 
   _GroupAcc({
     required this.groupKey,
     required this.deviceId,
+    this.deviceName = '',
     required this.entityType,
     required this.entityId,
     required this.opType,
@@ -498,6 +532,7 @@ class _GroupAcc {
     required this.missingParentTable,
     required this.missingParentId,
     required this.rawDetails,
+    this.enrichedDetails = '',
   });
 
   void merge({
@@ -505,19 +540,32 @@ class _GroupAcc {
     required String status,
     required String date,
     required String rawDetails,
+    String enrichedDetails = '',
+    String deviceName = '',
   }) {
     count += 1;
     totalAttempts += attempts;
     if (status == SyncQuarantineStore.kStatusFailedManual) {
       this.status = status;
     }
+    if (this.deviceName.isEmpty && deviceName.isNotEmpty) {
+      this.deviceName = deviceName;
+    }
     if (date.compareTo(latestAt) > 0) {
       latestAt = date;
       if (rawDetails.isNotEmpty) {
         this.rawDetails = rawDetails;
       }
-    } else if (this.rawDetails.isEmpty && rawDetails.isNotEmpty) {
-      this.rawDetails = rawDetails;
+      if (enrichedDetails.isNotEmpty) {
+        this.enrichedDetails = enrichedDetails;
+      }
+    } else {
+      if (this.rawDetails.isEmpty && rawDetails.isNotEmpty) {
+        this.rawDetails = rawDetails;
+      }
+      if (this.enrichedDetails.isEmpty && enrichedDetails.isNotEmpty) {
+        this.enrichedDetails = enrichedDetails;
+      }
     }
   }
 }

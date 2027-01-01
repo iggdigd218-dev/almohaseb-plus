@@ -548,11 +548,12 @@ class InventoryLedgerService {
           !hasAnyItemHistory;
 
       // رصيد متطابق ينقصه قيد افتتاحي: يملك حركات بيع/شراء/تحويل تاريخية لكن بلا
-      // قيد opening أو adjust، والفرق `warehouse_stocks - ledger > 0` يمثل القيد الافتتاحي المفقود.
+      // قيد opening أو adjust، والفرق `warehouse_stocks - ledger > 0` يمثل القيد الافتتاحي المفقود
+      // (يشمل الأصناف التي نفدت وأصبح رصيدها الفعلي صفراً بينما دفترها سالب مثل -1).
       final isMissingHistoricalOpening = !pairMatched &&
           !isBaselineNoLedger &&
           itemTotalOk &&
-          stockQty > epsilon &&
+          stockQty >= -epsilon &&
           (stockQty - itemQty).abs() <= epsilon &&
           !hasOpeningOrAdjust &&
           missingOpeningDelta > epsilon;

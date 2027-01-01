@@ -185,6 +185,14 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
         return 'الأجهزة';
       case 'voucher':
         return 'سند مالي';
+      case 'cashbox':
+      case 'cashboxes':
+        return 'صندوق / خزينة';
+      case 'cashbox_move':
+      case 'cashbox_moves':
+      case 'cashboxMove':
+      case 'cashbox_tx':
+        return 'حركة صندوق';
       case 'user':
       case 'user_permission':
       case 'userPermission':
@@ -192,7 +200,7 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
       case 'setting':
         return 'إعداد منشأة';
       default:
-        return kind.trim().isEmpty ? 'عملية' : kind.trim();
+        return QuarantinePresenter.entityLabel(kind);
     }
   }
 
@@ -1970,6 +1978,17 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                                   color: g.isSecurityRejected ? primary : danger,
                                 ),
                               ),
+                              if (g.deviceName.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  'الجهاز المرسِل: ${g.deviceName}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: text2,
+                                  ),
+                                ),
+                              ],
                               if (g.missingParentTable.isNotEmpty) ...[
                                 const SizedBox(height: 2),
                                 Text(
@@ -1978,10 +1997,14 @@ class _DataHealthScreenState extends ConsumerState<DataHealthScreen> {
                                 ),
                               ],
                               if (g.localizedDetails.isNotEmpty) ...[
-                                const SizedBox(height: 2),
+                                const SizedBox(height: 3),
                                 Text(
-                                  'التفاصيل: ${g.localizedDetails}',
-                                  style: TextStyle(fontSize: 11, color: text2),
+                                  'تفاصيل العملية: ${g.localizedDetails}',
+                                  style: TextStyle(
+                                    fontSize: 11.2,
+                                    height: 1.4,
+                                    color: text2,
+                                  ),
                                 ),
                               ],
                               const SizedBox(height: 2),

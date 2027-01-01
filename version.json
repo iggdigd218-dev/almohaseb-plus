@@ -1,5 +1,5 @@
 {
-  "version": "3.99.54+471",
+  "version": "3.99.55+472",
   "minSupported": "3.99.36",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.54-471/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.55-472/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.54-471/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.54-471/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.55-472/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.55-472/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.54-471/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.55-472/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2027-01-01T02:05:21Z",
-  "notes": "• تعميم البحث العربي الذكي والتوقيت المحلي وإضافة التراجع الآمن بعد الحذف.\n• إضافة الأسئلة الشائعة، مسودة الخصوصية والشروط، مشاركة الرابط الرسمي، والإبلاغ عن مشكلة.\n• تعزيز أمان الحساب: حذف هوية Firebase Auth، تأكيد البريد الإلكتروني، إخراج جميع الأجهزة للمالك، وجولة إرشادية عند أول استخدام."
+  "publishedAt": "2027-01-01T18:00:00Z",
+  "notes": "• مطابقة ومزامنة تلقائية لحركات الصناديق والخزائن مع منع تكرار القيود أو تضاعف الأرصدة بين الأجهزة.\n• إصلاح اعتماد الرصيد الحالي للأصناف النافدة (صفر) وتعاقب أرشفة واسترجاع حركات المخزون وأرصدة المخازن مع الصنف.\n• إفصاح عربي كامل في طابور المزامنة والحجر الصحي مع اسم الصنف والمخزن والجهاز المرسِل، وتعزيز حماية مقاعد الأجهزة."
 }
