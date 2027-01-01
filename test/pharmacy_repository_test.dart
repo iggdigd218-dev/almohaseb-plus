@@ -978,7 +978,7 @@ void main() {
     );
 
     // Device B (offline) sold 5 from initial 100 -> pushed batch qty 95 + movement delta -5.
-    final remoteBatchUpdate = SyncOperation(
+    final remoteBatchUpdate = const SyncOperation(
       id: 'op_ph_b_delta_upd',
       deviceId: 'remote_dev_b',
       workspaceId: ws,
@@ -1008,7 +1008,7 @@ void main() {
     expect(afterBatchMeta.single.baseUnitsQty, 90);
     expect(afterBatchMeta.single.sellPricePerBox, 1600.0);
 
-    final remoteMov = SyncOperation(
+    final remoteMov = const SyncOperation(
       id: 'op_ph_mov_delta_1',
       deviceId: 'remote_dev_b',
       workspaceId: ws,
@@ -1047,7 +1047,7 @@ void main() {
     expect(afterDup.single.baseUnitsQty, 85);
 
     // Quarantine-only update with stale qty=100 must quarantine without restoring stock.
-    final remoteQuarantine = SyncOperation(
+    final remoteQuarantine = const SyncOperation(
       id: 'op_ph_b_quar_1',
       deviceId: 'remote_dev_b',
       workspaceId: ws,
