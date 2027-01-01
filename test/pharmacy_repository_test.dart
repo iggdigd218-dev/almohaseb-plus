@@ -935,8 +935,13 @@ void main() {
     expect(moveRows.any((m) => m['direction'] == 'out' && m['amount'] == 5000.0), isTrue);
     expect(moveRows.any((m) => m['direction'] == 'in' && m['amount'] == 1000.0), isTrue);
 
-    // Customer balance must reflect only the 1000 credit leg (cash leg must NOT alter debt).
-    final custAcc = await coreRepo.account(custId);
+    final coreRepoWsA = Repo(
+      databaseProvider: () async => db,
+      deviceId: 'dev_a',
+      workspaceId: 'WS-A',
+    );
+    // Customer balance in WS-A must reflect only the 1000 credit leg (cash leg must NOT alter debt).
+    final custAcc = await coreRepoWsA.account(custId);
     expect(custAcc?.balance, 1000.0);
     // Cash refund supplier return must record cash inflow (OpType.revenue) without mutating supplier debt balance.
     await adminWsA.recordSupplierReturn(
@@ -950,8 +955,10 @@ void main() {
       cashboxId: cbId,
       customRefundAmount: 500.0,
     );
-    final supAccAfterCashRefund = await coreRepo.account(supId);
+    final supAccAfterCashRefund = await coreRepoWsA.account(supId);
     expect(supAccAfterCashRefund?.balance, 0.0);
+    final moveRowsAfterRefund = await db.query('cashbox_moves', where: 'workspace_id = ?', whereArgs: ['WS-A']);
+    expect(moveRowsAfterRefund.any((m) => m['direction'] == 'in' && m['amount'] == 500.0), isTrue);
     final txOpsAll = await db.query(
       'operations',
       where: 'workspace_id = ? AND entity_type = ?',
