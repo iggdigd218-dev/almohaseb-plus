@@ -2,12 +2,16 @@
 //  FK    : فاتورة تصل قبل حسابها/صنفها لا تُسقط السحب (سجل مؤقت للآباء).
 //  ORDER : فرز واعٍ بالتبعية (حسابات ← أصناف ← فواتير ← بنود، والحذف أخيراً).
 //  OWNER : المالك لا يظهر له «بلا صلاحية» أبداً + صف صلاحيات فعّال.
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexora_app/core/database.dart';
 import 'package:nexora_app/core/models.dart';
 import 'package:nexora_app/core/rbac.dart';
 import 'package:nexora_app/data/repository.dart';
 import 'package:nexora_app/data/sync/apply_remote.dart';
+import 'package:nexora_app/data/sync/cloud_firebase_transport.dart';
 import 'package:nexora_app/data/sync/conflict_resolver.dart';
 import 'package:nexora_app/data/sync/operation.dart';
 import 'package:nexora_app/data/sync/sync_quarantine.dart';
@@ -370,5 +374,426 @@ void main() {
       whereArgs: [newWsId],
     );
     expect(wsRows.length, 1);
+  });
+
+  test('FK-03 القيم الفارغة والصفرية في المفاتيح الاختيارية (account_id / item_id في الفاتورة) تُطبع لـ NULL دون 787', () async {
+    final db = await repo.database;
+    final txOp = op(
+      kind: EntityKind.tx,
+      type: OpKind.create,
+      id: '910',
+      payload: {
+        'id': 910,
+        'workspace_id': 'WS-QA',
+        'account_id': '',
+        'from_id': '0',
+        'to_id': 0,
+        'type': 'sale',
+        'amount': 500,
+        'currency': 'YER',
+        'date': DateTime.now().toIso8601String(),
+        'items': [
+          {
+            'id': 9101,
+            'workspace_id': 'WS-QA',
+            'item_id': '',
+            'name': 'خدمة سريعة',
+            'unit': 'حبة',
+            'quantity': 1,
+            'unit_price': 500,
+            'total': 500,
+          },
+          {
+            'id': 9102,
+            'workspace_id': 'WS-QA',
+            'item_id': '0',
+            'name': 'خدمة إضافية',
+            'unit': 'حبة',
+            'quantity': 1,
+            'unit_price': 0,
+            'total': 0,
+          },
+        ],
+      },
+    );
+    final ok = await db.transaction(
+      (txn) => repo.applyRemoteOperation(txn, txOp, ConflictResolver()),
+    );
+    expect(ok, isTrue);
+    final tx = (await db.query('transactions', where: 'id = ?', whereArgs: [910])).single;
+    expect(tx['account_id'], isNull);
+    expect(tx['from_id'], isNull);
+    expect(tx['to_id'], isNull);
+    final lines = await db.query('transaction_items', where: 'tx_id = ?', whereArgs: [910]);
+    expect(lines, hasLength(2));
+    expect(lines.every((l) => l['item_id'] == null), isTrue);
+  });
+
+  test('FK-04 القيم الفارغة أو الناقصة في المفاتيح الإلزامية (stock_moves / warehouse_transfers) تُعزل في الحجر الصحي ولا ترمي 787', () async {
+    final db = await repo.database;
+    final badMoveEmpty = op(
+      kind: EntityKind.stockMove,
+      type: OpKind.create,
+      id: '920',
+      payload: {
+        'id': 920,
+        'workspace_id': 'WS-QA',
+        'item_id': '',
+        'kind': 'sale',
+        'quantity': 1,
+        'date': DateTime.now().toIso8601String(),
+      },
+    );
+    final ok1 = await db.transaction(
+      (txn) => repo.applyRemoteOperation(txn, badMoveEmpty, ConflictResolver()),
+    );
+    expect(ok1, isFalse);
+
+    final badMoveMissing = op(
+      kind: EntityKind.stockMove,
+      type: OpKind.create,
+      id: '921',
+      payload: {
+        'id': 921,
+        'workspace_id': 'WS-QA',
+        'kind': 'sale',
+        'quantity': 1,
+        'date': DateTime.now().toIso8601String(),
+      },
+    );
+    final ok2 = await db.transaction(
+      (txn) => repo.applyRemoteOperation(txn, badMoveMissing, ConflictResolver()),
+    );
+    expect(ok2, isFalse);
+
+    final badTransferMissingWh = op(
+      kind: EntityKind.warehouseTransfer,
+      type: OpKind.create,
+      id: '922',
+      payload: {
+        'id': 922,
+        'workspace_id': 'WS-QA',
+        'date': DateTime.now().toIso8601String(),
+      },
+    );
+    final ok3 = await db.transaction(
+      (txn) => repo.applyRemoteOperation(txn, badTransferMissingWh, ConflictResolver()),
+    );
+    expect(ok3, isFalse);
+
+    final pending = await SyncQuarantineStore.pendingOps(db, workspaceId: 'WS-QA');
+    expect(pending.length, greaterThanOrEqualTo(3));
+    expect(
+      pending.every((q) => q['reason'] == SyncQuarantineStore.kReasonMissingParentFk),
+      isTrue,
+    );
+  });
+
+  test('FK-05 item_categories.parent_id يعزل الفئة الفرعية قبل وصول الأب ويعالج الصفر/الفراغ/الحلقة الذاتية دون 787', () async {
+    final db = await repo.database;
+    final nowIso = DateTime.now().toIso8601String();
+
+    // فئة فرعية تصل قبل فئتها الأب 401 -> تُعزل بأمان ثم تُعاد عند وصول الأب
+    final childOp = op(
+      kind: EntityKind.itemCategory,
+      type: OpKind.create,
+      id: '402',
+      payload: {
+        'id': 402,
+        'workspace_id': 'WS-QA',
+        'name': 'فرعي 402',
+        'parent_id': 401,
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      },
+    );
+    final okChild = await db.transaction(
+      (txn) => repo.applyRemoteOperation(txn, childOp, ConflictResolver()),
+    );
+    expect(okChild, isFalse);
+
+    // حلقة ذاتية أو فراغ -> تطبيع آمن لـ NULL
+    final selfLoopOp = op(
+      kind: EntityKind.itemCategory,
+      type: OpKind.create,
+      id: '403',
+      payload: {
+        'id': 403,
+        'workspace_id': 'WS-QA',
+        'name': 'جذر 403',
+        'parent_id': 403,
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      },
+    );
+    final okSelf = await db.transaction(
+      (txn) => repo.applyRemoteOperation(txn, selfLoopOp, ConflictResolver()),
+    );
+    expect(okSelf, isTrue);
+    final cat403 = (await db.query('item_categories', where: 'id = ?', whereArgs: [403])).single;
+    expect(cat403['parent_id'], isNull);
+
+    // وصول الأب 401 -> فك حجر الفرعي 402 وتطبيقه
+    final parentOp = op(
+      kind: EntityKind.itemCategory,
+      type: OpKind.create,
+      id: '401',
+      payload: {
+        'id': 401,
+        'workspace_id': 'WS-QA',
+        'name': 'رئيسي 401',
+        'parent_id': '',
+        'created_at': nowIso,
+        'updated_at': nowIso,
+      },
+    );
+    final okParent = await db.transaction(
+      (txn) => repo.applyRemoteOperation(txn, parentOp, ConflictResolver()),
+    );
+    expect(okParent, isTrue);
+
+    final replayed = await SyncQuarantineStore.autoReplayResolvedQuarantine(
+      repo,
+      workspaceId: 'WS-QA',
+    );
+    expect(replayed, 1);
+    final cat402 = (await db.query('item_categories', where: 'id = ?', whereArgs: [402])).single;
+    expect(cat402['parent_id'], 401);
+  });
+
+  test('FK-06 pharmacy_batches.drug_id قبل pharmacy_drugs يعزل ولا يرمي 787 ثم يطبق تلقائياً', () async {
+    final db = await repo.database;
+    final nowIso = DateTime.now().toIso8601String();
+    final batchOp = op(
+      kind: EntityKind.pharmacyBatch,
+      type: OpKind.create,
+      id: 'batch-1',
+      payload: {
+        'id': 'batch-1',
+        'workspace_id': 'WS-QA',
+        'drug_id': 'drug-1',
+        'batch_no': 'B-100',
+        'expiry_date': '2028-12-31',
+        'base_units_qty': 10,
+        'updated_at': nowIso,
+      },
+    );
+    final okBatch = await db.transaction(
+      (txn) => repo.applyRemoteOperation(txn, batchOp, ConflictResolver()),
+    );
+    expect(okBatch, isFalse);
+
+    final drugOp = op(
+      kind: EntityKind.pharmacyDrug,
+      type: OpKind.create,
+      id: 'drug-1',
+      payload: {
+        'id': 'drug-1',
+        'workspace_id': 'WS-QA',
+        'code': 'DRG-1',
+        'trade_name': 'باراسيتامول',
+        'scientific_name': 'Paracetamol',
+        'updated_at': nowIso,
+      },
+    );
+    final okDrug = await db.transaction(
+      (txn) => repo.applyRemoteOperation(txn, drugOp, ConflictResolver()),
+    );
+    expect(okDrug, isTrue);
+
+    final replayed = await SyncQuarantineStore.autoReplayResolvedQuarantine(
+      repo,
+      workspaceId: 'WS-QA',
+    );
+    expect(replayed, 1);
+    final batchRows = await db.query('pharmacy_batches', where: 'id = ?', whereArgs: ['batch-1']);
+    expect(batchRows, hasLength(1));
+  });
+
+  test('FK-07 OpKind.restore يحجز عند غياب الفاتورة الأم أو بنود الأصناف بدلاً من كسر 787', () async {
+    final db = await repo.database;
+    final nowIso = DateTime.now().toIso8601String();
+
+    // 1) restore لبنود فاتورة دون وجود الفاتورة الأم محلياً ودون حمولة كافية -> حجز صحي
+    final orphanRestore = op(
+      kind: EntityKind.tx,
+      type: OpKind.restore,
+      id: '950',
+      payload: {
+        'id': 950,
+        'items': [
+          {
+            'id': 9501,
+            'name': 'صنف يتيم',
+            'quantity': 1,
+            'unit_price': 100,
+            'total': 100,
+          },
+        ],
+      },
+    );
+    final okOrphan = await db.transaction(
+      (txn) => repo.applyRemoteOperation(txn, orphanRestore, ConflictResolver()),
+    );
+    expect(okOrphan, isFalse);
+
+    // 2) restore لفاتورة موجودة لكنها تحمل بنداً لصنف مفقود محلياً -> حجز صحي دون 787
+    await db.insert('transactions', {
+      'id': 951,
+      'workspace_id': 'WS-QA',
+      'type': 'sale',
+      'amount': 200,
+      'currency': 'YER',
+      'date': nowIso,
+      'deleted_at': nowIso,
+      'created_at': nowIso,
+      'updated_at': nowIso,
+    });
+    final restoreMissingLineItem = op(
+      kind: EntityKind.tx,
+      type: OpKind.restore,
+      id: '951',
+      payload: {
+        'id': 951,
+        'deleted_at': '',
+        'items': [
+          {
+            'id': 9511,
+            'item_id': 999888,
+            'name': 'صنف غائب',
+            'quantity': 1,
+            'unit_price': 200,
+            'total': 200,
+          },
+        ],
+      },
+    );
+    final okMissingItem = await db.transaction(
+      (txn) => repo.applyRemoteOperation(
+        txn,
+        restoreMissingLineItem,
+        ConflictResolver(),
+      ),
+    );
+    expect(okMissingItem, isFalse);
+    final tx951 = (await db.query('transactions', where: 'id = ?', whereArgs: [951])).single;
+    expect('${tx951['deleted_at']}', isNotEmpty);
+  });
+
+  test('PULL-FK-ISO-01 عزل العملية السحابية المسببة لـ FK 787 دون إسقاط الدفعة أو تعطيل المؤشر', () async {
+    final db = await repo.database;
+    await AppDatabase.ensureWorkspaceRow(db, 'WS-QA', name: 'مساحة العزل');
+    await repo.setSetting('sync.deviceId', 'DEV-LOCAL-PULL');
+
+    // محاكاة قيد FK 787 مفاجئ على صف سحابي محدد (999787) أثناء السحب
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS qa_trigger_force_fk787
+      BEFORE INSERT ON accounts
+      WHEN NEW.id = 999787
+      BEGIN
+        SELECT RAISE(ABORT, 'FOREIGN KEY constraint failed (code 787)');
+      END;
+    ''');
+
+    final ops = <String, Map<String, Object?>>{};
+    final nowIso = DateTime.now().toIso8601String();
+    ops['OP-GOOD-1'] = {
+      'id': 'OP-GOOD-1',
+      'device_id': 'DEV-PEER',
+      'workspace_id': 'WS-QA',
+      'entity_type': 'account',
+      'entity_id': '801',
+      'op_type': 'create',
+      'version': 1,
+      'parent_op_id': '',
+      'payload': jsonEncode({
+        'id': 801,
+        'workspace_id': 'WS-QA',
+        'name': 'عميل سليم 1',
+        'kind': 'customer',
+        'updated_at': nowIso,
+      }),
+      'device_time': nowIso,
+      'timestamp': nowIso,
+      'server_time': 1761000001000,
+    };
+    ops['OP-POISON-787'] = {
+      'id': 'OP-POISON-787',
+      'device_id': 'DEV-PEER',
+      'workspace_id': 'WS-QA',
+      'entity_type': 'account',
+      'entity_id': '999787',
+      'op_type': 'create',
+      'version': 1,
+      'parent_op_id': '',
+      'payload': jsonEncode({
+        'id': 999787,
+        'workspace_id': 'WS-QA',
+        'name': 'سجل مكسور 787',
+        'kind': 'customer',
+        'updated_at': nowIso,
+      }),
+      'device_time': nowIso,
+      'timestamp': nowIso,
+      'server_time': 1761000002000,
+    };
+    ops['OP-GOOD-2'] = {
+      'id': 'OP-GOOD-2',
+      'device_id': 'DEV-PEER',
+      'workspace_id': 'WS-QA',
+      'entity_type': 'account',
+      'entity_id': '803',
+      'op_type': 'create',
+      'version': 1,
+      'parent_op_id': '',
+      'payload': jsonEncode({
+        'id': 803,
+        'workspace_id': 'WS-QA',
+        'name': 'عميل سليم 2',
+        'kind': 'customer',
+        'updated_at': nowIso,
+      }),
+      'device_time': nowIso,
+      'timestamp': nowIso,
+      'server_time': 1761000003000,
+    };
+
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((req) async {
+      if (RegExp(r'^/workspaces/[^/]+/operations\.json$').hasMatch(req.uri.path) &&
+          req.method == 'GET') {
+        req.response.statusCode = 200;
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(jsonEncode(ops));
+        await req.response.close();
+        return;
+      }
+      req.response.statusCode = 200;
+      req.response.headers.contentType = ContentType.json;
+      req.response.write('null');
+      await req.response.close();
+    });
+
+    try {
+      final transport = CloudFirebaseTransport(
+        repo: repo,
+        dbProvider: () async => db,
+        backendUrl: 'http://127.0.0.1:${server.port}',
+        workspaceId: 'WS-QA',
+      );
+      final applied = await transport.pull();
+      expect(applied, 2, reason: 'العمليتان السليمتان يجب أن تُطبَّقا رغم تعثر العملية 999787');
+      expect(transport.lastPullMissingParentQuarantined, 1);
+
+      expect(await db.query('accounts', where: 'id = ?', whereArgs: [801]), hasLength(1));
+      expect(await db.query('accounts', where: 'id = ?', whereArgs: [803]), hasLength(1));
+      expect(await db.query('accounts', where: 'id = ?', whereArgs: [999787]), isEmpty);
+
+      final qRows = await SyncQuarantineStore.pendingOps(db, workspaceId: 'WS-QA');
+      expect(qRows.any((r) => r['op_id'] == 'OP-POISON-787'), isTrue);
+      expect(await transport.getLastSyncedCursor(), 1761000003000);
+    } finally {
+      await server.close(force: true);
+    }
   });
 }

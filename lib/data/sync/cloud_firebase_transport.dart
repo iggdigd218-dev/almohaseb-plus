@@ -1186,17 +1186,32 @@ class CloudFirebaseTransport implements SyncTransport {
       final preverifiedTakeoverIdentities =
           await _preverifyTakeoverIdentities(entries);
 
-      {
-        const microBatchSize = 40;
-        for (var i = 0; i < entries.length; i += microBatchSize) {
-          final end = (i + microBatchSize < entries.length)
-              ? i + microBatchSize
-              : entries.length;
-          final chunk = entries.sublist(i, end);
-          ItemConflictHooks.beginTransactionScope();
-          ChatHooks.beginRemoteNoticeScope();
-          try {
-            await db.transaction((txn) async {
+      bool isFk787Error(Object err) {
+        final lower = '$err'.toLowerCase();
+        return lower.contains('foreign key constraint failed') ||
+            lower.contains('foreign key violation') ||
+            lower.contains('code 787');
+      }
+
+      Future<void> runEntryChunk(List<MapEntry<dynamic, dynamic>> chunk) async {
+        var chunkApplied = 0;
+        var chunkDroppedOtherWs = 0;
+        var chunkDroppedSample = '';
+        var chunkAppliedWhOp = false;
+        var chunkHadPermOrRole = false;
+        var chunkSovQuarantined = 0;
+        var chunkSovDetails = '';
+        var chunkMissingParentQuarantined = 0;
+        var chunkMissingParentDetails = '';
+        final chunkChatOps = <SyncOperation>[];
+        final chunkRoleOps = <SyncOperation>[];
+        final chunkOwnershipOps = <SyncOperation>[];
+        final chunkSelfRevokeOps = <SyncOperation>[];
+
+        ItemConflictHooks.beginTransactionScope();
+        ChatHooks.beginRemoteNoticeScope();
+        try {
+          await db.transaction((txn) async {
             for (final entry in chunk) {
               final v = entry.value;
               if (v is! Map) continue;
@@ -1204,8 +1219,10 @@ class CloudFirebaseTransport implements SyncTransport {
               final opWs = op.workspaceId.trim();
               final transportWs = workspaceId.trim();
               if (transportWs != 'default' && opWs != transportWs) {
-                droppedOtherWs++;
-                if (droppedSample.isEmpty) droppedSample = op.workspaceId;
+                chunkDroppedOtherWs++;
+                if (chunkDroppedSample.isEmpty) {
+                  chunkDroppedSample = op.workspaceId;
+                }
                 continue;
               }
               if (barrierMs > 0) {
@@ -1246,40 +1263,40 @@ class CloudFirebaseTransport implements SyncTransport {
                 preverifiedTakeoverIdentities: preverifiedTakeoverIdentities,
                 onQuarantined: (reason, details) {
                   if (reason == SyncQuarantineStore.kReasonSovereignViolation) {
-                    _lastPullSovereignQuarantined++;
-                    if (_lastPullQuarantineDetails.isEmpty) {
-                      _lastPullQuarantineDetails = details;
+                    chunkSovQuarantined++;
+                    if (chunkSovDetails.isEmpty) {
+                      chunkSovDetails = details;
                     }
                   } else if (reason ==
                       SyncQuarantineStore.kReasonMissingParentFk) {
-                    _lastPullMissingParentQuarantined++;
-                    if (_lastPullMissingParentDetails.isEmpty) {
-                      _lastPullMissingParentDetails = details;
+                    chunkMissingParentQuarantined++;
+                    if (chunkMissingParentDetails.isEmpty) {
+                      chunkMissingParentDetails = details;
                     }
                   }
                 },
               );
               if (ok) {
-                applied++;
+                chunkApplied++;
                 if (op.entityType == EntityKind.warehouse) {
-                  _lastPullAppliedWarehouseOp = true;
+                  chunkAppliedWhOp = true;
                 }
               }
               if (ok &&
                   op.entityType == EntityKind.message &&
                   op.deviceId != ourId) {
-                chatOps.add(op);
+                chunkChatOps.add(op);
               }
               if (ok &&
                   (op.entityType == EntityKind.user ||
                       op.entityType == EntityKind.userPermission ||
                       op.entityType == EntityKind.setting)) {
-                _lastPullHadPermissionOrRoleChange = true;
+                chunkHadPermOrRole = true;
               }
               if (ok &&
                   op.entityType == EntityKind.user &&
                   op.deviceId != ourId) {
-                roleOps.add(op);
+                chunkRoleOps.add(op);
               }
               if (op.entityType == EntityKind.setting &&
                   (op.entityId == 'deviceExpelled:$ourId' ||
@@ -1294,7 +1311,7 @@ class CloudFirebaseTransport implements SyncTransport {
                         opMs > 0 &&
                         opMs < deviceCreatedAtMs - 60000);
                 if (!isBeforeJoin) {
-                  pendingSelfRevokeOps.add(op);
+                  chunkSelfRevokeOps.add(op);
                 }
               }
               if (ok &&
@@ -1312,19 +1329,97 @@ class CloudFirebaseTransport implements SyncTransport {
                     : '';
                 if (ownerAfterOp.isNotEmpty &&
                     ownerAfterOp != prevOwnerBeforeOp) {
-                  ownershipOps.add(op);
+                  chunkOwnershipOps.add(op);
                 }
               }
             }
-            });
-            ItemConflictHooks.commitTransactionScope();
-            ChatHooks.commitRemoteNoticeScope();
-          } catch (e, st) {
-            DiagnosticLogger.instance.recordError('cloud_transport.L1176', e, stackTrace: st);
-            ItemConflictHooks.discardTransactionScope();
-            ChatHooks.discardRemoteNoticeScope();
-            rethrow;
+          });
+          ItemConflictHooks.commitTransactionScope();
+          ChatHooks.commitRemoteNoticeScope();
+
+          applied += chunkApplied;
+          droppedOtherWs += chunkDroppedOtherWs;
+          if (droppedSample.isEmpty && chunkDroppedSample.isNotEmpty) {
+            droppedSample = chunkDroppedSample;
           }
+          if (chunkAppliedWhOp) _lastPullAppliedWarehouseOp = true;
+          if (chunkHadPermOrRole) _lastPullHadPermissionOrRoleChange = true;
+          _lastPullSovereignQuarantined += chunkSovQuarantined;
+          if (_lastPullQuarantineDetails.isEmpty &&
+              chunkSovDetails.isNotEmpty) {
+            _lastPullQuarantineDetails = chunkSovDetails;
+          }
+          _lastPullMissingParentQuarantined += chunkMissingParentQuarantined;
+          if (_lastPullMissingParentDetails.isEmpty &&
+              chunkMissingParentDetails.isNotEmpty) {
+            _lastPullMissingParentDetails = chunkMissingParentDetails;
+          }
+          chatOps.addAll(chunkChatOps);
+          roleOps.addAll(chunkRoleOps);
+          ownershipOps.addAll(chunkOwnershipOps);
+          pendingSelfRevokeOps.addAll(chunkSelfRevokeOps);
+        } catch (e, st) {
+          ItemConflictHooks.discardTransactionScope();
+          ChatHooks.discardRemoteNoticeScope();
+          if (chunk.length > 1 && e is DatabaseException) {
+            DiagnosticLogger.instance.recordError(
+              'cloud_transport.chunk_fallback',
+              e,
+              stackTrace: st,
+            );
+            for (final singleEntry in chunk) {
+              await runEntryChunk([singleEntry]);
+            }
+            return;
+          }
+          if (chunk.length == 1 && e is DatabaseException && isFk787Error(e)) {
+            final rawVal = chunk.first.value;
+            if (rawVal is Map) {
+              try {
+                final poisonedOp =
+                    SyncOperation.fromMap(Map<String, Object?>.from(rawVal));
+                final qDetails =
+                    'Quarantined ${poisonedOp.entityType.name}:${poisonedOp.entityId} after SQLite FK constraint (787): $e';
+                await db.transaction((qTxn) async {
+                  await SyncQuarantineStore.quarantineOp(
+                    qTxn,
+                    op: poisonedOp,
+                    reason: SyncQuarantineStore.kReasonMissingParentFk,
+                    details: qDetails,
+                  );
+                });
+                _lastPullMissingParentQuarantined++;
+                if (_lastPullMissingParentDetails.isEmpty) {
+                  _lastPullMissingParentDetails = qDetails;
+                }
+                DiagnosticLogger.instance.recordError(
+                  'cloud_transport.pull_fk_quarantine',
+                  e,
+                  stackTrace: st,
+                );
+                return;
+              } catch (qErr, qSt) {
+                DiagnosticLogger.instance.recordError(
+                  'cloud_transport.pull_fk_quarantine_fail',
+                  qErr,
+                  stackTrace: qSt,
+                );
+              }
+            }
+          }
+          DiagnosticLogger.instance.recordError('cloud_transport.L1176', e, stackTrace: st);
+          rethrow;
+        }
+      }
+
+      {
+        const microBatchSize = 40;
+        for (var i = 0; i < entries.length; i += microBatchSize) {
+          final end = (i + microBatchSize < entries.length)
+              ? i + microBatchSize
+              : entries.length;
+          final chunk = entries.sublist(i, end);
+          await runEntryChunk(chunk);
           if (end < entries.length) {
             await Future<void>.delayed(Duration.zero);
           }
