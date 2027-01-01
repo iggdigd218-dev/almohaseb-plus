@@ -133,19 +133,92 @@ class QuarantinePresenter {
         return 'مخزن';
       case 'warehouse_stock':
       case 'warehouse_stocks':
+      case 'warehousestock':
         return 'رصيد مخزن';
+      case 'warehouse_transfer':
+      case 'warehouse_transfers':
+      case 'warehousetransfer':
+        return 'تحويل مخزني';
       case 'stock_move':
       case 'stock_moves':
+      case 'stockmove':
         return 'حركة مخزون';
+      case 'item_category':
+      case 'item_categories':
+      case 'itemcategory':
+        return 'فئة أصناف';
+      case 'expense_category':
+      case 'expense_categories':
+      case 'expensecategory':
+        return 'فئة مصروفات';
       case 'cashbox':
       case 'cashboxes':
         return 'صندوق';
       case 'cashbox_tx':
       case 'cashbox_transactions':
+      case 'cashbox_move':
+      case 'cashbox_moves':
+      case 'cashboxmove':
         return 'حركة صندوق';
+      case 'voucher':
+      case 'vouchers':
+        return 'سند';
+      case 'reminder':
+      case 'reminders':
+        return 'تذكير';
+      case 'section':
+      case 'sections':
+        return 'قسم';
+      case 'employee':
+      case 'employees':
+        return 'موظف';
+      case 'employee_ledger':
+      case 'employeeledger':
+        return 'حساب موظف';
+      case 'work_shift':
+      case 'work_shifts':
+      case 'workshift':
+        return 'وردية';
+      case 'pharmacy_drug':
+      case 'pharmacy_drugs':
+      case 'pharmacydrug':
+        return 'دواء صيدلية';
+      case 'pharmacy_batch':
+      case 'pharmacy_batches':
+      case 'pharmacybatch':
+        return 'دفعة صيدلية';
+      case 'pharmacy_invoice':
+      case 'pharmacy_invoices':
+      case 'pharmacyinvoice':
+        return 'فاتورة صيدلية';
+      case 'pharmacy_invoice_line':
+      case 'pharmacy_invoice_lines':
+        return 'بند فاتورة صيدلية';
+      case 'pharmacy_purchase':
+      case 'pharmacy_purchases':
+      case 'pharmacypurchase':
+        return 'مشتريات صيدلية';
+      case 'pharmacy_shift':
+      case 'pharmacy_shifts':
+      case 'pharmacyshift':
+        return 'وردية صيدلية';
+      case 'pharmacy_movement':
+      case 'pharmacy_movements':
+      case 'pharmacymovement':
+        return 'حركة صيدلية';
+      case 'message':
+      case 'messages':
+        return 'رسالة';
+      case 'conversation':
+      case 'conversations':
+        return 'محادثة';
       case 'user':
       case 'users':
         return 'بيانات المستخدم';
+      case 'user_permission':
+      case 'user_permissions':
+      case 'userpermission':
+        return 'صلاحيات مستخدم';
       case 'device':
       case 'devices':
         return 'جهاز';

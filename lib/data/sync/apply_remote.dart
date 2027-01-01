@@ -55,6 +55,7 @@ const Map<String, String> kForeignParentTable = {
   'to_warehouse_id': 'warehouses',
   'employee_id': 'employees',
   'transfer_id': 'warehouse_transfers',
+  'drug_id': 'pharmacy_drugs',
 };
 
 /// رتبة التبعية: الأصغر يُطبَّق أولاً (أقسام ← فئات ← أصناف ← فواتير).
@@ -177,11 +178,15 @@ Future<({String table, String id})?> findMissingForeignParent(
   Map<String, Object?> row,
   SyncOperation op, {
   List<Map<String, Object?>>? txLines,
+  bool checkRequiredOnInsert = false,
 }) async {
   for (final entry in row.entries) {
     if (entry.key == 'section_id') continue;
     // [SYN-H2] استكمال خريطة الآباء لحقول ERP الاختيارية والمرجعية
     final parent = switch ((table, entry.key)) {
+      ('item_categories', 'parent_id') => 'item_categories',
+      ('pharmacy_batches', 'drug_id') => 'pharmacy_drugs',
+      ('pharmacy_invoice_lines', 'invoice_id') => 'pharmacy_invoices',
       ('cashbox_moves', 'cashbox_id') ||
       ('transactions', 'cashbox_id') ||
       ('vouchers', 'cashbox_id') ||
@@ -199,14 +204,35 @@ Future<({String table, String id})?> findMissingForeignParent(
       _ => kForeignParentTable[entry.key],
     };
     final id = entry.value;
-    if (parent == null || parent == table || id == null) continue;
-    if (id is String && id.trim().isEmpty) continue;
-    final isNullableOptionalFk = entry.key == 'category_id' ||
+    final isSelfTreeFk =
+        table == 'item_categories' && entry.key == 'parent_id';
+    if (parent == null || (parent == table && !isSelfTreeFk) || id == null) {
+      continue;
+    }
+    final isNullableOptionalFk = entry.key == 'account_id' ||
+        entry.key == 'from_id' ||
+        entry.key == 'to_id' ||
+        entry.key == 'category_id' ||
+        entry.key == 'parent_id' ||
         entry.key == 'voucher_id' ||
         entry.key == 'expense_category_id' ||
+        (entry.key == 'tx_id' && table != 'transaction_items') ||
         (entry.key == 'cashbox_id' && table != 'cashbox_moves') ||
         (entry.key == 'warehouse_id' && table != 'warehouse_stocks');
-    if (id is num && id == 0 && isNullableOptionalFk) {
+    final rawTrimmed = id is String ? id.trim() : null;
+    final isEmptyStr = rawTrimmed != null && rawTrimmed.isEmpty;
+    final isZeroNumOrStr = (id is num && id == 0) || rawTrimmed == '0';
+    if (isEmptyStr || isZeroNumOrStr) {
+      if (isNullableOptionalFk) {
+        row[entry.key] = null;
+        continue;
+      }
+      return (
+        table: parent,
+        id: isEmptyStr ? '<empty>' : '$id',
+      );
+    }
+    if (isSelfTreeFk && '$id'.trim() == op.entityId.trim()) {
       row[entry.key] = null;
       continue;
     }
@@ -297,13 +323,57 @@ Future<({String table, String id})?> findMissingForeignParent(
     }
   }
 
+  if (checkRequiredOnInsert) {
+    final requiredFks = switch (table) {
+      'stock_moves' || 'item_valuations' => const [('item_id', 'items')],
+      'cashbox_moves' => const [('cashbox_id', 'cashboxes')],
+      'warehouse_stocks' => const [
+          ('warehouse_id', 'warehouses'),
+          ('item_id', 'items'),
+        ],
+      'warehouse_transfers' => const [
+          ('from_warehouse_id', 'warehouses'),
+          ('to_warehouse_id', 'warehouses'),
+        ],
+      'employee_ledger' => const [('employee_id', 'employees')],
+      'messages' => const [('conversation_id', 'conversations')],
+      'pharmacy_batches' => const [('drug_id', 'pharmacy_drugs')],
+      'pharmacy_invoice_lines' => const [('invoice_id', 'pharmacy_invoices')],
+      _ => const <(String, String)>[],
+    };
+    for (final (col, parentTbl) in requiredFks) {
+      final val = row[col];
+      final str = val is String ? val.trim() : '${val ?? ''}'.trim();
+      if (val == null || str.isEmpty || (val is num && val == 0) || str == '0') {
+        return (
+          table: parentTbl,
+          id: str.isEmpty ? '<missing:$col>' : str,
+        );
+      }
+    }
+  }
+
   if ((table == 'transactions' || table == 'warehouse_transfers') &&
       txLines != null &&
       txLines.isNotEmpty) {
+    final isTransferLines = table == 'warehouse_transfers';
     for (final line in txLines) {
       final rawItemId = line['item_id'];
-      if (rawItemId == null) continue;
-      if (rawItemId is String && rawItemId.trim().isEmpty) continue;
+      final rawStr = rawItemId is String ? rawItemId.trim() : null;
+      final isEmptyOrZero = rawItemId == null ||
+          (rawStr != null && rawStr.isEmpty) ||
+          (rawItemId is num && rawItemId == 0) ||
+          rawStr == '0';
+      if (isEmptyOrZero) {
+        if (isTransferLines) {
+          return (
+            table: 'items',
+            id: (rawStr != null && rawStr.isNotEmpty) ? rawStr : '<empty>',
+          );
+        }
+        line['item_id'] = null;
+        continue;
+      }
       final checkId = rawItemId;
       try {
         final found = await txn.query(
@@ -1350,8 +1420,12 @@ extension ApplyRemoteOp on Repo {
     // رسالة دردشة تشير لمحادثة غير موجودة محلياً: أنشئ المحادثة أولاً
     // (قيد المفتاح الأجنبي conversation_id) — عنوانها يأتي في الحمولة.
     if (op.entityType == EntityKind.message) {
-      final convId = op.payload['conversation_id'];
-      if (convId != null) {
+      final rawConvId = op.payload['conversation_id'];
+      final convId = rawConvId is num
+          ? rawConvId.toInt()
+          : int.tryParse('${rawConvId ?? ''}'.trim());
+      if (convId != null && convId > 0) {
+        row['conversation_id'] = convId;
         final conv = await txn.query('conversations',
             where: 'id = ?', whereArgs: [convId], limit: 1);
         if (conv.isEmpty) {
@@ -1363,6 +1437,8 @@ extension ApplyRemoteOp on Repo {
             'updated_at': now,
           });
         }
+      } else {
+        row.remove('conversation_id');
       }
       // مرفق دردشة وارد (صورة/فيديو/ملف/صوت): الملف مضمّن base64 في
       // الحمولة — نعيد بناءه محلياً ونوجّه payload لمساره الجديد.
@@ -1441,6 +1517,9 @@ extension ApplyRemoteOp on Repo {
       case OpKind.update:
       case OpKind.settings:
         // إفراغ section_id الاختياري إذا غاب قسمه، ثم فحص الآباء الحقيقيين وعزل الناقص في sync_quarantine
+        final isWhDerivedMove = op.entityType == EntityKind.warehouseStock &&
+            (op.payload['__from_stock_move'] != null ||
+                op.payload['__from_stock_move_delete'] != null);
         await nullDanglingSection(txn, table, row);
         final missingParent = await findMissingForeignParent(
           txn,
@@ -1450,6 +1529,7 @@ extension ApplyRemoteOp on Repo {
           txLines: (table == 'transactions' || table == 'warehouse_transfers')
               ? lines
               : null,
+          checkRequiredOnInsert: existing.isEmpty && !isWhDerivedMove,
         );
         if (missingParent != null) {
           final qDetails =
@@ -2931,6 +3011,7 @@ extension ApplyRemoteOp on Repo {
             txLines: (table == 'transactions' || table == 'warehouse_transfers')
                 ? lines
                 : null,
+            checkRequiredOnInsert: true,
           );
           if (missingParent != null) {
             final qDetails =
@@ -3204,6 +3285,50 @@ extension ApplyRemoteOp on Repo {
             rethrow;
           }
         } else if (columns.contains('deleted_at')) {
+          if (existing.isEmpty) {
+            final qDetails =
+                'Deferred restore ${op.entityType.name}:${op.entityId} awaiting $table:${op.entityId}';
+            await SyncQuarantineStore.quarantineOp(
+              txn,
+              op: op,
+              reason: SyncQuarantineStore.kReasonMissingParentFk,
+              missingParentTable: table,
+              missingParentId: op.entityId,
+              details: qDetails,
+            );
+            onQuarantined?.call(
+              SyncQuarantineStore.kReasonMissingParentFk,
+              qDetails,
+            );
+            return false;
+          }
+          await nullDanglingSection(txn, table, row);
+          final missingRestoreParent = await findMissingForeignParent(
+            txn,
+            table,
+            row,
+            op,
+            txLines: (table == 'transactions' || table == 'warehouse_transfers')
+                ? lines
+                : null,
+          );
+          if (missingRestoreParent != null) {
+            final qDetails =
+                'Deferred restore ${op.entityType.name}:${op.entityId} awaiting ${missingRestoreParent.table}:${missingRestoreParent.id}';
+            await SyncQuarantineStore.quarantineOp(
+              txn,
+              op: op,
+              reason: SyncQuarantineStore.kReasonMissingParentFk,
+              missingParentTable: missingRestoreParent.table,
+              missingParentId: missingRestoreParent.id,
+              details: qDetails,
+            );
+            onQuarantined?.call(
+              SyncQuarantineStore.kReasonMissingParentFk,
+              qDetails,
+            );
+            return false;
+          }
           final wasSoftDeleted = existing.isNotEmpty &&
               '${existing.first['deleted_at'] ?? ''}'.trim().isNotEmpty;
           // (دفعة التدقيق) تصفير deleted_at وحده لا يكفي: الجداول ذات
@@ -4692,6 +4817,16 @@ extension ApplyRemoteOp on Repo {
         'tx_id': txId,
         if (cols.contains('workspace_id')) 'workspace_id': op.workspaceId,
       };
+      if (row.containsKey('item_id')) {
+        final rawItemId = row['item_id'];
+        final rawStr = rawItemId is String ? rawItemId.trim() : null;
+        if (rawItemId == null ||
+            (rawStr != null && rawStr.isEmpty) ||
+            (rawItemId is num && rawItemId == 0) ||
+            rawStr == '0') {
+          row['item_id'] = null;
+        }
+      }
       if (cols.contains('name') && (row['name'] == null || '${row['name']}'.trim().isEmpty)) {
         row['name'] = 'صنف';
       }
@@ -4783,6 +4918,12 @@ extension ApplyRemoteOp on Repo {
         'transfer_id': trId,
         if (cols.contains('workspace_id')) 'workspace_id': op.workspaceId,
       };
+      if (row['item_id'] is String) {
+        final parsedItem = int.tryParse((row['item_id'] as String).trim());
+        if (parsedItem != null && parsedItem > 0) {
+          row['item_id'] = parsedItem;
+        }
+      }
       if (cols.contains('item_name') &&
           (row['item_name'] == null || '${row['item_name']}'.trim().isEmpty)) {
         row['item_name'] = 'صنف';
