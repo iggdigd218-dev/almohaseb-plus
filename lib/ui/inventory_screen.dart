@@ -2852,10 +2852,28 @@ class _DesktopInventoryTable extends ConsumerWidget {
                     danger: true,
                   );
                   if (!ok || item.id == null) return;
-                  await ref.read(repoProvider).deleteItem(item.id!);
+                  final repo = ref.read(repoProvider);
+                  final container = ProviderScope.containerOf(
+                    context,
+                    listen: false,
+                  );
+                  await repo.deleteItem(item.id!);
+                  final trashId = await repo.latestTrashIdForStore('items');
                   onRefresh();
                   if (context.mounted) {
-                    showSnack(context, 'نُقل الصنف إلى سلة المهملات');
+                    if (trashId != null) {
+                      showUndoDeleteSnack(
+                        context,
+                        message: 'نُقل الصنف إلى سلة المهملات',
+                        onUndo: () async {
+                          await repo.restoreFromTrash(trashId);
+                          container.read(refreshProvider.notifier).state++;
+                          onRefresh();
+                        },
+                      );
+                    } else {
+                      showSnack(context, 'نُقل الصنف إلى سلة المهملات');
+                    }
                   }
                 },
                 icon: Icon(Icons.delete_outline,
@@ -5130,10 +5148,34 @@ class _ItemTile extends ConsumerWidget {
                                   'ويمكن استرجاعه.',
                             );
                             if (!ok || item.id == null) return;
-                            await ref.read(repoProvider).deleteItem(item.id!);
-                            bump(ref);
+                            final repo = ref.read(repoProvider);
+                            final container = ProviderScope.containerOf(
+                              context,
+                              listen: false,
+                            );
+                            await repo.deleteItem(item.id!);
+                            final trashId = await repo.latestTrashIdForStore(
+                              'items',
+                            );
+                            container.read(refreshProvider.notifier).state++;
                             if (context.mounted) {
-                              showSnack(context, 'نُقل الصنف إلى سلة المهملات');
+                              if (trashId != null) {
+                                showUndoDeleteSnack(
+                                  context,
+                                  message: 'نُقل الصنف إلى سلة المهملات',
+                                  onUndo: () async {
+                                    await repo.restoreFromTrash(trashId);
+                                    container
+                                        .read(refreshProvider.notifier)
+                                        .state++;
+                                  },
+                                );
+                              } else {
+                                showSnack(
+                                  context,
+                                  'نُقل الصنف إلى سلة المهملات',
+                                );
+                              }
                             }
                           },
                           icon: Icon(Icons.delete_outline,
@@ -5603,10 +5645,27 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
                     danger: true,
                   );
                   if (!ok || item.id == null) return;
-                  await ref.read(repoProvider).deleteItem(item.id!);
-                  bump(ref);
+                  final repo = ref.read(repoProvider);
+                  final container = ProviderScope.containerOf(
+                    context,
+                    listen: false,
+                  );
+                  await repo.deleteItem(item.id!);
+                  final trashId = await repo.latestTrashIdForStore('items');
+                  container.read(refreshProvider.notifier).state++;
                   if (context.mounted) {
-                    showSnack(context, 'نُقل الصنف إلى سلة المهملات');
+                    if (trashId != null) {
+                      showUndoDeleteSnack(
+                        context,
+                        message: 'نُقل الصنف إلى سلة المهملات',
+                        onUndo: () async {
+                          await repo.restoreFromTrash(trashId);
+                          container.read(refreshProvider.notifier).state++;
+                        },
+                      );
+                    } else {
+                      showSnack(context, 'نُقل الصنف إلى سلة المهملات');
+                    }
                   }
                 },
               ),

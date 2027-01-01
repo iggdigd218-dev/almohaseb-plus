@@ -113,12 +113,12 @@ class Fmt {
   static String withSymbol(double v, CurrencyDef c) =>
       '${money(v, c.decimal)} ${c.symbol}';
 
-  static String date(DateTime d) => _date.format(d);
-  static String dateTime(DateTime d) => _dateTime.format(d);
+  static String date(DateTime d) => _date.format(d.toLocal());
+  static String dateTime(DateTime d) => _dateTime.format(d.toLocal());
 
   /// (دفعة 58 — متطلب 10) وقت التنفيذ فقط HH:MM — يظهر بجانب التاريخ
   /// في بطاقات العمليات.
-  static String clock(DateTime d) => _clock.format(d);
+  static String clock(DateTime d) => _clock.format(d.toLocal());
   static String month(DateTime d, {bool isEn = false}) =>
       (isEn ? _monthEn : _month).format(d);
   static String day(DateTime d, {bool isEn = false}) =>

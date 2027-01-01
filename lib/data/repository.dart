@@ -11941,6 +11941,22 @@ class Repo {
     }
   }
 
+  /// يعيد أحدث معرّف سجل في سلة المهملات لمتجر محدد (لإتاحة زر «تراجع» الآمن بعد الحذف).
+  Future<int?> latestTrashIdForStore(String store) async {
+    final db = await _db;
+    final rows = await db.query(
+      'trash',
+      columns: const ['id'],
+      where: 'store = ?',
+      whereArgs: [store],
+      orderBy: 'id DESC',
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    final raw = rows.first['id'];
+    return raw is int ? raw : int.tryParse('$raw');
+  }
+
   Future<void> restoreFromTrash(int trashId) async {
     await _ensureCan('add_tx'); // الاسترجاع = إعادة إنشاء السجل.
     final db = await _db;

@@ -1501,13 +1501,34 @@ class _DesktopTransactionsTable extends ConsumerWidget {
                             danger: true,
                           );
                           if (ok == true) {
-                            await ref.read(repoProvider).deleteTx(t.id!);
-                            bump(ref);
+                            final repo = ref.read(repoProvider);
+                            final container = ProviderScope.containerOf(
+                              context,
+                              listen: false,
+                            );
+                            await repo.deleteTx(t.id!);
+                            final trashId = await repo.latestTrashIdForStore(
+                              'transactions',
+                            );
+                            container.read(refreshProvider.notifier).state++;
                             if (context.mounted) {
-                              showSnack(
-                                context,
-                                'تم حذف العملية وتحديث الرصيد',
-                              );
+                              if (trashId != null) {
+                                showUndoDeleteSnack(
+                                  context,
+                                  message: 'تم حذف العملية وتحديث الرصيد',
+                                  onUndo: () async {
+                                    await repo.restoreFromTrash(trashId);
+                                    container
+                                        .read(refreshProvider.notifier)
+                                        .state++;
+                                  },
+                                );
+                              } else {
+                                showSnack(
+                                  context,
+                                  'تم حذف العملية وتحديث الرصيد',
+                                );
+                              }
                             }
                           }
                         },
@@ -2219,10 +2240,27 @@ class _TxCard extends ConsumerWidget {
           danger: true,
         );
         if (ok == true) {
-          await ref.read(repoProvider).deleteTx(tx.id!);
-          bump(ref);
+          final repo = ref.read(repoProvider);
+          final container = ProviderScope.containerOf(
+            context,
+            listen: false,
+          );
+          await repo.deleteTx(tx.id!);
+          final trashId = await repo.latestTrashIdForStore('transactions');
+          container.read(refreshProvider.notifier).state++;
           if (context.mounted) {
-            showSnack(context, 'تم حذف العملية وتحديث الرصيد');
+            if (trashId != null) {
+              showUndoDeleteSnack(
+                context,
+                message: 'تم حذف العملية وتحديث الرصيد',
+                onUndo: () async {
+                  await repo.restoreFromTrash(trashId);
+                  container.read(refreshProvider.notifier).state++;
+                },
+              );
+            } else {
+              showSnack(context, 'تم حذف العملية وتحديث الرصيد');
+            }
           }
         }
     }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/format.dart';
 import '../core/theme.dart';
 import '../core/l10n.dart';
 
@@ -206,12 +207,10 @@ class _HierarchySheetState extends State<_HierarchySheet> {
   }
 
   List<HierarchyOption> get _visible {
-    final q = _search.text.trim().toLowerCase();
+    final q = _search.text.trim();
     if (q.isEmpty) return widget.options;
     return widget.options
-        .where((o) =>
-            o.label.toLowerCase().contains(q) ||
-            (o.badge ?? '').toLowerCase().contains(q))
+        .where((o) => Fmt.smartContains('${o.label} ${o.badge ?? ''}', q))
         .toList();
   }
 

@@ -9,6 +9,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/format.dart';
 import '../../data/sync/inventory_reconcile_guard.dart';
 import '../../core/l10n.dart';
 
@@ -110,12 +111,13 @@ class _InventoryReconcileDialogState extends State<InventoryReconcileDialog> {
   }
 
   List<InventoryReconcilePreviewItem> get _filteredItems {
-    final q = _query.trim().toLowerCase();
+    final q = _query.trim();
     if (q.isEmpty) return widget.preview;
     return widget.preview.where((item) {
-      return item.itemName.toLowerCase().contains(q) ||
-          item.unit.toLowerCase().contains(q) ||
-          item.reason.toLowerCase().contains(q);
+      return Fmt.smartContains(
+        '${item.itemName} ${item.unit} ${item.reason}',
+        q,
+      );
     }).toList(growable: false);
   }
 

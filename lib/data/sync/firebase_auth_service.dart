@@ -7,6 +7,7 @@
 //
 // Offline-First: الجلسة تُحفظ محلياً (settings) بعد أول دخول ناجح —
 // التطبيق يعمل كاملاً بلا إنترنت ولا يُطلب تسجيل الدخول في كل مرة.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -542,6 +543,10 @@ class FirebaseAuthRest {
       expiresInSeconds: int.tryParse('${decoded['expiresIn'] ?? ''}') ?? 3600,
     );
     primeAccountInMemory(acc);
+    // إرسال رابط تأكيد البريد عند إنشاء حساب جديد (أفضل جهد — لا يفشل التسجيل عند تعذّر الشبكة).
+    if (idTok.isNotEmpty) {
+      unawaited(sendEmailVerification(idToken: idTok));
+    }
     return acc;
   }
 
@@ -696,6 +701,181 @@ class FirebaseAuthRest {
         throw StateError('EMAIL_NOT_FOUND');
       }
       throw Exception('تعذّر إرسال رابط استعادة كلمة المرور ($errMsg)');
+    }
+  }
+
+  /// آخر رمز خطأ أثناء حذف حساب Firebase Auth (للعرض الصريح بدل الابتلاع الصامت).
+  static String? lastDeleteAccountError;
+
+  static Future<String?> _resolveActiveAccountToken() async {
+    if (_accountTokenValid &&
+        _accountUid != null &&
+        _accountUid!.isNotEmpty &&
+        _accountIdToken != null &&
+        _accountIdToken!.isNotEmpty) {
+      return _accountIdToken;
+    }
+    if (_accountRefreshToken != null && _accountRefreshToken!.isNotEmpty) {
+      return _refreshAccountToken();
+    }
+    return null;
+  }
+
+  /// إرسال رابط تأكيد البريد الإلكتروني للحساب النشط عبر Firebase Identity Toolkit REST.
+  /// يعيد `true` عند نجاح الإرسال، و`false` عند تعذّر الجلسة أو الشبكة دون رمي استثناءات غير متوقعة.
+  static Future<bool> sendEmailVerification({String? idToken}) async {
+    final key = effectiveFirebaseApiKey;
+    if (key.isEmpty) return false;
+    var token = (idToken ?? '').trim();
+    if (token.isEmpty) {
+      token = (await _resolveActiveAccountToken() ?? '').trim();
+    }
+    if (token.isEmpty) return false;
+    final uri = Uri.parse(
+      'https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=$key',
+    );
+    try {
+      final res = await http
+          .post(
+            uri,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'requestType': 'VERIFY_EMAIL',
+              'idToken': token,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return true;
+      }
+      DiagnosticLogger.instance.recordError(
+        'firebase_auth.send_verify_email',
+        'HTTP ${res.statusCode}',
+      );
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'firebase_auth.send_verify_email',
+        e,
+        stackTrace: st,
+      );
+    }
+    return false;
+  }
+
+  /// يتحقق من حالة تأكيد البريد الإلكتروني (`emailVerified`) في Firebase Auth.
+  /// يعيد `null` إن تعذّر الاتصال أو غابت الجلسة (لتجنّب إزعاج المستخدم بلا إنترنت).
+  static Future<bool?> fetchEmailVerified({String? idToken}) async {
+    final key = effectiveFirebaseApiKey;
+    if (key.isEmpty) return null;
+    var token = (idToken ?? '').trim();
+    if (token.isEmpty) {
+      token = (await _resolveActiveAccountToken() ?? '').trim();
+    }
+    if (token.isEmpty) return null;
+    final uri = Uri.parse(
+      'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=$key',
+    );
+    try {
+      final res = await http
+          .post(
+            uri,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({'idToken': token}),
+          )
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        return null;
+      }
+      final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+      if (decoded is Map && decoded['users'] is List) {
+        final users = decoded['users'] as List;
+        if (users.isNotEmpty && users.first is Map) {
+          final u = users.first as Map;
+          final raw = u['emailVerified'];
+          if (raw is bool) return raw;
+          if ('$raw'.toLowerCase() == 'true') return true;
+          if ('$raw'.toLowerCase() == 'false') return false;
+        }
+      }
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError(
+        'firebase_auth.fetch_email_verified',
+        e,
+        stackTrace: st,
+      );
+    }
+    return null;
+  }
+
+  /// حذف حساب Firebase Auth الحالي عبر `accounts:delete`.
+  ///
+  /// يعيد `true` عند نجاح الحذف أو عدم وجود حساب/مستخدم محذوف مسبقاً،
+  /// ويعيد `false` مع تعيين [lastDeleteAccountError] (مثل `CREDENTIAL_TOO_OLD_LOGIN_AGAIN`)
+  /// ليتم تنبيه المستخدم بصراحة عند تعذّر حذف هوية الدخول.
+  static Future<bool> deleteAccount({String? idToken}) async {
+    lastDeleteAccountError = null;
+    final key = effectiveFirebaseApiKey;
+    if (key.isEmpty) {
+      lastDeleteAccountError = 'NO_API_KEY';
+      return false;
+    }
+    var token = (idToken ?? '').trim();
+    if (token.isEmpty) {
+      token = (await _resolveActiveAccountToken() ?? '').trim();
+    }
+    if (token.isEmpty) {
+      lastDeleteAccountError = 'NO_AUTH_SESSION';
+      return false;
+    }
+    final uri = Uri.parse(
+      'https://identitytoolkit.googleapis.com/v1/accounts:delete?key=$key',
+    );
+    try {
+      final res = await http
+          .post(
+            uri,
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({'idToken': token}),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        _accountIdToken = null;
+        _accountRefreshToken = null;
+        _accountUid = null;
+        _activeTokenUid = null;
+        _accountExpiryMs = 0;
+        return true;
+      }
+      var errMsg = 'HTTP_${res.statusCode}';
+      try {
+        final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+        if (decoded is Map && decoded['error'] is Map) {
+          errMsg = '${decoded['error']['message'] ?? errMsg}';
+        }
+      } catch (_) {}
+      if (errMsg.contains('USER_NOT_FOUND')) {
+        _accountIdToken = null;
+        _accountRefreshToken = null;
+        _accountUid = null;
+        _activeTokenUid = null;
+        _accountExpiryMs = 0;
+        return true;
+      }
+      lastDeleteAccountError = errMsg;
+      DiagnosticLogger.instance.recordError(
+        'firebase_auth.delete_account',
+        errMsg,
+        statusCode: res.statusCode,
+      );
+      return false;
+    } catch (e, st) {
+      lastDeleteAccountError = '$e';
+      DiagnosticLogger.instance.recordError(
+        'firebase_auth.delete_account',
+        e,
+        stackTrace: st,
+      );
+      return false;
     }
   }
 

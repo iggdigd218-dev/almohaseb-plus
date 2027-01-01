@@ -206,12 +206,10 @@ class RepoQuickPosSource implements QuickPosDataSource {
   Future<List<QuickPosItem>> lookup(String query) async {
     final all = await repo.items().timeout(const Duration(seconds: 5));
     final cur = (await _currency()).code;
-    final q = query.trim().toLowerCase();
+    final q = query.trim();
     final hits = all.where((i) {
       if (q.isEmpty) return true;
-      return i.sku.toLowerCase().contains(q) ||
-          i.name.toLowerCase().contains(q) ||
-          '${i.id}' == q;
+      return Fmt.smartContains('${i.sku} ${i.name}', q) || '${i.id}' == q;
     }).toList();
     if (q.isNotEmpty) {
       // الباركود المطابق تماماً أولاً: الأسرع للوصول عند المسح.

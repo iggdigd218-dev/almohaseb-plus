@@ -57,6 +57,7 @@ import 'vouchers_screen.dart';
 import 'pos_screen.dart';
 import 'widgets/sync_arrows_indicator.dart';
 import 'widgets/golden_bell_icon.dart';
+import 'widgets/quick_tour_sheet.dart';
 import 'sync_ops_screen.dart';
 import '../data/sync/auto_backup.dart';
 import '../data/sync/sync_service.dart';
@@ -1181,6 +1182,21 @@ class _HomeShellState extends ConsumerState<HomeShell>
         _modalBusy = true;
         try {
           await showTrialWelcomeDialog(context);
+        } finally {
+          _modalBusy = false;
+        }
+      }
+      // (أ.2) جولة إرشادية قصيرة لمرة واحدة فقط بعد الترحيب دون تراكب نوافذ.
+      if (!sub.expired && (st['quickTourSeen'] ?? '') != '1') {
+        while (mounted && _isAnotherModalOpen) {
+          await Future<void>.delayed(const Duration(seconds: 2));
+        }
+        if (!mounted) return;
+        await repo.setSetting('quickTourSeen', '1');
+        if (!mounted) return;
+        _modalBusy = true;
+        try {
+          await showQuickTourSheet(context);
         } finally {
           _modalBusy = false;
         }
