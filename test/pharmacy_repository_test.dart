@@ -935,11 +935,6 @@ void main() {
     expect(moveRows.any((m) => m['direction'] == 'out' && m['amount'] == 5000.0), isTrue);
     expect(moveRows.any((m) => m['direction'] == 'in' && m['amount'] == 1000.0), isTrue);
 
-    final txOps = await db.query(
-      'operations',
-      where: 'workspace_id = ? AND entity_type = ?',
-      whereArgs: ['WS-A', EntityKind.tx.name],
-    );
     // Customer balance must reflect only the 1000 credit leg (cash leg must NOT alter debt).
     final custAcc = await coreRepo.account(custId);
     expect(custAcc?.balance, 1000.0);
