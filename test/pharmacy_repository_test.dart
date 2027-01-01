@@ -978,7 +978,7 @@ void main() {
     );
 
     // Device B (offline) sold 5 from initial 100 -> pushed batch qty 95 + movement delta -5.
-    final remoteBatchUpdate = const SyncOperation(
+    const remoteBatchUpdate = SyncOperation(
       id: 'op_ph_b_delta_upd',
       deviceId: 'remote_dev_b',
       workspaceId: ws,
@@ -988,7 +988,7 @@ void main() {
       opType: OpKind.update,
       version: 2,
       parentOpId: '',
-      payload: const {
+      payload: {
         'id': 'B-DELTA',
         'drug_id': 'D-DELTA',
         'batch_no': 'LOT-DLT',
@@ -1008,7 +1008,7 @@ void main() {
     expect(afterBatchMeta.single.baseUnitsQty, 90);
     expect(afterBatchMeta.single.sellPricePerBox, 1600.0);
 
-    final remoteMov = const SyncOperation(
+    const remoteMov = SyncOperation(
       id: 'op_ph_mov_delta_1',
       deviceId: 'remote_dev_b',
       workspaceId: ws,
@@ -1018,7 +1018,7 @@ void main() {
       opType: OpKind.create,
       version: 1,
       parentOpId: '',
-      payload: const {
+      payload: {
         'id': 'MOV-DLT-B1',
         'date': '2026-12-27',
         'time': '10:00:00',
@@ -1047,7 +1047,7 @@ void main() {
     expect(afterDup.single.baseUnitsQty, 85);
 
     // Quarantine-only update with stale qty=100 must quarantine without restoring stock.
-    final remoteQuarantine = const SyncOperation(
+    const remoteQuarantine = SyncOperation(
       id: 'op_ph_b_quar_1',
       deviceId: 'remote_dev_b',
       workspaceId: ws,
@@ -1057,7 +1057,7 @@ void main() {
       opType: OpKind.update,
       version: 3,
       parentOpId: '',
-      payload: const {
+      payload: {
         'id': 'B-DELTA',
         'drug_id': 'D-DELTA',
         'batch_no': 'LOT-DLT',
