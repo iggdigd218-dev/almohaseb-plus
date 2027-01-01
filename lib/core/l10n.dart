@@ -2063,6 +2063,7 @@ class AppLocalizations {
     'معالجة التعارض': 'Resolve Conflict',
     'الباركود الجديد (اتركه فارغاً للتوليد التلقائي)': 'New barcode (leave empty to auto-generate)',
     'سلسلة التبريد (2-8°م)': 'Cold chain (2-8°C)',
+    'سلسلة التبريد (من 2 إلى 8°م)': 'Cold chain (2-8°C)',
     'قسم النواقص (الأصناف تحت حد التنبيه)': 'Low Stock Section (items below alert limit)',
     'إعادة تفعيل الآجل': 'Re-enable credit',
     'إرجاع صنف / الفاتورة': 'Return item / invoice',

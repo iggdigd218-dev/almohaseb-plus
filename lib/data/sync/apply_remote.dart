@@ -2181,11 +2181,15 @@ extension ApplyRemoteOp on Repo {
                             existing.isNotEmpty)
                         ? existing.first[primaryKey]
                         : op.entityId;
-                final updateRow = ((table == 'cashbox_moves' ||
+                final updateRow = (op.entityType == EntityKind.pharmacyBatch &&
+                        (op.payload['__has_movement_delta'] == 1 ||
+                            op.payload['__preserve_base_units_qty'] == 1))
+                    ? (Map<String, Object?>.from(row)..remove('base_units_qty'))
+                    : ((table == 'cashbox_moves' ||
                                 table == 'warehouse_stocks') &&
-                            row.containsKey(primaryKey))
-                    ? (Map<String, Object?>.from(row)..remove(primaryKey))
-                    : row;
+                            row.containsKey(primaryKey)
+                        ? (Map<String, Object?>.from(row)..remove(primaryKey))
+                        : row);
                 await txn.update(table, updateRow,
                     where: '$primaryKey = ?',
                     whereArgs: [targetPk]);
@@ -2726,6 +2730,28 @@ extension ApplyRemoteOp on Repo {
         }
         if (op.entityType == EntityKind.pharmacyInvoice && lines != null) {
           await _replacePharmacyInvoiceLines(txn, op, lines);
+        }
+        if (op.entityType == EntityKind.pharmacyMovement &&
+            !skipDefaultUpsert &&
+            existing.isEmpty &&
+            op.payload['__apply_batch_delta'] == 1 &&
+            op.payload['__no_stock_delta'] != 1 &&
+            op.payload['__from_resync'] != 1 &&
+            op.payload['__from_backup_restore'] != 1) {
+          final movBatchId = '${row['batch_id'] ?? ''}'.trim();
+          final rawDelta = row['delta_base_units'];
+          final delta = rawDelta is num
+              ? rawDelta.toInt()
+              : (int.tryParse('${rawDelta ?? ''}'.trim()) ?? 0);
+          final wsNorm = op.workspaceId.trim().isEmpty
+              ? defaultWorkspaceIdConst
+              : op.workspaceId.trim();
+          if (movBatchId.isNotEmpty && delta != 0) {
+            await txn.rawUpdate(
+              "UPDATE pharmacy_batches SET base_units_qty = MAX(0, base_units_qty + ?), updated_at = ? WHERE id = ? AND COALESCE(NULLIF(TRIM(workspace_id), ''), ?) = ?",
+              [delta, now, movBatchId, wsNorm, wsNorm],
+            );
+          }
         }
         if (op.entityType == EntityKind.warehouseTransfer && lines != null) {
           await _replaceWarehouseTransferLines(txn, op, lines);

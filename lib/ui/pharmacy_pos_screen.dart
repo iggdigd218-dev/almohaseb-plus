@@ -1,12 +1,20 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
 
-import '../core/rbac.dart';
+import '../core/l10n.dart';
+import '../core/pdf_fonts.dart';
 import '../core/pharmacy_rules.dart';
+import '../core/rbac.dart';
 import '../data/pharmacy_repository.dart';
 import 'barcode_scanner.dart';
 import 'pharmacy_theme.dart';
-import '../core/l10n.dart';
 
 T? _findFirst<T>(Iterable<T> items, bool Function(T) test) {
   for (final item in items) {
@@ -55,6 +63,7 @@ class PharmacyPosScreen extends StatefulWidget {
   final List<({int id, String name, String currency, bool isMain})>? realCashboxes;
   final List<({int id, String name, String kind, String phone, String currency})>? realCustomers;
   final Future<void> Function()? onDataChanged;
+  final VoidCallback? onOpenInventoryTab;
 
   const PharmacyPosScreen({
     super.key,
@@ -73,6 +82,7 @@ class PharmacyPosScreen extends StatefulWidget {
     this.realCashboxes,
     this.realCustomers,
     this.onDataChanged,
+    this.onOpenInventoryTab,
   });
 
   @override
@@ -177,16 +187,27 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
     }
     if (!_isViewingSaved && _draft.lines.isEmpty) {
       final whNames = _warehouses.map((w) => w.name).toSet();
-      if (whNames.isNotEmpty && !whNames.contains(_draft.warehouseName)) {
-        _draft = _draft.copyWith(warehouseName: _defaultWarehouseName);
-      }
-      if (_cashboxes.isNotEmpty && _draft.cashboxName == 'الصندوق الرئيسي') {
+      if (_warehouses.isNotEmpty && !whNames.contains(_draft.warehouseName)) {
         _draft = _draft.copyWith(
-          cashboxCode: _defaultCashboxCode,
-          cashboxName: _defaultCashboxName,
+          warehouseName: _warehouses.first.name,
+          warehouseId: _warehouses.first.id,
         );
-        _cashboxCodeCtrl.text = _draft.cashboxCode;
-        _cashboxNameCtrl.text = _draft.cashboxName;
+      }
+      if (_cashboxes.isNotEmpty) {
+        final cbIds = _cashboxes.map((c) => c.id).toSet();
+        final cbNames = _cashboxes.map((c) => c.name).toSet();
+        final currentValid = (_draft.cashboxId != null && cbIds.contains(_draft.cashboxId)) ||
+            cbNames.contains(_draft.cashboxName);
+        if (!currentValid) {
+          final firstCb = _cashboxes.first;
+          _draft = _draft.copyWith(
+            cashboxId: firstCb.id,
+            cashboxCode: '${firstCb.id}',
+            cashboxName: firstCb.name,
+          );
+          _cashboxCodeCtrl.text = _draft.cashboxCode;
+          _cashboxNameCtrl.text = _draft.cashboxName;
+        }
       }
     }
   }
@@ -251,20 +272,24 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
 
   PharmacyInvoice _makeEmptyInvoice(List<PharmacyInvoice> existing) {
     final stamp = _nowStamp();
+    final defaultWh = _warehouses.isNotEmpty ? _warehouses.first : null;
+    final defaultCb = _cashboxes.isNotEmpty ? _cashboxes.first : null;
     return PharmacyInvoice(
       id: 'PH-INV-${DateTime.now().microsecondsSinceEpoch}',
       invoiceNo: _nextInvoiceNo('PH', existing.map((e) => e.invoiceNo)),
       date: todayIso(),
       branchName: '1 - ${widget.facilityName}',
-      warehouseName: _defaultWarehouseName,
-      cashboxCode: _defaultCashboxCode,
-      cashboxName: _defaultCashboxName,
+      warehouseName: defaultWh?.name ?? _defaultWarehouseName,
+      warehouseId: defaultWh?.id,
+      cashboxCode: defaultCb != null ? '${defaultCb.id}' : _defaultCashboxCode,
+      cashboxName: defaultCb?.name ?? _defaultCashboxName,
+      cashboxId: defaultCb?.id,
       paymentMethod: 'نقد',
       invoiceType: InvoiceType.cash,
       currency: 'YER',
       exchangeRate: 1.0,
       customerName: 'عميل نقدي',
-      insurancePercent: 80.0,
+      insurancePercent: 0.0,
       statement: 'مبيعات نقدية',
       pharmacistName: widget.currentPharmacist.trim().isEmpty
           ? 'الصيدلي المناوب'
@@ -426,17 +451,20 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
   }
 
   Future<void> _openCustomerPickerDialog() async {
-    final nameCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController();
-    final debtCtrl = TextEditingController();
     var list = List.of(_customers);
     if (list.isEmpty) {
       try {
         list = await widget.repository.getRealAccounts(kind: 'customer');
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('فشل تحميل حسابات العملاء: $e');
+      }
     }
     if (!mounted) return;
-    await showDialog<void>(
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final debtCtrl = TextEditingController();
+    try {
+      await showDialog<void>(
       context: context,
       builder: (ctx) => PharmacyTheme.wrapLight(
         ctx,
@@ -474,7 +502,11 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                             subtitle: c.phone.isNotEmpty ? Text(c.phone, style: const TextStyle(fontSize: 10.5)) : null,
                             onTap: () {
                               setState(() {
-                                _draft = _draft.copyWith(customerName: c.name, customerPhone: c.phone);
+                                _draft = _draft.copyWith(
+                                  customerAccountId: c.id,
+                                  customerName: c.name,
+                                  customerPhone: c.phone,
+                                );
                                 _customerCtrl.text = c.name;
                                 _customerPhoneCtrl.text = c.phone;
                               });
@@ -527,7 +559,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                 final phone = phoneCtrl.text.trim();
                 final opening = double.tryParse(debtCtrl.text.trim()) ?? 0;
                 try {
-                  await widget.repository.createQuickAccount(
+                  final newCustId = await widget.repository.createQuickAccount(
                     name: cname,
                     kind: 'customer',
                     phone: phone,
@@ -536,7 +568,11 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                   );
                   if (!mounted) return;
                   setState(() {
-                    _draft = _draft.copyWith(customerName: cname, customerPhone: phone);
+                    _draft = _draft.copyWith(
+                      customerAccountId: newCustId,
+                      customerName: cname,
+                      customerPhone: phone,
+                    );
                     _customerCtrl.text = cname;
                     _customerPhoneCtrl.text = phone;
                   });
@@ -554,9 +590,11 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
         ),
       ),
     );
-    nameCtrl.dispose();
-    phoneCtrl.dispose();
-    debtCtrl.dispose();
+    } finally {
+      nameCtrl.dispose();
+      phoneCtrl.dispose();
+      debtCtrl.dispose();
+    }
   }
 
   void _addDrugToInvoice(
@@ -626,7 +664,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
           unit: unit,
           qty: 1,
           bonusQty: 0,
-          unitPrice: priceForUnit(drug, unit),
+          unitPrice: priceForUnit(drug, unit, batch: chosenBatch),
           note: drug.dosageHint,
         ));
         _activeLineId = newId;
@@ -647,7 +685,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
       _showToast('تمت إضافة ${drug.tradeName} (يتطلب رقم وصفة طبية قبل الحفظ).');
     } else {
       _showToast(
-        'أُضيف ${drug.tradeName} (${unitLabelAr(unit)}) — تشغيلة ${chosenBatch.batchNo}',
+        'أُضيف ${drug.tradeName} (${drugUnitLabelAr(drug, unit)}) — تشغيلة ${chosenBatch.batchNo}',
         isSuccess: true,
       );
     }
@@ -671,9 +709,12 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
         final drug = _findFirst(_drugs, (d) => d.id == l.drugId);
         final nextUnit = unit ?? l.unit;
         final nextBatch = batchId != null ? _findFirst(_batches, (b) => b.id == batchId) : null;
+        final effectiveBatch = nextBatch ?? _findFirst(_batches, (b) => b.id == l.batchId);
+        final shouldReprice =
+            unitPrice == null && drug != null && ((unit != null && unit != l.unit) || (batchId != null && batchId != l.batchId));
         final nextPrice = unitPrice ??
-            ((unit != null && drug != null && unit != l.unit)
-                ? priceForUnit(drug, unit)
+            (shouldReprice
+                ? priceForUnit(drug, nextUnit, batch: effectiveBatch)
                 : l.unitPrice);
         return PharmacyInvoiceLine(
           lineId: l.lineId,
@@ -759,13 +800,14 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
       insurancePercent: _draft.insurancePercent,
       discountPercent: _draft.discountPercent,
       extraFees: _draft.extraFees,
+      exchangeRate: _draft.exchangeRate,
       paymentSplit: _draft.paymentSplit,
       linkedInvoiceNo: _draft.linkedInvoiceNo,
       invoiceId: _draft.id,
       lines: _draft.lines,
       drugs: _drugs,
       batches: _batches,
-      refDateIso: todayIso(),
+      refDateIso: _draft.date,
       allInvoices: _invoices,
     );
     if (!check.ok) {
@@ -816,12 +858,18 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
       InvoiceType.return_ => 'مرتجع نقدي',
     };
     setState(() {
+      final nextInsPct = nextType == InvoiceType.insurance
+          ? (_draft.insurancePercent > 0 ? _draft.insurancePercent : 80.0)
+          : 0.0;
       _draft = _draft.copyWith(
         invoiceType: nextType,
         statement: invoiceTypeLabelAr(nextType),
         paymentMethod: pm,
+        insurancePercent: nextInsPct,
+        clearPaymentSplit: true,
       );
       _statementCtrl.text = _draft.statement;
+      _insurancePctCtrl.text = nextInsPct.toStringAsFixed(0);
       if (nextType == InvoiceType.insurance) _headerTab = 1;
       _syncDiscountAmountFromPercent();
     });
@@ -833,37 +881,10 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
       final split = pm == 'مختلط'
           ? (_draft.paymentSplit ?? PaymentSplit(cash: t.patientPayable))
           : null;
-      _draft = PharmacyInvoice(
-        id: _draft.id,
-        invoiceNo: _draft.invoiceNo,
-        date: _draft.date,
-        branchName: _draft.branchName,
-        warehouseName: _draft.warehouseName,
-        cashboxCode: _draft.cashboxCode,
-        cashboxName: _draft.cashboxName,
+      _draft = _draft.copyWith(
         paymentMethod: pm,
-        invoiceType: _draft.invoiceType,
-        currency: _draft.currency,
-        exchangeRate: _draft.exchangeRate,
-        customerName: _draft.customerName,
-        customerPhone: _draft.customerPhone,
-        doctorName: _draft.doctorName,
-        prescriptionNo: _draft.prescriptionNo,
-        insuranceCompany: _draft.insuranceCompany,
-        insurancePercent: _draft.insurancePercent,
-        referenceNo: _draft.referenceNo,
-        linkedInvoiceNo: _draft.linkedInvoiceNo,
-        statement: _draft.statement,
-        pharmacistName: _draft.pharmacistName,
-        enteredDevice: _draft.enteredDevice,
-        enteredAt: _draft.enteredAt,
-        updatedAt: _draft.updatedAt,
-        printCount: _draft.printCount,
-        discountPercent: _draft.discountPercent,
-        extraFees: _draft.extraFees,
         paymentSplit: split,
-        status: _draft.status,
-        lines: _draft.lines,
+        clearPaymentSplit: split == null,
       );
       if (split != null) {
         _splitCashCtrl.text = split.cash.toString();
@@ -887,7 +908,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
     }
     final nextUnit = allowed[(allowed.indexOf(line.unit) + 1) % allowed.length];
     _updateLine(line.lineId, unit: nextUnit);
-    _showToast('تم تحويل وحدة ${drug.tradeName} إلى: ${unitLabelAr(nextUnit)}');
+    _showToast('تم تحويل وحدة ${drug.tradeName} إلى: ${drugUnitLabelAr(drug, nextUnit)}');
   }
 
   Future<void> _pickDate() async {
@@ -1122,6 +1143,13 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                             separatorBuilder: (_, __) => const Divider(height: 1, color: PharmacyTheme.borderCell),
                             itemBuilder: (_, i) {
                               final src = candidates[i];
+                              final remainingByKey = computeRemainingReturnableQtyByKey(
+                                originalInvoice: src,
+                                allInvoices: _invoices,
+                                drugs: _drugs,
+                              );
+                              final totalRemainingBase = remainingByKey.values.fold<int>(0, (s, v) => s + v);
+                              final fullyReturned = src.lines.isNotEmpty && totalRemainingBase <= 0;
                               final t = calculateInvoiceTotals(
                                 src.lines,
                                 src.discountPercent,
@@ -1133,60 +1161,98 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                                 dense: true,
                                 title: Text(
                                   '${src.invoiceNo} — ${src.customerName}',
-                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: fullyReturned ? PharmacyTheme.textMuted : PharmacyTheme.textDark,
+                                  ),
                                 ),
                                 subtitle: Text(
-                                  '${src.date} · ${src.lines.length} صنف · ${formatMoney(t.patientPayable)}',
-                                  style: const TextStyle(fontSize: 10.5, fontFeatures: PharmacyTheme.tabular),
+                                  fullyReturned
+                                      ? '${src.date} · تم إرجاعها بالكامل'
+                                      : '${src.date} · متبقٍ للإرجاع: $totalRemainingBase وحدة أساسية · ${formatMoney(t.patientPayable)}',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: fullyReturned ? PharmacyTheme.statusCritical : PharmacyTheme.textMuted,
+                                    fontFeatures: PharmacyTheme.tabular,
+                                  ),
                                 ),
                                 trailing: PharmacyToolButton(
                                   icon: Icons.undo,
-                                  label: 'تحميل',
-                                  bg: PharmacyTheme.statusCriticalBtnBg,
-                                  fg: PharmacyTheme.statusCriticalDark,
-                                  border: PharmacyTheme.statusCriticalBorder,
-                                  onPressed: () {
-                                    Navigator.pop(ctx);
-                                    final fresh = _makeEmptyInvoice(_invoices);
-                                    final refundMethod = src.invoiceType == InvoiceType.credit
-                                        ? 'مرتجع آجل'
-                                        : 'مرتجع نقدي';
-                                    setState(() {
-                                      _viewingIndex = null;
-                                      _validationErrors = [];
-                                      _draft = fresh.copyWith(
-                                        invoiceType: InvoiceType.return_,
-                                        paymentMethod: refundMethod,
-                                        currency: src.currency,
-                                        exchangeRate: src.exchangeRate,
-                                        customerName: src.customerName,
-                                        customerPhone: src.customerPhone,
-                                        doctorName: src.doctorName,
-                                        prescriptionNo: src.prescriptionNo,
-                                        insuranceCompany: src.insuranceCompany,
-                                        insurancePercent: src.insurancePercent,
-                                        discountPercent: src.discountPercent,
-                                        linkedInvoiceNo: src.invoiceNo,
-                                        statement: 'مرتجع من فاتورة ${src.invoiceNo}',
-                                        lines: src.lines
-                                            .map((l) => PharmacyInvoiceLine(
-                                                  lineId: 'RET-${DateTime.now().microsecondsSinceEpoch}-${l.lineId}',
-                                                  drugId: l.drugId,
-                                                  batchId: l.batchId,
-                                                  batchNo: l.batchNo,
-                                                  expiryDate: l.expiryDate,
-                                                  unit: l.unit,
-                                                  qty: l.qty,
-                                                  bonusQty: 0,
-                                                  unitPrice: l.unitPrice,
-                                                  note: l.note,
-                                                ))
-                                            .toList(),
-                                      );
-                                      _applyDraftToControllers(_draft);
-                                    });
-                                    _showToast('تم تحميل بنود الفاتورة ${src.invoiceNo} — عدّل الكميات ثم احفظ.');
-                                  },
+                                  label: fullyReturned ? 'مرتجعة' : 'تحميل',
+                                  bg: fullyReturned
+                                      ? PharmacyTheme.bgReadOnly
+                                      : PharmacyTheme.statusCriticalBtnBg,
+                                  fg: fullyReturned
+                                      ? PharmacyTheme.textMuted
+                                      : PharmacyTheme.statusCriticalDark,
+                                  border: fullyReturned
+                                      ? PharmacyTheme.borderInner
+                                      : PharmacyTheme.statusCriticalBorder,
+                                  onPressed: fullyReturned
+                                      ? null
+                                      : () {
+                                          Navigator.pop(ctx);
+                                          final fresh = _makeEmptyInvoice(_invoices);
+                                          final refundMethod = src.invoiceType == InvoiceType.credit
+                                              ? 'مرتجع آجل'
+                                              : 'مرتجع نقدي';
+                                          final remBudget = Map<String, int>.from(remainingByKey);
+                                          final retLines = <PharmacyInvoiceLine>[];
+                                          for (final l in src.lines) {
+                                            final drug = _findFirst(_drugs, (d) => d.id == l.drugId);
+                                            final k = '${l.drugId}::${l.batchId}';
+                                            final remBase = remBudget[k] ?? 0;
+                                            if (remBase <= 0) continue;
+                                            final factor = drug != null ? packFactorForUnit(drug, l.unit) : 1;
+                                            final lineBase = drug != null ? toBaseUnits(drug, l.qty, l.unit) : 0;
+                                            final takeBase = lineBase > 0 ? lineBase.clamp(0, remBase) : remBase;
+                                            remBudget[k] = remBase - takeBase;
+                                            final takeQty = factor > 0 ? (takeBase / factor) : l.qty;
+                                            if (takeQty <= 0) continue;
+                                            retLines.add(PharmacyInvoiceLine(
+                                              lineId: 'RET-${DateTime.now().microsecondsSinceEpoch}-${l.lineId}',
+                                              drugId: l.drugId,
+                                              batchId: l.batchId,
+                                              batchNo: l.batchNo,
+                                              expiryDate: l.expiryDate,
+                                              unit: l.unit,
+                                              qty: takeQty,
+                                              bonusQty: 0,
+                                              unitPrice: l.unitPrice,
+                                              note: l.note,
+                                            ));
+                                          }
+                                          setState(() {
+                                            _viewingIndex = null;
+                                            _validationErrors = [];
+                                            _draft = fresh.copyWith(
+                                              invoiceType: InvoiceType.return_,
+                                              paymentMethod: refundMethod,
+                                              currency: src.currency,
+                                              exchangeRate: src.exchangeRate,
+                                              customerAccountId: src.customerAccountId,
+                                              customerName: src.customerName,
+                                              customerPhone: src.customerPhone,
+                                              cashboxId: src.cashboxId,
+                                              cashboxCode: src.cashboxCode,
+                                              cashboxName: src.cashboxName,
+                                              warehouseId: src.warehouseId,
+                                              warehouseName: src.warehouseName,
+                                              doctorName: src.doctorName,
+                                              prescriptionNo: src.prescriptionNo,
+                                              insuranceCompany: src.insuranceCompany,
+                                              insurancePercent: src.insurancePercent,
+                                              discountPercent: src.discountPercent,
+                                              linkedInvoiceNo: src.invoiceNo,
+                                              statement: 'مرتجع من فاتورة ${src.invoiceNo}',
+                                              lines: retLines,
+                                              clearPaymentSplit: true,
+                                            );
+                                            _applyDraftToControllers(_draft);
+                                          });
+                                          _showToast('تم تحميل الكميات المتبقية القابلة للإرجاع من ${src.invoiceNo}.');
+                                        },
                                 ),
                               );
                             },
@@ -1262,7 +1328,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
                       ),
                       subtitle: Text(
-                        'المتاح: ${formatBrokenStock(s, avail)} · سعر العلبة: ${formatMoney(s.sellPriceBox)} · رف ${s.shelfLocation}',
+                        'المتاح: ${formatBrokenStock(s, avail)} · سعر ${drugUnitLabelAr(s, DrugUnitKind.box)}: ${formatMoney(s.sellPriceBox)} · رف ${s.shelfLocation}',
                         style: const TextStyle(fontSize: 10.5, fontFeatures: PharmacyTheme.tabular),
                       ),
                       trailing: PharmacyToolButton(
@@ -1359,7 +1425,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              '${d?.tradeName ?? l.drugId} (${unitLabelAr(l.unit)} × ${l.qty.toStringAsFixed(0)})',
+                              '${d?.tradeName ?? l.drugId} (${d != null ? drugUnitLabelAr(d, l.unit) : unitLabelAr(l.unit)} × ${l.qty.toStringAsFixed(0)})',
                               style: const TextStyle(fontSize: 10.5),
                             ),
                           ),
@@ -1404,6 +1470,60 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
         ),
         actions: [
           PharmacyToolButton(
+            icon: Icons.share_outlined,
+            label: 'مشاركة PDF',
+            bg: PharmacyTheme.primaryLight,
+            fg: PharmacyTheme.primaryDark,
+            border: PharmacyTheme.borderOuter,
+            onPressed: () async {
+              try {
+                final bytes = await _buildReceiptPdfBytes(t);
+                final dir = await getTemporaryDirectory();
+                final safeNo = _draft.invoiceNo.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+                final file = File('${dir.path}/pharmacy_inv_$safeNo.pdf');
+                await file.writeAsBytes(bytes, flush: true);
+                await Share.shareXFiles(
+                  [XFile(file.path, mimeType: 'application/pdf')],
+                  text: 'فاتورة صيدلية ${_draft.invoiceNo}',
+                );
+              } catch (e) {
+                _showToast('تعذّر تصدير ملف PDF: $e', isError: true);
+              }
+            },
+          ),
+          PharmacyToolButton(
+            icon: Icons.print,
+            label: 'طباعة فعلية',
+            bg: PharmacyTheme.saveGreen,
+            fg: Colors.white,
+            border: PharmacyTheme.saveGreenDark,
+            onPressed: () async {
+              try {
+                final bytes = await _buildReceiptPdfBytes(t);
+                await Printing.layoutPdf(
+                  name: 'pharmacy_invoice_${_draft.invoiceNo}',
+                  onLayout: (_) async => bytes,
+                );
+                if (_isViewingSaved) {
+                  await widget.repository.incrementInvoicePrintCount(
+                    _draft.id,
+                    permissions: widget.permissions,
+                  );
+                  if (widget.onDataChanged != null) {
+                    await widget.onDataChanged!();
+                  } else {
+                    await _loadStandaloneData();
+                  }
+                  if (mounted) {
+                    setState(() => _draft = _draft.copyWith(printCount: _draft.printCount + 1));
+                  }
+                }
+              } catch (e) {
+                _showToast('تعذّرت الطباعة: $e', isError: true);
+              }
+            },
+          ),
+          PharmacyToolButton(
             icon: Icons.close,
             label: 'إغلاق',
             onPressed: () => Navigator.pop(ctx),
@@ -1412,6 +1532,126 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
       ),
       ),
     );
+  }
+
+  Future<Uint8List> _buildReceiptPdfBytes(InvoiceTotals t) async {
+    final fonts = await PdfFonts.load();
+    final doc = pw.Document(theme: fonts.theme);
+    String s(String v) => PdfFonts.sanitize(v);
+    String lineLabel(PharmacyInvoiceLine l) {
+      final d = _findFirst(_drugs, (x) => x.id == l.drugId);
+      final name = d?.tradeName ?? l.drugId;
+      final unit = d != null ? drugUnitLabelAr(d, l.unit) : unitLabelAr(l.unit);
+      final qtyStr = l.qty.toStringAsFixed(l.qty == l.qty.truncateToDouble() ? 0 : 1);
+      return '$name ($unit × $qtyStr)';
+    }
+
+    doc.addPage(
+      pw.Page(
+        pageTheme: pw.PageTheme(
+          pageFormat: const PdfPageFormat(
+            80 * PdfPageFormat.mm,
+            double.infinity,
+            marginAll: 3.5 * PdfPageFormat.mm,
+          ),
+          textDirection: pw.TextDirection.rtl,
+          theme: fonts.theme,
+        ),
+        build: (_) => PdfFonts.rtl(
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              pw.Text(
+                s(widget.facilityName),
+                textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+              ),
+              pw.SizedBox(height: 2),
+              pw.Text(
+                s('فاتورة ${invoiceTypeLabelAr(_draft.invoiceType)} — ${_draft.invoiceNo}'),
+                textAlign: pw.TextAlign.center,
+                style: const pw.TextStyle(fontSize: 9.5),
+              ),
+              pw.Divider(thickness: 0.7),
+              pw.Text(s('التاريخ: ${_draft.date}'), style: const pw.TextStyle(fontSize: 8.5)),
+              pw.Text(s('العميل: ${_draft.customerName}'), style: const pw.TextStyle(fontSize: 8.5)),
+              pw.Text(s('الصيدلي: ${_draft.pharmacistName} | الدفع: ${_draft.paymentMethod}'), style: const pw.TextStyle(fontSize: 8.5)),
+              if (_draft.prescriptionNo.trim().isNotEmpty)
+                pw.Text(s('الوصفة: ${_draft.prescriptionNo} (${_draft.doctorName})'), style: const pw.TextStyle(fontSize: 8.5)),
+              if (_draft.insuranceCompany.trim().isNotEmpty)
+                pw.Text(s('التأمين: ${_draft.insuranceCompany} (${_draft.insurancePercent.toStringAsFixed(0)}%)'), style: const pw.TextStyle(fontSize: 8.5)),
+              pw.Divider(thickness: 0.5),
+              for (final l in _draft.lines) ...[
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Expanded(
+                      child: pw.Text(
+                        s(lineLabel(l)),
+                        style: const pw.TextStyle(fontSize: 8.5),
+                      ),
+                    ),
+                    pw.Text(formatMoney(l.qty * l.unitPrice), style: pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold)),
+                  ],
+                ),
+                pw.Text(
+                  s('تشغيلة: ${l.batchNo} | انتهاء: ${l.expiryDate}${l.note.isNotEmpty ? ' | ${l.note}' : ''}'),
+                  style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700),
+                ),
+                pw.SizedBox(height: 3),
+              ],
+              pw.Divider(thickness: 0.7),
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text(s('الإجمالي:'), style: const pw.TextStyle(fontSize: 9)),
+                  pw.Text(formatMoney(t.subtotal), style: const pw.TextStyle(fontSize: 9)),
+                ],
+              ),
+              if (t.discountAmount > 0)
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Text(s('الخصم:'), style: const pw.TextStyle(fontSize: 9)),
+                    pw.Text(formatMoney(t.discountAmount), style: const pw.TextStyle(fontSize: 9)),
+                  ],
+                ),
+              if (t.extraFees > 0)
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Text(s('أعباء إضافية:'), style: const pw.TextStyle(fontSize: 9)),
+                    pw.Text(formatMoney(t.extraFees), style: const pw.TextStyle(fontSize: 9)),
+                  ],
+                ),
+              if (t.insuranceShare > 0)
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Text(s('تحمل التأمين:'), style: const pw.TextStyle(fontSize: 9)),
+                    pw.Text(formatMoney(t.insuranceShare), style: const pw.TextStyle(fontSize: 9)),
+                  ],
+                ),
+              pw.SizedBox(height: 2),
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text(s('الصافي المستحق:'), style: pw.TextStyle(fontSize: 10.5, fontWeight: pw.FontWeight.bold)),
+                  pw.Text(s('${formatMoney(t.patientPayable)} ${_draft.currency}'), style: pw.TextStyle(fontSize: 10.5, fontWeight: pw.FontWeight.bold)),
+                ],
+              ),
+              pw.SizedBox(height: 6),
+              pw.Text(
+                s('نتمنى لكم الشفاء العاجل'),
+                textAlign: pw.TextAlign.center,
+                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return doc.save();
   }
 
   // ---------------------------------------------------------------------------
@@ -1693,7 +1933,11 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                             items: items,
                             onChanged: (v) {
                               if (v != null && canSwitchWarehouse) {
-                                setState(() => _draft = _draft.copyWith(warehouseName: v));
+                                final matched = _findFirst(_warehouses, (w) => w.name == v);
+                                setState(() => _draft = _draft.copyWith(
+                                      warehouseName: v,
+                                      warehouseId: matched?.id,
+                                    ));
                               }
                             },
                           );
@@ -1760,27 +2004,64 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                     ),
                     _labeledField(
                       'الصندوق',
-                      Row(
-                        children: [
-                          SizedBox(
-                            width: 42,
-                            child: _textBox(
-                              _cashboxCodeCtrl,
-                              readOnly: _isViewingSaved,
-                              align: TextAlign.center,
-                              onChanged: (v) => _draft = _draft.copyWith(cashboxCode: v),
+                      _cashboxes.isEmpty
+                          ? Row(
+                              children: [
+                                SizedBox(
+                                  width: 42,
+                                  child: _textBox(
+                                    _cashboxCodeCtrl,
+                                    readOnly: _isViewingSaved,
+                                    align: TextAlign.center,
+                                    onChanged: (v) => _draft = _draft.copyWith(cashboxCode: v),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Expanded(
+                                  child: _textBox(
+                                    _cashboxNameCtrl,
+                                    readOnly: _isViewingSaved,
+                                    onChanged: (v) => _draft = _draft.copyWith(cashboxName: v),
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Builder(
+                              builder: (_) {
+                                final selectedId = _cashboxes.any((c) => c.id == _draft.cashboxId)
+                                    ? _draft.cashboxId!
+                                    : (_findFirst(_cashboxes, (c) => c.name == _draft.cashboxName)?.id ??
+                                        _cashboxes.first.id);
+                                return _dropdownBox<int>(
+                                  value: selectedId,
+                                  enabled: !_isViewingSaved,
+                                  items: _cashboxes
+                                      .map((c) => DropdownMenuItem<int>(
+                                            value: c.id,
+                                            child: Text(
+                                              '${c.name} (${c.currency})',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ))
+                                      .toList(),
+                                  onChanged: (id) {
+                                    if (id == null) return;
+                                    final cb = _findFirst(_cashboxes, (c) => c.id == id);
+                                    if (cb == null) return;
+                                    setState(() {
+                                      _draft = _draft.copyWith(
+                                        cashboxId: cb.id,
+                                        cashboxCode: '${cb.id}',
+                                        cashboxName: cb.name,
+                                      );
+                                      _cashboxCodeCtrl.text = '${cb.id}';
+                                      _cashboxNameCtrl.text = cb.name;
+                                    });
+                                  },
+                                );
+                              },
                             ),
-                          ),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: _textBox(
-                              _cashboxNameCtrl,
-                              readOnly: _isViewingSaved,
-                              onChanged: (v) => _draft = _draft.copyWith(cashboxName: v),
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
                     _labeledField(
                       'العميل',
@@ -2271,24 +2552,39 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                 if (_draft.lines.isEmpty)
                   Container(
                     color: PharmacyTheme.bgEmpty,
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 34),
-                    child: const Column(
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 30),
+                    child: Column(
                       children: [
                         Text(
-                          'الفاتورة فارغة — لا تُعرض الأصناف إلا بالبحث أو الباركود',
+                          _drugs.isEmpty
+                              ? 'دليل الأصناف فارغ حالياً — ابدأ بإضافة أول دواء أو مستلزم'
+                              : 'الفاتورة فارغة — لا تُعرض الأصناف إلا بالبحث أو الباركود',
                           textAlign: TextAlign.center,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                             color: PharmacyTheme.primary,
                           ),
                         ),
-                        SizedBox(height: 4),
+                        const SizedBox(height: 4),
                         Text(
-                          'امسح باركود العلبة أو الشريط، أو ابحث بالاسم التجاري أو المادة الفعالة أو التشغيلة أعلاه لإدراج الدواء تلقائياً بأقرب صلاحية صالحة.',
+                          _drugs.isEmpty
+                              ? 'انتقل إلى تبويب «المخزون» لإضافة الأصناف والتشغيلات ثم عُد إلى نقطة البيع.'
+                              : 'امسح باركود العلبة أو الشريط، أو ابحث بالاسم التجاري أو المادة الفعالة أو التشغيلة أعلاه لإدراج الدواء تلقائياً بأقرب صلاحية صالحة.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 11, color: PharmacyTheme.textMuted),
+                          style: const TextStyle(fontSize: 11, color: PharmacyTheme.textMuted),
                         ),
+                        if (_drugs.isEmpty && widget.onOpenInventoryTab != null) ...[
+                          const SizedBox(height: 10),
+                          PharmacyToolButton(
+                            icon: Icons.inventory_2_outlined,
+                            label: 'الانتقال إلى المخزون لإضافة الأصناف',
+                            bg: PharmacyTheme.primary,
+                            fg: Colors.white,
+                            border: PharmacyTheme.primaryDark,
+                            onPressed: widget.onOpenInventoryTab,
+                          ),
+                        ],
                       ],
                     ),
                   )
@@ -2419,11 +2715,11 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                                 value: line.unit,
                                 enabled: !_isViewingSaved,
                                 items: [
-                                  const DropdownMenuItem(value: DrugUnitKind.box, child: Text('علبة', style: TextStyle(fontSize: 10))),
+                                  DropdownMenuItem(value: DrugUnitKind.box, child: Text(drugUnitLabelAr(drug, DrugUnitKind.box), style: const TextStyle(fontSize: 10))),
                                   if (drug.stripsPerBox > 1)
-                                    const DropdownMenuItem(value: DrugUnitKind.strip, child: Text('شريط', style: TextStyle(fontSize: 10))),
+                                    DropdownMenuItem(value: DrugUnitKind.strip, child: Text(drugUnitLabelAr(drug, DrugUnitKind.strip), style: const TextStyle(fontSize: 10))),
                                   if (drug.unitsPerStrip > 1)
-                                    const DropdownMenuItem(value: DrugUnitKind.unit, child: Text('حبة', style: TextStyle(fontSize: 10))),
+                                    DropdownMenuItem(value: DrugUnitKind.unit, child: Text(drugUnitLabelAr(drug, DrugUnitKind.unit), style: const TextStyle(fontSize: 10))),
                                 ],
                                 onChanged: (v) {
                                   if (v != null) _updateLine(line.lineId, unit: v);
@@ -2433,6 +2729,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                             _cellText('$packFactor', 36, align: TextAlign.center, color: const Color(0xFF335270)),
                             _cellText('$availInUnit', 40, align: TextAlign.center, color: PharmacyTheme.primary, bold: true),
                             _inlineNumCell(
+                              cellKey: 'qty-${line.lineId}',
                               width: 48,
                               value: line.qty.toStringAsFixed(line.qty == line.qty.truncateToDouble() ? 0 : 1),
                               enabled: !_isViewingSaved,
@@ -2444,6 +2741,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                               ),
                             ),
                             _inlineNumCell(
+                              cellKey: 'bonus-${line.lineId}',
                               width: 44,
                               value: line.bonusQty.toStringAsFixed(line.bonusQty == line.bonusQty.truncateToDouble() ? 0 : 1),
                               enabled: !_isViewingSaved,
@@ -2453,6 +2751,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
                               ),
                             ),
                             _inlineNumCell(
+                              cellKey: 'price-${line.lineId}',
                               width: 66,
                               value: line.unitPrice.toStringAsFixed(2),
                               enabled: !_isViewingSaved && !widget.lockPrices,
@@ -2559,6 +2858,7 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
   }
 
   Widget _inlineNumCell({
+    required String cellKey,
     required double width,
     required String value,
     required bool enabled,
@@ -2567,33 +2867,15 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
     bool bold = false,
     Color borderColor = const Color(0xFFC3D4E4),
   }) {
-    return Container(
+    return _InlineNumberCell(
+      key: ValueKey('num-$cellKey'),
       width: width,
-      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
-      decoration: const BoxDecoration(
-        border: Border(left: BorderSide(color: PharmacyTheme.borderCell)),
-      ),
-      child: TextFormField(
-        key: ValueKey('num-$width-$value-$enabled'),
-        initialValue: value,
-        enabled: enabled,
-        textAlign: align,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        cursorColor: PharmacyTheme.primary,
-        style: TextStyle(
-          fontSize: 10.5,
-          fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
-          color: PharmacyTheme.textDark,
-          fontFeatures: PharmacyTheme.tabular,
-        ),
-        onFieldSubmitted: onChanged,
-        onChanged: onChanged,
-        decoration: PharmacyTheme.erpFieldDecoration(
-          borderColor: borderColor,
-          fillColor: enabled ? Colors.white : const Color(0xFFF2F6FA),
-          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
-        ),
-      ),
+      value: value,
+      enabled: enabled,
+      onChanged: onChanged,
+      align: align,
+      bold: bold,
+      borderColor: borderColor,
     );
   }
 
@@ -2646,38 +2928,61 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
               ),
               if (_draft.paymentMethod == 'مختلط') ...[
                 const SizedBox(height: 5),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                  decoration: PharmacyTheme.innerBox(color: Colors.white),
-                  child: Wrap(
-                    spacing: 10,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      const Text(
-                        'توزيع الدفع:',
-                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: PharmacyTheme.primary),
+                Builder(
+                  builder: (_) {
+                    final sp = _draft.paymentSplit ?? const PaymentSplit();
+                    final splitSum = roundMoney(sp.cash + sp.transfer + sp.credit);
+                    final diff = roundMoney(totals.patientPayable - splitSum);
+                    final balanced = diff.abs() <= 0.01;
+                    return Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                      decoration: PharmacyTheme.innerBox(
+                        color: balanced ? Colors.white : PharmacyTheme.statusWarningBg,
                       ),
-                      _splitField('نقد', _splitCashCtrl, (v) {
-                        final cur = _draft.paymentSplit ?? const PaymentSplit();
-                        setState(() => _draft = _draft.copyWith(
-                              paymentSplit: PaymentSplit(cash: v, transfer: cur.transfer, credit: cur.credit),
-                            ));
-                      }),
-                      _splitField('تحويل', _splitTransferCtrl, (v) {
-                        final cur = _draft.paymentSplit ?? const PaymentSplit();
-                        setState(() => _draft = _draft.copyWith(
-                              paymentSplit: PaymentSplit(cash: cur.cash, transfer: v, credit: cur.credit),
-                            ));
-                      }),
-                      _splitField('آجل', _splitCreditCtrl, (v) {
-                        final cur = _draft.paymentSplit ?? const PaymentSplit();
-                        setState(() => _draft = _draft.copyWith(
-                              paymentSplit: PaymentSplit(cash: cur.cash, transfer: cur.transfer, credit: v),
-                            ));
-                      }),
-                    ],
-                  ),
+                      child: Wrap(
+                        spacing: 10,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Text(
+                            'توزيع الدفع:',
+                            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: PharmacyTheme.primary),
+                          ),
+                          _splitField('نقد', _splitCashCtrl, (v) {
+                            final cur = _draft.paymentSplit ?? const PaymentSplit();
+                            setState(() => _draft = _draft.copyWith(
+                                  paymentSplit: PaymentSplit(cash: v, transfer: cur.transfer, credit: cur.credit),
+                                ));
+                          }),
+                          _splitField('تحويل', _splitTransferCtrl, (v) {
+                            final cur = _draft.paymentSplit ?? const PaymentSplit();
+                            setState(() => _draft = _draft.copyWith(
+                                  paymentSplit: PaymentSplit(cash: cur.cash, transfer: v, credit: cur.credit),
+                                ));
+                          }),
+                          _splitField('آجل', _splitCreditCtrl, (v) {
+                            final cur = _draft.paymentSplit ?? const PaymentSplit();
+                            setState(() => _draft = _draft.copyWith(
+                                  paymentSplit: PaymentSplit(cash: cur.cash, transfer: cur.transfer, credit: v),
+                                ));
+                          }),
+                          Text(
+                            balanced
+                                ? '✓ متوازن (${formatMoney(splitSum)})'
+                                : diff > 0
+                                    ? 'المتبقي للتوزيع: ${formatMoney(diff)}'
+                                    : 'فائض بالتوزيع: ${formatMoney(-diff)}',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: balanced ? PharmacyTheme.saveGreen : PharmacyTheme.statusCriticalDark,
+                              fontFeatures: PharmacyTheme.tabular,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ],
               const SizedBox(height: 6),
@@ -2941,4 +3246,95 @@ class _PharmacyPosScreenState extends State<PharmacyPosScreen> {
         color: Color(0xFF335270),
         fontFeatures: PharmacyTheme.tabular,
       );
+}
+
+/// خلية إدخال رقمي مستقرة لا تفقد التركيز عند كل ضغطة مفتاح.
+class _InlineNumberCell extends StatefulWidget {
+  final double width;
+  final String value;
+  final bool enabled;
+  final ValueChanged<String> onChanged;
+  final TextAlign align;
+  final bool bold;
+  final Color borderColor;
+
+  const _InlineNumberCell({
+    super.key,
+    required this.width,
+    required this.value,
+    required this.enabled,
+    required this.onChanged,
+    this.align = TextAlign.center,
+    this.bold = false,
+    this.borderColor = const Color(0xFFC3D4E4),
+  });
+
+  @override
+  State<_InlineNumberCell> createState() => _InlineNumberCellState();
+}
+
+class _InlineNumberCellState extends State<_InlineNumberCell> {
+  late final TextEditingController _ctrl;
+  late final FocusNode _focus;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.value);
+    _focus = FocusNode()..addListener(_onFocusChanged);
+  }
+
+  void _onFocusChanged() {
+    if (!_focus.hasFocus && _ctrl.text != widget.value) {
+      _ctrl.text = widget.value;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _InlineNumberCell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_focus.hasFocus && widget.value != _ctrl.text) {
+      _ctrl.text = widget.value;
+    }
+  }
+
+  @override
+  void dispose() {
+    _focus.removeListener(_onFocusChanged);
+    _focus.dispose();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: widget.width,
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+      decoration: const BoxDecoration(
+        border: Border(left: BorderSide(color: PharmacyTheme.borderCell)),
+      ),
+      child: TextField(
+        controller: _ctrl,
+        focusNode: _focus,
+        enabled: widget.enabled,
+        textAlign: widget.align,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        cursorColor: PharmacyTheme.primary,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: widget.bold ? FontWeight.w700 : FontWeight.w600,
+          color: PharmacyTheme.textDark,
+          fontFeatures: PharmacyTheme.tabular,
+        ),
+        onSubmitted: widget.onChanged,
+        onChanged: widget.onChanged,
+        decoration: PharmacyTheme.erpFieldDecoration(
+          borderColor: widget.borderColor,
+          fillColor: widget.enabled ? Colors.white : const Color(0xFFF2F6FA),
+          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+        ),
+      ),
+    );
+  }
 }
