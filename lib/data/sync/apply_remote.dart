@@ -3097,7 +3097,7 @@ extension ApplyRemoteOp on Repo {
           try {
             final hasWs = op.workspaceId.trim().isNotEmpty;
             final itemIdArg = int.tryParse(op.entityId) ?? op.entityId;
-            await AppDatabase.runWithStockMoveResetAllowed(() async {
+            await AppDatabase.runWithStockMoveResetAllowed(txn, () async {
               await txn.update(
                 'stock_moves',
                 {'deleted_at': delTime, 'updated_at': now},
@@ -6997,7 +6997,7 @@ extension ApplyRemoteOp on Repo {
       ];
       final prevDeletedAt = '${preRestoreRow?['deleted_at'] ?? ''}'.trim();
 
-      await AppDatabase.runWithStockMoveResetAllowed(() async {
+      await AppDatabase.runWithStockMoveResetAllowed(txn, () async {
         if (moveIds.isNotEmpty) {
           final ph = List.filled(moveIds.length, '?').join(',');
           await txn.update(

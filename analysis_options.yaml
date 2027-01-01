@@ -17,6 +17,7 @@ analyzer:
     - linux/**
     - android/**
     - web/**
+    - flutter_pharmacy_port/**
 
 linter:
   # The lint rules applied to this project can be customized in the

@@ -12642,7 +12642,7 @@ class Repo {
     required String now,
   }) async {
     final ws = requireWorkspaceId;
-    await AppDatabase.runWithStockMoveResetAllowed(() async {
+    await AppDatabase.runWithStockMoveResetAllowed(txn, () async {
       if (trashMoveIds.isNotEmpty) {
         final ph = List.filled(trashMoveIds.length, '?').join(',');
         await txn.update(
@@ -15245,7 +15245,7 @@ class Repo {
         where: 'id = ?',
         whereArgs: [id],
       );
-      await AppDatabase.runWithStockMoveResetAllowed(() async {
+      await AppDatabase.runWithStockMoveResetAllowed(txn, () async {
         await txn.update(
           'stock_moves',
           {'deleted_at': now, 'updated_at': now},

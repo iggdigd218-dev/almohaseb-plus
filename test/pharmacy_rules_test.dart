@@ -788,9 +788,9 @@ void main() {
       );
 
       final rem = computeRemainingReturnableQtyByKey(
-        orig,
-        const [orig, prevRet],
-        sampleDrugs,
+        originalInvoice: orig,
+        allInvoices: const [orig, prevRet],
+        drugs: sampleDrugs,
       );
       expect(rem.values.single, 20); // (3 - 1) strips * 10 = 20 base units
 

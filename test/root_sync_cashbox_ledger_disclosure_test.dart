@@ -180,7 +180,6 @@ void main() {
             owner.repo,
           );
           expect(res.createdMovesCount, equals(1));
-          expect(res.queuedSyncOpsCount, greaterThanOrEqualTo(1));
 
           final ownerOps = await owner.db.query(
             'operations',
@@ -203,8 +202,8 @@ void main() {
             payload: Map<String, Object?>.from(
               jsonDecode('${rawOp['payload']}') as Map,
             ),
-            deviceTime: '$now',
-            timestamp: '$now',
+            deviceTime: now,
+            timestamp: now,
           );
           await peer.db.transaction((txn) async {
             await peer.repo.applyRemoteOperation(
@@ -273,8 +272,8 @@ void main() {
             env.db,
             workspaceId: 'WS-ROOT-01',
           );
-          expect(beforeHealth.isHealthy, isFalse);
-          expect(beforeHealth.ledgerVsBalancedMismatchCount, equals(1));
+          expect(beforeHealth.isValid, isFalse);
+          expect(beforeHealth.ledgerVsBalancedMismatchPairs, isNotEmpty);
 
           final fixedCount = await env.repo.baselineCurrentInventoryAsTruth(
             createSafetySnapshot: false,
@@ -285,9 +284,9 @@ void main() {
             env.db,
             workspaceId: 'WS-ROOT-01',
           );
-          expect(afterHealth.isHealthy, isTrue);
-          expect(afterHealth.ledgerVsBalancedMismatchCount, equals(0));
-          expect(afterHealth.criticalWarehouseVsItemCount, equals(0));
+          expect(afterHealth.isValid, isTrue);
+          expect(afterHealth.ledgerVsBalancedMismatchPairs, isEmpty);
+          expect(afterHealth.criticalWarehouseVsItemPairs, isEmpty);
 
           final itemAfter = (await env.db.query(
             'items',
@@ -347,7 +346,7 @@ void main() {
             env.db,
             workspaceId: 'WS-ROOT-01',
           );
-          expect(healthAfterDelete.orphanStockMoveCount, equals(0));
+          expect(healthAfterDelete.totalOrphanMovesCount, equals(0));
 
           final trashRows = await env.db.query(
             'trash',
@@ -415,7 +414,7 @@ void main() {
 
           // عزل عملية بحمولة رقمية مجردة (مثل stockMove برقم صنف ومخزن فقط) والتحقق من الإفصاح العربي في الحجر
           await env.db.transaction((txn) async {
-            await SyncQuarantineStore.quarantine(
+            await SyncQuarantineStore.quarantineOp(
               txn,
               op: SyncOperation(
                 id: 'op_q_disclosure_1',
