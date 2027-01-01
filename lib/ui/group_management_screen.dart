@@ -15,6 +15,7 @@ import '../core/device_names.dart';
 import '../core/diagnostic_logger.dart';
 import '../core/l10n.dart';
 import '../core/models.dart';
+import '../core/security.dart';
 import '../core/self_edit_policy.dart';
 import '../core/theme.dart';
 import '../core/sfx.dart';
@@ -608,6 +609,121 @@ class _DevicesTabState extends ConsumerState<_DevicesTab> {
                           ),
                         ),
                       ),
+                      if (isCurrentOwner &&
+                          canManageMembers &&
+                          memberDevices.any((d) =>
+                              d['id'] != ownId &&
+                              '${d['expelled_at'] ?? ''}'.trim().isEmpty &&
+                              '${d['revoked_at'] ?? ''}'.trim().isEmpty))
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.red,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(Icons.logout_rounded, size: 16),
+                          label: Text(
+                            context.tr(
+                              'إخراج الجميع',
+                              'Sign out all',
+                            ),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          onPressed: () async {
+                            final activeOthers = memberDevices
+                                .where((d) =>
+                                    d['id'] != ownId &&
+                                    '${d['expelled_at'] ?? ''}'.trim().isEmpty &&
+                                    '${d['revoked_at'] ?? ''}'.trim().isEmpty)
+                                .toList(growable: false);
+                            if (activeOthers.isEmpty) return;
+                            final ok = await confirmDialog(
+                              context,
+                              title: context.tr(
+                                'تسجيل خروج جميع الأجهزة الأخرى',
+                                'Sign out all other devices',
+                              ),
+                              message: context.tr(
+                                'سيتم إنهاء ارتباط (${activeOthers.length}) جهاز نشط وإبعادها عن المجموعة فوراً (جهاز المالك سيبقى متصلاً). إعادة أي جهاز لاحقاً تتطلب دعوة ربط جديدة.',
+                                'This will immediately disconnect (${activeOthers.length}) active member devices (the owner device stays signed in). Rejoining requires a new invite.',
+                              ),
+                              confirmText: context.tr('إنهاء الجلسات', 'Disconnect'),
+                              danger: true,
+                            );
+                            if (ok != true || !context.mounted) return;
+                            final authed = await Security.authenticate(
+                              reason: context.tr(
+                                'أكّد هويتك لإنهاء جميع الجلسات الأخرى',
+                                'Confirm your identity to sign out all other devices',
+                              ),
+                            );
+                            if (!authed) {
+                              if (context.mounted) {
+                                showSnack(
+                                  context,
+                                  context.tr(
+                                    'لم تكتمل المصادقة — أُلغي الإجراء',
+                                    'Authentication cancelled',
+                                  ),
+                                  error: true,
+                                );
+                              }
+                              return;
+                            }
+                            var disconnected = 0;
+                            for (final dev in activeOthers) {
+                              final devId = '${dev['id'] ?? ''}'.trim();
+                              if (devId.isEmpty) continue;
+                              try {
+                                await repo.expelDevice(devId);
+                                try {
+                                  await engine.broadcastEviction(
+                                    devId,
+                                    reason: 'sign_out_all_devices_by_owner',
+                                  );
+                                } catch (e) {
+                                  DiagnosticLogger.instance.recordError(
+                                    'group_mgmt.sign_out_all.broadcast',
+                                    e,
+                                  );
+                                }
+                                disconnected++;
+                              } catch (e) {
+                                DiagnosticLogger.instance.recordError(
+                                  'group_mgmt.sign_out_all.expel',
+                                  e,
+                                );
+                              }
+                            }
+                            if (disconnected > 0) {
+                              Sfx.success();
+                            } else {
+                              Sfx.error();
+                            }
+                            safeBump();
+                            if (context.mounted) {
+                              if (disconnected == 0) {
+                                showSnack(
+                                  context,
+                                  context.tr(
+                                    'تعذّر إنهاء جلسات الأجهزة — حاول مجدداً.',
+                                    'Could not disconnect devices — please retry.',
+                                  ),
+                                  error: true,
+                                );
+                              } else {
+                                showSnack(
+                                  context,
+                                  context.l10n.isEn
+                                      ? 'Disconnected $disconnected of ${activeOthers.length} device(s)'
+                                      : 'تم إنهاء جلسة $disconnected من ${activeOthers.length} جهاز',
+                                );
+                              }
+                            }
+                          },
+                        ),
                     ],
                   ),
 

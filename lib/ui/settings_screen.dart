@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../core/app_version.dart';
 import '../core/business_activity.dart';
 import '../core/db_init.dart' show isDesktop;
 import '../core/factory_reset.dart';
+import '../core/format.dart';
 import '../core/keep_alive_service.dart';
 import '../core/l10n.dart';
 import '../core/models.dart';
@@ -30,11 +33,14 @@ import 'trial_ui.dart' show SubscriptionDetailsSection;
 import 'dialogs/inventory_reconcile_dialog.dart';
 import 'update_section.dart';
 import 'widgets/notification_readiness_row.dart';
+import 'widgets/quick_tour_sheet.dart';
 import 'account_section.dart';
 import 'profile_dialog.dart' show showAccountProfileDialog;
 import 'appearance_screen.dart';
 import 'data_health_screen.dart';
+import 'faq_screen.dart';
 import 'join_approval_flow.dart' show startJoinApprovalFlow;
+import 'legal_policy_screen.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'logout_flow.dart' show showLogoutRequestsSheet, showSecuredLogout;
 import 'support_chat_screen.dart';
@@ -44,6 +50,7 @@ import '../core/cloud_config.dart';
 import '../core/desktop.dart';
 import '../core/diagnostic_logger.dart';
 import '../core/platform_info.dart';
+import '../data/update_service.dart';
 import 'desktop_widgets.dart';
 
 /// الإعدادات — نقل مفاتيح `settings.js` كاملة، مع حفظ صريح بزر واحد.
@@ -1570,6 +1577,240 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                   );
                                 },
                               ),
+                              const SizedBox(height: 6),
+                              Card(
+                                child: ListTile(
+                                  dense: true,
+                                  leading: Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.dangerOf(context)
+                                          .withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Icon(
+                                      Icons.bug_report_outlined,
+                                      color: AppColors.dangerOf(context),
+                                      size: 19,
+                                    ),
+                                  ),
+                                  title: Text(
+                                    context.tr(
+                                      'بلّغ عن مشكلة',
+                                      'Report a Problem',
+                                    ),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    context.tr(
+                                      'إرسال تقرير تشخيصي خالٍ من الأسرار للدعم',
+                                      'Send a secret-redacted diagnostic report',
+                                    ),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppColors.text2Of(context),
+                                    ),
+                                  ),
+                                  trailing: Icon(
+                                    Directionality.of(context) ==
+                                            TextDirection.ltr
+                                        ? Icons.chevron_right_rounded
+                                        : Icons.chevron_left_rounded,
+                                  ),
+                                  onTap: () => _openProblemReportSheet(
+                                    context,
+                                    appFullVersion,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Card(
+                                child: ListTile(
+                                  dense: true,
+                                  leading: Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primaryOf(context)
+                                          .withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Icon(
+                                      Icons.share_outlined,
+                                      color: AppColors.primaryOf(context),
+                                      size: 19,
+                                    ),
+                                  ),
+                                  title: Text(
+                                    context.tr(
+                                      'مشاركة رابط التطبيق',
+                                      'Share App Link',
+                                    ),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    context.tr(
+                                      'مشاركة أو نسخ رابط التنزيل الرسمي',
+                                      'Share or copy the official download link',
+                                    ),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppColors.text2Of(context),
+                                    ),
+                                  ),
+                                  trailing: IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: context.tr('نسخ الرابط', 'Copy link'),
+                                    icon: const Icon(Icons.copy_rounded, size: 18),
+                                    onPressed: () async {
+                                      await Clipboard.setData(
+                                        const ClipboardData(
+                                          text: UpdateService
+                                              .kFallbackReleaseUrl,
+                                        ),
+                                      );
+                                      if (context.mounted) {
+                                        showSnack(
+                                          context,
+                                          context.tr(
+                                            'تم نسخ رابط التطبيق الرسمي',
+                                            'Official app link copied',
+                                          ),
+                                        );
+                                      }
+                                    },
+                                  ),
+                                  onTap: () => _shareOfficialAppLink(context),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Card(
+                                child: ListTile(
+                                  dense: true,
+                                  leading: Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF0284C7)
+                                          .withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Icon(
+                                      Icons.help_outline_rounded,
+                                      color: Color(0xFF0284C7),
+                                      size: 19,
+                                    ),
+                                  ),
+                                  title: Text(
+                                    context.tr('الأسئلة الشائعة', 'FAQ'),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  trailing: Icon(
+                                    Directionality.of(context) ==
+                                            TextDirection.ltr
+                                        ? Icons.chevron_right_rounded
+                                        : Icons.chevron_left_rounded,
+                                  ),
+                                  onTap: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => const FaqScreen(),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Card(
+                                child: ListTile(
+                                  dense: true,
+                                  leading: Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF64748B)
+                                          .withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Icon(
+                                      Icons.policy_outlined,
+                                      color: Color(0xFF475569),
+                                      size: 19,
+                                    ),
+                                  ),
+                                  title: Text(
+                                    context.tr(
+                                      'سياسة الخصوصية والشروط',
+                                      'Privacy Policy & Terms',
+                                    ),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  trailing: Icon(
+                                    Directionality.of(context) ==
+                                            TextDirection.ltr
+                                        ? Icons.chevron_right_rounded
+                                        : Icons.chevron_left_rounded,
+                                  ),
+                                  onTap: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            const LegalPolicyScreen(),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Card(
+                                child: ListTile(
+                                  dense: true,
+                                  leading: Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF7C3AED)
+                                          .withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Icon(
+                                      Icons.explore_outlined,
+                                      color: Color(0xFF7C3AED),
+                                      size: 19,
+                                    ),
+                                  ),
+                                  title: Text(
+                                    context.tr(
+                                      'جولة سريعة في التطبيق',
+                                      'Quick App Tour',
+                                    ),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  trailing: Icon(
+                                    Directionality.of(context) ==
+                                            TextDirection.ltr
+                                        ? Icons.chevron_right_rounded
+                                        : Icons.chevron_left_rounded,
+                                  ),
+                                  onTap: () => showQuickTourSheet(context),
+                                ),
+                              ),
                             ],
                           ),
                           // مسارات شرطية (ترقية الفردي / الانضمام / مغادرة المجموعة / صمام الأمان)
@@ -3061,6 +3302,46 @@ class _DeleteAccountTileState extends ConsumerState<_DeleteAccountTile> {
           // فهرس Google يُحذف أيضاً — الحساب المحذوف لا يُسترجع.
           await CloudJoin.forgetIndex(repo, backendUrl: url);
         }
+        // حذف هوية الحساب في Firebase Auth بعد حذف عقدة المساحة (بينما الرمز ما زال صالحاً).
+        if (FirebaseAuthRest.hasAccountSession) {
+          final authDeleted = await FirebaseAuthRest.deleteAccount();
+          if (!authDeleted) {
+            final code = FirebaseAuthRest.lastDeleteAccountError ?? '';
+            DiagnosticLogger.instance.recordError(
+              'settings.delete_account.auth',
+              code.isEmpty ? 'UNKNOWN' : code,
+            );
+            if (mounted && code.isNotEmpty && code != 'NO_AUTH_SESSION') {
+              await showDialog<void>(
+                context: context,
+                barrierDismissible: false,
+                builder: (ctx) => AlertDialog(
+                  title: Text(
+                    ctx.tr('تنبيه حذف هوية الدخول', 'Login Identity Notice'),
+                  ),
+                  content: Text(
+                    code.contains('CREDENTIAL_TOO_OLD')
+                        ? ctx.tr(
+                            'تم حذف بيانات المنشأة، لكن حذف هوية الدخول يتطلب تسجيل دخول حديث ثم إعادة المحاولة.',
+                            'Workspace data was deleted. Removing login identity requires a recent sign-in.',
+                          )
+                        : ctx.tr(
+                            'تم حذف بيانات المنشأة، لكن تعذّر حذف هوية الدخول حالياً ($code). يمكنك إعادة المحاولة بعد تسجيل الدخول مجدداً.',
+                            'Workspace data was deleted, but removing login identity failed ($code). You can retry after signing in again.',
+                          ),
+                    style: const TextStyle(height: 1.55),
+                  ),
+                  actions: [
+                    FilledButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(ctx.tr('حسناً', 'OK')),
+                    ),
+                  ],
+                ),
+              );
+            }
+          }
+        }
         // فك ربط Google إن وُجد (أفضل جهد — الجدول يُمحى محلياً على أي حال).
         try {
           await GoogleAuthService(db).signOut();
@@ -3959,6 +4240,249 @@ class _DailyAndShiftNotificationsSectionState
           ),
         ],
       ],
+    );
+  }
+}
+
+/// يُنشئ تقريراً تشخيصياً منقّى من التوكنات والمفاتيح السرية لمشاركته عند الإبلاغ عن مشكلة.
+String buildRedactedProblemReport({
+  required String appVersion,
+  required String platformLabel,
+  String userNote = '',
+  int maxEvents = 15,
+}) {
+  final buf = StringBuffer()
+    ..writeln('=== بلاغ مشكلة — المحاسب بلاس ===')
+    ..writeln('الإصدار: $appVersion')
+    ..writeln('المنصة: $platformLabel')
+    ..writeln('الوقت: ${Fmt.dateTime(DateTime.now())}');
+  final cleanNote = DiagnosticLogger.redactSecrets(userNote.trim());
+  if (cleanNote.isNotEmpty) {
+    buf
+      ..writeln()
+      ..writeln('وصف المستخدم:')
+      ..writeln(cleanNote);
+  }
+  final events = DiagnosticLogger.instance.recentEvents(limit: maxEvents);
+  buf.writeln();
+  if (events.isEmpty) {
+    buf.writeln('لا توجد أخطاء تشخيصية مسجلة حالياً.');
+  } else {
+    buf.writeln('آخر الأحداث التشخيصية (${events.length}):');
+    for (final e in events) {
+      buf.writeln('- ${e.timestampIso} | ${DiagnosticLogger.redactSecrets(e.toString())}');
+    }
+  }
+  return buf.toString().trim();
+}
+
+Future<void> _shareOfficialAppLink(BuildContext context) async {
+  final text = context.l10n.isEn
+      ? 'Almohaseb Plus — Smart Accounting & Inventory System:\n${UpdateService.kFallbackReleaseUrl}'
+      : 'تطبيق المحاسب بلاس — النظام المحاسبي الذكي لإدارة المبيعات والمخزون:\n${UpdateService.kFallbackReleaseUrl}';
+  if (PlatformInfo.isWindows) {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (context.mounted) {
+      showSnack(
+        context,
+        context.tr(
+          'تم نسخ رابط التطبيق الرسمي للمشاركة',
+          'Official app link copied for sharing',
+        ),
+      );
+    }
+    return;
+  }
+  try {
+    final res = await Share.share(text);
+    if (res.status == ShareResultStatus.unavailable) {
+      await Clipboard.setData(
+        const ClipboardData(text: UpdateService.kFallbackReleaseUrl),
+      );
+      if (context.mounted) {
+        showSnack(
+          context,
+          context.tr(
+            'تم نسخ رابط التطبيق الرسمي',
+            'Official app link copied',
+          ),
+        );
+      }
+    }
+  } catch (e) {
+    DiagnosticLogger.instance.recordError('settings.share_app_link', e);
+    await Clipboard.setData(
+      const ClipboardData(text: UpdateService.kFallbackReleaseUrl),
+    );
+    if (context.mounted) {
+      showSnack(
+        context,
+        context.tr(
+          'تم نسخ رابط التطبيق الرسمي',
+          'Official app link copied',
+        ),
+      );
+    }
+  }
+}
+
+Future<void> _openProblemReportSheet(
+  BuildContext context,
+  String appFullVersion,
+) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (sheetCtx) => _ProblemReportSheet(
+      parentContext: context,
+      appFullVersion: appFullVersion,
+    ),
+  );
+}
+
+class _ProblemReportSheet extends StatefulWidget {
+  final BuildContext parentContext;
+  final String appFullVersion;
+
+  const _ProblemReportSheet({
+    required this.parentContext,
+    required this.appFullVersion,
+  });
+
+  @override
+  State<_ProblemReportSheet> createState() => _ProblemReportSheetState();
+}
+
+class _ProblemReportSheetState extends State<_ProblemReportSheet> {
+  final TextEditingController _noteCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final platformLabel = PlatformInfo.isWindows
+        ? 'windows'
+        : (PlatformInfo.isAndroid ? 'android' : 'other');
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final parentCtx = widget.parentContext;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 4, 16, bottomInset + 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            context.tr('بلّغ عن مشكلة', 'Report a Problem'),
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            context.tr(
+              'سيُرفق تلقائياً ملخص تقني مُنقّى من أي كلمات مرور أو رموز سرية (بدون بياناتك المالية).',
+              'A technical summary redacted of passwords and tokens will be attached automatically (no financial data).',
+            ),
+            style: TextStyle(
+              fontSize: 12,
+              color: AppColors.text2Of(context),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _noteCtrl,
+            maxLines: 3,
+            decoration: InputDecoration(
+              hintText: context.tr(
+                'صف المشكلة بإيجاز (اختياري)...',
+                'Briefly describe the issue (optional)...',
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: Text(context.tr('نسخ التقرير', 'Copy Report')),
+                  onPressed: () async {
+                    final report = buildRedactedProblemReport(
+                      appVersion: widget.appFullVersion,
+                      platformLabel: platformLabel,
+                      userNote: _noteCtrl.text,
+                    );
+                    await Clipboard.setData(ClipboardData(text: report));
+                    if (context.mounted) Navigator.pop(context);
+                    if (parentCtx.mounted) {
+                      showSnack(
+                        parentCtx,
+                        parentCtx.tr(
+                          'تم نسخ التقرير التشخيصي',
+                          'Diagnostic report copied',
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.icon(
+                  icon: const Icon(Icons.share_rounded, size: 18),
+                  label: Text(context.tr('مشاركة للدعم', 'Share Report')),
+                  onPressed: () async {
+                    final report = buildRedactedProblemReport(
+                      appVersion: widget.appFullVersion,
+                      platformLabel: platformLabel,
+                      userNote: _noteCtrl.text,
+                    );
+                    if (context.mounted) Navigator.pop(context);
+                    if (PlatformInfo.isWindows) {
+                      await Clipboard.setData(ClipboardData(text: report));
+                      if (parentCtx.mounted) {
+                        showSnack(
+                          parentCtx,
+                          parentCtx.tr(
+                            'تم نسخ التقرير التشخيصي',
+                            'Diagnostic report copied',
+                          ),
+                        );
+                      }
+                      return;
+                    }
+                    try {
+                      await Share.share(report);
+                    } catch (e) {
+                      DiagnosticLogger.instance
+                          .recordError('settings.share_problem_report', e);
+                      await Clipboard.setData(ClipboardData(text: report));
+                      if (parentCtx.mounted) {
+                        showSnack(
+                          parentCtx,
+                          parentCtx.tr(
+                            'تم نسخ التقرير التشخيصي',
+                            'Diagnostic report copied',
+                          ),
+                        );
+                      }
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

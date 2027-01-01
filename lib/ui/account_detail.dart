@@ -1593,6 +1593,7 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
         final warningLine = activeTxCount > 0
             ? '\nتنبيه: يحتوي هذا الحساب على $activeTxCount عملية نشطة حالياً وستبقى مرتبطة به في السلة.'
             : '';
+        final container = ProviderScope.containerOf(context, listen: false);
         final ok = await confirmDialog(
           context,
           title: context.tr('حذف نهائي للحساب'),
@@ -1603,10 +1604,22 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
         );
         if (!ok) return;
         await repo.deleteAccount(account.id!);
-        bump(ref);
+        final trashId = await repo.latestTrashIdForStore('accounts');
+        container.read(refreshProvider.notifier).state++;
         if (context.mounted) {
           Navigator.pop(context);
-          showSnack(context, context.tr('تم حذف الحساب'));
+          if (trashId != null) {
+            showUndoDeleteSnack(
+              context,
+              message: context.tr('تم حذف الحساب'),
+              onUndo: () async {
+                await repo.restoreFromTrash(trashId);
+                container.read(refreshProvider.notifier).state++;
+              },
+            );
+          } else {
+            showSnack(context, context.tr('تم حذف الحساب'));
+          }
         }
         break;
     }
@@ -2853,6 +2866,7 @@ class _TxTile extends ConsumerWidget {
       case 'print':
         await _printTxDocument(context, ref);
       case 'delete':
+        final container = ProviderScope.containerOf(context, listen: false);
         final ok = await confirmDialog(
           context,
           title: context.tr('حذف العملية'),
@@ -2863,10 +2877,23 @@ class _TxTile extends ConsumerWidget {
           danger: true,
         );
         if (ok && tx.id != null) {
-          await ref.read(repoProvider).deleteTx(tx.id!);
+          final repo = ref.read(repoProvider);
+          await repo.deleteTx(tx.id!);
+          final trashId = await repo.latestTrashIdForStore('transactions');
           await onChanged();
           if (context.mounted) {
-            showSnack(context, context.tr('تم حذف العملية وتحديث الرصيد'));
+            if (trashId != null) {
+              showUndoDeleteSnack(
+                context,
+                message: context.tr('تم حذف العملية وتحديث الرصيد'),
+                onUndo: () async {
+                  await repo.restoreFromTrash(trashId);
+                  container.read(refreshProvider.notifier).state++;
+                },
+              );
+            } else {
+              showSnack(context, context.tr('تم حذف العملية وتحديث الرصيد'));
+            }
           }
         }
     }

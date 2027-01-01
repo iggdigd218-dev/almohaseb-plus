@@ -1,5 +1,5 @@
 {
-  "version": "3.99.52+469",
+  "version": "3.99.53+470",
   "minSupported": "3.99.36",
   "sha256": "",
   "sha256Variants": {
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.52-469/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.53-470/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.52-469/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.52-469/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.53-470/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.53-470/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.52-469/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.53-470/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2026-12-31T23:25:00Z",
-  "notes": "• إصلاح شامل للغة الإنجليزية واتجاه الواجهة (LTR) عبر الشاشات والنوافذ.\n• ترجمة التواريخ ورسائل الأخطاء ونوافذ المبيعات والمشتريات والمخزون.\n• الحفاظ التام على العربية الافتراضية وإصلاح ترجمة البيع السريع."
+  "publishedAt": "2027-01-01T02:05:21Z",
+  "notes": "• تعميم البحث العربي الذكي والتوقيت المحلي وإضافة التراجع الآمن بعد الحذف.\n• إضافة الأسئلة الشائعة، مسودة الخصوصية والشروط، مشاركة الرابط الرسمي، والإبلاغ عن مشكلة.\n• تعزيز أمان الحساب: حذف هوية Firebase Auth، تأكيد البريد الإلكتروني، إخراج جميع الأجهزة للمالك، وجولة إرشادية عند أول استخدام."
 }

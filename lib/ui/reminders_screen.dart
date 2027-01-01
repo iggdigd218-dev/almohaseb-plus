@@ -488,18 +488,17 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
           data: (all) {
             final pendingCount = all.where((r) => r.isPending).length;
             final overdueCount = all.where((r) => r.isOverdue).length;
-            final q = _query.trim().toLowerCase();
+            final q = _query.trim();
 
             final filtered = all.where((r) {
               if (_statusFilter == 'pending' && !r.isPending) return false;
               if (_statusFilter == 'done' && !r.isDone) return false;
               if (q.isNotEmpty) {
                 final accName = r.accountId != null
-                    ? (accMap[r.accountId!]?.name.toLowerCase() ?? '')
+                    ? (accMap[r.accountId!]?.name ?? '')
                     : '';
-                final matches = r.title.toLowerCase().contains(q) ||
-                    r.note.toLowerCase().contains(q) ||
-                    accName.contains(q);
+                final matches =
+                    Fmt.smartContains('${r.title} ${r.note} $accName', q);
                 if (!matches) return false;
               }
               return true;

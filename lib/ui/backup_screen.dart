@@ -1828,13 +1828,12 @@ class _DriveBackupPickerDialogState extends State<DriveBackupPickerDialog> {
   }
 
   List<GoogleDriveBackupInfo> get _filteredBackups {
-    final q = _query.trim().toLowerCase();
+    final q = _query.trim();
     if (q.isEmpty) return _allBackups;
     return _allBackups.where((b) {
-      final nameMatch = b.name.toLowerCase().contains(q);
       final dateStr =
           b.modifiedTime != null ? Fmt.dateTime(b.modifiedTime!) : '';
-      return nameMatch || dateStr.toLowerCase().contains(q);
+      return Fmt.smartContains('${b.name} $dateStr', q);
     }).toList();
   }
 

@@ -873,11 +873,11 @@ final vouchersProvider = FutureProvider<List<Voucher>>((ref) async {
   final list = await repo.vouchers(kind: f.kind, status: f.status);
   final accs = await repo.accounts(includeArchived: true);
   final byId = {for (final a in accs) a.id!: a};
-  final q = f.query.trim().toLowerCase();
+  final q = f.query.trim();
   if (q.isEmpty) return list;
   return list.where((v) {
     final name = byId[v.accountId]?.name ?? '';
-    return '${v.number} $name ${v.statement}'.toLowerCase().contains(q);
+    return Fmt.smartContains('${v.number} $name ${v.statement}', q);
   }).toList();
 });
 

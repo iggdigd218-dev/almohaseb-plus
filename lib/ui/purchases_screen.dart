@@ -2594,14 +2594,14 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
               message: '$e',
             ),
             data: (list) {
-              final q = _historyQuery.toLowerCase();
+              final q = _historyQuery.trim();
               final filtered = q.isEmpty
                   ? list
                   : list
-                      .where((p) =>
-                          p.supplierName.toLowerCase().contains(q) ||
-                          p.tx.reference.toLowerCase().contains(q) ||
-                          p.tx.description.toLowerCase().contains(q))
+                      .where((p) => Fmt.smartContains(
+                            '${p.supplierName} ${p.tx.reference} ${p.tx.description}',
+                            q,
+                          ))
                       .toList();
               if (filtered.isEmpty) {
                 return const EmptyState(
@@ -2821,6 +2821,10 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                     icon: Icon(Icons.delete_outline,
                         color: AppColors.dangerOf(ctx)),
                     onPressed: () async {
+                      final container = ProviderScope.containerOf(
+                        ctx,
+                        listen: false,
+                      );
                       final ok = await confirmDialog(
                         ctx,
                         title: 'حذف فاتورة المشتريات',
@@ -2829,9 +2833,23 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                         danger: true,
                       );
                       if (!ok) return;
-                      await ref.read(repoProvider).deleteTx(p.tx.id!);
-                      bump(ref);
+                      final repo = ref.read(repoProvider);
+                      await repo.deleteTx(p.tx.id!);
+                      final trashId = await repo.latestTrashIdForStore(
+                        'transactions',
+                      );
+                      container.read(refreshProvider.notifier).state++;
                       if (ctx.mounted) Navigator.pop(ctx);
+                      if (mounted && trashId != null) {
+                        showUndoDeleteSnack(
+                          context,
+                          message: 'تم حذف فاتورة المشتريات وتحديث الرصيد',
+                          onUndo: () async {
+                            await repo.restoreFromTrash(trashId);
+                            container.read(refreshProvider.notifier).state++;
+                          },
+                        );
+                      }
                     },
                   ),
               ],

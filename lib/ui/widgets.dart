@@ -445,6 +445,9 @@ void showSnack(
   String message, {
   bool error = false,
   bool silent = false,
+  String? actionLabel,
+  VoidCallback? onAction,
+  Duration? duration,
 }) {
   if (!context.mounted) return;
   // رسائل الخطأ لم تعد شريطاً أحمر صغيراً أسفل الشاشة يختفي خلف النوافذ:
@@ -493,6 +496,10 @@ void showSnack(
   if (messenger == null) return;
   final displayMessage =
       error ? friendlyErrorText(message, isEn: isEn) : context.tr(message);
+  final hasAction =
+      actionLabel != null && actionLabel.isNotEmpty && onAction != null;
+  final effectiveDuration = duration ??
+      Duration(milliseconds: hasAction ? 4500 : (error ? 2800 : 1400));
   messenger
     ..clearSnackBars()
     ..showSnackBar(
@@ -512,10 +519,89 @@ void showSnack(
             color: Colors.white,
           ),
         ),
+        action: hasAction
+            ? SnackBarAction(
+                label: context.tr(actionLabel),
+                textColor: const Color(0xFFFCD34D),
+                onPressed: onAction,
+              )
+            : null,
         backgroundColor: error ? AppColors.danger : null,
-        duration: Duration(milliseconds: error ? 2800 : 1400),
+        duration: effectiveDuration,
       ),
     );
+}
+
+/// يعرض رسالة حذف ناعم مع زر «تراجع» آمن يستعيد السجل ذرياً عبر سلة المهملات.
+void showUndoDeleteSnack(
+  BuildContext context, {
+  required String message,
+  required Future<void> Function() onUndo,
+  Duration duration = const Duration(milliseconds: 4500),
+}) {
+  if (!context.mounted) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final isEn = context.l10n.isEn;
+  final restoredText = isEn ? 'Restored successfully' : 'تم الاسترجاع بنجاح';
+  showSnack(
+    context,
+    message,
+    actionLabel: isEn ? 'Undo' : 'تراجع',
+    duration: duration,
+    onAction: () async {
+      try {
+        await onUndo();
+        if (messenger == null) return;
+        messenger
+          ..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 94),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              content: Text(
+                restoredText,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+              duration: const Duration(milliseconds: 1800),
+            ),
+          );
+      } catch (e) {
+        if (messenger == null) return;
+        messenger
+          ..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 94),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              backgroundColor: AppColors.danger,
+              content: Text(
+                friendlyErrorText(e, isEn: isEn),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+              duration: const Duration(milliseconds: 2800),
+            ),
+          );
+      }
+    },
+  );
 }
 
 /// يترجم نصوص الأخطاء التقنية إلى شرح عربي مفهوم للمستخدم بدون أي أكواد خام أو StackTrace.
