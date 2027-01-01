@@ -111,6 +111,10 @@ class PharmacyDbSchema {
       extra_fees REAL NOT NULL DEFAULT 0.0,
       payment_split_json TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'posted',
+      customer_account_id INTEGER,
+      cashbox_id INTEGER,
+      warehouse_id INTEGER,
+      core_tx_id INTEGER,
       UNIQUE(workspace_id, invoice_no)
     );
     ''',
@@ -150,6 +154,10 @@ class PharmacyDbSchema {
       updated_at TEXT NOT NULL DEFAULT '',
       deleted_at TEXT NOT NULL DEFAULT '',
       lines_json TEXT NOT NULL,
+      supplier_account_id INTEGER,
+      cashbox_id INTEGER,
+      warehouse_id INTEGER,
+      core_tx_id INTEGER,
       UNIQUE(workspace_id, doc_no)
     );
     ''',
@@ -289,6 +297,10 @@ class PharmacyDbSchema {
       'payment_split_json': "TEXT NOT NULL DEFAULT ''",
       'status': "TEXT NOT NULL DEFAULT 'posted'",
       'deleted_at': "TEXT NOT NULL DEFAULT ''",
+      'customer_account_id': 'INTEGER',
+      'cashbox_id': 'INTEGER',
+      'warehouse_id': 'INTEGER',
+      'core_tx_id': 'INTEGER',
     },
     tableInvoiceLines: {
       'workspace_id': "TEXT NOT NULL DEFAULT 'default'",
@@ -320,6 +332,10 @@ class PharmacyDbSchema {
       'updated_at': "TEXT NOT NULL DEFAULT ''",
       'deleted_at': "TEXT NOT NULL DEFAULT ''",
       'lines_json': "TEXT NOT NULL DEFAULT '[]'",
+      'supplier_account_id': 'INTEGER',
+      'cashbox_id': 'INTEGER',
+      'warehouse_id': 'INTEGER',
+      'core_tx_id': 'INTEGER',
     },
     tableShifts: {
       'workspace_id': "TEXT NOT NULL DEFAULT 'default'",

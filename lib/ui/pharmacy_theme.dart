@@ -9,6 +9,7 @@ class PharmacyTheme {
   // لوحة الأزرق الفولاذي الكلاسيكي (مطابقة للصور المرجعية)
   static const Color primary = Color(0xFF0F4C81);
   static const Color primaryDark = Color(0xFF0F3152);
+  static const Color primaryLight = Color(0xFFDCE9F5);
   static const Color primaryGradientEnd = Color(0xFF0A355B);
   static const Color primaryHover = Color(0xFF0B3B64);
 
