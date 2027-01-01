@@ -70,11 +70,11 @@ void main() {
     testWidgets('LegalPolicyScreen renders Privacy and Terms tabs in EN/AR',
         (tester) async {
       await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('en'),
-          localizationsDelegates: const [AppLocalizations.delegate],
+        const MaterialApp(
+          locale: Locale('en'),
+          localizationsDelegates: [AppLocalizations.delegate],
           supportedLocales: AppLocalizations.supportedLocales,
-          home: const LegalPolicyScreen(),
+          home: LegalPolicyScreen(),
         ),
       );
       await tester.pumpAndSettle();

@@ -2843,6 +2843,10 @@ class _DesktopInventoryTable extends ConsumerWidget {
                   padding: EdgeInsets.zero,
                 ),
                 onPressed: () async {
+                  final container = ProviderScope.containerOf(
+                    context,
+                    listen: false,
+                  );
                   final ok = await confirmDialog(
                     context,
                     title: 'حذف الصنف',
@@ -2853,10 +2857,6 @@ class _DesktopInventoryTable extends ConsumerWidget {
                   );
                   if (!ok || item.id == null) return;
                   final repo = ref.read(repoProvider);
-                  final container = ProviderScope.containerOf(
-                    context,
-                    listen: false,
-                  );
                   await repo.deleteItem(item.id!);
                   final trashId = await repo.latestTrashIdForStore('items');
                   onRefresh();
@@ -5141,6 +5141,10 @@ class _ItemTile extends ConsumerWidget {
                           ),
                           tooltip: context.tr('حذف الصنف'),
                           onPressed: () async {
+                            final container = ProviderScope.containerOf(
+                              context,
+                              listen: false,
+                            );
                             final ok = await confirmDialog(
                               context,
                               title: 'حذف الصنف',
@@ -5149,10 +5153,6 @@ class _ItemTile extends ConsumerWidget {
                             );
                             if (!ok || item.id == null) return;
                             final repo = ref.read(repoProvider);
-                            final container = ProviderScope.containerOf(
-                              context,
-                              listen: false,
-                            );
                             await repo.deleteItem(item.id!);
                             final trashId = await repo.latestTrashIdForStore(
                               'items',
@@ -5635,6 +5635,10 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
                   ),
                 ),
                 onTap: () async {
+                  final container = ProviderScope.containerOf(
+                    context,
+                    listen: false,
+                  );
                   Navigator.pop(ctx);
                   final ok = await confirmDialog(
                     context,
@@ -5646,10 +5650,6 @@ void _itemQuickMenu(BuildContext context, WidgetRef ref, Item item) {
                   );
                   if (!ok || item.id == null) return;
                   final repo = ref.read(repoProvider);
-                  final container = ProviderScope.containerOf(
-                    context,
-                    listen: false,
-                  );
                   await repo.deleteItem(item.id!);
                   final trashId = await repo.latestTrashIdForStore('items');
                   container.read(refreshProvider.notifier).state++;

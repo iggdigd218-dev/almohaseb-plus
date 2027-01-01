@@ -1593,6 +1593,7 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
         final warningLine = activeTxCount > 0
             ? '\nتنبيه: يحتوي هذا الحساب على $activeTxCount عملية نشطة حالياً وستبقى مرتبطة به في السلة.'
             : '';
+        final container = ProviderScope.containerOf(context, listen: false);
         final ok = await confirmDialog(
           context,
           title: context.tr('حذف نهائي للحساب'),
@@ -1602,7 +1603,6 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
           danger: true,
         );
         if (!ok) return;
-        final container = ProviderScope.containerOf(context, listen: false);
         await repo.deleteAccount(account.id!);
         final trashId = await repo.latestTrashIdForStore('accounts');
         container.read(refreshProvider.notifier).state++;
@@ -2866,6 +2866,7 @@ class _TxTile extends ConsumerWidget {
       case 'print':
         await _printTxDocument(context, ref);
       case 'delete':
+        final container = ProviderScope.containerOf(context, listen: false);
         final ok = await confirmDialog(
           context,
           title: context.tr('حذف العملية'),
@@ -2877,7 +2878,6 @@ class _TxTile extends ConsumerWidget {
         );
         if (ok && tx.id != null) {
           final repo = ref.read(repoProvider);
-          final container = ProviderScope.containerOf(context, listen: false);
           await repo.deleteTx(tx.id!);
           final trashId = await repo.latestTrashIdForStore('transactions');
           await onChanged();

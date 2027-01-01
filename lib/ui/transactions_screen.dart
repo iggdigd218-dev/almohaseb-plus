@@ -1493,6 +1493,10 @@ class _DesktopTransactionsTable extends ConsumerWidget {
                         ),
                         tooltip: context.tr('حذف'),
                         onPressed: () async {
+                          final container = ProviderScope.containerOf(
+                            context,
+                            listen: false,
+                          );
                           final ok = await confirmDialog(
                             context,
                             title: 'حذف عملية',
@@ -1502,10 +1506,6 @@ class _DesktopTransactionsTable extends ConsumerWidget {
                           );
                           if (ok == true) {
                             final repo = ref.read(repoProvider);
-                            final container = ProviderScope.containerOf(
-                              context,
-                              listen: false,
-                            );
                             await repo.deleteTx(t.id!);
                             final trashId = await repo.latestTrashIdForStore(
                               'transactions',
@@ -2232,6 +2232,10 @@ class _TxCard extends ConsumerWidget {
       case 'image':
         await showReceiptPreview(context, ref, tx: tx);
       case 'delete':
+        final container = ProviderScope.containerOf(
+          context,
+          listen: false,
+        );
         final ok = await confirmDialog(
           context,
           title: 'حذف عملية',
@@ -2241,10 +2245,6 @@ class _TxCard extends ConsumerWidget {
         );
         if (ok == true) {
           final repo = ref.read(repoProvider);
-          final container = ProviderScope.containerOf(
-            context,
-            listen: false,
-          );
           await repo.deleteTx(tx.id!);
           final trashId = await repo.latestTrashIdForStore('transactions');
           container.read(refreshProvider.notifier).state++;

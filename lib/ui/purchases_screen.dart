@@ -2821,6 +2821,10 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                     icon: Icon(Icons.delete_outline,
                         color: AppColors.dangerOf(ctx)),
                     onPressed: () async {
+                      final container = ProviderScope.containerOf(
+                        ctx,
+                        listen: false,
+                      );
                       final ok = await confirmDialog(
                         ctx,
                         title: 'حذف فاتورة المشتريات',
@@ -2830,17 +2834,13 @@ class _PurchasesScreenState extends ConsumerState<PurchasesScreen>
                       );
                       if (!ok) return;
                       final repo = ref.read(repoProvider);
-                      final container = ProviderScope.containerOf(
-                        context,
-                        listen: false,
-                      );
                       await repo.deleteTx(p.tx.id!);
                       final trashId = await repo.latestTrashIdForStore(
                         'transactions',
                       );
                       container.read(refreshProvider.notifier).state++;
                       if (ctx.mounted) Navigator.pop(ctx);
-                      if (context.mounted && trashId != null) {
+                      if (mounted && trashId != null) {
                         showUndoDeleteSnack(
                           context,
                           message: 'تم حذف فاتورة المشتريات وتحديث الرصيد',
