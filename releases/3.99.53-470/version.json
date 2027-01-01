@@ -1,0 +1,37 @@
+{
+  "version": "3.99.53+470",
+  "minSupported": "3.13.0",
+  "sha256": "1944d35f7206c4ee0ca7feba37364216ed3e9aec04c9abe0d08e95e7a8eaeeee",
+  "sha256Variants": {
+    "arm64": "1944d35f7206c4ee0ca7feba37364216ed3e9aec04c9abe0d08e95e7a8eaeeee",
+    "armv7": "b1eaf091ac43500d45c16c1099ece2acb8aa0c29f6b2f94ed6ae76c73ff86c92"
+  },
+  "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
+  "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+  "downloads": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "downloadsMirror": {
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.53-470/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.53-470/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.53-470/nexora-armv7.apk"
+    },
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.53-470/NexoraSetup.exe"
+  },
+  "downloadsFallbackGithub": {
+    "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+    "androidVariants": {
+      "arm64": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/nexora-armv7.apk"
+    },
+    "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
+  },
+  "publishedAt": "2027-01-01T02:26:07Z",
+  "notes": "• إصلاح شامل للغة الإنجليزية واتجاه الواجهة (LTR) عبر الشاشات والنوافذ.\n• ترجمة التواريخ ورسائل الأخطاء ونوافذ المبيعات والمشتريات والمخزون.\n• الحفاظ التام على العربية الافتراضية وإصلاح ترجمة البيع السريع."
+}
