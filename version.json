@@ -1,10 +1,10 @@
 {
-  "version": "3.99.56+473",
+  "version": "3.99.57+474",
   "minSupported": "3.13.0",
-  "sha256": "fefb242fab4ac9e77dc5b3253647c9ed5f2687ef6000278d5fac89768ae844fb",
+  "sha256": "1a8fae68538a39158085258ad2d1b66579d2a4d8016581f76f4d394f38605011",
   "sha256Variants": {
-    "arm64": "fefb242fab4ac9e77dc5b3253647c9ed5f2687ef6000278d5fac89768ae844fb",
-    "armv7": "f51a8379c2ffd41e6f7f044f24d84b15b1c9b5924c4b3ddaf3182ade1f0eb93d"
+    "arm64": "1a8fae68538a39158085258ad2d1b66579d2a4d8016581f76f4d394f38605011",
+    "armv7": "f04e93b229c54f7b0ab5f747337b54e292470d8dfcd4056fbc6af506f270de32"
   },
   "releaseUrl": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/tag/latest",
   "download_url": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -17,12 +17,12 @@
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
   "downloadsMirror": {
-    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.56-473/Almohaseb-Plus-arm64.apk",
+    "android": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.57-474/Almohaseb-Plus-arm64.apk",
     "androidVariants": {
-      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.56-473/Almohaseb-Plus-arm64.apk",
-      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.56-473/nexora-armv7.apk"
+      "arm64": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.57-474/Almohaseb-Plus-arm64.apk",
+      "armv7": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.57-474/nexora-armv7.apk"
     },
-    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.56-473/NexoraSetup.exe"
+    "windows": "https://iggdigd218-dev.github.io/almohaseb-plus/releases/3.99.57-474/NexoraSetup.exe"
   },
   "downloadsFallbackGithub": {
     "android": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/Almohaseb-Plus-arm64.apk",
@@ -32,6 +32,6 @@
     },
     "windows": "https://github.com/iggdigd218-dev/almohaseb-plus/releases/download/latest/NexoraSetup.exe"
   },
-  "publishedAt": "2027-01-01T21:14:57Z",
-  "notes": "• ترقية شاملة لقالب الصيدليات: نموذج إضافة صنف ذكي يخفي حقول الشريط للأشكال غير الشريطية والمستلزمات ويصلح عرض درجة التبريد.\n• ربط محاسبي متكامل لفواتير الصيدلية المختلطة (نقد/تحويل/آجل) ومرتجعات الموردين بالصندوق والدفتر العام دون تداخل.\n• مزامنة تشغيلات الصيدلية بالدلتا الحركية دون تضارب أرصدة بين الأجهزة المتزامنة أو فقدان الحجز والأسعار."
+  "publishedAt": "2027-01-02T02:31:15Z",
+  "notes": "• حماية شجرة الفئات المتداخلة ومنع حلقات الأبوة والاندماج عبر الفروع أثناء المزامنة مع ترقية الفئات اليتيمة لتظهر دائماً.\n• ترتيب سحب الفئات طوبولوجياً (الأب قبل الابن) وتفعيل إعادة المحاولة المتسلسلة للحجر الصحي لجميع الأجهزة مع توضيح سبب الانتظار بالعربية.\n• كشف ذكي للصنف المكرر بالعربية والإنجليزية وقائمة منسدلة حية للأصناف المشابهة مع استبعاد الأصناف المحذوفة وتنظيف المسافات الزائدة."
 }
