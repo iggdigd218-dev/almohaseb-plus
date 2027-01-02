@@ -141,12 +141,79 @@ const Set<String> kExplicitRemoteSyncedTables = <String>{
   'reminders',
 };
 
-/// فرز ثابت (stable) حسب التبعية، مع الحفاظ على ترتيب الأصل داخل الرتبة.
+/// عمق الفئة داخل الدفعة الحالية لضمان تطبيق الفئة الأب قبل الفرعية
+/// حتى لو وصلتا بنفس الملي ثانية على الخادم (مع حماية ضد الحلقات الدائرية).
+int computeCategoryDepthInBatch(
+  String entityId,
+  Map<String, String?> parentById,
+) {
+  var depth = 0;
+  var cur = parentById[entityId];
+  final seen = <String>{entityId};
+  while (cur != null && cur.isNotEmpty && seen.add(cur)) {
+    depth++;
+    if (!parentById.containsKey(cur)) break;
+    cur = parentById[cur];
+  }
+  return depth;
+}
+
+/// بناء خريطة الأب (`id -> parent_id`) لعمليات الفئات داخل دفعة خام من الخرائط.
+Map<String, String?> buildCategoryParentMapFromMaps(Iterable<Object?> values) {
+  final out = <String, String?>{};
+  for (final v in values) {
+    if (v is! Map || '${v['entity_type'] ?? ''}' != 'itemCategory') continue;
+    final eid = '${v['entity_id'] ?? ''}'.trim();
+    if (eid.isEmpty) continue;
+    Object? rawPayload = v['payload'];
+    Map<dynamic, dynamic>? payloadMap;
+    if (rawPayload is Map) {
+      payloadMap = rawPayload;
+    } else if (rawPayload is String && rawPayload.trim().startsWith('{')) {
+      try {
+        final decoded = jsonDecode(rawPayload);
+        if (decoded is Map) payloadMap = decoded;
+      } catch (e, st) {
+        DiagnosticLogger.instance
+            .recordError('sync.apply.cat_parent_map', e, stackTrace: st);
+      }
+    }
+    final pidRaw = payloadMap?['parent_id'];
+    final pid = pidRaw == null ? '' : '$pidRaw'.trim();
+    out[eid] = (pid.isEmpty || pid == '0' || pid == 'null') ? null : pid;
+  }
+  return out;
+}
+
+/// فرز ثابت (stable) حسب التبعية، مع ترتيب طوبولوجي للفئات (الأب قبل الفرعية)
+/// والحفاظ على ترتيب الأصل داخل الرتبة الواحدة.
 List<SyncOperation> sortOperationsByDependency(Iterable<SyncOperation> ops) {
-  final indexed = ops.toList().asMap().entries.toList();
+  final list = ops.toList();
+  final catParentById = <String, String?>{};
+  for (final o in list) {
+    if (o.entityType == EntityKind.itemCategory && o.opType != OpKind.delete_) {
+      final eid = o.entityId.trim();
+      final pidRaw = o.payload['parent_id'];
+      final pid = pidRaw == null ? '' : '$pidRaw'.trim();
+      if (eid.isNotEmpty) {
+        catParentById[eid] =
+            (pid.isEmpty || pid == '0' || pid == 'null') ? null : pid;
+      }
+    }
+  }
+  final indexed = list.asMap().entries.toList();
   indexed.sort((a, b) {
     final c = dependencyRank(a.value).compareTo(dependencyRank(b.value));
-    return c != 0 ? c : a.key.compareTo(b.key);
+    if (c != 0) return c;
+    if (a.value.entityType == EntityKind.itemCategory &&
+        b.value.entityType == EntityKind.itemCategory &&
+        a.value.opType != OpKind.delete_ &&
+        b.value.opType != OpKind.delete_) {
+      final depthA = computeCategoryDepthInBatch(a.value.entityId.trim(), catParentById);
+      final depthB = computeCategoryDepthInBatch(b.value.entityId.trim(), catParentById);
+      if (depthA != depthB) return depthA.compareTo(depthB);
+    }
+    return a.key.compareTo(b.key);
   });
   return indexed.map((e) => e.value).toList();
 }
@@ -401,16 +468,25 @@ Future<({String table, String id})?> findMissingForeignParent(
 Future<void> _healCategoryNameConflict(
   DatabaseExecutor txn,
   String catName,
-  Object newEntityId,
-) async {
+  Object newEntityId, {
+  Object? parentId,
+}) async {
   final cleanName = catName.trim();
   if (cleanName.isEmpty) return;
+
+  // الفرادة في الشجرة ضمن نطاق الأب نفسه فقط (COALESCE(parent_id, 0)).
+  // يمنع ذلك دمج فئتين فرعيتين تحت أبوين مختلفين أو تحويل فئة إلى أبٍ لنفسها.
+  final normalizedParentId =
+      (parentId == null || '$parentId'.trim().isEmpty || '$parentId'.trim() == '0')
+          ? 0
+          : (int.tryParse('$parentId'.trim()) ?? parentId);
 
   final dups = await txn.query(
     'item_categories',
     columns: ['id', 'deleted_at', 'name'],
-    where: 'name = ? COLLATE NOCASE AND id != ?',
-    whereArgs: [cleanName, newEntityId],
+    where:
+        'name = ? COLLATE NOCASE AND id != ? AND COALESCE(parent_id, 0) = ?',
+    whereArgs: [cleanName, newEntityId, normalizedParentId],
   );
   if (dups.isEmpty) return;
 
@@ -445,8 +521,8 @@ Future<void> _healCategoryNameConflict(
       await txn.update(
         'item_categories',
         {'parent_id': newEntityId},
-        where: 'parent_id = ?',
-        whereArgs: [dupId],
+        where: 'parent_id = ? AND id != ?',
+        whereArgs: [dupId, newEntityId],
       );
     } catch (e, st) {
       DiagnosticLogger.instance.recordError('sync.apply.L283', e, stackTrace: st);
@@ -1747,7 +1823,12 @@ extension ApplyRemoteOp on Repo {
             if (table == 'item_categories' && row.containsKey('name')) {
               final catName = row['name']?.toString().trim() ?? '';
               if (catName.isNotEmpty) {
-                await _healCategoryNameConflict(txn, catName, op.entityId);
+                await _healCategoryNameConflict(
+                  txn,
+                  catName,
+                  op.entityId,
+                  parentId: row['parent_id'] ?? existing.first['parent_id'],
+                );
               }
             } else if (table == 'sections' && row.containsKey('name')) {
               final secName = row['name']?.toString().trim() ?? '';
@@ -2261,7 +2342,12 @@ extension ApplyRemoteOp on Repo {
           if (table == 'item_categories' && insertRow.containsKey('name')) {
             final catName = insertRow['name']?.toString().trim() ?? '';
             if (catName.isNotEmpty) {
-              await _healCategoryNameConflict(txn, catName, op.entityId);
+              await _healCategoryNameConflict(
+                txn,
+                catName,
+                op.entityId,
+                parentId: insertRow['parent_id'],
+              );
             }
           } else if (table == 'sections' && insertRow.containsKey('name')) {
             final secName = insertRow['name']?.toString().trim() ?? '';
