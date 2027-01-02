@@ -1109,11 +1109,27 @@ class CloudFirebaseTransport implements SyncTransport {
         final c = entryMs(va).compareTo(entryMs(vb));
         return c != 0 ? c : (a.key as String).compareTo(b.key as String);
       });
-      // فرز حسب التبعية قبل التطبيق (حسابات ← أصناف ← فواتير ← بنود)
+      // فرز حسب التبعية قبل التطبيق (أقسام ← حسابات ← فئات أب ← فئات فرعية ← أصناف ← فواتير)
+      final catParentByIdInPull =
+          buildCategoryParentMapFromMaps(entries.map((e) => e.value));
       entries.sort((a, b) {
         final c = dependencyRankOfMap(a.value)
             .compareTo(dependencyRankOfMap(b.value));
         if (c != 0) return c;
+        final va = a.value;
+        final vb = b.value;
+        if (va is Map &&
+            vb is Map &&
+            '${va['entity_type'] ?? ''}' == 'itemCategory' &&
+            '${vb['entity_type'] ?? ''}' == 'itemCategory' &&
+            '${va['op_type'] ?? ''}' != 'delete_' &&
+            '${vb['op_type'] ?? ''}' != 'delete_') {
+          final depthA = computeCategoryDepthInBatch(
+              '${va['entity_id'] ?? ''}'.trim(), catParentByIdInPull);
+          final depthB = computeCategoryDepthInBatch(
+              '${vb['entity_id'] ?? ''}'.trim(), catParentByIdInPull);
+          if (depthA != depthB) return depthA.compareTo(depthB);
+        }
         final t = entryMs(a.value).compareTo(entryMs(b.value));
         return t != 0 ? t : (a.key as String).compareTo(b.key as String);
       });
@@ -1380,11 +1396,34 @@ class CloudFirebaseTransport implements SyncTransport {
                     SyncOperation.fromMap(Map<String, Object?>.from(rawVal));
                 final qDetails =
                     'Quarantined ${poisonedOp.entityType.name}:${poisonedOp.entityId} after SQLite FK constraint (787): $e';
+                String fkParentTable = '';
+                String fkParentId = '';
+                final pMap = poisonedOp.payload;
+                for (final pair in const <(String, String)>[
+                  ('parent_id', 'item_categories'),
+                  ('category_id', 'item_categories'),
+                  ('item_id', 'items'),
+                  ('warehouse_id', 'warehouses'),
+                  ('cashbox_id', 'cashboxes'),
+                  ('account_id', 'accounts'),
+                  ('tx_id', 'transactions'),
+                ]) {
+                  final rawId = pMap[pair.$1];
+                  if (rawId != null &&
+                      '$rawId'.trim().isNotEmpty &&
+                      '$rawId'.trim() != '0') {
+                    fkParentTable = pair.$2;
+                    fkParentId = '$rawId'.trim();
+                    break;
+                  }
+                }
                 await db.transaction((qTxn) async {
                   await SyncQuarantineStore.quarantineOp(
                     qTxn,
                     op: poisonedOp,
                     reason: SyncQuarantineStore.kReasonMissingParentFk,
+                    missingParentTable: fkParentTable,
+                    missingParentId: fkParentId,
                     details: qDetails,
                   );
                 });
@@ -1857,7 +1896,7 @@ class CloudFirebaseTransport implements SyncTransport {
           healResult.healedCashboxes +
           healResult.replayedOps;
       applied += replayedFromQuarantine;
-      if (replayedFromQuarantine > 0 && await repo.isWorkspaceOwner()) {
+      if (replayedFromQuarantine > 0) {
         // إعادة فحص تكميلية سريعة بعد فك حجر مخزن/صندوق/عملية لالتقاط السلاسل التابعة.
         final secondPass = await SyncQuarantineStore.autoReplayResolvedQuarantine(
           repo,

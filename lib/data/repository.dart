@@ -14341,22 +14341,47 @@ class Repo {
   /// وأحفادها شجرياً لأي عمق — قراءة واحدة للجدول تُجمَّع في الذاكرة.
   Future<List<ItemCategory>> itemCategoryTree() async {
     final all = await itemCategories();
+    final activeIds = <int>{
+      for (final c in all)
+        if (c.id != null) c.id!,
+    };
     final roots = <ItemCategory>[];
     final byParent = <int, List<ItemCategory>>{};
     for (final c in all) {
       final p = c.parentId;
-      if (p == null) {
+      // إذا غابت الفئة الأب أو حُذفت أو أشارت الفئة لنفسها، تُعرض كجذر آمن
+      // حتى لا تختفي الفئة الفرعية والأصناف المرتبطة بها عن المستخدم.
+      if (p == null || p == c.id || !activeIds.contains(p)) {
         roots.add(c);
       } else {
         byParent.putIfAbsent(p, () => <ItemCategory>[]).add(c);
       }
     }
+    final visited = <int>{};
     ItemCategory attachChildren(ItemCategory node) {
-      final kids = byParent[node.id] ?? const <ItemCategory>[];
-      final resolvedKids = kids.map(attachChildren).toList();
+      final nodeId = node.id;
+      if (nodeId != null && !visited.add(nodeId)) {
+        return node.withChildren(const <ItemCategory>[]);
+      }
+      final kids = byParent[nodeId] ?? const <ItemCategory>[];
+      final resolvedKids = <ItemCategory>[];
+      for (final kid in kids) {
+        final kidId = kid.id;
+        if (kidId != null && visited.contains(kidId)) continue;
+        resolvedKids.add(attachChildren(kid));
+      }
       return node.withChildren(resolvedKids);
     }
-    return roots.map(attachChildren).toList();
+
+    final result = roots.map(attachChildren).toList();
+    // شبكة أمان أخيرة للحلقات الدائرية المغلقة (A -> B -> A)
+    for (final c in all) {
+      final cid = c.id;
+      if (cid != null && !visited.contains(cid)) {
+        result.add(attachChildren(c));
+      }
+    }
+    return result;
   }
 
   /// (3.98.41) استخراج معرّف الفئة مضافاً إليه جميع معرّفات الفئات الأبناء والأحفاد التابعة لها شجرياً لأي عمق.
