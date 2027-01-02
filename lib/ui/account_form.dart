@@ -31,7 +31,7 @@ Future<bool> openAccountForm(
       backgroundColor: AppColors.surfaceOf(ctx),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
+        constraints: const BoxConstraints(maxWidth: 430),
         child: AccountFormScreen(
           existing: existing,
           presetKind: presetKind,

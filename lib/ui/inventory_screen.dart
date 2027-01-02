@@ -146,6 +146,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   bool _expiryOnly = false;
   bool _showValuation = false;
   bool _catalogBusy = false;
+  bool _desktopHeaderExpanded = false;
   final Set<int> _selectedItemIds = <int>{};
   StreamSubscription<int>? _syncBusSub;
 
@@ -836,6 +837,13 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                 shortagesCount: shortagesCount,
                 canManageCatalog: canManageCatalog,
                 isRestaurant: isRestaurant,
+                expanded: _desktopHeaderExpanded,
+                activeFilterCount: (_sectionId != null ? 1 : 0) +
+                    (_rootId != null ? 1 : 0) +
+                    (_subId != null ? 1 : 0),
+                onToggleExpanded: () => setState(
+                  () => _desktopHeaderExpanded = !_desktopHeaderExpanded,
+                ),
                 onAddItem: () => openItemForm(
                   context,
                   ref,
@@ -881,12 +889,13 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                   sections,
                 ),
               ),
-            categoriesAsync.when(
-              skipLoadingOnReload: true,
-              skipLoadingOnRefresh: true,
-              loading: () => const SizedBox(height: 54),
-              error: (_, __) => const SizedBox.shrink(),
-              data: (roots) => _HierarchyFilterBar(
+            if (!isDesktop || _desktopHeaderExpanded)
+              categoriesAsync.when(
+                skipLoadingOnReload: true,
+                skipLoadingOnRefresh: true,
+                loading: () => const SizedBox(height: 54),
+                error: (_, __) => const SizedBox.shrink(),
+                data: (roots) => _HierarchyFilterBar(
                 sections: sections,
                 roots: roots,
                 sectionId: _sectionId,
@@ -914,6 +923,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     openCategoryManager(context, ref, roots, sections),
               ),
             ),
+            if (!isDesktop || _desktopHeaderExpanded)
             const FirstVisitTip(
               tipId: 'inventory',
               message: 'رتّب أصنافك داخل فئات واضحة لتظهر فوراً في نقطة البيع والجرد.',
@@ -2120,7 +2130,8 @@ class _InventoryToolbarState extends ConsumerState<_InventoryToolbar> {
   }
 }
 
-/// شريط رأس وأدوات المنتجات الاحترافي لسطح المكتب (DesktopPageHeader + DesktopToolbar).
+/// شريط رأس وأدوات المنتجات المدمج القابل للطي لسطح المكتب:
+/// مطوي افتراضياً في صف واحد رفيع لترك أكبر مساحة ممكنة لعرض الأصناف.
 class _DesktopInventoryToolbar extends ConsumerStatefulWidget {
   final String mode;
   final _SortKey sort;
@@ -2128,6 +2139,9 @@ class _DesktopInventoryToolbar extends ConsumerStatefulWidget {
   final int shortagesCount;
   final bool canManageCatalog;
   final bool isRestaurant;
+  final bool expanded;
+  final int activeFilterCount;
+  final VoidCallback onToggleExpanded;
   final VoidCallback onAddItem;
   final ValueChanged<String> onModeChanged;
   final ValueChanged<_SortKey> onSortChanged;
@@ -2146,6 +2160,9 @@ class _DesktopInventoryToolbar extends ConsumerStatefulWidget {
     required this.shortagesCount,
     required this.canManageCatalog,
     this.isRestaurant = false,
+    this.expanded = false,
+    this.activeFilterCount = 0,
+    required this.onToggleExpanded,
     required this.onAddItem,
     required this.onModeChanged,
     required this.onSortChanged,
@@ -2221,293 +2238,451 @@ class _DesktopInventoryToolbarState
       );
     }
     final primary = AppColors.primaryOf(context);
+    final danger = AppColors.dangerOf(context);
+    final border = AppColors.borderOf(context);
+    final surface = AppColors.surfaceOf(context);
+    final surface2 = AppColors.surface2Of(context);
+    final text = AppColors.textOf(context);
+    final text2 = AppColors.text2Of(context);
+    final text3 = AppColors.text3Of(context);
     final sortKeys = widget.isRestaurant
         ? _SortKey.values.where((k) => !k.isStock).toList()
         : _SortKey.values;
+    final hasFilterBadge =
+        widget.activeFilterCount > 0 || widget.shortagesCount > 0;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        DesktopPageHeader(
-          icon: widget.isRestaurant
-              ? Icons.restaurant_menu_rounded
-              : Icons.inventory_2_rounded,
-          title: widget.isRestaurant
-              ? 'قائمة الأصناف والأقسام'
-              : 'إدارة المنتجات والمخزون',
-          subtitle: widget.isRestaurant
-              ? 'تنظيم قائمة الطعام والأصناف حسب الأقسام والأسعار'
-              : 'إدارة الكتالوج، الأرصدة، حد التنبيه، والأسعار',
-          countLabel: '${widget.totalCount} صنف',
-          actions: [
-            if (!widget.isRestaurant)
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: widget.shortagesCount > 0
-                      ? AppColors.dangerOf(context)
-                      : AppColors.text2Of(context),
-                  side: BorderSide(
-                    color: widget.shortagesCount > 0
-                        ? AppColors.dangerOf(context).withValues(alpha: 0.45)
-                        : AppColors.borderOf(context),
-                  ),
-                ),
-                onPressed: widget.onOpenShortages,
-                icon: const Icon(Icons.assignment_late_outlined, size: 17),
-                label: Text(
-                  widget.shortagesCount > 0
-                      ? 'النواقص (${widget.shortagesCount})'
-                      : 'النواقص',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            OutlinedButton.icon(
-              onPressed: widget.onManageHierarchy,
-              icon: const Icon(Icons.account_tree_outlined, size: 17),
-              label: Text(
-                widget.isRestaurant ? 'الأقسام' : 'الأقسام والفئات',
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // شريط علوي رفيع موحّد (~42px) — يترك أكبر مساحة ممكنة للأصناف
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            decoration: BoxDecoration(
+              color: surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: border),
             ),
-            PopupMenuButton<_InventoryMenuAction>(
-              tooltip: context.tr('تصدير واستيراد الكتالوج'),
-              onSelected: _handleMenuAction,
-              itemBuilder: (ctx) => [
-                PopupMenuItem(
-                  value: _InventoryMenuAction.shareCatalog,
-                  child: Row(
-                    children: [
-                      Icon(Icons.share_outlined,
-                          size: 18, color: AppColors.infoOf(ctx)),
-                      const SizedBox(width: 8),
-                      Text(ctx.tr('مشاركة الكتالوج')),
-                    ],
-                  ),
+            child: Row(
+              children: [
+                Icon(
+                  widget.isRestaurant
+                      ? Icons.restaurant_menu_rounded
+                      : Icons.inventory_2_rounded,
+                  size: 18,
+                  color: primary,
                 ),
-                PopupMenuItem(
-                  value: _InventoryMenuAction.saveCatalog,
-                  child: Row(
-                    children: [
-                      Icon(Icons.save_alt_rounded,
-                          size: 18, color: AppColors.greenOf(ctx)),
-                      const SizedBox(width: 8),
-                      Text(ctx.tr('حفظ الكتالوج')),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: _InventoryMenuAction.exportCatalog,
-                  child: Row(
-                    children: [
-                      Icon(Icons.file_download_outlined,
-                          size: 18, color: AppColors.primaryOf(ctx)),
-                      const SizedBox(width: 8),
-                      Text(ctx.tr('تصدير الكتالوج')),
-                    ],
-                  ),
-                ),
-                if (widget.canManageCatalog && widget.onImportCatalog != null)
-                  PopupMenuItem(
-                    value: _InventoryMenuAction.importCatalog,
-                    child: Row(
-                      children: [
-                        Icon(Icons.file_upload_outlined,
-                            size: 18, color: AppColors.accentOf(ctx)),
-                        const SizedBox(width: 8),
-                        Text(ctx.tr('استيراد كتالوج')),
-                      ],
-                    ),
-                  ),
-                if (widget.canManageCatalog && widget.onRestoreCatalog != null)
-                  PopupMenuItem(
-                    value: _InventoryMenuAction.restoreCatalog,
-                    child: Row(
-                      children: [
-                        Icon(Icons.restore_page_outlined,
-                            size: 18, color: AppColors.primaryOf(ctx)),
-                        const SizedBox(width: 8),
-                        Text(ctx.tr('استرجاع كتالوج الأصناف')),
-                      ],
-                    ),
-                  ),
-              ],
-              child: Container(
-                height: 36,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceOf(context),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.borderOf(context)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.import_export_rounded,
-                        size: 17, color: AppColors.text2Of(context)),
-                    const SizedBox(width: 5),
-                    Text(
-                      'الكتالوج',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textOf(context),
-                      ),
-                    ),
-                    const SizedBox(width: 2),
-                    Icon(Icons.arrow_drop_down_rounded,
-                        size: 18, color: AppColors.text3Of(context)),
-                  ],
-                ),
-              ),
-            ),
-            FilledButton.icon(
-              onPressed: widget.onAddItem,
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: Text(
-                context.tr('إضافة صنف'),
-                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
-              ),
-            ),
-          ],
-        ),
-        DesktopToolbar(
-          searchField: SizedBox(
-            height: 38,
-            child: TextField(
-              controller: _searchCtrl,
-              style: TextStyle(fontSize: 13, color: AppColors.textOf(context)),
-              decoration: InputDecoration(
-                isDense: true,
-                filled: true,
-                fillColor: AppColors.surface2Of(context),
-                hintText: widget.isRestaurant
-                    ? 'ابحث باسم الصنف أو الرقم…'
-                    : 'ابحث بالاسم أو الباركود أو الفئة…',
-                hintStyle:
-                    TextStyle(fontSize: 12.5, color: AppColors.text3Of(context)),
-                prefixIcon: Icon(Icons.search_rounded,
-                    size: 18, color: AppColors.text3Of(context)),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(color: AppColors.borderOf(context)),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(color: AppColors.borderOf(context)),
-                ),
-                suffixIcon: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (q.isNotEmpty)
-                      IconButton(
-                        tooltip: context.tr('مسح البحث'),
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(Icons.clear,
-                            size: 16, color: AppColors.text3Of(context)),
-                        onPressed: () =>
-                            ref.read(itemQueryProvider.notifier).state = '',
-                      ),
-                    if (!widget.isRestaurant)
-                      IconButton(
-                        tooltip: context.tr('مسح الباركود'),
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(Icons.qr_code_scanner_rounded,
-                            size: 18, color: primary),
-                        onPressed: () => _scan(context),
-                      ),
-                  ],
-                ),
-              ),
-              onChanged: (v) =>
-                  ref.read(itemQueryProvider.notifier).state = v,
-            ),
-          ),
-          filters: [
-            Container(
-              height: 36,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: AppColors.surface2Of(context),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.borderOf(context)),
-              ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<_SortKey>(
-                  value: sortKeys.contains(widget.sort)
-                      ? widget.sort
-                      : _SortKey.nameAsc,
-                  isDense: true,
-                  icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
+                const SizedBox(width: 6),
+                Text(
+                  '${widget.totalCount}',
                   style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textOf(context),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                    color: primary,
                   ),
-                  items: [
-                    for (final k in sortKeys)
-                      DropdownMenuItem(
-                        value: k,
-                        child: Row(
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  context.tr('صنف'),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: text3,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                // حقل البحث المدمج
+                Expanded(
+                  child: SizedBox(
+                    height: 34,
+                    child: TextField(
+                      controller: _searchCtrl,
+                      style: TextStyle(fontSize: 12.5, color: text),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        filled: true,
+                        fillColor: surface2,
+                        hintText: widget.isRestaurant
+                            ? 'بحث بالاسم أو الرقم…'
+                            : 'بحث بالاسم أو الباركود…',
+                        hintStyle: TextStyle(fontSize: 12, color: text3),
+                        prefixIcon: Icon(
+                          Icons.search_rounded,
+                          size: 16,
+                          color: text3,
+                        ),
+                        prefixIconConstraints:
+                            const BoxConstraints(minWidth: 32, minHeight: 32),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 6,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: BorderSide(color: border),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: BorderSide(color: border),
+                        ),
+                        suffixIcon: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(k.icon, size: 15, color: primary),
-                            const SizedBox(width: 6),
-                            Text(k.label),
+                            if (q.isNotEmpty)
+                              IconButton(
+                                tooltip: context.tr('مسح البحث'),
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 28,
+                                  minHeight: 28,
+                                ),
+                                icon: Icon(Icons.clear, size: 15, color: text3),
+                                onPressed: () => ref
+                                    .read(itemQueryProvider.notifier)
+                                    .state = '',
+                              ),
+                            if (!widget.isRestaurant)
+                              IconButton(
+                                tooltip: context.tr('مسح الباركود'),
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 28,
+                                  minHeight: 28,
+                                ),
+                                icon: Icon(
+                                  Icons.qr_code_scanner_rounded,
+                                  size: 16,
+                                  color: primary,
+                                ),
+                                onPressed: () => _scan(context),
+                              ),
+                          ],
+                        ),
+                      ),
+                      onChanged: (v) =>
+                          ref.read(itemQueryProvider.notifier).state = v,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                // تبديل جدول / شبكة مصغّر
+                Container(
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: surface2,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: border),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: context.tr('جدول'),
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        icon: Icon(
+                          Icons.table_rows_outlined,
+                          size: 16,
+                          color: widget.mode != 'grid' ? primary : text3,
+                        ),
+                        onPressed: () => widget.onModeChanged('list'),
+                      ),
+                      IconButton(
+                        tooltip: context.tr('شبكة'),
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        icon: Icon(
+                          Icons.grid_view_rounded,
+                          size: 16,
+                          color: widget.mode == 'grid' ? primary : text3,
+                        ),
+                        onPressed: () => widget.onModeChanged('grid'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                // زر طي/توسيع الفلاتر والأدوات
+                InkWell(
+                  onTap: widget.onToggleExpanded,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    height: 34,
+                    padding: const EdgeInsets.symmetric(horizontal: 9),
+                    decoration: BoxDecoration(
+                      color: widget.expanded
+                          ? primary.withValues(alpha: 0.12)
+                          : surface2,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: widget.expanded
+                            ? primary.withValues(alpha: 0.45)
+                            : border,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.tune_rounded,
+                          size: 15,
+                          color: widget.expanded ? primary : text2,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          context.tr('فلاتر'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: widget.expanded ? primary : text,
+                          ),
+                        ),
+                        if (hasFilterBadge) ...[
+                          const SizedBox(width: 4),
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: widget.shortagesCount > 0 &&
+                                      widget.activeFilterCount == 0
+                                  ? danger
+                                  : primary,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ],
+                        Icon(
+                          widget.expanded
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.keyboard_arrow_down_rounded,
+                          size: 17,
+                          color: widget.expanded ? primary : text3,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                // زر إضافة صنف مدمج
+                SizedBox(
+                  height: 34,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      visualDensity: VisualDensity.compact,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    onPressed: widget.onAddItem,
+                    icon: const Icon(Icons.add_rounded, size: 17),
+                    label: Text(
+                      context.tr('إضافة'),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+                // قائمة المزيد (النواقص / الأقسام / الكتالوج)
+                PopupMenuButton<_InventoryMenuAction>(
+                  tooltip: context.tr('المزيد'),
+                  padding: EdgeInsets.zero,
+                  icon: Icon(Icons.more_vert_rounded, size: 19, color: text2),
+                  onSelected: _handleMenuAction,
+                  itemBuilder: (ctx) => [
+                    PopupMenuItem(
+                      value: _InventoryMenuAction.manageHierarchy,
+                      child: Row(
+                        children: [
+                          Icon(Icons.account_tree_outlined,
+                              size: 17, color: AppColors.primaryOf(ctx)),
+                          const SizedBox(width: 8),
+                          Text(widget.isRestaurant
+                              ? ctx.tr('الأقسام')
+                              : ctx.tr('الأقسام والفئات')),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuDivider(),
+                    PopupMenuItem(
+                      value: _InventoryMenuAction.shareCatalog,
+                      child: Row(
+                        children: [
+                          Icon(Icons.share_outlined,
+                              size: 17, color: AppColors.infoOf(ctx)),
+                          const SizedBox(width: 8),
+                          Text(ctx.tr('مشاركة الكتالوج')),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: _InventoryMenuAction.saveCatalog,
+                      child: Row(
+                        children: [
+                          Icon(Icons.save_alt_rounded,
+                              size: 17, color: AppColors.greenOf(ctx)),
+                          const SizedBox(width: 8),
+                          Text(ctx.tr('حفظ الكتالوج')),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: _InventoryMenuAction.exportCatalog,
+                      child: Row(
+                        children: [
+                          Icon(Icons.file_download_outlined,
+                              size: 17, color: AppColors.primaryOf(ctx)),
+                          const SizedBox(width: 8),
+                          Text(ctx.tr('تصدير الكتالوج')),
+                        ],
+                      ),
+                    ),
+                    if (widget.canManageCatalog && widget.onImportCatalog != null)
+                      PopupMenuItem(
+                        value: _InventoryMenuAction.importCatalog,
+                        child: Row(
+                          children: [
+                            Icon(Icons.file_upload_outlined,
+                                size: 17, color: AppColors.accentOf(ctx)),
+                            const SizedBox(width: 8),
+                            Text(ctx.tr('استيراد كتالوج')),
+                          ],
+                        ),
+                      ),
+                    if (widget.canManageCatalog &&
+                        widget.onRestoreCatalog != null)
+                      PopupMenuItem(
+                        value: _InventoryMenuAction.restoreCatalog,
+                        child: Row(
+                          children: [
+                            Icon(Icons.restore_page_outlined,
+                                size: 17, color: AppColors.primaryOf(ctx)),
+                            const SizedBox(width: 8),
+                            Text(ctx.tr('استرجاع كتالوج الأصناف')),
                           ],
                         ),
                       ),
                   ],
-                  onChanged: (v) {
-                    if (v != null) widget.onSortChanged(v);
-                  },
-                ),
-              ),
-            ),
-          ],
-          actions: [
-            SegmentedButton<String>(
-              showSelectedIcon: false,
-              style: ButtonStyle(
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                textStyle: WidgetStatePropertyAll(
-                  TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textOf(context),
-                  ),
-                ),
-              ),
-              segments: [
-                ButtonSegment(
-                  value: 'list',
-                  icon: const Icon(Icons.table_rows_outlined, size: 16),
-                  label: Text(context.tr('جدول')),
-                ),
-                ButtonSegment(
-                  value: 'grid',
-                  icon: const Icon(Icons.grid_view_rounded, size: 16),
-                  label: Text(context.tr('شبكة')),
                 ),
               ],
-              selected: {widget.mode == 'grid' ? 'grid' : 'list'},
-              onSelectionChanged: (s) {
-                if (s.isNotEmpty) widget.onModeChanged(s.first);
-              },
             ),
-          ],
-        ),
-        const SizedBox(height: 4),
-      ],
+          ),
+          // صف الأدوات الثانوي يظهر فقط عند فتح «فلاتر»
+          if (widget.expanded)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Container(
+                    height: 32,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    decoration: BoxDecoration(
+                      color: surface2,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: border),
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<_SortKey>(
+                        value: sortKeys.contains(widget.sort)
+                            ? widget.sort
+                            : _SortKey.nameAsc,
+                        isDense: true,
+                        icon: const Icon(Icons.keyboard_arrow_down_rounded,
+                            size: 16),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: text,
+                        ),
+                        items: [
+                          for (final k in sortKeys)
+                            DropdownMenuItem(
+                              value: k,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(k.icon, size: 14, color: primary),
+                                  const SizedBox(width: 5),
+                                  Text(k.label),
+                                ],
+                              ),
+                            ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) widget.onSortChanged(v);
+                        },
+                      ),
+                    ),
+                  ),
+                  if (!widget.isRestaurant)
+                    SizedBox(
+                      height: 32,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 9),
+                          visualDensity: VisualDensity.compact,
+                          foregroundColor:
+                              widget.shortagesCount > 0 ? danger : text2,
+                          side: BorderSide(
+                            color: widget.shortagesCount > 0
+                                ? danger.withValues(alpha: 0.45)
+                                : border,
+                          ),
+                        ),
+                        onPressed: widget.onOpenShortages,
+                        icon: const Icon(Icons.assignment_late_outlined,
+                            size: 15),
+                        label: Text(
+                          widget.shortagesCount > 0
+                              ? 'النواقص (${widget.shortagesCount})'
+                              : 'النواقص',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                  SizedBox(
+                    height: 32,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 9),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: widget.onManageHierarchy,
+                      icon: const Icon(Icons.account_tree_outlined, size: 15),
+                      label: Text(
+                        widget.isRestaurant ? 'الأقسام' : 'الأقسام والفئات',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

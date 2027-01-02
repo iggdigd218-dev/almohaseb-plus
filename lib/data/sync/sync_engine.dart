@@ -44,6 +44,28 @@ import '../../core/cloud_config.dart';
 /// يحسب فاصل السحب الدوري المتكيّف مع حالة SSE وطول سلسلة الخمول:
 /// - عند تعثّر SSE: `15s` (0–2) ← `30s` (3–5) ← `60s` كحد أقصى.
 /// - عند سلامة SSE: `30s` (0–1) ← `60s` (2–3) ← `120s` (4–5) ← `300s` كحد أقصى.
+/// يقسّم قائمة عمليات مرتبة زمنياً إلى موجات متوازية خالية من التضارب:
+/// لا يُسمح بوجود عمليتين لنفس الكيان (`keyOf(item)`) في الموجة الواحدة،
+/// مما يحفظ الترتيب الصارم (FIFO) لكل سجل مع إبقاء الرفع الدفعي السريع.
+List<List<T>> partitionIntoConflictFreeWaves<T>(
+  List<T> items,
+  String Function(T item) keyOf,
+) {
+  final waves = <List<T>>[];
+  final lastWaveByKey = <String, int>{};
+  for (final item in items) {
+    final key = keyOf(item);
+    final prevWave = lastWaveByKey[key];
+    final targetWave = prevWave == null ? 0 : prevWave + 1;
+    while (waves.length <= targetWave) {
+      waves.add(<T>[]);
+    }
+    waves[targetWave].add(item);
+    lastWaveByKey[key] = targetWave;
+  }
+  return waves;
+}
+
 Duration computeAdaptivePullGap({
   required bool sseHealthy,
   required int idleStreak,
@@ -1538,6 +1560,7 @@ class SyncEngine {
     final q = await _ensureQueue();
     await q.retryFailed();
     await processQueue();
+    var didFullPull = false;
     if (deepReconcile && _cloudTransport != null) {
       if (_cloudPulling) {
         // [R3-C04] جدولة المصالحة العميقة فور انتهاء السحب الجاري.
@@ -1551,6 +1574,8 @@ class SyncEngine {
             resolver: ConflictResolver(),
             forceFullSync: true,
           );
+          didFullPull = true;
+          _lastPeriodicPullAt = DateTime.now();
           _recordPullOutcome(
             applied: applied,
             context: 'forceSyncNow → transport.pull',
@@ -1590,9 +1615,11 @@ class SyncEngine {
         }
       }
     }
-    // (3.71.0) «إعادة المحاولة والفحص الآن» = دفع + سحب معاً: دورة سحب
-    // فورية تحدّث سهم الاستقبال وورقة التشخيص في نفس اللحظة.
-    await _periodicCloudPull();
+    // (3.71.0) «إعادة المحاولة والفحص الآن» = دفع + سحب معاً: نتجنب سحباً
+    // مزدوجاً إذا كان pull(forceFullSync: true) قد نُفِّذ لتوّه في نفس الاستدعاء.
+    if (!didFullPull) {
+      await _periodicCloudPull();
+    }
     // إذا كان الجهاز مستعداً للسحابة ولم يسبق تسجيل فشل، نحدّث مؤشر السحب عند نجاح تهيئة النقل
     if (_cloudTransport != null &&
         !SyncDiagnostics.instance.snapshot.lastPullOk &&
@@ -2206,25 +2233,28 @@ class SyncEngine {
 
           if (prepared.isEmpty) continue;
 
-          final seenEntities = <String>{};
-          var canRunParallel =
-              t.targetId == SyncTarget.cloud && prepared.length > 1;
-          for (final item in prepared) {
-            final key = '${item.entityTable}:${item.entityId}';
-            if (!seenEntities.add(key)) {
-              canRunParallel = false;
-              break;
-            }
-          }
-
+          final waves = (t.targetId == SyncTarget.cloud && prepared.length > 1)
+              ? partitionIntoConflictFreeWaves(
+                  prepared,
+                  (item) => '${item.entityTable}:${item.entityId}',
+                )
+              : <List<({
+                  int qid,
+                  SyncOperation op,
+                  String entityTable,
+                  String entityId,
+                })>>[prepared];
+          for (final wave in waves) {
+          final canRunParallel =
+              t.targetId == SyncTarget.cloud && wave.length > 1;
           if (canRunParallel) {
             final results = t is CloudFirebaseTransport
                 ? await () async {
                     final byId = {
-                      for (final item in prepared) item.op.id: item
+                      for (final item in wave) item.op.id: item
                     };
                     final batchRes = await t
-                        .pushBatch(prepared.map((i) => i.op).toList())
+                        .pushBatch(wave.map((i) => i.op).toList())
                         .timeout(const Duration(seconds: 45));
                     return [
                       for (final r in batchRes)
@@ -2232,7 +2262,7 @@ class SyncEngine {
                     ];
                   }()
                 : await Future.wait(
-                    prepared.map((item) async {
+                    wave.map((item) async {
                       try {
                         await t
                             .push(item.op)
@@ -2292,7 +2322,7 @@ class SyncEngine {
               }
             }
           } else {
-            for (final item in prepared) {
+            for (final item in wave) {
               try {
                 await t.push(item.op).timeout(const Duration(seconds: 20));
                 try {
@@ -2346,6 +2376,7 @@ class SyncEngine {
               }
             }
           }
+          } // end waves
         }
       }
     } finally {

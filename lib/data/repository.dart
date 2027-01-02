@@ -14930,10 +14930,6 @@ class Repo {
     final allowMediaSync = SubscriptionGuard.isLocalMediaSyncAllowed(
       await getSetting('allow_cloud_media_sync'),
     );
-    final thumbB64 =
-        (allowMediaSync && itemToSave.image.trim().isNotEmpty)
-            ? await MediaPaths.encodeRawItemImageBase64(itemToSave.image)
-            : '';
     // (W-1 ذرّية) الحفظ وعملية المزامنة وحركة التسوية في معاملة واحدة:
     // لا يبقى صنف محفوظ بلا عملية مزامنة (فيظل شبحاً محلياً) والعكس.
     final isCreate = itemToSave.id == null;
@@ -14953,8 +14949,17 @@ class Repo {
         prevImage = '${prevRow.first['image'] ?? ''}'.trim();
       }
     }
+    final nextImageTrimmed = itemToSave.image.trim();
     final imageCleared =
-        !isCreate && prevImage.isNotEmpty && itemToSave.image.trim().isEmpty;
+        !isCreate && prevImage.isNotEmpty && nextImageTrimmed.isEmpty;
+    final imageChanged = isCreate || prevImage != nextImageTrimmed;
+    // منع إعادة تشفير ورفع thumb_b64 في تعديلات الأصناف الروتينية (كمية/سعر/اسم)
+    // لتفادي تضخم سجل العمليات السحابي؛ تُرفع فقط عند الإنشاء أو تغيير الصورة فعلياً.
+    final thumbB64 = (allowMediaSync &&
+            imageChanged &&
+            nextImageTrimmed.isNotEmpty)
+        ? await MediaPaths.encodeRawItemImageBase64(itemToSave.image)
+        : '';
     if (isCreate && itemToSave.plu == null) {
       // (2026-09-24) رقم الترقيم السريع: يُعيَّن مرة واحدة عند الإضافة
       // من أعلى رقم موجود + 1، ثم يثبت للأبد (لا إعادة ترتيب ولا تدوير).
@@ -15160,6 +15165,9 @@ class Repo {
           imageCleared: imageCleared,
           creatorName: creatorName,
         );
+        if (imageChanged && thumbB64.isNotEmpty) {
+          payload['image_changed'] = 1;
+        }
         await rec.record(
           entityType: EntityKind.item,
           entityId: '$id',

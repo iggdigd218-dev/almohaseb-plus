@@ -2034,15 +2034,39 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final isRestaurant = ref.read(isRestaurantActivityProvider);
     final accountingMode = ref.read(restaurantAccountingModeProvider);
     final simpleRestaurant = isRestaurant && !accountingMode;
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
+    final isWide = MediaQuery.sizeOf(context).width >= 900;
+    Widget buildActions(BuildContext ctx) => Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (isWide)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+                child: Row(
+                  children: [
+                    Icon(Icons.bolt_rounded,
+                        size: 18, color: AppColors.primaryOf(ctx)),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        ctx.tr('إجراء سريع'),
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+              ),
+            if (isWide) const Divider(height: 1),
             ListTile(
-              leading: const Icon(Icons.receipt_long_outlined),
+              dense: isWide,
+              leading: const Icon(Icons.receipt_long_outlined, size: 20),
               title: Text(ctx.tr('تسجيل عملية مالية')),
               onTap: () {
                 Navigator.pop(ctx);
@@ -2051,7 +2075,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
             ),
             if (!simpleRestaurant) ...[
               ListTile(
-                leading: const Icon(Icons.receipt_outlined),
+                dense: isWide,
+                leading: const Icon(Icons.receipt_outlined, size: 20),
                 title: Text(ctx.tr('سند قبض / صرف')),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -2059,7 +2084,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.person_add_alt_outlined),
+                dense: isWide,
+                leading: const Icon(Icons.person_add_alt_outlined, size: 20),
                 title: Text(ctx.tr('حساب جديد')),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -2068,7 +2094,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
               ),
             ] else
               ListTile(
-                leading: const Icon(Icons.restaurant_menu_rounded),
+                dense: isWide,
+                leading: const Icon(Icons.restaurant_menu_rounded, size: 20),
                 title: Text(ctx.tr('إدارة الأصناف والأقسام')),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -2076,17 +2103,37 @@ class _HomeShellState extends ConsumerState<HomeShell>
                 },
               ),
             ListTile(
-              leading: const Icon(Icons.point_of_sale_outlined),
+              dense: isWide,
+              leading: const Icon(Icons.point_of_sale_outlined, size: 20),
               title: Text(ctx.tr('فتح نقطة البيع')),
               onTap: () {
                 Navigator.pop(ctx);
                 _go(AppScreen.pos);
               },
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
           ],
+        );
+    if (isWide) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => Dialog(
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 340),
+            child: buildActions(ctx),
+          ),
         ),
-      ),
+      );
+      return;
+    }
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(child: buildActions(ctx)),
     );
   }
 
