@@ -173,7 +173,10 @@ Map<String, String?> buildCategoryParentMapFromMaps(Iterable<Object?> values) {
       try {
         final decoded = jsonDecode(rawPayload);
         if (decoded is Map) payloadMap = decoded;
-      } catch (_) {}
+      } catch (e, st) {
+        DiagnosticLogger.instance
+            .recordError('sync.apply.cat_parent_map', e, stackTrace: st);
+      }
     }
     final pidRaw = payloadMap?['parent_id'];
     final pid = pidRaw == null ? '' : '$pidRaw'.trim();
