@@ -49,6 +49,48 @@ class CloudFirebaseTransport implements SyncTransport {
   final Future<String?> Function() _idTokenProvider;
   static const int kPullPageSize = 500;
 
+  /// يحدد ما إذا كان يجب إرفاق الصورة المصغرة `thumb_b64` تلقائياً من القرص
+  /// عند رفع عملية صنف للسحابة:
+  /// يُسمح فقط عند إضافة صنف جديد (`create`) أو عند وجود وسم صريح
+  /// لتغيير الصورة (`image_changed == 1/true`) لمنع إعادة رفع مئات الكيلوبايتات
+  /// مع كل تعديل كمية/سعر/حركة مخزنية.
+  static bool shouldAttachThumbOnSync(
+    SyncOperation op,
+    Map<String, Object?> cloudPayload,
+  ) {
+    if (op.entityType != EntityKind.item || op.opType == OpKind.delete_) {
+      return false;
+    }
+    if (cloudPayload['image_cleared'] == 1) return false;
+    if ('${cloudPayload['thumb_b64'] ?? ''}'.trim().isNotEmpty) return false;
+    final imgChanged =
+        op.payload['image_changed'] == 1 || op.payload['image_changed'] == true;
+    return op.opType == OpKind.create || imgChanged;
+  }
+
+  /// مهلة كاش فحص البروتوكول وترميم الكتالوج أثناء السحب المتكرر.
+  static const Duration kPullMaintenanceCacheTtl = Duration(minutes: 5);
+
+  http.Client? _httpClient;
+  http.Client get _client => _httpClient ??= http.Client();
+  DateTime _lastProtocolCheckAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastCatalogHealAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _lastProtocolBlocked = false;
+  String? _lastUploadedOrgIconHash;
+
+  void _resetHttpClient() {
+    final c = _httpClient;
+    _httpClient = null;
+    try {
+      c?.close();
+    } catch (e, st) {
+      DiagnosticLogger.instance.recordError('cloud_firebase_transport.http_client_close', e, stackTrace: st);
+    }
+  }
+
+  String _orgIconSig(String b64) =>
+      '${b64.length}:${b64.hashCode}:${b64.length > 32 ? b64.substring(0, 16) + b64.substring(b64.length - 16) : b64}';
+
   CloudFirebaseTransport({
     required this.repo,
     required Future<Database> Function() dbProvider,
@@ -403,13 +445,25 @@ class CloudFirebaseTransport implements SyncTransport {
         preserveChatAttachment: allowMediaSync,
       ),
     );
+    String? uploadedOrgIconSig;
     if (op.entityType == EntityKind.setting &&
         (op.entityId == 'org.icon.b64' || op.entityId == 'org_icon_b64')) {
       final rawLogo = '${op.payload['value'] ?? ''}'.trim();
       if (rawLogo.isNotEmpty) {
         final compactLogo = await MediaPaths.compactOrgLogoBase64String(rawLogo);
         if (compactLogo.isNotEmpty) {
+          final sig = _orgIconSig(compactLogo);
+          if (_lastUploadedOrgIconHash == sig) {
+            await db.update(
+              'operations',
+              {'synced': 1, 'is_synced': 1},
+              where: 'id = ?',
+              whereArgs: [op.id],
+            );
+            return;
+          }
           cloudPayload['value'] = compactLogo;
+          uploadedOrgIconSig = sig;
         }
       }
     }
@@ -418,10 +472,7 @@ class CloudFirebaseTransport implements SyncTransport {
       if (tb is String && tb.trim().isNotEmpty) {
         cloudPayload.remove('thumb_b64');
       }
-    } else if (op.entityType == EntityKind.item &&
-        op.opType != OpKind.delete_ &&
-        cloudPayload['image_cleared'] != 1 &&
-        '${cloudPayload['thumb_b64'] ?? ''}'.trim().isEmpty) {
+    } else if (shouldAttachThumbOnSync(op, cloudPayload)) {
       final imgPath = '${op.payload['image'] ?? ''}'.trim();
       if (imgPath.isNotEmpty) {
         try {
@@ -458,7 +509,7 @@ class CloudFirebaseTransport implements SyncTransport {
         token == null ? null : 'auth=${Uri.encodeQueryComponent(token)}';
     final targetUri = auth == null ? uri : uri.replace(query: auth);
     final putTimeout = Duration(seconds: body.length > 200000 ? 45 : 15);
-    var res = await http
+    var res = await _client
         .put(targetUri, body: body, headers: _authHeaders)
         .timeout(putTimeout);
     if ((res.statusCode == 401 || res.statusCode == 403) && token != null) {
@@ -467,7 +518,7 @@ class CloudFirebaseTransport implements SyncTransport {
       // (ثغرة أ-1). الآن: نجدّد توكن الجهاز ونعيد المحاولة مرة واحدة.
       final fresh = await FirebaseAuthRest.forceRefreshToken();
       if (fresh != null && fresh != token) {
-        res = await http
+        res = await _client
             .put(
               uri.replace(query: 'auth=${Uri.encodeComponent(fresh)}'),
               body: body,
@@ -481,6 +532,9 @@ class CloudFirebaseTransport implements SyncTransport {
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw StateError('cloud-http-${res.statusCode}');
+    }
+    if (uploadedOrgIconSig != null) {
+      _lastUploadedOrgIconHash = uploadedOrgIconSig;
     }
 
     // استخلاص وقت الخادم الفعلي المعاد من Firebase بعد حل ServerValue.TIMESTAMP
@@ -617,24 +671,37 @@ class CloudFirebaseTransport implements SyncTransport {
         start,
         math.min(start + maxChunkSize, ops.length),
       );
+      final existingById = <String, Map<String, Object?>>{};
+      try {
+        final chunkIds = [for (final op in chunk) op.id];
+        if (chunkIds.isNotEmpty) {
+          final ph = List.filled(chunkIds.length, '?').join(',');
+          final existingRows = await db.query(
+            'operations',
+            columns: ['id', 'is_synced', 'synced'],
+            where: 'id IN ($ph)',
+            whereArgs: chunkIds,
+          );
+          for (final row in existingRows) {
+            existingById['${row['id']}'] = row;
+          }
+        }
+      } on DatabaseException catch (e, st) {
+        DiagnosticLogger.instance.recordError('cloud_firebase_transport.batch_sync_check', e, stackTrace: st);
+      }
       final prepared = <({
         SyncOperation op,
         Map<String, Object?> rawMap,
         Map<String, Object?> localSanitizedPayload,
+        String? uploadedOrgIconSig,
       })>[];
 
       for (final op in chunk) {
         try {
-          final existingRows = await db.query(
-            'operations',
-            columns: ['is_synced', 'synced'],
-            where: 'id = ?',
-            whereArgs: [op.id],
-            limit: 1,
-          );
-          if (existingRows.isNotEmpty) {
-            final isSynced = (existingRows.first['is_synced'] as int?) ?? 0;
-            final synced = (existingRows.first['synced'] as int?) ?? 0;
+          final existingRow = existingById[op.id];
+          if (existingRow != null) {
+            final isSynced = (existingRow['is_synced'] as int?) ?? 0;
+            final synced = (existingRow['synced'] as int?) ?? 0;
             if (isSynced == 1 || synced == 1) {
               results.add((op: op, error: null));
               continue;
@@ -694,6 +761,7 @@ class CloudFirebaseTransport implements SyncTransport {
             preserveChatAttachment: allowMediaSync,
           ),
         );
+        String? uploadedOrgIconSig;
         if (op.entityType == EntityKind.setting &&
             (op.entityId == 'org.icon.b64' || op.entityId == 'org_icon_b64')) {
           final rawLogo = '${op.payload['value'] ?? ''}'.trim();
@@ -701,7 +769,23 @@ class CloudFirebaseTransport implements SyncTransport {
             final compactLogo =
                 await MediaPaths.compactOrgLogoBase64String(rawLogo);
             if (compactLogo.isNotEmpty) {
+              final sig = _orgIconSig(compactLogo);
+              if (_lastUploadedOrgIconHash == sig) {
+                try {
+                  await db.update(
+                    'operations',
+                    {'synced': 1, 'is_synced': 1},
+                    where: 'id = ?',
+                    whereArgs: [op.id],
+                  );
+                } catch (e, st) {
+                  DiagnosticLogger.instance.recordError('cloud_firebase_transport.org_icon_dedupe', e, stackTrace: st);
+                }
+                results.add((op: op, error: null));
+                continue;
+              }
               cloudPayload['value'] = compactLogo;
+              uploadedOrgIconSig = sig;
             }
           }
         }
@@ -710,10 +794,7 @@ class CloudFirebaseTransport implements SyncTransport {
           if (tb is String && tb.trim().isNotEmpty) {
             cloudPayload.remove('thumb_b64');
           }
-        } else if (op.entityType == EntityKind.item &&
-            op.opType != OpKind.delete_ &&
-            cloudPayload['image_cleared'] != 1 &&
-            '${cloudPayload['thumb_b64'] ?? ''}'.trim().isEmpty) {
+        } else if (shouldAttachThumbOnSync(op, cloudPayload)) {
           final imgPath = '${op.payload['image'] ?? ''}'.trim();
           if (imgPath.isNotEmpty) {
             try {
@@ -748,6 +829,7 @@ class CloudFirebaseTransport implements SyncTransport {
           op: op,
           rawMap: rawMap,
           localSanitizedPayload: localSanitizedPayload,
+          uploadedOrgIconSig: uploadedOrgIconSig,
         ));
       }
 
@@ -762,13 +844,13 @@ class CloudFirebaseTransport implements SyncTransport {
       var batchOk = false;
       String? respBody;
       try {
-        var res = await http
+        var res = await _client
             .patch(targetUri, body: body, headers: _authHeaders)
             .timeout(patchTimeout);
         if ((res.statusCode == 401 || res.statusCode == 403) && token != null) {
           final fresh = await FirebaseAuthRest.forceRefreshToken();
           if (fresh != null && fresh != token) {
-            res = await http
+            res = await _client
                 .patch(
                   uri.replace(query: 'auth=${Uri.encodeComponent(fresh)}'),
                   body: body,
@@ -780,6 +862,11 @@ class CloudFirebaseTransport implements SyncTransport {
         if (res.statusCode >= 200 && res.statusCode < 300) {
           batchOk = true;
           respBody = res.body;
+          for (final p in prepared) {
+            if (p.uploadedOrgIconSig != null) {
+              _lastUploadedOrgIconHash = p.uploadedOrgIconSig;
+            }
+          }
         }
       } catch (e, st) {
         DiagnosticLogger.instance.recordError('cloud_transport.L691', e, stackTrace: st);
@@ -909,20 +996,30 @@ class CloudFirebaseTransport implements SyncTransport {
     // ضمان وجود سجل المنشأة الرئيسية (workspaces) أولاً في قاعدة البيانات المحلية
     // قبل تطبيق أي عمليات مزامنة أو تحديث سجلات الأجهزة والأعضاء والأصناف.
     await AppDatabase.ensureWorkspaceRow(db, workspaceId);
-    try {
-      await SyncOrchestrationService.syncWorkspaceProtocol(
-        repo,
-        db: db,
-        backendUrl: backendUrl,
-        workspaceId: workspaceId,
-        idTokenProvider: _idTokenProvider,
-      );
-    } catch (e, st) {
-      DiagnosticLogger.instance.recordError('cloud_firebase_transport.L796', e, stackTrace: st);
+    final nowMaintenance = DateTime.now();
+    final needProtocolCheck = forceFullSync ||
+        resetCursor ||
+        _lastProtocolBlocked ||
+        nowMaintenance.difference(_lastProtocolCheckAt) >=
+            kPullMaintenanceCacheTtl;
+    if (needProtocolCheck) {
+      try {
+        await SyncOrchestrationService.syncWorkspaceProtocol(
+          repo,
+          db: db,
+          backendUrl: backendUrl,
+          workspaceId: workspaceId,
+          idTokenProvider: _idTokenProvider,
+        );
+        _lastProtocolCheckAt = nowMaintenance;
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('cloud_firebase_transport.L796', e, stackTrace: st);
+      }
     }
     final reqUpdateAfterProto =
         await getWorkspaceProtocolUpdateRequired(db, workspaceId);
     if (reqUpdateAfterProto != null) {
+      _lastProtocolBlocked = true;
       SyncDiagnostics.instance.pullFinished(
         ok: false,
         applied: 0,
@@ -934,6 +1031,7 @@ class CloudFirebaseTransport implements SyncTransport {
     final reqEpochAfterProto =
         await getWorkspaceSyncEpochFenceRequired(db, workspaceId);
     if (reqEpochAfterProto != null) {
+      _lastProtocolBlocked = true;
       SyncDiagnostics.instance.pullFinished(
         ok: false,
         applied: 0,
@@ -943,10 +1041,18 @@ class CloudFirebaseTransport implements SyncTransport {
       );
       return 0;
     }
-    try {
-      await ApplyRemoteOp.healCorruptedItemCatalog(db);
-    } catch (e, st) {
-      DiagnosticLogger.instance.recordError('cloud_firebase_transport.L799', e, stackTrace: st);
+    _lastProtocolBlocked = false;
+    final needCatalogHeal = forceFullSync ||
+        resetCursor ||
+        nowMaintenance.difference(_lastCatalogHealAt) >=
+            kPullMaintenanceCacheTtl;
+    if (needCatalogHeal) {
+      try {
+        await ApplyRemoteOp.healCorruptedItemCatalog(db);
+        _lastCatalogHealAt = nowMaintenance;
+      } catch (e, st) {
+        DiagnosticLogger.instance.recordError('cloud_firebase_transport.L799', e, stackTrace: st);
+      }
     }
     // استهلاك السحب بالمؤشر الزمني مع احترام حاجز المزامنة الذري الصارم:
     // إذا وُجد `atomic_sync_barrier:$workspaceId` فلا يُسمح لأي استدعاء
@@ -991,14 +1097,14 @@ class CloudFirebaseTransport implements SyncTransport {
       final tok = await _idToken();
       if (tok != null) params['auth'] = tok;
       final uri = Uri.parse(_opsPath).replace(queryParameters: params);
-      var res = await http.get(uri).timeout(const Duration(seconds: 15));
+      var res = await _client.get(uri).timeout(const Duration(seconds: 15));
       if ((res.statusCode == 401 || res.statusCode == 403) && tok != null) {
         final fresh = await FirebaseAuthRest.forceRefreshToken();
         if (fresh != null && fresh != tok) {
           params['auth'] = fresh;
           final retried =
               Uri.parse(_opsPath).replace(queryParameters: params);
-          res = await http.get(retried).timeout(const Duration(seconds: 15));
+          res = await _client.get(retried).timeout(const Duration(seconds: 15));
         }
       }
       // توافق خلفي إذا كانت القواعد السحابية مفهرسة على server_ts بدلاً من server_time:
@@ -1012,7 +1118,7 @@ class CloudFirebaseTransport implements SyncTransport {
         if (tok != null) fallbackParams['auth'] = tok;
         final fallbackUri =
             Uri.parse(_opsPath).replace(queryParameters: fallbackParams);
-        res = await http.get(fallbackUri).timeout(const Duration(seconds: 15));
+        res = await _client.get(fallbackUri).timeout(const Duration(seconds: 15));
       }
       if (res.statusCode == 400 && indexField == 'server_ts') {
         indexField = 'timestamp';
@@ -1024,7 +1130,7 @@ class CloudFirebaseTransport implements SyncTransport {
         if (tok != null) fallbackParams['auth'] = tok;
         final fallbackUri =
             Uri.parse(_opsPath).replace(queryParameters: fallbackParams);
-        res = await http.get(fallbackUri).timeout(const Duration(seconds: 15));
+        res = await _client.get(fallbackUri).timeout(const Duration(seconds: 15));
       }
       if (res.statusCode == 401 || res.statusCode == 403) {
         throw StateError('cloud-auth-failed');
@@ -1996,6 +2102,7 @@ class CloudFirebaseTransport implements SyncTransport {
       DiagnosticLogger.instance.recordError('cloud_firebase_transport.L1610', e, stackTrace: st);
     }
     _sseClient = null;
+    _resetHttpClient();
   }
 
   /// (تصويب معماري — دفعة التدقيق) تحضير هويات email_takeover الموثقة

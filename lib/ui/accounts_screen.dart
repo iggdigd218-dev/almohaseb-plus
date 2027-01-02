@@ -2341,9 +2341,11 @@ Future<void> _openManageAccountCategoriesDialog(
               ),
             ],
           ),
-          content: SizedBox(
-            width: 440,
-            child: categories.isEmpty
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360, maxHeight: 340),
+            child: SizedBox(
+              width: 360,
+              child: categories.isEmpty
                 ? const Padding(
                     padding: EdgeInsets.symmetric(vertical: 20),
                     child: Text(
@@ -2556,6 +2558,7 @@ Future<void> _openManageAccountCategoriesDialog(
                       ],
                     ),
                   ),
+            ),
           ),
           actions: [
             TextButton(
