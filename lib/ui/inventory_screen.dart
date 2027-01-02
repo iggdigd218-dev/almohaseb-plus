@@ -6026,14 +6026,22 @@ Future<void> openItemForm(
       return Future<void>.value();
     }
   }
+  Item? switchToExisting;
   return showDialog<void>(
     context: context,
     builder: (_) => _ItemForm(
       item: item,
       presetCategoryId: categoryId,
       presetSectionId: sectionId,
+      onSelectExisting: (existing) => switchToExisting = existing,
     ),
-  ).then((_) => bump(ref));
+  ).then((_) {
+    bump(ref);
+    final next = switchToExisting;
+    if (next != null && context.mounted) {
+      unawaited(openItemForm(context, ref, item: next));
+    }
+  });
 }
 
 /// يفتح نموذج صنف جديد بصيغة مسودة مؤقتة لشاشة المشتريات دون حفظه في قاعدة البيانات
@@ -6083,11 +6091,13 @@ class _ItemForm extends ConsumerStatefulWidget {
   final int? presetSectionId;
   final int? presetCategoryId;
   final bool draftOnly;
+  final ValueChanged<Item>? onSelectExisting;
   const _ItemForm({
     this.item,
     this.presetCategoryId,
     this.presetSectionId,
     this.draftOnly = false,
+    this.onSelectExisting,
   });
 
   @override
@@ -6258,6 +6268,51 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
     });
   }
 
+  List<RankedItemNameMatch<Item>> _matchSimilarActiveItems(
+    List<Item> activeItems,
+  ) {
+    final selfId = widget.item?.id;
+    return rankSimilarItemNames<Item>(
+      query: _name.text,
+      candidates: activeItems,
+      nameOf: (it) => it.name,
+      shouldInclude: (it) =>
+          !it.isDeleted && !it.archived && (selfId == null || it.id != selfId),
+      limit: 5,
+    );
+  }
+
+  Future<bool> _confirmSaveDespiteExactDuplicate(Item existing) async {
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: AppColors.accentOf(ctx)),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('تنبيه: الصنف مسجّل مسبقاً')),
+          ],
+        ),
+        content: Text(
+          'يوجد صنف نشط مطابق باسم «${existing.name}» '
+          '(الكمية: ${Fmt.qty(existing.quantity)}، السعر: ${Fmt.money(existing.sellPrice)}).\n\n'
+          'هل تريد إنشاء صنف جديد منفصل، أم إلغاء الحفظ ومراجعة الصنف الموجود؟',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('مراجعة الصنف الموجود'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('حفظ كصنف منفصل'),
+          ),
+        ],
+      ),
+    );
+    return proceed == true;
+  }
+
   Future<void> _save() async {
     final isRestaurant = ref.read(isRestaurantActivityProvider);
     final supportsMultiUnit =
@@ -6265,7 +6320,7 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
     // (3.98.39) الحقول الإجبارية أربعة فقط: الاسم، سعر الشراء، سعر البيع،
     // الكمية. الباركود/الفئة/الوحدة/حد التنبيه/الملاحظات اختيارية تماماً
     // ولا يجوز أن تمنع الحفظ أو تُنتج «تعارض بيانات» عند تركها فارغة.
-    final name = _name.text.trim();
+    final name = _name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (name.length < 2) {
       setState(() => _error = 'اسم الصنف مطلوب (حرفين على الأقل)');
       showSnack(
@@ -6274,6 +6329,22 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
         error: true,
       );
       return;
+    }
+    // تحذير ذكي فقط عند وجود صنف نشط مطابق (الأصناف المحذوفة لا تُطلق أي تحذير).
+    final activeItemsForCheck =
+        ref.read(itemsProvider).valueOrNull ?? const <Item>[];
+    final dupMatches = _matchSimilarActiveItems(activeItemsForCheck);
+    RankedItemNameMatch<Item>? exactMatch;
+    for (final m in dupMatches) {
+      if (m.kind == ItemNameMatchKind.exact) {
+        exactMatch = m;
+        break;
+      }
+    }
+    if (exactMatch != null) {
+      final keepSaving = await _confirmSaveDespiteExactDuplicate(exactMatch.item);
+      if (!mounted) return;
+      if (!keepSaving) return;
     }
     // سعر البيع: مطلوب كتابته، ويُقبل الصفر صراحةً (أصناف مجانية/عيّنات).
     if (_sell.text.trim().isEmpty || Fmt.parseAmount(_sell.text) == null) {
@@ -6860,7 +6931,9 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                       ),
                     ),
                     onChanged: (_) {
-                      if (_error != null) setState(() => _error = null);
+                      setState(() {
+                        if (_error != null) _error = null;
+                      });
                     },
                   ),
                 ),
@@ -6944,6 +7017,141 @@ class _ItemFormState extends ConsumerState<_ItemForm> {
                   ),
                 ],
               ],
+            ),
+            Builder(
+              builder: (ctx) {
+                final activeItems =
+                    ref.watch(itemsProvider).valueOrNull ?? const <Item>[];
+                final matches = _matchSimilarActiveItems(activeItems);
+                if (matches.isEmpty) return const SizedBox.shrink();
+                final hasExact =
+                    matches.any((m) => m.kind == ItemNameMatchKind.exact);
+                final accent = hasExact
+                    ? AppColors.dangerOf(ctx)
+                    : AppColors.accentOf(ctx);
+                final softBg = hasExact
+                    ? AppColors.dangerSoftOf(ctx)
+                    : AppColors.accentSoftOf(ctx);
+                return Container(
+                  margin: const EdgeInsets.only(top: 6),
+                  decoration: BoxDecoration(
+                    color: softBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: accent.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 7, 10, 4),
+                        child: Row(
+                          children: [
+                            Icon(
+                              hasExact
+                                  ? Icons.error_outline_rounded
+                                  : Icons.search_rounded,
+                              size: 16,
+                              color: accent,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                hasExact
+                                    ? 'تنبيه: يوجد صنف نشط مسجّل مسبقاً بنفس الاسم أو بصيغة مطابقة'
+                                    : 'أصناف مشابهة مسجّلة بالفعل في المنشأة (تأكد قبل الإضافة):',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: accent,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      for (final m in matches) ...[
+                        Divider(
+                          height: 1,
+                          color: accent.withValues(alpha: 0.16),
+                        ),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: widget.onSelectExisting == null
+                              ? null
+                              : () {
+                                  final cb = widget.onSelectExisting;
+                                  Navigator.of(ctx).pop();
+                                  cb?.call(m.item);
+                                },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  m.kind == ItemNameMatchKind.exact
+                                      ? Icons.warning_amber_rounded
+                                      : Icons.inventory_2_outlined,
+                                  size: 15,
+                                  color: m.kind == ItemNameMatchKind.exact
+                                      ? AppColors.dangerOf(ctx)
+                                      : AppColors.text2Of(ctx),
+                                ),
+                                const SizedBox(width: 7),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        m.item.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.textOf(ctx),
+                                        ),
+                                      ),
+                                      Text(
+                                        [
+                                          'الكمية: ${Fmt.qty(m.item.quantity)}',
+                                          'السعر: ${Fmt.money(m.item.sellPrice)}',
+                                          if (m.item.category.trim().isNotEmpty)
+                                            m.item.category.trim(),
+                                        ].join(' • '),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          color: AppColors.text2Of(ctx),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (widget.onSelectExisting != null)
+                                  Text(
+                                    'عرض',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.primaryOf(ctx),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
             ),
             const SizedBox(height: 8),
 
